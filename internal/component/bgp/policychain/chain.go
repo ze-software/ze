@@ -36,6 +36,9 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// CodeDoctorBGPFilterFailing identifies a live filter whose on-error policy decides a route.
+const CodeDoctorBGPFilterFailing = "doctor-bgp-filter-failing"
+
 var chainLogger = slogutil.LazyLogger("bgp.policy.chain")
 
 // Decision is one member's verdict on one route.
@@ -635,6 +638,7 @@ func (c *Chain) judgeMember(m *member, view *policyview.View, sets *RunSets, rec
 		}
 		if record == nil {
 			chainLogger().Error("policy filter panicked, failing it under its on-error",
+				"code", CodeDoctorBGPFilterFailing, "fix", "ze show doctor",
 				"attachment", c.attachment, "filter", m.name, "type", m.filterType,
 				"panic", recovered, "stack", string(debug.Stack()))
 		}

@@ -70,6 +70,7 @@ func (s *Session) logRFC7606Error(event string, attrCode uint8, description stri
 		return
 	}
 	sessionLogger().Error(rfc7606ErrorLogMessage,
+		"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 		"peer", s.settings.Address,
 		"event", event,
 		"attr", attrCode,

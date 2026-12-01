@@ -73,6 +73,7 @@ func init() {
 // and its Send Hold Timer expiry. Every site that raises one carries the fix for
 // its peer.
 var sessionEventCodes = []diagnostic.EventCode{
+	{Code: codeDoctorBGPTombstoneIncomplete},
 	{Code: codeDoctorBGPLinkLocalOmitted},
 	{Code: codeDoctorBGPAcceptFailed},
 	{Code: codeDoctorBGPReadinessUncredited},

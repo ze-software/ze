@@ -34,3 +34,23 @@ func TestForwardPathOriginDiagnosticKeepsCauseAndRecovery(t *testing.T) {
 	}
 	require.Empty(t, report.Warnings())
 }
+
+// A valid source receipt eliminates the provenance failure. Only the malformed
+// ADD-PATH prefix in the withdrawn section can account for the retained mapping.
+func TestForwardPathReleaseUnreadableWithdrawal(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	_, facts := sourceReceiptFixture(t)
+	_, facts.source.ctxID = registerForwardBodyTestContext(t, true, true)
+	receipt := mappingConnectionReceipt(t, &facts.source, facts.connectionID)
+	update := mappingConnectionUpdate(t, receipt, fwdShapeBody([]byte{0, 0, 0, 9, 24, 192}, nil, nil))
+	fwdReleaseWithdrawnPathIDs(update)
+	fwdReleaseWithdrawnPathIDs(update)
+	require.Contains(t, diagnostic.EventCodes(), codeForwardPathRelease)
+	events := report.Errors(0)
+	require.Len(t, events, 1)
+	require.Equal(t, codeForwardPathRelease, events[0].Code)
+	require.Contains(t, events[0].Message, "IPv4 withdrawals")
+	require.Contains(t, events[0].Message, facts.source.addr.String())
+	require.Equal(t, peerShowFix(facts.source.addr.String()), events[0].Fix)
+}

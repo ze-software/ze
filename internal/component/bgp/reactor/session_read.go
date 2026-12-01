@@ -499,6 +499,7 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			collapsed, collapseErr := s.collapseASPathFamily(wireUpdate, validation)
 			if collapseErr != nil {
 				sessionLogger().Error("cannot reconcile received AS path",
+					"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 					"peer", s.settings.Address, "error", collapseErr)
 				lateAttributeError = "AS_PATH cannot be reconciled: " + collapseErr.Error()
 			} else {
@@ -822,6 +823,7 @@ func (s *Session) collapseASPathFamily(wireUpdate *wireu.WireUpdate, validation 
 func (s *Session) logAS4Discards(discards []attribute.ASPathDiscard) {
 	for _, discard := range discards {
 		sessionLogger().Warn("discarded a received AS4 attribute",
+			"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address, "attribute", discard.Code, "reason", discard.Reason)
 	}
 }

@@ -799,7 +799,7 @@ func (inv *sourceInvalidation) expire() {
 	}) {
 		return
 	}
-	reactorLogger().Error("import invalidation hold expired", "peer", label, "transaction", txID, "error", err)
+	reactorLogger().Error("import invalidation hold expired", "code", codeDoctorBGPConfigNotInEffect, "fix", configEffectFix, "peer", label, "transaction", txID, "error", err)
 }
 
 // finalizeDeadline bounds finalize, which runs once the whole reload was

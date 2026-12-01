@@ -355,6 +355,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 				peer.recordRefusal(forwardRecoveryFailed, run, refusalDetail{})
 			}
 			fwdLogger().Error("relay-stored-route: reconstruction failed",
+				"code", codeDoctorBGPForwardSuppressed,
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", run, "err", buildErr)
 			lastErr = buildErr
@@ -408,6 +409,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 				"family", route.Family, "routes", consumed)
 		default:
 			fwdLogger().Error("relay-stored-route: forward failed",
+				"code", codeDoctorBGPForwardSuppressed,
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", consumed, "err", fwdErr)
 			lastErr = fwdErr
@@ -420,16 +422,17 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 	// Note what this does and does not buy: bgp-rs sends End-of-RIB on BOTH its
 	// success and failure paths (rs/server_handlers.go, "Always send EOR when
 	// replay terminates"), so an error here does NOT stop the peer being told its
-	// table is complete. What it does do is surface the drop in the logs at ERROR
+	// table is complete. What it does do is return the failed operation
 	// and skip bgp-rs's delta-convergence loop. Reporting it remains right --
 	// silence would leave a partial replay indistinguishable from a whole one --
 	// but the EOR-suppression that would make it fully fail-closed lives in
 	// bgp-rs and is not this function's to give.
 	if relayed < eligible {
 		if lastErr == nil {
+			reportEngineDefect("stored route replay accounting", "Ze could not account for every eligible stored route after replay and had no recorded refusal cause.")
 			lastErr = errRelayIncomplete
 		}
-		fwdLogger().Error("relay-stored-route: incomplete replay",
+		fwdLogger().Info("relay-stored-route: incomplete replay",
 			"destination", destination, "relayed", relayed, "eligible", eligible, "err", lastErr)
 		return lastErr
 	}

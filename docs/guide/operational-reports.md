@@ -231,3 +231,15 @@ debug level.
 - [`docs/architecture/api/commands.md`](../architecture/api/commands.md#operational-report-bus-ze-showwarnings-ze-showerrors) -- full RPC contract, push API for subsystem authors, lock ordering, concurrency model.
 - [`docs/features.md`](https://ze-software.net/reference/feature-status/) -- where the report bus sits in the feature list.
 - `internal/core/report/` -- the source of truth. Read the package godoc in `report.go` before adding a new producer.
+
+
+A `doctor-bgp-path-id-release` event means Ze could not decode the withdrawn
+paths from the named ADD-PATH peer. Some path identifiers may remain allocated.
+Inspect the peer's address families and codecs. Removing that source peer from
+the configuration releases its mappings.
+
+A `doctor-bgp-forward-write-refused` event identifies a forwarding worker
+that could not arm its socket deadline or admit a pending write. Inspect the
+named destination and its worker log. A subsequent batch can succeed on the
+same connection. A failed socket write that retires the stream leaves a
+`doctor-bgp-peer-congested` finding for that connection.

@@ -563,6 +563,7 @@ func (s *Session) routeRefreshSubtypeUnknown(body []byte) bool {
 		// further analysis."
 		s.recordReceivedDisposition(malformedRefreshSubtype)
 		sessionLogger().Error("ignoring route-refresh with unknown subtype",
+			"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address,
 			"subtype", uint8(subtype),
 			"body-octets", len(body),
@@ -660,6 +661,7 @@ func (s *Session) validateRouteRefreshLength(body []byte) (bool, error) {
 		// whatever its body measures.
 		s.recordReceivedDisposition(malformedRefreshSubtype)
 		sessionLogger().Error("ignoring route-refresh with unknown subtype",
+			"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address,
 			"subtype", body[routeRefreshSubtypeOffset],
 			"body-octets", len(body),

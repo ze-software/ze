@@ -254,7 +254,7 @@ func buildFwdBody(
 			splits, err := wireu.SplitWireUpdate(splitWire, maxBodySize, srcCtx)
 			if err != nil {
 				peer.recordForwardRefusal(forwardSizeExceeded, peerWire)
-				fwdLogger().Warn("forward split failed", "peer", peerAddr, "err", err)
+				fwdLogger().Warn("forward split failed", "code", codeDoctorBGPForwardSuppressed, "peer", peerAddr, "err", err)
 				return result, false
 			}
 			for _, split := range splits {
@@ -272,7 +272,7 @@ func buildFwdBody(
 			reordered, reorderBuf, reorderErr := fwdReorderMPFirst(bodyOut)
 			if reorderErr != nil {
 				peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-				fwdLogger().Warn("forward MP attribute reorder failed", "peer", peerAddr, "err", reorderErr)
+				fwdLogger().Warn("forward MP attribute reorder failed", "code", codeDoctorBGPForwardSuppressed, "peer", peerAddr, "err", reorderErr)
 				return result, false
 			}
 			returnReadBuffer(ownedBuf)
@@ -288,6 +288,7 @@ func buildFwdBody(
 			if parseErr != nil {
 				peer.recordForwardRefusal(forwardBadAttributes, peerWire)
 				fwdLogger().Warn("parsing update for forward",
+					"code", codeDoctorBGPForwardSuppressed,
 					"peer", peerAddr, "error", parseErr)
 				return result, false
 			}
@@ -302,6 +303,7 @@ func buildFwdBody(
 		if encodeErr != nil {
 			peer.recordForwardRefusal(forwardFamilyFailed, peerWire)
 			fwdLogger().Warn("encoding update for forward",
+				"code", codeDoctorBGPForwardSuppressed,
 				"peer", peerAddr, "error", encodeErr)
 			return result, false
 		}
@@ -319,7 +321,7 @@ func buildFwdBody(
 			splitErr := fwdSplitParsedUpdate(destUpdate, maxMsgSize, peer.sendContext(), &result)
 			if splitErr != nil {
 				peer.recordForwardRefusal(forwardSizeExceeded, peerWire)
-				fwdLogger().Warn("forward split failed", "peer", peerAddr, "err", splitErr)
+				fwdLogger().Warn("forward split failed", "code", codeDoctorBGPForwardSuppressed, "peer", peerAddr, "err", splitErr)
 				return result, false
 			}
 		case peerWire.MPAttributesTrail():

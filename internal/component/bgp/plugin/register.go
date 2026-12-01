@@ -406,7 +406,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 			// family with no decoder): each held peer is named in an error
 			// log (docs/architecture/api/process-protocol.md).
 			if peerErr := bgpReactor.StartPeers(); peerErr != nil {
-				log.Error("bgp: start peers failed", "error", peerErr)
+				log.Error("bgp: start peers failed", "code", configop.CodeDoctorBGPPeersNotStarted, "fix", "ze show doctor", "error", peerErr)
 				return nil
 			}
 			return nil
@@ -463,7 +463,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		if err := bgpReactor.ReconcilePeersWithJournal(tree, j); err != nil {
 			if rollbackErrs := j.Rollback(); len(rollbackErrs) > 0 {
 				recordBGPRollbackFailure(bgpReactor)
-				log.Error("bgp apply: rollback errors", "count", len(rollbackErrs))
+				log.Error("bgp apply: rollback errors", "code", configop.CodeDoctorBGPConfigNotInEffect, "fix", "ze show config diff", "count", len(rollbackErrs))
 			}
 			return fmt.Errorf("bgp apply: %w", err)
 		}

@@ -10,9 +10,14 @@
 package reactor
 
 import (
+	"time"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // lastSetOrSuppress is the package-local spelling of filterapi.LastSetOrSuppress.
@@ -129,8 +134,10 @@ func originatorIDHandler() filterapi.AttrModHandler {
 		// (ai/rules/evidence.md). No producer suppresses code 9 today.
 		if p.Source() != nil {
 			if suppress {
+				report.RaiseErrorFixOnce(reportSourceBGP, diagnostic.CodeDoctorPluginRequestRefused, "ORIGINATOR_ID",
+					"BGP refused to remove an existing ORIGINATOR_ID. Check the filter that requested suppression. The route keeps its original identifier.", exampleShowErrors, time.Minute)
 				fwdLogger().Warn("ORIGINATOR_ID suppression refused: RFC 4456 Section 8 requires the value to be preserved unchanged through the reflection chain",
-					"attribute-code", int(attribute.AttrOriginatorID))
+					"code", diagnostic.CodeDoctorPluginRequestRefused, "fix", exampleShowErrors, "attribute-code", int(attribute.AttrOriginatorID))
 			}
 			p.KeepAll()
 			return
@@ -617,8 +624,14 @@ func tombstoneHandler() filterapi.AttrModHandler {
 			return
 		}
 		if p.Source() != nil {
+			local := p.Ops()[setIdx].Buf
+			// Include the first lost (attribute, reason) pair even if a new
+			// producer later supplies more pairs than the report can carry.
+			preview := local[:min(len(local), 2)]
+			report.RaiseErrorFixOnce(reportSourceBGP, codeDoctorBGPTombstoneIncomplete, "ATTR_TOMBSTONE",
+				"BGP kept the upstream ATTR_TOMBSTONE. Local discard bytes omitted: "+textbuf.StringInt(int64(len(local)))+". First (attribute, reason) in hex: "+textbuf.StringHex(preview)+".", exampleShowErrors, time.Minute)
 			fwdLogger().Warn("ATTR_TOMBSTONE already present, forwarding the upstream marker and dropping the local pairs",
-				"upstreamValueLen", len(p.Value()), "localValueLen", len(p.Ops()[setIdx].Buf))
+				"code", codeDoctorBGPTombstoneIncomplete, "fix", exampleShowErrors, "upstreamValueLen", len(p.Value()), "localValueLen", len(p.Ops()[setIdx].Buf))
 			p.KeepAll()
 			return
 		}

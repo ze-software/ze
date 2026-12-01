@@ -103,16 +103,16 @@ func (s *Session) logIgnoredNextHopRoute(wu *wireu.WireUpdate) {
 	lg := sessionLogger()
 	attrs, err := wu.Attrs()
 	if err != nil || attrs == nil {
-		lg.Warn(message, "peer", s.settings.Address, "next-hop", "unreadable")
+		lg.Warn(message, "code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()), "peer", s.settings.Address, "next-hop", "unreadable")
 		return
 	}
 	value, err := attrs.GetRaw(attribute.AttrNextHop)
 	if err != nil || len(value) != 4 {
-		lg.Warn(message, "peer", s.settings.Address, "next-hop-octets", len(value))
+		lg.Warn(message, "code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()), "peer", s.settings.Address, "next-hop-octets", len(value))
 		return
 	}
 	nextHop := netip.AddrFrom4([4]byte{value[0], value[1], value[2], value[3]})
-	lg.Warn(message, "peer", s.settings.Address, "next-hop", nextHop)
+	lg.Warn(message, "code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()), "peer", s.settings.Address, "next-hop", nextHop)
 }
 
 // withdrawLegacyAnnouncements leaves explicit withdrawals and MP routes intact.

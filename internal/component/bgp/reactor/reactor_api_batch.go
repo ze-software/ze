@@ -1184,7 +1184,7 @@ func peerWithdrawArmed(peer *Peer, direct bool) bool {
 // reading a peer that received no UPDATE must be able to tell them apart
 // (ai/rules/principles.md). The counter beside it is adjRIBOut.withheldCount.
 func logWithdrawWithheld(peer *Peer, unit bgptypes.NLRIBatch) {
-	routesLogger().Warn("withdrawal withheld: this session has advertised no route to the peer",
+	routesLogger().Info("withdrawal withheld: this session has advertised no route to the peer",
 		"peer", peer.Settings().Address,
 		"family", unit.Family,
 		"routes", len(unit.NLRIs),
@@ -1586,6 +1586,7 @@ func (a *reactorAPIAdapter) announceASPathRewrite(existing *attribute.ASPath, is
 	}
 	if !srcKnown {
 		routesLogger().Warn("as-path prepend skipped: source ASN encoding unknown; sending an explicit as-path unchanged violates RFC 4271 S5.1.2 toward an external peer",
+			"code", codeDoctorBGPASPathEditSkipped,
 			"localAS", prepend.primary)
 		return nil
 	}
@@ -1614,6 +1615,7 @@ func baseASPath(base []byte, srcASN4 bool) *attribute.ASPath {
 	existing, err := attribute.ParseASPath(value, srcASN4)
 	if err != nil {
 		routesLogger().Warn("as-path prepend skipped: AS_PATH did not decode",
+			"code", codeDoctorBGPASPathEditSkipped,
 			"srcASN4", srcASN4, "error", err)
 		return nil
 	}
@@ -1756,7 +1758,7 @@ func (a *reactorAPIAdapter) buildBatchAnnounceOutcome(attrBuf, nlriBuf []byte, b
 		// carry received routes on replay and must retain receive semantics.
 		_, _, extCommunities, _ := attribute.AttrFind(attrBuf[:n], attribute.AttrExtCommunity)
 		if err := message.ValidateEVPNOrigination(nlriBytes, extCommunities, facts.addPath); err != nil {
-			routesLogger().Warn("announce rejected: invalid EVPN origination", "error", err)
+			routesLogger().Warn("announce rejected: invalid EVPN origination", "code", codeDoctorBGPRouteNotSent, "error", err)
 			return nil, skippedPrepend, err
 		}
 	}
@@ -2160,6 +2162,7 @@ func logAnnounceTooLarge(batch bgptypes.NLRIBatch, bufLen int, stage string) {
 	// (announce_metrics.go).
 	recordAnnounceDroppedOversize(announceRailBatch, stage)
 	routesLogger().Warn("announce rejected: attributes do not fit the build buffer",
+		"code", codeDoctorBGPRouteNotSent,
 		"family", batch.Family, "nlri-count", len(batch.NLRIs),
 		"buffer-bytes", bufLen, "stage", stage,
 		"action", "route not sent to this peer; send fewer prefixes per announce")
@@ -2176,6 +2179,7 @@ func logAnnounceTooLarge(batch bgptypes.NLRIBatch, bufLen int, stage string) {
 // turns that into a StatusError response (ai/rules/evidence.md, ai/rules/cli.md).
 func logAnnounceNextHopUnencodable(batch bgptypes.NLRIBatch, nextHop netip.Addr, cause error) {
 	routesLogger().Warn("announce rejected: next-hop is absent or unusable",
+		"code", codeDoctorBGPRouteNotSent,
 		"family", batch.Family, "nlri-count", len(batch.NLRIs),
 		"next-hop", nextHop, "error", cause,
 		"action", "route not sent to this peer; set a usable next-hop for this announcement")
@@ -2379,6 +2383,7 @@ var errQueuedWithdrawalNoSession = errors.New("queued withdrawal not sent: the p
 // the wire is visible from both ends (ai/rules/evidence.md).
 func logWithdrawTooLarge(batch bgptypes.NLRIBatch, bufLen int, stage string) {
 	routesLogger().Warn("withdraw rejected: NLRIs do not fit the build buffer",
+		"code", codeDoctorBGPRouteNotSent,
 		"family", batch.Family, "nlri-count", len(batch.NLRIs),
 		"buffer-bytes", bufLen, "stage", stage,
 		"action", "routes not withdrawn from this peer; send fewer prefixes per withdrawal")
@@ -2575,6 +2580,7 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 			// can act on mid-command, so the refusal also reaches the answer
 			// through outcome.refused (commitToPeer).
 			routesLogger().Warn("withdraw rejected: NLRIs do not fit the build buffer",
+				"code", codeDoctorBGPRouteNotSent,
 				"family", fam, "nlri-count", len(nlris), "buffer-bytes", len(nlriHandle.Buf),
 				"stage", "send-routes",
 				"action", "routes not withdrawn from this peer; send fewer prefixes per commit")
@@ -2598,6 +2604,7 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 				// not fit this one: WriteAttrTo would write a header declaring
 				// more octets than the clamped value copy carries.
 				routesLogger().Warn("withdraw rejected: MP_UNREACH_NLRI does not fit the build buffer",
+					"code", codeDoctorBGPRouteNotSent,
 					"family", fam, "nlri-count", len(nlris), "buffer-bytes", len(attrHandle.Buf),
 					"stage", "send-routes",
 					"action", "routes not withdrawn from this peer; send fewer prefixes per commit")

@@ -378,3 +378,58 @@ func TestDoctorCoverageThinCoveredSetRefused(t *testing.T) {
 		t.Errorf("thin scan error %q does not name the thin covered set", err)
 	}
 }
+
+// TestBGPEngineSitesCovered holds every BGP engine log, report and doctor
+// finding to the same source scan used by le arch doctor-coverage report.
+// BGP plugins have a separate inventory and acceptance test.
+func TestBGPEngineSitesCovered(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := Scan(root, coveredCodesFloor, noDoors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const engine = "internal/component/bgp/"
+	var sites []Site
+	for i := range inventory.Sites {
+		site := &inventory.Sites[i]
+		if strings.HasPrefix(site.File, engine) && !strings.HasPrefix(site.File, engine+"plugins/") {
+			sites = append(sites, *site)
+		}
+	}
+	t.Run("log-classes", func(t *testing.T) { checkBGPLogClasses(t, sites) })
+	t.Run("requested-output", func(t *testing.T) { checkBGPRequestedOutput(t, root) })
+	t.Run("all-sites", func(t *testing.T) {
+		// Failed startup of the BGP plugin is the one first-release exception.
+		// Match the operation, message and file. Another failure from the same
+		// plugin still needs a doctor code.
+		var exceptions, healthRows int
+		for i := range sites {
+			site := &sites[i]
+			if site.Kind == KindHealthRow {
+				healthRows++
+				if site.Message != "bgp" || site.Package != engine+"reactor" {
+					t.Errorf("%s:%d: unexpected BGP health row %q", site.File, site.Line, site.Message)
+				}
+				continue
+			}
+			if site.Status.Covered() {
+				continue
+			}
+			if site.File == engine+"plugin/register.go" && site.Kind == KindLogError &&
+				site.Message == "bgp plugin failed" && site.Status == StatusNoCode {
+				exceptions++
+				continue
+			}
+			t.Errorf("%s:%d: %s %q is %s (code %q)", site.File, site.Line, site.Call, site.Message, site.Status, site.CodeExpr)
+		}
+		if exceptions > 1 {
+			t.Errorf("found %d uncoded BGP plugin startup sites, only one is excepted", exceptions)
+		}
+		if healthRows != 1 {
+			t.Errorf("found %d BGP health rows, want the reactor's bgp row", healthRows)
+		}
+	})
+}

@@ -557,12 +557,12 @@ func fwdReleaseWithdrawnPathIDs(update *ReceivedUpdate) {
 
 	withdrawn, err := peerWire.Withdrawn()
 	if err != nil {
-		reportForwardPathOriginFailure(update.SourcePeerStr, err)
+		reportForwardPathReleaseFailure(update.SourcePeerStr, "IPv4 withdrawals", err)
 		return
 	}
 	mpUnreach, err := peerWire.MPUnreach()
 	if err != nil {
-		reportForwardPathOriginFailure(update.SourcePeerStr, err)
+		reportForwardPathReleaseFailure(update.SourcePeerStr, "multiprotocol withdrawals", err)
 		return
 	}
 	if len(withdrawn) == 0 {
@@ -573,17 +573,16 @@ func fwdReleaseWithdrawnPathIDs(update *ReceivedUpdate) {
 			return
 		}
 	}
-	src := peerWire.SourceID()
 	origin, err := newFwdPathOrigin(update)
 	if err != nil {
 		reportForwardPathOriginFailure(update.SourcePeerStr, err)
 		return
 	}
 	if err := fwdReleaseIPv4Withdrawn(peerWire, srcCtx, origin, update.SourcePeerIP); err != nil {
-		fwdLogger().Warn("forward path identifier release failed", "src", src, "err", err)
+		reportForwardPathReleaseFailure(update.SourcePeerStr, "IPv4 withdrawals", err)
 	}
 	if err := fwdReleaseMPWithdrawn(peerWire, srcCtx, origin, update.SourcePeerIP); err != nil {
-		fwdLogger().Warn("forward path identifier release failed", "src", src, "err", err)
+		reportForwardPathReleaseFailure(update.SourcePeerStr, "multiprotocol withdrawals", err)
 	}
 }
 

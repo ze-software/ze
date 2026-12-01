@@ -77,7 +77,7 @@ func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bo
 		if buildErr != nil {
 			message.PutUpdateBuilder(ub)
 			p.recordOriginFailure(buildErr, 1)
-			routesLogger().Warn("static route not sent", "peer", addr, "prefix", route.Prefix, "error", buildErr)
+			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 			continue
 		}
 		err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, false)
@@ -119,6 +119,7 @@ func (p *Peer) negotiatedStaticRoutes(routes []StaticRoute) []StaticRoute {
 		if !nc.Has(fam) {
 			p.recordRefusal(routeFamilyMissing, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Warn("static route not sent: family not negotiated with the peer",
+				"code", codeDoctorBGPRouteNotSent,
 				"peer", p.addrString, "prefix", routes[i].Prefix.String(), "family", fam.String())
 			continue
 		}
@@ -173,7 +174,7 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 			if buildErr != nil {
 				message.PutUpdateBuilder(ub)
 				p.recordOriginFailure(buildErr, 1)
-				routesLogger().Warn("static route not sent", "peer", addr, "prefix", route.Prefix, "error", buildErr)
+				routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 				continue
 			}
 			err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, false)
@@ -306,7 +307,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		return
 	}
 	if session == nil || !session.advertised.Load() {
-		routesLogger().Warn("withdrawal withheld: this session has advertised no route to the peer",
+		routesLogger().Info("withdrawal withheld: this session has advertised no route to the peer",
 			"peer", p.addrString,
 			"routes", len(routes),
 			"rfc", "RFC 4271 Section 4.3")
@@ -323,6 +324,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		if nhErr != nil {
 			p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("static route not withdrawn: its next hop no longer resolves",
+				"code", codeDoctorBGPRouteNotSent,
 				"peer", p.addrString, "prefix", route.Prefix, "error", nhErr)
 			continue
 		}
@@ -334,6 +336,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 			message.PutUpdateBuilder(ub)
 			p.recordOriginFailure(buildErr, 1)
 			routesLogger().Warn("static route not withdrawn: its announcement does not build",
+				"code", codeDoctorBGPRouteNotSent,
 				"peer", p.addrString, "prefix", route.Prefix, "error", buildErr)
 			continue
 		}
@@ -342,6 +345,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		if !ok {
 			p.recordRefusal(routeSizeExceeded, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Warn("static route not withdrawn: its announcement does not fit the build buffer",
+				"code", codeDoctorBGPRouteNotSent,
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}
@@ -349,6 +353,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		if !changed {
 			p.recordRefusal(routeBuildFailed, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Warn("static route not withdrawn: its announcement carries no reachable route",
+				"code", codeDoctorBGPRouteNotSent,
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}

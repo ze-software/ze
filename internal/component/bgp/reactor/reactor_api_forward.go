@@ -1230,6 +1230,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				sectionBase = peerBaseWire
 				if splitErr != nil {
 					fwdLogger().Warn("withdrawal conversion failed, suppressing route",
+						"code", codeDoctorBGPForwardSuppressed,
 						"id", updateID, "peer", facts.addr, "err", splitErr)
 				}
 			}
@@ -1339,6 +1340,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// garbage (ai/rules/evidence.md).
 					peer.recordForwardRefusal(forwardASPathFailed, peerBaseWire)
 					fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
+						"code", codeDoctorBGPForwardSuppressed,
 						"id", updateID, "peer", facts.addr, "localAS", facts.localAS,
 						"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
 					if modBufIdx > 0 && modPoolRef != nil {
@@ -1372,6 +1374,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				if err != nil {
 					peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
 					fwdLogger().Warn("withdrawal conversion failed, suppressing route",
+						"code", codeDoctorBGPForwardSuppressed,
 						"id", updateID, "peer", facts.addr, "err", err)
 					continue
 				}
@@ -1506,7 +1509,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
 					if attrErr != nil {
 						peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-						fwdLogger().Warn("normalizing forwarding attributes", "peer", facts.addr, "error", attrErr)
+						fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "error", attrErr)
 						dedup.abandon(candidate)
 						a.r.fwdPool.releaseItem(&item)
 						continue
@@ -1557,7 +1560,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
 				mods.IsWithdraw() || sourceWire != update.WireUpdate || exportWireOverride != nil, exportRemovals, facts); err != nil {
 				peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
-				fwdLogger().Warn("forward provenance failed", "peer", facts.addr, "err", err)
+				fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "err", err)
 				dedup.abandon(candidate)
 				a.r.fwdPool.releaseItem(&item)
 				continue

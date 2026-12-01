@@ -97,6 +97,7 @@ func (s *Session) writeUpdateAsWithdrawal(body []byte) error {
 	}
 	if emit, suppressed := s.asSetSendLog.allow(s.clock.Now().UnixNano()); emit {
 		sessionLogger().Warn(asSetSendPhrase,
+			"code", codeDoctorBGPASSetWithdrawn, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address, "routes", routes, "suppressed-since-last", suppressed)
 	}
 	for _, withdrawal := range message.SynthesizeWithdrawFamilies(body, nil, s.mpAddPathSendWire) {

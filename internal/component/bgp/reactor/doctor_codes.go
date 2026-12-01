@@ -2,9 +2,15 @@
 
 package reactor
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/bgp/rib"
+	"github.com/ze-software/ze/internal/core/bgp/configop"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
+	codeDoctorBGPTombstoneIncomplete = "doctor-bgp-tombstone-incomplete"
 	// CodeDoctorBGPMD5 identifies a configured TCP MD5 key on a host that cannot use it.
 	CodeDoctorBGPMD5                     = "doctor-bgp-md5"
 	codeDoctorBGPPeerNotReading          = "doctor-bgp-peer-not-reading"
@@ -12,7 +18,7 @@ const (
 	codeDoctorBGPASZeroOutbound          = "doctor-bgp-as-zero-outbound"
 	codeDoctorBGPBFDUnavailable          = "doctor-bgp-bfd-unavailable"
 	CodeDoctorBGPDefaultOriginateNotSent = "doctor-bgp-default-originate-not-sent"
-	codeDoctorBGPRouteNotSent            = "doctor-bgp-route-not-sent"
+	codeDoctorBGPRouteNotSent            = rib.CodeDoctorRouteNotSent
 	codeDoctorBGPCachePressure           = "doctor-bgp-cache-pressure"
 	codeDoctorBGPMalformedFromPeer       = "doctor-bgp-malformed-from-peer"
 	// CodeDoctorBGPGRMarker identifies a failure reserving, preparing or consuming the
@@ -48,10 +54,10 @@ const (
 	codeDoctorBGPSendHoldExpired      = "doctor-bgp-send-hold-expired"
 
 	// The codes the bgp-runtime check declares (doctor_runtime.go).
-	codeDoctorBGPPeersNotStarted      = "doctor-bgp-peers-not-started"
+	codeDoctorBGPPeersNotStarted      = configop.CodeDoctorBGPPeersNotStarted
 	codeDoctorBGPFilterNotCompiled    = "doctor-bgp-filter-not-compiled"
-	codeDoctorBGPConfigNotInEffect    = "doctor-bgp-config-not-in-effect"
-	codeDoctorBGPFilterFailing        = "doctor-bgp-filter-failing"
+	codeDoctorBGPConfigNotInEffect    = configop.CodeDoctorBGPConfigNotInEffect
+	codeDoctorBGPFilterFailing        = policychain.CodeDoctorBGPFilterFailing
 	codeDoctorBGPRecoveryOwnerMissing = "doctor-bgp-recovery-owner-missing"
 	codeDoctorBGPListenerDown         = "doctor-bgp-listener-down"
 	codeDoctorBGPAddressWatchStopped  = "doctor-bgp-address-watch-stopped"
@@ -87,6 +93,7 @@ const (
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
+	{Code: codeDoctorBGPTombstoneIncomplete, Title: "Forwarded attribute-discard marker lacks local entries", Description: "Ze kept an upstream ATTR_TOMBSTONE while forwarding a route after a local attribute discard. The route carries the upstream discard history. Its marker omits this speaker's discard entries.", Examples: []string{exampleShowErrors}},
 	{Code: codeDoctorBGPAddressReadFailed, Title: "BGP interface address read failed", Description: "BGP could not read the interface address table for listener updates or for peer next hops. Each finding clears after that operation reads the table successfully.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPLinkLocalOmitted, Title: "Outgoing next hop lacked a link-local address", Description: "The running neighbor watch could not identify the link-local address of a third-party next hop. Check the named next hop in the shared link’s neighbor table.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPAcceptFailed, Title: "BGP listener accept failed", Description: "The socket could not accept a connection. The listener continues accepting connections. Check the named local socket and its kernel error.", Examples: []string{exampleShowDoctor}},

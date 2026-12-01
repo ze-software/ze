@@ -204,6 +204,7 @@ func (f modifyFailure) failed() bool { return f != modifyFailureNone }
 func (r *Reactor) recordModifyFailure(f modifyFailure, site, peer string) {
 	if emit, suppressed := r.countModifyFailure(f); emit {
 		fwdLogger().Warn(modifyFailurePhrase,
+			"code", codeDoctorBGPFilterFailing,
 			"site", site, "peer", peer, "reason", f.String(), "suppressed-since-last", suppressed)
 	}
 }
@@ -219,6 +220,7 @@ func (r *Reactor) recordModifyFailure(f modifyFailure, site, peer string) {
 func (r *Reactor) recordModifyFailureAddr(f modifyFailure, site string, peer netip.Addr) {
 	if emit, suppressed := r.countModifyFailure(f); emit {
 		fwdLogger().Warn(modifyFailurePhrase,
+			"code", codeDoctorBGPForwardSuppressed,
 			"site", site, "peer", peer, "reason", f.String(), "suppressed-since-last", suppressed)
 	}
 }

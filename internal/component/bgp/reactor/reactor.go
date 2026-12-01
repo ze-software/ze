@@ -765,7 +765,7 @@ func New(config *Config) *Reactor {
 	// cleanup stops the pool before it takes r.mu for that reason.
 	// .String() allocates here but these are rare transitions, not per-UPDATE.
 	r.fwdPool.onCongested = func(peerAddr netip.AddrPort) {
-		reactorLogger().Warn("forward peer congested", "peer", peerAddr)
+		reactorLogger().Warn("forward peer congested", "code", codeDoctorBGPPeerCongested, "fix", peerShowFix(peerAddr.Addr().String()), "peer", peerAddr)
 		r.emitCongestionEvent(peerAddr.Addr(), bgpevents.EventCongested)
 		if r.rmetrics != nil {
 			r.rmetrics.fwdCongestionEvents.With(peerAddr.Addr().String()).Inc()
@@ -1831,14 +1831,14 @@ func (r *Reactor) startSignalHandler() {
 			err := r.api.ReloadFromDisk(r.ctx)
 			r.configIssues.recordReconcileResult(err, false)
 			if err != nil {
-				reactorLogger().Error("config reload failed", "error", err)
+				reactorLogger().Error("config reload failed", "code", codeDoctorBGPConfigNotInEffect, "fix", configEffectFix, "error", err)
 			} else {
 				reactorLogger().Info("config reloaded via coordinator")
 			}
 		} else {
 			adapter := &reactorAPIAdapter{r: r}
 			if err := adapter.Reload(); err != nil {
-				reactorLogger().Error("config reload failed", "error", err)
+				reactorLogger().Error("config reload failed", "code", codeDoctorBGPConfigNotInEffect, "fix", configEffectFix, "error", err)
 			} else {
 				reactorLogger().Info("config reloaded")
 			}

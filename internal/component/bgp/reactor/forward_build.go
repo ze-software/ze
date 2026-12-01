@@ -256,20 +256,20 @@ func buildModifiedPayloadWithLimit(
 	// Parse source payload structure. From here on every nil return is a
 	// FAILURE: modifications were required and could not be applied.
 	if len(payload) < 4 {
-		fwdLogger().Warn("malformed payload in buildModifiedPayload, suppressing route", "payloadLen", len(payload))
+		fwdLogger().Debug("malformed payload in buildModifiedPayload, suppressing route", "payloadLen", len(payload))
 		return nil, 0, modifyFailureMalformed
 	}
 	withdrawnLen := int(binary.BigEndian.Uint16(payload[0:2]))
 	attrOffset := 2 + withdrawnLen
 	if len(payload) < attrOffset+2 {
-		fwdLogger().Warn("malformed payload in buildModifiedPayload, suppressing route", "payloadLen", len(payload))
+		fwdLogger().Debug("malformed payload in buildModifiedPayload, suppressing route", "payloadLen", len(payload))
 		return nil, 0, modifyFailureMalformed
 	}
 	attrLen := int(binary.BigEndian.Uint16(payload[attrOffset : attrOffset+2]))
 	attrStart := attrOffset + 2
 	attrEnd := attrStart + attrLen
 	if len(payload) < attrEnd {
-		fwdLogger().Warn("malformed payload in buildModifiedPayload, suppressing route", "payloadLen", len(payload))
+		fwdLogger().Debug("malformed payload in buildModifiedPayload, suppressing route", "payloadLen", len(payload))
 		return nil, 0, modifyFailureMalformed
 	}
 
@@ -294,8 +294,8 @@ func buildModifiedPayloadWithLimit(
 	defer spanIndexPool.Put(spans)
 	err := spans.Rebuild(section)
 	if err != nil {
-		fwdLogger().Warn("attribute section does not index, suppressing route",
-			"payloadLen", len(payload), "attrLen", attrLen, "error", err)
+		// The live policy or forwarding owner reports the typed refusal with
+		// its peer. A requested dry run also reaches this builder.
 		return nil, 0, modifyFailureTruncated
 	}
 
@@ -366,7 +366,7 @@ func buildModifiedPayloadWithLimit(
 
 	// RFC 4271 Section 4.3: Total Path Attribute Length is a 2-octet field.
 	if attrBytes > 65535 {
-		fwdLogger().Warn("modified attribute section does not fit the 2-octet length field, suppressing route",
+		fwdLogger().Debug("modified attribute section does not fit the 2-octet length field, suppressing route",
 			"newAttrLen", attrBytes, "max", 65535, "attrCount", spans.Len())
 		return nil, 0, modifyFailureAttrLenRange
 	}
@@ -375,7 +375,7 @@ func buildModifiedPayloadWithLimit(
 	wdBytes := 2 + withdrawnLen
 	if withdrawnOverride != nil {
 		if len(withdrawnOverride) > 65535 {
-			fwdLogger().Warn("withdrawn rewrite exceeds the 2-octet length field, suppressing route",
+			fwdLogger().Debug("withdrawn rewrite exceeds the 2-octet length field, suppressing route",
 				"len", len(withdrawnOverride), "max", 65535)
 			return nil, 0, modifyFailureWithdrawnSize
 		}
@@ -394,7 +394,7 @@ func buildModifiedPayloadWithLimit(
 		// A failed rebuild must not fall back to bytes the policy changed.
 		// The ordinary normalization caller alone permits a bounded logical
 		// intermediate; the other callers retain the RFC 8654 wire ceiling.
-		fwdLogger().Warn("modified UPDATE body exceeds the build ceiling, suppressing route",
+		fwdLogger().Debug("modified UPDATE body exceeds the build ceiling, suppressing route",
 			"bodyLen", needSize, "max", maxBody, "attrCount", spans.Len())
 		return nil, 0, modifyFailureOverflow
 	}

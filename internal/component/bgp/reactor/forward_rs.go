@@ -77,6 +77,7 @@ func reactorForwardRS(r *Reactor, update *ReceivedUpdate, updateID uint64, sourc
 			peer.recordForwardRefusal(forwardWithdrawalFailed, update.WireUpdate)
 		}
 		fwdLogger().Warn("withdrawal conversion failed, suppressing route",
+			"code", codeDoctorBGPForwardSuppressed,
 			"id", updateID, "peers", len(bySection), "err", err)
 		return skipped, dispatched
 	}
@@ -537,7 +538,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				if res.failed {
 					// A chain that could not run decided nothing: the plugin
 					// rail judges it again and drops it fail-closed.
-					fwdLogger().Warn("rs fast path: export chain failed, deferring the destination to the plugin rail",
+					fwdLogger().Info("rs fast path: export chain failed, deferring the destination to the plugin rail",
 						"id", updateID, "peer", facts.addr, "src", sourcePeerAddr)
 					skipped = append(skipped, facts.forwardTarget())
 					continue
@@ -686,6 +687,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			if aspErr != nil {
 				peer.recordForwardRefusal(forwardASPathFailed, base.wire)
 				fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
+					"code", codeDoctorBGPForwardSuppressed,
 					"peer", facts.addr, "localAS", facts.localAS,
 					"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
 				continue
@@ -736,6 +738,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			if err != nil {
 				peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
 				fwdLogger().Warn("withdrawal conversion failed, suppressing route",
+					"code", codeDoctorBGPForwardSuppressed,
 					"id", updateID, "peer", facts.addr, "err", err)
 				continue
 			}
@@ -844,7 +847,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
 				if attrErr != nil {
 					peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-					fwdLogger().Warn("normalizing forwarding attributes", "peer", facts.addr, "error", attrErr)
+					fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "error", attrErr)
 					dedup.abandon(candidate)
 					r.fwdPool.releaseItem(&item)
 					continue
@@ -896,7 +899,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
 			mods.IsWithdraw() || wire != update.WireUpdate || base.wire != wire, policyRemovals, facts); err != nil {
 			peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
-			fwdLogger().Warn("forward provenance failed", "peer", facts.addr, "err", err)
+			fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "err", err)
 			dedup.abandon(candidate)
 			r.fwdPool.releaseItem(&item)
 			continue
@@ -978,6 +981,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 					r.fwdPool.recordOverflowed(sourcePeerAddr)
 				} else {
 					fwdLogger().Warn("rs fast path: no rail accepted the deferred item",
+						"code", codeDoctorBGPForwardSuppressed,
 						"id", updateID, "peer", pending[i].key.peerAddr, "src", sourcePeerAddr)
 				}
 				continue
@@ -1009,6 +1013,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 						dst.recordForwardRefusal(forwardNotDelivered, wire)
 					}
 					fwdLogger().Warn("rs fast path: item consumed without reaching the peer",
+						"code", codeDoctorBGPForwardSuppressed,
 						"id", updateID, "peer", pending[i].key.peerAddr, "src", sourcePeerAddr)
 				}
 				if dstSession != nil && srcSession != nil {
@@ -1029,6 +1034,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			default:
 				// Overflow already recorded the refusal before it released the item.
 				fwdLogger().Warn("rs fast path: no rail accepted the item",
+					"code", codeDoctorBGPForwardSuppressed,
 					"id", updateID, "peer", pending[i].key.peerAddr, "src", sourcePeerAddr)
 			}
 		}

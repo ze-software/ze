@@ -209,6 +209,7 @@ func applyFactsAIGP(f *peerForwardFacts, received []byte, before nextHopValue, b
 		// withdraw the route until its required distance becomes available.
 		mods.SetWithdraw()
 		fwdLogger().Warn("withholding route: AIGP next-hop-self has no non-zero distance",
+			"code", codeDoctorBGPForwardSuppressed,
 			"source", sourcePeer, "peer", f.addr)
 		return true
 	}

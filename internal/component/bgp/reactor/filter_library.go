@@ -256,6 +256,7 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 			intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
 		}
 		fwdLogger().Warn("policy filter: the chain's changes cannot be applied -- route dropped",
+			"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer),
 			"peer", peer, "site", site, "error", err)
 		return libraryResult{outcome: outcome, failed: true}
 	}
@@ -268,6 +269,7 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 			intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
 		}
 		fwdLogger().Warn("policy filter: the chain's NLRI changes cannot be applied -- route dropped",
+			"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer),
 			"peer", peer, "site", site, "family", rewrite.refusal.family, "reason", rewrite.refusal.reason)
 		return libraryResult{outcome: outcome, failed: true}
 	}
@@ -467,6 +469,7 @@ func logMemberFailures(failures []policychain.MemberFailure, peer, site string) 
 		}
 		fwdLogger().Warn("policy filter failed on a route for this peer, and its on-error setting decided the route ("+route+"); "+
 			"fix the filter or the plugin that serves it, then check with: show policy test",
+			"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer),
 			"peer", peer, "site", site, "attachment", failure.Attachment, "filter", failure.Filter,
 			"type", failure.Type, "on-error", failure.OnError.String(), "error", failure.Err)
 	}

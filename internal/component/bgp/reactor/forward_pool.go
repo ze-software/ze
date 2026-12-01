@@ -361,10 +361,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	// path: called thousands of times/sec).
 	if err := session.armWriteBudget(fwdWriteDeadline()); err != nil {
 		session.forwardCondition.writeFailed.Store(true)
-		fwdLogger().Warn("forward set write deadline failed",
-			"peer", peer.Settings().Address,
-			"err", err,
-		)
+		reportForwardWriteRefusal(peer, "arm the write deadline", err)
 		failRecoveryWrites(items, session, err)
 		return
 	}
@@ -460,10 +457,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 					err = session.writeRawUpdateBody(body)
 				}
 				if err != nil {
-					fwdLogger().Warn("forward batch write failed", "peer", peer.Settings().Address, "err", err)
-					if session.writeFailed != nil {
-						session.forwardCondition.writeFailed.Store(true)
-					}
+					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
 					if item.originated && isRouteScopedSendError(err) {
 						var lost int
 						for _, unsent := range item.rawBodies[index:] {
@@ -481,10 +475,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				// Forward sections already passed policy; originated items
 				// retain the ordinary writer's export gate.
 				if err := session.writeUpdateGated(update, item.originated); err != nil {
-					fwdLogger().Warn("forward batch write failed", "peer", peer.Settings().Address, "err", err)
-					if session.writeFailed != nil {
-						session.forwardCondition.writeFailed.Store(true)
-					}
+					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
 					if item.originated && isRouteScopedSendError(err) {
 						var lost int
 						for _, unsent := range item.updates[index:] {
@@ -505,6 +496,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	if err := session.flushWrites(); err != nil {
 		session.forwardCondition.writeFailed.Store(true)
 		fwdLogger().Warn("forward batch flush failed",
+			"code", codeDoctorBGPPeerCongested,
 			"peer", peer.Settings().Address,
 			"err", err,
 		)
@@ -517,6 +509,21 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			recovery.settle()
 		}
 	}
+}
+
+// A route admission refusal leaves the stream usable. A writer error that
+// retired the stream is also retained by this session's congestion state.
+func reportForwardWorkerWriteFailure(session *Session, peer *Peer, originated bool, err error) {
+	if originated && isRouteScopedSendError(err) {
+		fwdLogger().Warn("originated route refused by the forward worker", "code", codeDoctorBGPRouteNotSent, "peer", peer.Settings().Address, "err", err)
+		return
+	}
+	if session.writeFailed != nil {
+		session.forwardCondition.writeFailed.Store(true)
+		fwdLogger().Warn("forward batch write failed", "code", codeDoctorBGPPeerCongested, "peer", peer.Settings().Address, "err", err)
+		return
+	}
+	reportForwardWriteRefusal(peer, "write", err)
 }
 
 // fwdPool manages per-destination-peer worker goroutines for async UPDATE forwarding.
@@ -1377,6 +1384,7 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 	// preferable to missing routes.
 	if n := len(w.overflow); n == 1000 || n == 10000 || n == 100000 {
 		fwdLogger().Warn("overflow buffer growing",
+			"code", codeDoctorBGPPeerCongested,
 			"peer", key.peerAddr,
 			"queued", n,
 		)

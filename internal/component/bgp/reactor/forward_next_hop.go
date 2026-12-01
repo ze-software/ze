@@ -1286,6 +1286,7 @@ func (g withholdGate) warn(f *peerForwardFacts, advertiser netip.Addr, mods *fil
 		fam = family.IPv4Unicast
 	}
 	fwdLogger().Warn(text.message,
+		"code", codeDoctorBGPForwardSuppressed,
 		"peer", f.addrStr, "advertiser", advertiser, "next-hop", nextHop, "family", fam,
 		"rfc", text.rfc,
 		"action", "announcement not sent to this peer; it is sent a withdrawal of the routes instead")

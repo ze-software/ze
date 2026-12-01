@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -741,6 +742,8 @@ func (c *recoveryFailureConn) Close() error {
 func TestRecoveryWriterFailureOverridesPartialRetry(t *testing.T) {
 	for _, mode := range []string{"deadline", "write", "flush"} {
 		t.Run(mode, func(t *testing.T) {
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
 			admitted := make(chan *recoveryAdmission, 1)
 			var released atomic.Int32
 			r, source, destination, seedConn, ctxID := newSyncOrderRailWith(t, func(key fwdKey, items []fwdItem) {
@@ -846,12 +849,22 @@ func TestRecoveryWriterFailureOverridesPartialRetry(t *testing.T) {
 				require.Equal(t, requests[0].Keys[0].NLRI, written[0].WithdrawnRoutes)
 				raw = raw[conn.firstFrame:]
 			}
+			var refusals []report.Issue
+			for _, event := range report.Errors(0) {
+				if event.Code == codeForwardWriteRefused {
+					refusals = append(refusals, event)
+				}
+			}
 			if mode == "deadline" {
+				require.Len(t, refusals, 1)
+				require.Contains(t, refusals[0].Message, "write deadline")
+				require.Equal(t, peerShowFix(destination.addrString), refusals[0].Fix)
 				require.GreaterOrEqual(t, len(raw), message.HeaderLen+2)
 				require.Equal(t, byte(3), raw[18])
 				require.Equal(t, byte(message.NotifyCease), raw[19])
 				require.Equal(t, message.NotifyCeaseOutOfResources, raw[20])
 			} else {
+				require.Empty(t, refusals, "the transport write failed after a successful deadline")
 				// bufio retains the write error, so even Cease cannot escape.
 				// The consumer must see transport closure after partial output.
 				require.Empty(t, raw, "no later section may escape the failed transport")

@@ -1146,7 +1146,7 @@ func (a *reactorAPIAdapter) reconcilePeers(newPeers []*PeerSettings, globals Glo
 	if err := a.reconcilePeersJournaled(newPeers, globals, groups, label, j); err != nil {
 		if rollbackErrs := j.Rollback(); len(rollbackErrs) > 0 {
 			a.r.RecordRollbackFailure()
-			reactorLogger().Error(label+": rollback errors", "count", len(rollbackErrs))
+			reactorLogger().Error(label+": rollback errors", "code", codeDoctorBGPConfigNotInEffect, "count", len(rollbackErrs))
 		}
 		return err
 	}

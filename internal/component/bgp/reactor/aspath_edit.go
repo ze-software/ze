@@ -136,7 +136,7 @@ func prependAS4PathValue(scratch *valueScratch, attrs *attribute.AttributesWire,
 			if err != nil {
 				// Fail closed: half an AS-path family is worse on the wire than
 				// no prepend at all, so the caller records neither operation.
-				fwdLogger().Warn("as-path-prepend: parse AS_PATH failed, no prepend recorded", "error", err)
+				fwdLogger().Warn("as-path-prepend: parse AS_PATH failed, no prepend recorded", "code", codeDoctorBGPASPathEditSkipped, "fix", exampleShowDoctor, "error", err)
 				return nil, false
 			}
 			path = parsed
@@ -223,7 +223,7 @@ func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, 
 		}
 	} else if err != nil {
 		failed = true
-		fwdLogger().Warn("remove-private-as: AS_PATH raw lookup failed", "error", err)
+		fwdLogger().Warn("remove-private-as: AS_PATH raw lookup failed", "code", codeDoctorBGPASPathEditSkipped, "fix", exampleShowDoctor, "error", err)
 	}
 
 	rawAS4Path, err := attrs.GetRaw(attribute.AttrAS4Path)
@@ -241,7 +241,7 @@ func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, 
 		}
 	} else if err != nil {
 		failed = true
-		fwdLogger().Warn("remove-private-as: AS4_PATH raw lookup failed", "error", err)
+		fwdLogger().Warn("remove-private-as: AS4_PATH raw lookup failed", "code", codeDoctorBGPASPathEditSkipped, "fix", exampleShowDoctor, "error", err)
 	}
 	return failed
 }
@@ -263,7 +263,7 @@ func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, 
 // advertised to the global Internet."
 func rewriteASPathRemovePrivate(scratch *valueScratch, value []byte, asn4 bool, mode policychain.RemovePrivateMode, peerAS uint32) ([]byte, bool, error) {
 	refuse := func(err error) ([]byte, bool, error) {
-		fwdLogger().Warn("remove-private-as: parse AS_PATH failed", "error", err)
+		fwdLogger().Warn("remove-private-as: parse AS_PATH failed", "code", codeDoctorBGPASPathEditSkipped, "fix", exampleShowDoctor, "error", err)
 		return nil, false, err
 	}
 	width := 2
@@ -359,7 +359,7 @@ func rewriteASPathRemovePrivate(scratch *valueScratch, value []byte, asn4 bool, 
 func rewriteAS4PathRemovePrivate(scratch *valueScratch, value []byte, mode policychain.RemovePrivateMode, peerAS uint32) ([]byte, bool, error) {
 	path, err := attribute.ParseAS4Path(value)
 	if err != nil {
-		fwdLogger().Warn("remove-private-as: parse AS4_PATH failed", "error", err)
+		fwdLogger().Warn("remove-private-as: parse AS4_PATH failed", "code", codeDoctorBGPASPathEditSkipped, "fix", exampleShowDoctor, "error", err)
 		return nil, false, err
 	}
 	segments, changed := rewritePrivateASSegments(scratch, path.Segments, mode, peerAS)

@@ -759,7 +759,7 @@ func (s *Session) rfc7606SessionReset(wu *wireu.WireUpdate, description, wireHex
 }
 
 func (s *Session) rfc7606ResetNotification(wu *wireu.WireUpdate, description string, notification *message.Notification, wireHex string) (*wireu.WireUpdate, message.RFC7606Action, error) {
-	sessionLogger().Warn("RFC 7606 session-reset", "description", description)
+	sessionLogger().Warn("RFC 7606 session-reset", "code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()), "description", description)
 	// RFC 7606 Section 6. A session reset is the most damaging outcome and the one an
 	// operator most needs to diagnose, so it carries the same detail as the other two.
 	s.rfc7606DiagnosticsWithWire("session-reset", wu, 0, description, wireHex)

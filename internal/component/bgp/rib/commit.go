@@ -21,6 +21,9 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 )
 
+// CodeDoctorRouteNotSent identifies a refused originated route in the peer owner's doctor findings.
+const CodeDoctorRouteNotSent = "doctor-bgp-route-not-sent"
+
 // EncodingContext is an alias for bgpctx.EncodingContext.
 type EncodingContext = bgpctx.EncodingContext
 
@@ -500,6 +503,7 @@ func (c *CommitService) buildMPReachNLRI(fam family.Family, nextHop netip.Addr, 
 	if err := mpReach.ValidateNextHops(); err != nil {
 		// Keep the diagnostic alongside the refusal returned to the caller.
 		slog.Warn("commit: announce refused, the next hop has no wire form",
+			"code", CodeDoctorRouteNotSent,
 			"family", fam,
 			"next-hop", nextHop,
 			"error", err)
@@ -508,6 +512,7 @@ func (c *CommitService) buildMPReachNLRI(fam family.Family, nextHop netip.Addr, 
 	// RFC 2545 Section 3; RFC 8950 Section 3; RFC 9830 Section 2.1.
 	if err := message.ValidateFamilyNextHop(fam, nextHop, netip.Addr{}); err != nil {
 		slog.Warn("commit: announce refused, the next hop is unusable",
+			"code", CodeDoctorRouteNotSent,
 			"family", fam, "next-hop", nextHop, "error", err)
 		return nil, err
 	}

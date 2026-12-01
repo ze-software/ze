@@ -878,6 +878,7 @@ func resolveDynamicPolicy(template filterapi.Policy, facts filterapi.PeerFilterI
 	compiled, err := resolved.CompileResolved(facts)
 	if err != nil {
 		reactorLogger().Error("dynamic peer filter chain names no usable filter; rejecting every route",
+			"code", codeDoctorBGPFilterNotCompiled, "fix", exampleShowDoctor,
 			"peer", remoteIP, "direction", direction, "error", err)
 	}
 	return compiled

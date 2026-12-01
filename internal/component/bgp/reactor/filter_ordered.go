@@ -228,6 +228,7 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 	// not an accept: an import filter can be security policy, so accepting
 	// the route unfiltered is the fail-open. Deny AND speak.
 	slog.Warn("import filter: a plugin filter is configured but no filter chain was compiled for it -- fail-closed",
+		"code", codeDoctorBGPFilterNotCompiled, "fix", exampleShowDoctor,
 		"peer", peerAddr.String())
 	return ingressStepResult{} // accept == false: notifyOneMessage withdraws every route it names
 }
@@ -361,6 +362,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 	// sending the route unfiltered leaks whatever the policy exists to strip
 	// (e.g. RFC 6996 private ASNs). Deny AND speak.
 	slog.Warn("export filter: a filter is configured but no filter chain was compiled for it -- fail-closed",
+		"code", codeDoctorBGPFilterNotCompiled, "fix", exampleShowDoctor,
 		"peer", destAddrStr)
 	return egressStepResult{failed: true} // accept == false: suppress route for this peer
 }
@@ -390,6 +392,7 @@ func ingressChainWithdrawal(peer *Peer, payload []byte, contextID bgpctx.Context
 	if firstN == 0 {
 		peer.recordRefusal(filterChangeFailed, refusalUnits(payload, contextID), refusalDetail{direction: directionImport, subject: member, outcome: "reject"})
 		fwdLogger().Warn("import filter: a withdraw verdict cannot be applied to this UPDATE -- route dropped, an earlier version stays",
+			"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer.addrString),
 			"peer", peer.addrString, "filter", member)
 		return ingressStepResult{} // accept == false: drop the route
 	}

@@ -380,6 +380,7 @@ func (p *announceAttrs) drop(code uint8) {
 func (p *announceAttrs) emit(base, dst []byte) (int, bool) {
 	if p.failed {
 		routesLogger().Warn("announce rejected: attribute plan refused",
+			"code", codeDoctorBGPRouteNotSent,
 			"reason", p.reason, "attr-count", len(p.plans),
 			"action", "route not sent to this peer")
 		return 0, false

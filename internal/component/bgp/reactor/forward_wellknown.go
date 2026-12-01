@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 // wellKnownScanFailPhrase is the one leading phrase the scan failure carries, so
@@ -48,7 +49,8 @@ func (r *Reactor) scanWellKnownEgress(payload []byte, src netip.Addr) wireu.Well
 		return w
 	}
 	if emit, suppressed := r.wellKnownScanLog.allow(r.nowUnixNano()); emit {
-		fwdLogger().Warn(wellKnownScanFailPhrase, "src", src, "suppressed-since-last", suppressed)
+		reportEngineDefect("well-known community scan", "Ze could not read the well-known communities of a previously validated UPDATE. Forwarding continued without enforcing their egress restrictions.")
+		fwdLogger().Warn(wellKnownScanFailPhrase, "code", diagnostic.CodeDoctorInternalDefect, "src", src, "suppressed-since-last", suppressed)
 	}
 	return w
 }

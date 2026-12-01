@@ -17,6 +17,12 @@ package configop
 
 import "github.com/ze-software/ze/pkg/plugin/rpc"
 
+// These diagnostics describe failures at the BGP config participant and in its reactor.
+const (
+	CodeDoctorBGPPeersNotStarted   = "doctor-bgp-peers-not-started"
+	CodeDoctorBGPConfigNotInEffect = "doctor-bgp-config-not-in-effect"
+)
+
 // Operation labels of the `bgp` config root. Every one of them is emitted by
 // decomposeBGPOperations and dispatched by the reactor: a label nothing emits
 // is not part of the vocabulary, it is a plan, and the two listener labels

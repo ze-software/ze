@@ -14,6 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // payloadAttrValue returns one attribute's flags and value bytes from a rebuilt
@@ -44,6 +47,53 @@ func payloadAttrValue(t testing.TB, payload []byte, code attribute.AttributeCode
 		off += hdrLen + valueLen
 	}
 	return 0, nil, false
+}
+
+// An unfulfilled attribute edit can still leave the route suitable for its
+// neighbor. The encoded attribute and the report must describe the same outcome.
+func TestAttributeEditReportsRetainedSource(t *testing.T) {
+	const tombstoneCode = "doctor-bgp-tombstone-incomplete"
+	for _, test := range []struct {
+		name          string
+		code          attribute.AttributeCode
+		flags         byte
+		source, local []byte
+		action        uint8
+		reportCode    string
+	}{
+		{"originator-id", attribute.AttrOriginatorID, 0x80, []byte{192, 0, 2, 1}, nil, filterapi.AttrModSuppress, diagnostic.CodeDoctorPluginRequestRefused},
+		{"upstream-tombstone", attribute.AttrTombstone, 0xc0, []byte{byte(attribute.AttrMED), wireu.TombstoneInvalidLength}, []byte{byte(attribute.AttrAggregator), wireu.TombstoneInvalidLength}, filterapi.AttrModSet, tombstoneCode},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
+			origin := makeAttr(0x40, byte(attribute.AttrOrigin), []byte{0})
+			upstream := makeAttr(test.flags, byte(test.code), test.source)
+			var mods filterapi.ModAccumulator
+			mods.Op(byte(test.code), test.action, test.local)
+			rebuild := func(source []byte) []byte {
+				out, _, fail := buildModifiedPayload(buildModTestPayload(source, []byte{24, 10, 0, 0}), &mods, attrModHandlersWithDefaults(), nil, nil)
+				require.False(t, fail.failed())
+				return out
+			}
+			rebuild(origin)
+			require.Empty(t, report.Errors(0), "absent source does not refuse the edit")
+			withSource := append(origin, upstream...)
+			for range 2 {
+				_, got, ok := payloadAttrValue(t, rebuild(withSource), test.code)
+				require.True(t, ok)
+				require.Equal(t, test.source, got)
+			}
+			issues := report.Errors(0)
+			require.Len(t, issues, 1, "repeated edits carry one recent event per attribute")
+			assert.Equal(t, test.reportCode, issues[0].Code)
+			assert.NotEmpty(t, issues[0].Fix)
+			if test.code == attribute.AttrTombstone {
+				assert.Contains(t, issues[0].Message, textbuf.StringHex(test.local), "the discarded attribute and reason must survive locally")
+			}
+			assert.Contains(t, diagnostic.EventCodes(), test.reportCode)
+		})
+	}
 }
 
 // VALIDATES: RFC 7606 Section 7.7 -- an AGGREGATOR whose length is neither 6 nor

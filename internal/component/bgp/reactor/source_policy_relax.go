@@ -422,7 +422,7 @@ func relaxationUndoFailed(peer *Peer, inv *sourceInvalidation, err error) error 
 			label, strings.Join(inv.unsettled, ", "), label, label, err)
 	}
 	if inv.exclusionErr == nil {
-		reactorLogger().Warn("import relaxation undo completed after a retry", "peer", label,
+		reactorLogger().Info("import relaxation undo completed after a retry", "peer", label,
 			"transaction", inv.txID, "error", err)
 		return nil
 	}

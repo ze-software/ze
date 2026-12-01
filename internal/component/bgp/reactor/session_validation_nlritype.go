@@ -346,6 +346,7 @@ func (s *Session) typedNLRIEdit(
 	kept, dropped := retained.Kept, retained.Discarded
 	if err != nil {
 		sessionLogger().Warn("RFC 7606 Section 5.3: MP NLRI framing overruns the attribute",
+			"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address, "family", fam, "attr", code, "error", err)
 		return edits, false
 	}
@@ -381,6 +382,7 @@ func (s *Session) typedNLRIEdit(
 		kept, malformed, framed = syntax.Retain(kept, addPath)
 		if !framed {
 			sessionLogger().Warn("NLRI syntax rule: the MP NLRI section cannot be walked",
+				"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 				"peer", s.settings.Address, "family", fam, "attr", code, "rule", syntax.Citation)
 			return edits, false
 		}
@@ -406,6 +408,7 @@ func (s *Session) typedNLRIEdit(
 		relay, holdErr := s.typedNLRIRelayEdit(fam, recognize, kept, withdrawn, addPath, announce, withdrawAll)
 		if holdErr != nil {
 			sessionLogger().Warn("RFC 7606 Section 5.3: typed NLRI section cannot be walked",
+				"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 				"peer", s.settings.Address, "family", fam, "attr", code, "error", holdErr)
 			return edits, false
 		}

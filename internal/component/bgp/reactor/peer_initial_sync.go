@@ -273,7 +273,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 				nextHop, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
 					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
-					routesLogger().Warn("queued next-hop resolution failed", "peer", addr, "error", err)
+					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "error", err)
 					processed++
 					continue
 				}
@@ -616,7 +616,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 				nextHop, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
 					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
-					routesLogger().Warn("queued next-hop resolution failed", "peer", addr, "error", err)
+					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "error", err)
 					finalProcessed++
 					continue
 				}
@@ -1091,7 +1091,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 		params, err := toPluginParamsForPeer(*route, fam, p.prefixSIDAllowed(), p.settings.FlowSpecRedirectNextHop, local)
 		if err != nil {
 			p.recordOriginFailure(err, 1)
-			routesLogger().Warn("skipping plugin route", "peer", addr, "family", route.Family, "error", err)
+			routesLogger().Warn("skipping plugin route", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", route.Family, "error", err)
 			continue
 		}
 		addPath := p.addPathFor(fam)
@@ -1105,7 +1105,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 		if update == nil {
 			message.PutUpdateBuilder(ub)
 			p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
-			routesLogger().Warn("skipping plugin route (unusable next hop)", "peer", addr, "family", route.Family)
+			routesLogger().Warn("skipping plugin route (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", route.Family)
 			continue
 		}
 		// A single plugin route (e.g. an atomic FlowSpec rule) cannot be split;
@@ -1152,7 +1152,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 	base, err := toPluginParamsForPeer(*g.rep, g.fam, p.prefixSIDAllowed(), p.settings.FlowSpecRedirectNextHop, local)
 	if err != nil {
 		p.recordOriginFailure(err, len(g.nlris))
-		routesLogger().Warn("skipping plugin route group", "peer", addr, "family", g.rep.Family, "error", err)
+		routesLogger().Warn("skipping plugin route group", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family, "error", err)
 		return
 	}
 	emit := func(nlri []byte, count int) {
@@ -1163,7 +1163,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 		if update == nil {
 			message.PutUpdateBuilder(ub)
 			p.recordRefusal(routeNextHopFailed, count, refusalDetail{fix: staticNextHopFix})
-			routesLogger().Warn("skipping plugin route group (unusable next hop)", "peer", addr, "family", g.rep.Family)
+			routesLogger().Warn("skipping plugin route group (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family)
 			return
 		}
 		if err := sendFn(update); err != nil {
@@ -1197,7 +1197,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 	if update == nil {
 		message.PutUpdateBuilder(ub)
 		p.recordRefusal(routeNextHopFailed, len(g.nlris), refusalDetail{fix: staticNextHopFix})
-		routesLogger().Warn("skipping plugin route group (unusable next hop)", "peer", addr, "family", g.rep.Family)
+		routesLogger().Warn("skipping plugin route group (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family)
 		return
 	}
 	fits := pluginUpdateSize(update) <= maxMsgSize
@@ -1234,7 +1234,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 	})
 	if sizingRefused {
 		p.recordRefusal(routeNextHopFailed, len(g.nlris), refusalDetail{fix: staticNextHopFix})
-		routesLogger().Warn("skipping plugin route group (unusable next hop)", "peer", addr, "family", g.rep.Family)
+		routesLogger().Warn("skipping plugin route group (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family)
 		return
 	}
 	for _, batch := range batches {

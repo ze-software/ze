@@ -218,6 +218,7 @@ func (cc *congestionController) checkTeardown(failedPeerAddr netip.AddrPort) {
 	}
 
 	fwdLogger().Warn("congestion forced teardown",
+		"code", codeDoctorBGPPeerCongested,
 		"peer", failedPeerAddr,
 		"ratio", worstRatio,
 		"pool_used", ratio,

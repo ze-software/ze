@@ -263,6 +263,7 @@ func buildRIBRouteUpdateWithRedirect(attrBuf []byte, route *rib.Route, nextHop n
 // the operator to reduce attributes on a route whose attributes were fine.
 func logRIBRouteNextHopUnencodable(n nlri.NLRI, nextHop netip.Addr) {
 	routesLogger().Warn("queued route rejected: next-hop is absent or unusable",
+		"code", codeDoctorBGPRouteNotSent,
 		"family", n.Family(), "nlri", n.String(), "next-hop", nextHop,
 		"action", "route not sent to this peer; set a usable next-hop for this route")
 }
@@ -276,6 +277,7 @@ func logRIBRouteTooLarge(n nlri.NLRI, bufLen int, stage string) {
 	// route silently not arriving is the whole symptom.
 	recordAnnounceDroppedOversize(announceRailQueued, stage)
 	routesLogger().Warn("queued route rejected: does not fit the build buffer",
+		"code", codeDoctorBGPRouteNotSent,
 		"family", n.Family(), "nlri", n.String(),
 		"buffer-bytes", bufLen, "stage", stage,
 		"action", "route not sent to this peer; reduce the route's attributes")

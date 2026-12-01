@@ -680,6 +680,7 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 		}
 		if err != nil {
 			sessionLogger().Warn("withholding originated route: unusable final next hop",
+				"code", codeDoctorBGPRouteNotSent, "fix", staticNextHopFix,
 				"peer", s.settings.Address, "nextHop", nextHop.mp,
 				"error", err, "action", "configure a usable next hop and negotiated address form")
 			return err
@@ -707,6 +708,7 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 			s.doctorPeer.recordRefusal(routeNextHopFailed, s.announcedRouteCount(body), refusalDetail{fix: staticNextHopFix})
 		}
 		sessionLogger().Warn("withholding originated route: its next hop is this peer's own address",
+			"code", codeDoctorBGPRouteNotSent, "fix", staticNextHopFix,
 			"peer", s.settings.Address,
 			"rfc", "RFC 4271 Section 5.1.3",
 			"action", "route not advertised to this peer; configure a next hop this peer can reach")
@@ -1299,6 +1301,7 @@ func (s *Session) flushFwdDirty() {
 				continue
 			}
 			sessionLogger().Warn("forward flush failed; destination session retired",
+				"code", codeDoctorBGPPeerCongested, "fix", peerShowFix(dst.settings.Address.String()),
 				"peer", dst.settings.Address, "error", err)
 		}
 	}
@@ -1594,6 +1597,7 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 			s.doctorPeer.recordRefusal(routeNextHopFailed, s.announcedRouteCount(body), refusalDetail{fix: staticNextHopFix})
 		}
 		sessionLogger().Warn("withholding originated route: its next hop is this peer's own address",
+			"code", codeDoctorBGPRouteNotSent, "fix", staticNextHopFix,
 			"peer", s.settings.Address,
 			"rfc", "RFC 4271 Section 5.1.3",
 			"action", "route not advertised to this peer; configure a next hop this peer can reach")

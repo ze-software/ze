@@ -467,6 +467,7 @@ func egressInjectedWithdrawal(peer *Peer, body []byte, facts *peerForwardFacts, 
 		peer.recordRefusal(routeBuildFailed, count, refusalDetail{fix: staticRouteFix})
 		peer.recordExportWithdrawalFailure(member, count)
 		fwdLogger().Warn("export filter: a withdraw verdict cannot be applied to this UPDATE -- route suppressed",
+			"code", codeDoctorBGPRouteNotSent,
 			"peer", facts.addrStr)
 		return true, nil, nil
 	}

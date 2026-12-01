@@ -16,7 +16,9 @@ import (
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // wkTestPayload builds an announce for 10.0.0.0/24 whose COMMUNITIES attribute
@@ -499,6 +501,8 @@ func TestForwardRSWithdrawsFromRefusedClient(t *testing.T) {
 // the gate has stopped deciding, and without this line no counter, log or command would
 // show it (ai/rules/evidence.md).
 func TestScanWellKnownEgressSaysWhenItCannotRead(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
 	var sink bytes.Buffer
 	prev := fwdLogger
 	fwdLogger = func() *slog.Logger {
@@ -515,10 +519,15 @@ func TestScanWellKnownEgressSaysWhenItCannotRead(t *testing.T) {
 
 	// The control: a readable payload says nothing at all, so the line above is a signal
 	// rather than noise every UPDATE carries.
+	events := report.Errors(0)
+	require.Len(t, events, 1)
+	require.Equal(t, diagnostic.CodeDoctorInternalDefect, events[0].Code)
+	require.Contains(t, events[0].Message, "egress restrictions")
 	sink.Reset()
 	got := (&Reactor{}).scanWellKnownEgress(wkTestPayload(attribute.CommunityNoExport), src)
 	assert.Equal(t, wireu.WKNoExport, got)
 	assert.Empty(t, sink.String())
+	require.Equal(t, events, report.Errors(0))
 }
 
 // VALIDATES: the scan-failure line is bounded to one per interval and reports how many it

@@ -34,7 +34,7 @@ import (
 func safeIngressFilter(filter engineIngressFunc, src filterapi.PeerFilterInfo, payload []byte, meta map[string]any) (accept bool, modified []byte, panicked bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			sessionLogger().Error("ingress filter panic, rejecting route", "peer", src.Address, "panic", r)
+			sessionLogger().Error("ingress filter panic, rejecting route", "code", codeDoctorBGPFilterFailing, "fix", exampleShowDoctor, "peer", src.Address, "panic", r)
 			accept = false // fail-closed: reject route on filter panic
 			modified = nil
 			panicked = true
