@@ -49,6 +49,9 @@ func TestBGPRuntimeReadPaused(t *testing.T) {
 	row, ok := findingNaming(rows(), "doctor-bgp-read-paused", addr)
 	require.True(t, ok)
 	assert.Contains(t, row.Message, strconv.FormatInt(budget, 10))
+	budgetWithBlock := budget + int64(bufMuxExt.mux.blockBytes())
+	wantFix := "set environment reactor forward-pool-max-bytes " + strconv.FormatInt(budgetWithBlock, 10)
+	assert.Equal(t, wantFix, row.Fix)
 	release()
 	require.NoError(t, client.SetWriteDeadline(time.Now().Add(5*time.Second)))
 	_, err := client.Write(message.PackTo(message.NewKeepalive(), nil))
@@ -75,6 +78,7 @@ func TestBGPRuntimeCachePressure(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, row.Message, "3")
 	assert.Contains(t, row.Message, "2")
+	assert.Equal(t, "ze show cache", row.Fix)
 	require.NoError(t, cache.Ack(3, "route-reader"))
 	snapshot = r.doctorSnapshot()
 	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), codeDoctorBGPCachePressure, "")
@@ -82,25 +86,51 @@ func TestBGPRuntimeCachePressure(t *testing.T) {
 }
 
 // VALIDATES: a real negotiation's effective send ceiling for a private
-// family without a splitter is visible. IPv4 unicast can count paths.
+// family without a splitter is visible. The fix names the saved family even
+// while its registration is absent. IPv4 unicast can count paths.
 func TestBGPRuntimePathsLimitUnenforced(t *testing.T) {
-	private := family.Family{AFI: family.AFIIPv4, SAFI: 241}
+	const name = "ipv4/doctor-uncountable"
+	reg := family.FamilyRegistration{AFI: family.AFIIPv4, SAFI: 241, AFIName: "ipv4", SAFIName: "doctor-uncountable"}
+	added, err := family.RegisterFamilyBatch([]family.FamilyRegistration{reg})
+	require.NoError(t, err)
+	t.Cleanup(func() { family.UnregisterFamilyBatch(added) })
+	private, ok := family.LookupFamily(name)
+	require.True(t, ok)
 	require.False(t, pathsLimitEnforceable(private))
 	p, _ := newInitialSyncPeer(t, true, family.IPv4Unicast, private)
+	require.NoError(t, parseFamiliesFromTree(map[string]any{"family": map[string]any{
+		name: map[string]any{"prefix": map[string]any{"maximum": "100"}},
+	}}, p.settings))
 	enc := &capability.EncodingCaps{
 		PathsLimitSend: map[family.Family]uint16{private: 7, family.IPv4Unicast: 8},
 		AddPathMode:    map[family.Family]capability.AddPathMode{private: capability.AddPathSend, family.IPv4Unicast: capability.AddPathSend},
 	}
-	p.negotiated.Store(NewNegotiatedCapabilities(&capability.Negotiated{Encoding: enc}))
+	negotiated := NewNegotiatedCapabilities(&capability.Negotiated{Encoding: enc})
+	negotiated.families[private] = true
+	negotiated.families[family.IPv4Unicast] = true
+	p.negotiated.Store(negotiated)
 	p.currentSession().warnPathsLimitUnenforced(enc.PathsLimitSend, enc.AddPathMode, capability.AddPathSend)
-	rows := bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
-	row, ok := findingNaming(rows, "doctor-bgp-paths-limit-unenforced", private.String())
+	rows := func() []diagnostic.Diagnostic {
+		return bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+	}
+	const code = "doctor-bgp-paths-limit-unenforced"
+	const wantFix = "delete bgp peer 10.0.0.2 session family ipv4/doctor-uncountable"
+	row, ok := findingNaming(rows(), code, name)
 	require.True(t, ok)
 	assert.Contains(t, row.Message, p.addrString)
 	assert.Contains(t, row.Message, "7")
 	assert.Contains(t, row.Message, "send")
-	_, ok = findingNaming(rows, "doctor-bgp-paths-limit-unenforced", family.IPv4Unicast.String())
+	assert.Equal(t, wantFix, row.Fix)
+	_, ok = findingNaming(rows(), code, family.IPv4Unicast.String())
 	assert.False(t, ok)
+
+	family.UnregisterFamilyBatch(added)
+	_, ok = family.LookupFamily(name)
+	require.False(t, ok)
+	row, ok = findingNaming(rows(), code, p.addrString)
+	require.True(t, ok)
+	assert.Contains(t, row.Message, name)
+	assert.Equal(t, wantFix, row.Fix)
 }
 
 // VALIDATES: reaching an explicit stop limit after capture opened reports the

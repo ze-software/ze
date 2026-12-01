@@ -1608,8 +1608,11 @@ limit, reduce the operation rate and retry after the backlog drains. The reactor
 registers the `bgp` health row over its own constants of the stuck, flap and
 EOR codes, so the row and the raises share one spelling. The reactor's
 `bgp-runtime` check registers at the `runtime` phase beside
-`bgp-source-receipt-issuer`. A live queue finding names the current session
-whose administrative close or binding restart could not be queued.
+`bgp-source-receipt-issuer`. `recent-events` reports a dropped operation
+under `doctor-bgp-op-queue-full`. If a dropped teardown leaves the current
+session running after an administrative shutdown or a binding restart was
+refused, `bgp-runtime` also reports the outstanding action under
+`doctor-bgp-session-teardown-not-queued` and gives the command to retry it.
 <!-- source: internal/component/bgp/reactor/register_diagnostic.go -- sessionEventCodes, init -->
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- peerShowFix, prefixMaximumFix, prefixRefreshFix, raiseSendHoldExpired -->
 <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- bgpRuntimeDiagnostics -->
@@ -2269,7 +2272,7 @@ needs no reactor.
 
 | Code | Severity | Reports | Fix |
 |------|----------|---------|-----|
-| `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The finding names the peers held behind the startup barrier (the first eight, then a count). When neighbours share an address, each held endpoint includes its port. The report names the family that still needs a decoder. An accepted correction starts the repaired peers. Once every family has a decoder, the remaining waiting peers start | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member). Commit the correction |
+| `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The report names every peer held behind the startup barrier in rows of up to eight peers. Each row carries the cause and repair. When neighbors share an address, each held endpoint includes its port. An accepted correction starts the repaired peers. Once every family has a decoder, the remaining waiting peers start | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member). Commit the correction |
 | `doctor-bgp-open-validation-unavailable` | error | An OPEN was refused because a plugin that holds its policy (`bgp-role`) had no connection or did not answer. The finding names the connection, peer, plugins, time and current peer state. A provisional connection can be refused while the incumbent stays established. A later answered OPEN clears the finding | `ze show plugin list` |
 | `doctor-bgp-prefix-stale` | warning | Each running peer and family whose prefix maximum uses data over 180 days old | `update bgp peer <address> prefix` |
 | `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
@@ -2282,8 +2285,9 @@ needs no reactor.
 | `doctor-bgp-plugins-not-ready` | error | A selected startup plugin missed its readiness deadline or a barrier plugin missed a peer-up delivery. The peer list includes successful End-of-RIB writes while the corresponding process was missing | `ze show plugin list` |
 | `doctor-bgp-family-not-negotiated` | warning | An established peer did not negotiate an explicitly configured family, including one allowed by mismatch policy | Enable the family remotely or delete its local configuration and commit |
 | `doctor-bgp-read-paused` | warning | A session waits for a read buffer at the stated shared byte budget | Increase `environment reactor forward-pool-max-bytes` |
+| `doctor-bgp-session-teardown-not-queued` | error | The queue was full when Ze tried to close the current session for an administrative hold or to restart it for newly attached processes. The session still needs to close | Retry after the queue drains with `request peer <selector> disable` for a hold or `request peer <selector> teardown 6` for a binding restart |
 | `doctor-bgp-cache-pressure` | warning | The recent UPDATE cache exceeds its soft limit, a recipient still owes an acknowledgement after the safety interval, or the safety valve evicted a recent entry. An API retain alone carries no plugin name | `ze show cache` |
-| `doctor-bgp-paths-limit-unenforced` | warning | The named family negotiated an ADD-PATH ceiling in a direction where no loaded splitter counts paths | Load its decoder or remove the family |
+| `doctor-bgp-paths-limit-unenforced` | warning | The named family negotiated an ADD-PATH ceiling in a direction where no loaded splitter counts paths | Load its decoder or use the printed `delete bgp peer <name> session family <family>` command and commit. The command keeps the configured family key during a plugin restart |
 | `doctor-bgp-context-exhausted` | error | A constructed send or receive encoding context has no registry ID. The affected forwarding path skips ASN width and ADD-PATH conversion | Restart Ze using the service or process command printed by doctor |
 | `doctor-bgp-capture-stopped` | warning | The selected session stopped recording after it opened its capture file. The row names the file and size or I/O failure | Inspect the capture settings, disk and named file, then start a fresh capture |
 | `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The RIB recovery command has no owner or its owner cannot receive this source's UPDATEs | Configure the recovery provider or repair the reported source or endpoint grant and commit |
@@ -2307,6 +2311,14 @@ read leaves those values intact.
 <!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestConcurrentPeerRefusalRecord -->
 <!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestBGPRuntimeConfigNotInEffect -->
 
+
+When a `send bgp ... update` batch names no next hop, the
+`doctor-bgp-route-not-sent` finding shows the same family-specific text retry
+template as the command error. The error tells the operator to keep the original
+attributes and route sections and gives the hex or base64 form.
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- AnnounceNLRIBatch -->
+<!-- source: internal/component/bgp/reactor/peer_nexthop_refusal.go -- announceNextHopMissing -->
+<!-- test: internal/component/bgp/reactor/reactor_api_batch_nexthop_test.go TestAnnounceNLRIBatch_NoNextHopSharesDoctorFix -->
 
 A failed listener address read and a failed peer next-hop address read have
 independent rows under `doctor-bgp-address-read-failed`. Each clears when its
@@ -2360,6 +2372,7 @@ warning. The error history for a failed default-route send remains in
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimeCheckReadsPublishedReactor -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimeCheckNoReactorAnswersNothing -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimePeersNotStarted -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimePeersNotStartedBoundsNamedPeers -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimeOpenValidationUnavailable -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestPeerRecordsOpenValidationVerdict -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimePeerStartRefusalTracksBarrier -->

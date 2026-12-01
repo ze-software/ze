@@ -44,6 +44,7 @@ func TestBGPRuntimeForwardSuppressed(t *testing.T) {
 	require.True(t, found)
 	assert.Contains(t, row.Message, modifyLabelHandlerFault)
 	assert.Regexp(t, `\b1\b`, row.Message)
+	assert.Equal(t, "ze show bgp peer 10.0.0.2 detail", row.Fix)
 }
 
 // AC-38. Both a retained receipt whose original session is gone and an
@@ -87,6 +88,7 @@ func TestBGPRuntimeASPathEditSkipped(t *testing.T) {
 	require.True(t, found)
 	assert.Contains(t, strings.ToLower(row.Message), "prepend")
 	assert.Regexp(t, `\b1\b`, row.Message)
+	assert.Equal(t, "ze show bgp peer 192.0.2.80 detail", row.Fix)
 }
 
 // VALIDATES: AC-6. Two independent classes each retain their own latest
@@ -181,6 +183,7 @@ func TestBGPRuntimePeerCongested(t *testing.T) {
 	row, found := findingNaming(rows, code, peer.addrString)
 	require.True(t, found, "the destination has seven queued items")
 	assert.Regexp(t, `\b7\b`, row.Message)
+	assert.Equal(t, "ze show bgp peer 192.0.2.41 detail", row.Fix)
 	_, found = findingNaming(rows, code, clean.addrString)
 	assert.False(t, found)
 }
@@ -191,6 +194,7 @@ func TestBGPRuntimePeerCongested(t *testing.T) {
 // PREVENTS: throttling counts along with alerts, or silencing a replacement
 // session behind the preceding session's rate limiter.
 func TestBGPRuntimeMalformedFromPeer(t *testing.T) {
+	const wantFix = "ze show bgp peer 192.0.2.29 detail"
 	resetSendPermissionReports(t)
 	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.29"), 65001, 65002, 0x01020301)
 	peer := NewPeer(settings)
@@ -207,10 +211,12 @@ func TestBGPRuntimeMalformedFromPeer(t *testing.T) {
 		row, found := refusalFinding(peer, codeDoctorBGPMalformedFromPeer)
 		require.True(t, found)
 		assert.Contains(t, row.Message, message.RFC7606ActionTreatAsWithdraw.String()+": "+strconv.Itoa(3*(sessionNo+1))+".")
+		assert.Equal(t, wantFix, row.Fix)
 		var matched int
 		for _, issue := range report.Errors(0) {
 			if issue.Code == codeDoctorBGPMalformedFromPeer && strings.Contains(issue.Subject+" "+issue.Message, peer.addrString) {
 				assert.Contains(t, issue.Message, message.RFC7606ActionTreatAsWithdraw.String())
+				assert.Equal(t, wantFix, issue.Fix)
 				matched++
 			}
 		}

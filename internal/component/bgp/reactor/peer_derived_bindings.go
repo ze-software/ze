@@ -961,7 +961,7 @@ func (p *Peer) restartForBinding(target *Session, processes []string, why string
 	// RFC 4486 Section 4: subcode 6 "Other Configuration Change".
 	if err := p.teardownOf(target, ceaseNotice(message.NotifyCeaseOtherConfigChange, ""), false); err != nil {
 		peerLogger().Warn("bus feed change: session restart not queued",
-			"peer", p.settings.Address, "error", err, "code", codeDoctorBGPOpQueueFull, "fix", exampleShowDoctor)
+			"peer", p.settings.Address, "error", err, "code", codeDoctorBGPTeardownNotQueued, "fix", exampleShowDoctor)
 	}
 }
 

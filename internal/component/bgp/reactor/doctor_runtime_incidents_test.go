@@ -2,6 +2,7 @@
 package reactor
 
 import (
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"strconv"
@@ -12,7 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/capturediag"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	doctorcmd "github.com/ze-software/ze/internal/component/doctor/cmd"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/capture"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -108,30 +114,96 @@ func TestDoctorUnorderedCacheTracking(t *testing.T) {
 	assert.Equal(t, fixCachePressure, issues[0].Fix)
 }
 
+// TestShowDoctorReportsDroppedRouteOperations proves AC-15 through the daemon's
+// show doctor handler. The report-bus warning names the rejected operation and
+// cap and carries the repair even with the live BGP check registered.
+func TestShowDoctorReportsDroppedRouteOperations(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.73"), 65000, 65001, 0x01020301)
+	peer := NewPeer(settings)
+	peer.opQueueMax = 1
+	publishDoctorQueuePeer(t, peer)
+	first := testRoute("198.51.100.0/24")
+	second := testRoute("203.0.113.0/24")
+	require.NoError(t, peer.QueueAnnounce(first, bgptypes.NextHopExplicit, false))
+	check := func(operation string) {
+		t.Helper()
+		row, found := findingNaming(showDoctorQueueFindings(t), codeDoctorBGPOpQueueFull, "bgp warning on 192.0.2.73")
+		require.True(t, found, "show doctor hid the %s warning", operation)
+		assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
+		assert.Contains(t, row.Message, "1 entries with a limit of 1")
+		assert.Contains(t, row.Message, "Ze dropped the "+operation+".")
+		assert.Equal(t, "set bgp peer 192.0.2.73 behavior op-queue-size 2", row.Fix)
+	}
+	require.ErrorIs(t, peer.QueueAnnounce(second, bgptypes.NextHopExplicit, false), ErrOpQueueFull)
+	check("announcement")
+	require.ErrorIs(t, peer.QueueWithdraw(second.NLRI(), &queuedWithdrawal{}), ErrOpQueueFull)
+	check("withdrawal")
+}
+
 // A refusal to queue administrative shutdown applies to the held peer. A
 // refused restart for a new binding belongs to that physical session. Releasing
-// the hold or successfully queueing a fresh restart clears the matching row.
+// the hold or successfully queueing a fresh restart clears the standing error.
+// The drop survives either recovery as a warning in show doctor's recent events.
 func TestDoctorRefusedSessionChanges(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	peer, _ := newInitialSyncPeer(t, true)
-	session := peer.currentSession()
-	session.sendingInitialRoutes.Store(1)
-	peer.opQueueMax = 0
-	row := func(detail string) bool {
-		snapshot := peer.doctorSnapshot()
-		_, found := findingNaming(snapshot.runtimeFindings, codeDoctorBGPOpQueueFull, detail)
-		return found
+	publishDoctorQueuePeer(t, peer)
+	peer.opQueueMax = 1
+	route := testRoute("198.51.100.0/24")
+	require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false))
+	check := func(detail, fixSuffix string) {
+		t.Helper()
+		rows := showDoctorQueueFindings(t)
+		standing, found := findingNaming(rows, codeDoctorBGPTeardownNotQueued, detail)
+		require.True(t, found, "show doctor hid the standing error for %s", detail)
+		assert.Equal(t, diagnostic.SeverityError, standing.Severity)
+		assert.Contains(t, standing.Message, peer.addrString)
+		assert.Equal(t, "request peer "+peer.addrString+fixSuffix, standing.Fix)
+		incident, found := findingNaming(rows, codeDoctorBGPOpQueueFull, "Ze dropped the teardown.")
+		require.True(t, found, "show doctor hid the teardown warning")
+		assert.Equal(t, diagnostic.SeverityWarning, incident.Severity)
+		assert.Equal(t, "set bgp peer "+peer.addrString+" behavior op-queue-size 2", incident.Fix)
+	}
+	cleared := func(detail string) {
+		t.Helper()
+		rows := showDoctorQueueFindings(t)
+		_, found := findingNaming(rows, codeDoctorBGPTeardownNotQueued, detail)
+		assert.False(t, found)
+		_, found = findingNaming(rows, codeDoctorBGPOpQueueFull, "Ze dropped the teardown.")
+		assert.True(t, found, "clearing the standing error hid the warning")
 	}
 	peer.applyAdminShutdownChange(AdminShutdown{}, AdminShutdown{Held: true})
-	require.True(t, row("administratively held"))
-	require.False(t, row("newly attached"))
+	check("administratively held", " disable")
+	cleared("newly attached")
 	peer.applyAdminShutdownChange(AdminShutdown{Held: true}, AdminShutdown{})
-	require.False(t, row("administratively held"))
+	cleared("administratively held")
+	session := peer.currentSession()
 	peer.restartForBinding(session, []string{"attached-rib"}, "new process needs previous routes")
-	require.True(t, row("newly attached"))
-	peer.opQueueMax = 1
+	check("newly attached", " teardown 6")
+	peer.opQueueMax = 2
 	peer.restartForBinding(session, []string{"attached-rib"}, "new process needs previous routes")
-	require.Len(t, peer.opQueue, 1)
-	require.False(t, row("newly attached"))
+	require.Len(t, peer.opQueue, 2)
+	cleared("newly attached")
+}
+
+func publishDoctorQueuePeer(t *testing.T, peer *Peer) {
+	t.Helper()
+	reactor := &Reactor{peers: map[netip.AddrPort]*Peer{peer.settings.PeerKey(): peer}}
+	doctorReactors.publish(reactor)
+	t.Cleanup(func() { doctorReactors.withdraw(reactor) })
+}
+
+func showDoctorQueueFindings(t *testing.T) []diagnostic.Diagnostic {
+	t.Helper()
+	response, err := doctorcmd.HandleDoctor(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, response.Status)
+	payload, ok := response.Data.(plugin.RawJSON)
+	require.True(t, ok, "show doctor response data is %T", response.Data)
+	var result diagnostic.DoctorResult
+	require.NoError(t, json.Unmarshal([]byte(payload), &result))
+	return result.Diagnostics
 }

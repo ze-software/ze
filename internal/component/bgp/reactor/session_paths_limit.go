@@ -236,6 +236,17 @@ func pathsLimitApplies(limit uint16, mode, direction capability.AddPathMode) boo
 	return mode&direction != 0
 }
 
+// pathsLimitFamilyName keeps the configured key usable while a plugin is
+// restarting and its registration is absent.
+func pathsLimitFamilyName(settings *PeerSettings, fam family.Family) string {
+	for name, configured := range settings.PrefixFamilies {
+		if configured == fam {
+			return name
+		}
+	}
+	return fam.String()
+}
+
 // warnPathsLimitUnenforced logs, once per negotiation, every family whose
 // limit applies but which newPathsLimitAdmission left out because Ze has no
 // NLRI splitter for it: the limit is negotiated and not enforced, and the
@@ -256,14 +267,15 @@ func (s *Session) warnPathsLimitUnenforced(limits map[family.Family]uint16, mode
 		if pathsLimitEnforceable(fam) {
 			continue
 		}
+		name := pathsLimitFamilyName(s.settings, fam)
 		sessionLogger().Warn("PATHS-LIMIT: Ze cannot count the paths of this family, so its limit is negotiated but not enforced",
 			"code", codeDoctorBGPPathsLimitUnenforced,
 			"peer", s.settings.Address,
-			"family", fam.String(),
+			"family", name,
 			"direction", label,
 			"limit", limit,
 			"cause", "no NLRI splitter is registered for the family",
-			"fix", "delete "+peerListenOwner(s.settings)+" session family "+fam.String())
+			"fix", "delete "+peerListenOwner(s.settings)+" session family "+name)
 	}
 }
 

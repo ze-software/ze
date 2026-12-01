@@ -6,6 +6,7 @@
 package reactor
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -17,8 +18,7 @@ import (
 // bgpRuntimeCheckName names the reactor's runtime doctor check in the registry.
 const bgpRuntimeCheckName = "bgp-runtime"
 
-// heldPeersNamedMax bounds the peers a peers-not-started finding names; the
-// rest are counted, so the message stays readable on a box with many peers.
+// heldPeersNamedMax keeps each finding readable on a box with many held peers.
 const heldPeersNamedMax = 8
 
 // The reactor always runs in the daemon's process (bgp/plugin attaches it to
@@ -41,7 +41,7 @@ func init() {
 			codeDoctorBGPNeighborWatchStopped,
 			codeDoctorBGPFamilyNotNegotiated,
 			codeDoctorBGPPathsLimitUnenforced,
-			codeDoctorBGPReadPaused, codeDoctorBGPOpQueueFull,
+			codeDoctorBGPReadPaused, codeDoctorBGPTeardownNotQueued,
 			codeDoctorBGPContextExhausted,
 			codeDoctorBGPCaptureStopped,
 			codeDoctorBGPBFDUnavailable,
@@ -78,7 +78,13 @@ func bgpRuntimeDiagnostics(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 func bgpRuntimeFindings(snapshot *doctorSnapshot) []diagnostic.Diagnostic {
 	findings := append(snapshot.groups, snapshot.runtimeFindings...)
 	if snapshot.peerStart.refused {
-		findings = append(findings, peersNotStartedFinding(&snapshot.peerStart))
+		start := &snapshot.peerStart
+		if len(start.heldPeers) == 0 {
+			findings = append(findings, peersNotStartedFinding(start, nil))
+		}
+		for peers := range slices.Chunk(start.heldPeers, heldPeersNamedMax) {
+			findings = append(findings, peersNotStartedFinding(start, peers))
+		}
 	}
 	for i := range snapshot.peers {
 		peer := &snapshot.peers[i]
@@ -103,14 +109,8 @@ func bgpRuntimeFindings(snapshot *doctorSnapshot) []diagnostic.Diagnostic {
 	return findings
 }
 
-// peersNotStartedFinding reports a refused peer start: the peer and family
-// that caused it, what it costs, and the peers it holds. The fix deletes the
-// family. Committing a correction retries the affected peers.
-func peersNotStartedFinding(start *peerStartSnapshot) diagnostic.Diagnostic {
-	named := start.heldPeers
-	if len(named) > heldPeersNamedMax {
-		named = named[:heldPeersNamedMax]
-	}
+// peersNotStartedFinding gives one group of held peers the cause and repair.
+func peersNotStartedFinding(start *peerStartSnapshot, peers []string) diagnostic.Diagnostic {
 	var b textbuf.Buffer
 	if start.family == "" {
 		b.Str("The configured families now have decoders. Committing the correction starts the waiting peers. ")
@@ -118,11 +118,7 @@ func peersNotStartedFinding(start *peerStartSnapshot) diagnostic.Diagnostic {
 		b.Str("BGP peer startup is held: peer ").Str(start.peer).Str(" is configured with family ").Str(start.family).
 			Str(", and no loaded plugin decodes that family. Delete the family or load its decoder, then commit. ")
 	}
-	b.Str("Peers not started: ").Str(strings.Join(named, ", "))
-	if more := len(start.heldPeers) - len(named); more > 0 {
-		b.Str(" and ").Int(int64(more)).Str(" more")
-	}
-	b.Byte('.')
+	b.Str("Peers not started: ").Str(strings.Join(peers, ", ")).Byte('.')
 	return diagnostic.Diagnostic{
 		Code:     codeDoctorBGPPeersNotStarted,
 		Severity: diagnostic.SeverityError,

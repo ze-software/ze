@@ -160,11 +160,11 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		if !session.tearingDown.Load() {
 			request := "request peer " + p.addrString
 			if session.bindingRestartRefused.Load() {
-				rows = append(rows, liveDiagnostic(codeDoctorBGPOpQueueFull, diagnostic.SeverityError,
+				rows = append(rows, liveDiagnostic(codeDoctorBGPTeardownNotQueued, diagnostic.SeverityError,
 					"BGP peer "+p.addrString+" could not queue a session restart to catch up newly attached processes. The newly attached processes may lack routes received before their attachment. Retry the restart when the queue drains.", request+" teardown 6"))
 			}
 			if p.AdminDown() && session.adminCloseRefused.Load() {
-				rows = append(rows, liveDiagnostic(codeDoctorBGPOpQueueFull, diagnostic.SeverityError,
+				rows = append(rows, liveDiagnostic(codeDoctorBGPTeardownNotQueued, diagnostic.SeverityError,
 					"BGP peer "+p.addrString+" is administratively held, but its session could not queue the shutdown. Retry when the queue drains.", request+" disable"))
 			}
 		}
@@ -218,9 +218,10 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		if limit.direction == capability.AddPathSend {
 			direction = "send"
 		}
+		name := pathsLimitFamilyName(settings, limit.family)
 		rows = append(rows, liveDiagnostic(codeDoctorBGPPathsLimitUnenforced, diagnostic.SeverityWarning,
-			"BGP peer "+p.addrString+" negotiated "+direction+" PATHS-LIMIT "+strconv.Itoa(int(limit.limit))+" for "+limit.family.String()+
-				". No loaded NLRI splitter can count these paths.", "delete "+peerListenOwner(settings)+" session family "+limit.family.String()))
+			"BGP peer "+p.addrString+" negotiated "+direction+" PATHS-LIMIT "+strconv.Itoa(int(limit.limit))+" for "+name+
+				". No loaded NLRI splitter can count these paths.", "delete "+peerListenOwner(settings)+" session family "+name))
 	}
 	return rows
 }

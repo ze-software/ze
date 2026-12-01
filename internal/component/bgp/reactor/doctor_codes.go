@@ -65,6 +65,7 @@ const (
 	codeDoctorBGPFamilyNotNegotiated  = "doctor-bgp-family-not-negotiated"
 	codeDoctorBGPPathsLimitUnenforced = "doctor-bgp-paths-limit-unenforced"
 	codeDoctorBGPReadPaused           = "doctor-bgp-read-paused"
+	codeDoctorBGPTeardownNotQueued    = "doctor-bgp-session-teardown-not-queued"
 	codeDoctorBGPContextExhausted     = "doctor-bgp-context-exhausted"
 	codeDoctorBGPCaptureStopped       = "doctor-bgp-capture-stopped"
 
@@ -260,6 +261,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"A dropped withdrawal leaves the peer forwarding to a prefix this router took back. " +
 			"Remedy: inspect the peer with ze show bgp peer <address> and retry the operation after the queue drains.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorBGPOpQueueFull},
+	},
+	{
+		Code:  codeDoctorBGPTeardownNotQueued,
+		Title: "BGP session still needs to close",
+		Description: "The peer's operation queue was full when Ze tried to close the current session. " +
+			"The session is still running despite an administrative hold, or newly attached processes may lack routes the session received before they attached. " +
+			"Retry the shutdown or restart after the queue drains. The finding gives the command to run.",
+		Examples: []string{exampleShowDoctor, "ze show diagnostic " + codeDoctorBGPTeardownNotQueued},
 	},
 	{
 		Code:  CodeDoctorBGPPrefixThreshold,

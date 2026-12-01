@@ -327,6 +327,14 @@ func TestSessionFlapNotTriggeredWithSlowTransitions(t *testing.T) {
 // because nothing describes it, or an old spelling surviving the rename.
 func TestBGPReportCodesAreDoctorCodes(t *testing.T) {
 	want := map[string]string{
+		codeDoctorBGPTombstoneIncomplete:  "doctor-bgp-tombstone-incomplete",
+		codeDoctorBGPLinkLocalOmitted:     "doctor-bgp-link-local-omitted",
+		codeDoctorBGPAcceptFailed:         "doctor-bgp-accept-failed",
+		codeDoctorBGPReadinessUncredited:  "doctor-bgp-readiness-uncredited",
+		codeDoctorBGPRecoveryReset:        "doctor-bgp-recovery-reset",
+		codeDoctorBGPPathsLimitIncident:   "doctor-bgp-paths-limit-incident",
+		codeDoctorBGPBFDStartTimeout:      "doctor-bgp-bfd-start-timeout",
+		codeDoctorBGPCacheAckTracking:     "doctor-bgp-cache-ack-tracking",
 		codeDoctorBGPSessionStuck:         "doctor-bgp-session-stuck",
 		codeDoctorBGPSessionFlap:          "doctor-bgp-session-flap",
 		codeDoctorBGPEORTimeout:           "doctor-bgp-eor-timeout",

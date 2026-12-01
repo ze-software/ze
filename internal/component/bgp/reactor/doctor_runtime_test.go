@@ -488,25 +488,34 @@ func TestBGPRuntimePeersNotStarted(t *testing.T) {
 	assert.Empty(t, bgpRuntimeFindings(&doctorSnapshot{}), "a reactor that refused nothing has a finding")
 }
 
-// TestBGPRuntimePeersNotStartedBoundsNamedPeers checks that the finding names
-// at most heldPeersNamedMax peers and counts the rest.
+// TestBGPRuntimePeersNotStartedBoundsNamedPeers checks that each finding names
+// at most eight held peers and the report names them all.
 //
-// VALIDATES: peersNotStartedFinding's bound on the held peers it names.
-// PREVENTS: a doctor row that lists every peer of a large box.
+// VALIDATES: AC-16, bgpRuntimeFindings names every held peer in bounded rows
+// that each carry the refusal and the repair.
+// PREVENTS: omitting held peers or showing an unbounded list in one row.
 func TestBGPRuntimePeersNotStartedBoundsNamedPeers(t *testing.T) {
-	held := make([]string, 0, heldPeersNamedMax+2)
-	for i := range heldPeersNamedMax + 2 {
+	held := make([]string, 0, 18)
+	for i := range 18 {
 		held = append(held, netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)}).String())
 	}
+	const fix = "delete bgp peer edge1 session family l2vpn/evpn"
 	snapshot := doctorSnapshot{peerStart: peerStartSnapshot{
-		refused: true, peer: held[0], family: "l2vpn/evpn", fix: "delete bgp peer edge1 session family l2vpn/evpn", heldPeers: held,
+		refused: true, peer: held[0], family: "l2vpn/evpn", fix: fix, heldPeers: held,
 	}}
 
 	findings := bgpRuntimeFindings(&snapshot)
 
-	require.Len(t, findings, 1)
-	assert.Contains(t, findings[0].Message, held[heldPeersNamedMax-1]+" and 2 more.")
-	assert.NotContains(t, findings[0].Message, held[heldPeersNamedMax]+",")
+	require.Len(t, findings, 3)
+	for i, peers := range [][]string{held[:8], held[8:16], held[16:]} {
+		finding := findings[i]
+		assert.Equal(t, codeDoctorBGPPeersNotStarted, finding.Code)
+		assert.Equal(t, diagnostic.SeverityError, finding.Severity)
+		assert.Equal(t, fix, finding.Fix)
+		assert.Contains(t, finding.Message,
+			"peer 192.0.2.1 is configured with family l2vpn/evpn, and no loaded plugin decodes that family")
+		assert.True(t, strings.HasSuffix(finding.Message, "Peers not started: "+strings.Join(peers, ", ")+"."), finding.Message)
+	}
 }
 
 // TestBGPRuntimeOpenValidationUnavailable checks the finding of a peer whose
