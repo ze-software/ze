@@ -154,6 +154,9 @@ phase itself.
     **Test rewrite check (BLOCKING):** For every test file where the diff changes assertions (not just adds new ones), verify the OLD behavior is still tested. A test rewritten to cover a new issue while dropping the old assertion is a coverage regression, even when the assertion count stays the same (why this step: `ai/rationale/ze-review.md`, "The test rewrite check"). Ask: "what did the old assertion prove, and where is that proof now?" If it is nowhere, report as BLOCKER: "test rewrite dropped coverage of [old behavior]." Rule: `ai/rules/testing.md` "Test Rewrite as Replacement."
 9. **Check code comments:** Read WARNING, INVARIANT, NOTE, and TODO comments in modified files. Verify the changes do not violate stated invariants or ignore documented constraints.
 10. **Trace data flow:** For each changed component, trace data from entry through transformations to exit. Verify boundaries are respected.
+
+    **File publication:** Apply the named-file publication rule in `ai/META-DECISIONS.md`, “Code and dependencies,” to each changed file-producing path.
+
 11. **Apply edge case techniques:** Apply EVERY technique in the table below to every changed component.
 12. **Security review:** Apply the security checklist to every user-controlled input.
 13. **Allocation review:** Check every `make()` in changed code for unbounded sizes.
