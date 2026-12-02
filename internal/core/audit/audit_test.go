@@ -114,6 +114,11 @@ func TestAuditAuthFailRecord(t *testing.T) {
 	assert.Equal(t, "198.51.100.10:55000", entries[0].RemoteAddr)
 	assert.Equal(t, SSH, entries[0].Surface)
 	assert.Equal(t, OutcomeDenied, entries[0].Outcome)
+
+	require.NoError(t, log.Record(Entry{Timestamp: time.Unix(401, 0).UTC(), Actor: "mallory", RemoteAddr: "198.51.100.10:55001", Surface: LookingGlass, Action: ActionAuthFail, Outcome: OutcomeDenied}))
+	lgEntries := log.Query(Filter{Action: ActionAuthFail, Surface: LookingGlass})
+	require.Len(t, lgEntries, 1)
+	assert.Equal(t, "looking-glass", lgEntries[0].Surface)
 }
 
 // VALIDATES: Boundary tests for audit log max entries, last valid and first invalid values.

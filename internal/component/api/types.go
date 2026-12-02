@@ -101,3 +101,8 @@ const (
 	StatusDone  = plugin.StatusDone
 	StatusError = plugin.StatusError
 )
+
+// CommandShowConfigRunning is the canonical read-only command path authorized
+// when reading the running configuration (shared by gRPC GetRunningConfig and
+// gNMI Get/Subscribe).
+const CommandShowConfigRunning = "show config running"

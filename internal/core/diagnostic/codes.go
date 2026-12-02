@@ -63,6 +63,7 @@ const (
 	CodeConfigBGPResolve               = "config-bgp-resolve"
 	CodeConfigGNMIInvalid              = "config-gnmi-invalid"
 	CodeConfigHubInvalid               = "config-hub-invalid"
+	CodeConfigLGInvalid                = "config-lg-invalid"
 	CodeConfigMCPInvalid               = "config-mcp-invalid"
 	CodeConfigPluginVerify             = "config-plugin-verify"
 	CodeDoctorBGPListen                = "doctor-bgp-listen"
@@ -159,8 +160,15 @@ var builtinCodes = append([]CodeMeta{
 	},
 	{
 		Code:        CodeConfigGNMIInvalid,
-		Title:       "gNMI config exposure failure",
-		Description: "A gNMI server listens on a non-loopback address with no token, so it accepts unauthenticated Get and Set requests.",
+		Title:       "gNMI config validation failure",
+		Description: "gNMI auth-mode, companion secret, or non-loopback TLS and authentication requirement failed validation.",
+		Examples:    []string{exampleConfigValidate, "ze show diagnostic config-gnmi-invalid"},
+	},
+	{
+		Code:        CodeConfigLGInvalid,
+		Title:       "Looking glass config validation failure",
+		Description: "Looking glass auth-mode is unset or unrecognized, its companion secret is inconsistent with auth-mode, or a non-loopback credential-mode listener would serve plain HTTP without TLS.",
+		Examples:    []string{exampleConfigValidate, "ze show diagnostic config-lg-invalid"},
 	},
 	{
 		Code:        CodeConfigBGPResolve,

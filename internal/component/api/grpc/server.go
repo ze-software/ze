@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -685,20 +686,20 @@ type zeConfigServiceImpl struct {
 }
 
 func (s *zeConfigServiceImpl) requireWriteAccess(ctx context.Context, command string) error {
-	caller := callerIdentityFromContext(ctx)
-	if caller.ReadOnly {
-		return status.Error(codes.PermissionDenied, "read-only API caller cannot modify configuration")
+	if err := api.AuthorizeConfigWrite(callerIdentityFromContext(ctx), command); err != nil {
+		return status.Error(codes.PermissionDenied, opererr.New(
+			err.Error(),
+			"the authenticated API account is not permitted to modify configuration",
+			"ze show system authorization",
+		).Error())
 	}
-	if caller.Authorizer == nil || caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, command, false) {
-		return nil
-	}
-	return status.Error(codes.PermissionDenied, "API caller is not authorized to modify configuration")
+	return nil
 }
 
 func (s *zeConfigServiceImpl) GetRunningConfig(ctx context.Context, _ *zepb.Empty) (*zepb.ConfigResponse, error) {
 	result, err := s.engine.Execute(ctx, &api.ExecuteRequest{
 		Caller:  callerIdentityFromContext(ctx),
-		Command: "show config running",
+		Command: api.CommandShowConfigRunning,
 	})
 	if errors.Is(err, api.ErrUnauthorized) {
 		return nil, status.Error(codes.PermissionDenied, result.Error)

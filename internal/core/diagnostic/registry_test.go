@@ -62,6 +62,7 @@ func TestRegistryBuiltinCodesIncludeExpected(t *testing.T) {
 		"config-plugin-verify",
 		"config-mcp-invalid",
 		"config-gnmi-invalid",
+		"config-lg-invalid",
 		"config-bgp-resolve",
 		"config-bgp-peer",
 		"config-listener-conflict",

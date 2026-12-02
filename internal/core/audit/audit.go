@@ -42,15 +42,16 @@ const (
 )
 
 const (
-	API    = "api"
-	CLI    = "cli"
-	GNMI   = "gnmi"
-	GRPC   = "grpc"
-	MCP    = "mcp"
-	REST   = "rest"
-	SSH    = "ssh"
-	System = "system"
-	Web    = "web"
+	API          = "api"
+	CLI          = "cli"
+	GNMI         = "gnmi"
+	GRPC         = "grpc"
+	LookingGlass = "looking-glass"
+	MCP          = "mcp"
+	REST         = "rest"
+	SSH          = "ssh"
+	System       = "system"
+	Web          = "web"
 )
 
 // Entry is one structured audit record.
