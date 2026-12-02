@@ -67,13 +67,14 @@ type reloadAcceptance struct {
 	// (txLock.setCancel). A scope that never entered owns no compensation,
 	// no removal and no place in the owner chain, so its abort has nothing
 	// to wait for.
-	entered      bool
-	accepted     bool
-	completeOnce sync.Once
-	batches      []*reloadOperationBatch
-	finishDone   chan struct{}
-	finishErr    error
-	prepared     []configPrepared
+	entered       bool
+	accepted      bool
+	completeOnce  sync.Once
+	batches       []*reloadOperationBatch
+	finishDone    chan struct{}
+	finishErr     error
+	prepared      []configPrepared
+	filterRestore *serverFilterRestore
 }
 
 // DeferReloadAcceptance keeps irreversible plugin cleanup pending across the
@@ -149,6 +150,9 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 			result = fmt.Errorf("candidate is active but config finalization failed: %w; inspect ze show errors and restart the daemon after repairing the named owner", result)
 		}
 		a.mu.Lock()
+		if a.filterRestore != nil {
+			a.filterRestore.transactionActive.Store(false)
+		}
 		a.finishErr = result
 		close(a.finishDone)
 		a.mu.Unlock()

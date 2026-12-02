@@ -143,3 +143,64 @@ func TestTableRestoreKeepsObserverUntilPhysicalOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// VALIDATES: An unrelated owner that registered tables immediately before
+// StageTableRestoreForBackend and called ApplyAll during the restore triggers
+// NeedsReconcile() == true after rollback to TableRestorePrevious.
+// PREVENTS: Silently dropping unrelated firewall table updates across a
+// staged-and-rolled-back filter restore.
+func TestTableRestoreDeferredReconcileIncludesSuppressedPreStageRegister(t *testing.T) {
+	ctx := t.Context()
+	b := &restoreRecordingBackend{}
+	installBackend(t, "restore-pre-stage-register", b)
+
+	previous := []Table{{Name: "ze_previous", Family: FamilyInet}}
+	candidate := []Table{{Name: "ze_candidate", Family: FamilyInet}}
+	if err := RegisterTables("target", previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyAll(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unrelated owner registers right before StageTableRestoreForBackend, so
+	// tableRegistry.revision is already bumped when stageRevision is captured.
+	if err := RegisterTables("unrelated", []Table{{Name: "ze_unrelated", Family: FamilyInet}}); err != nil {
+		t.Fatal(err)
+	}
+
+	restore, err := StageTableRestoreForBackend(ctx, []string{"target"}, "restore-pre-stage-register")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Unrelated owner's ApplyAll lands during the restore and is suppressed.
+	if err := ApplyAll(); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.last(); !slices.Equal(got, []string{"ze_previous"}) {
+		t.Fatalf("ordinary apply crossed restore writer: %v", got)
+	}
+
+	if err := restore.Prepare(ctx, map[string][]Table{"target": candidate}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := restore.Select(ctx, true); err != nil || outcome != TableRestoreCandidate {
+		t.Fatalf("candidate select = %v, %v", outcome, err)
+	}
+	if outcome, err := restore.Select(ctx, false); err != nil || outcome != TableRestorePrevious {
+		t.Fatalf("rollback select = %v, %v", outcome, err)
+	}
+	if err := restore.Settle(); err != nil {
+		t.Fatal(err)
+	}
+	if !restore.NeedsReconcile() {
+		t.Fatal("NeedsReconcile() = false after suppressing unrelated ApplyAll, want true")
+	}
+	if err := ApplyAll(); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.last(); !slices.Equal(got, []string{"ze_previous", "ze_unrelated"}) {
+		t.Fatalf("reconciled tables = %v, want previous and deferred unrelated tables", got)
+	}
+}

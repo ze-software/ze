@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -119,7 +120,7 @@ func (s *Server) compensateReload(ctx context.Context) error {
 			}
 			if undo.err != nil {
 				s.txLock.pendingCompensation = pending
-				return fmt.Errorf("restore committed configuration: %w", undo.err)
+				return &transaction.IncompleteRollbackError{Cause: fmt.Errorf("restore committed configuration: %w", undo.err)}
 			}
 		}
 		if s.txLock.pendingCompensation == pending {
@@ -212,7 +213,9 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		for _, participant := range undo.affected {
 			if operationOwners[participant.proc.Name()] {
 				for _, decl := range participant.proc.Registration().ConfigOperations {
-					retainedRoots[decl.Root] = true
+					if decl.Decompose {
+						retainedRoots[decl.Root] = true
+					}
 				}
 				continue
 			}

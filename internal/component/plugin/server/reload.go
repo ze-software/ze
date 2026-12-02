@@ -411,6 +411,12 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	acceptance, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 	s.txLock.setCancel(cancelTx, acceptance)
 	if restore != nil {
+		restore.transactionActive.Store(true)
+		if acceptance != nil {
+			acceptance.mu.Lock()
+			acceptance.filterRestore = restore
+			acceptance.mu.Unlock()
+		}
 		restore.admission.onRelease = func() {
 			if restore.releaseState != nil {
 				restore.releaseState()
@@ -420,7 +426,10 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		s.filterRestore.Store(restore)
 		defer func() {
 			if !restore.cutover {
+				restore.transactionActive.Store(false)
 				restore.admission.Finish(false)
+			} else if result != nil {
+				restore.transactionActive.Store(false)
 			}
 		}()
 	}

@@ -234,3 +234,85 @@ func newRestoreViewSocket(t *testing.T, s *Server, registration, name string) (*
 	})
 	return proc, conn, p
 }
+
+// VALIDATES: A filter restore owner that respawns after the reload transaction
+// has ended (while s.filterRestore stays held for background firewall recovery)
+// configures normally instead of entering private mode awaiting ConfigComplete.
+// PREVENTS: Trapping a respawned filter owner in private mode forever during recoverPrevious.
+func TestFilterRestoreRespawnAfterTransactionEndConfiguresNormally(t *testing.T) {
+	const (
+		root  = "restore-respawn-root"
+		owner = "restore-respawn-owner"
+	)
+	previous := map[string]any{root: map[string]any{"value": "previous"}}
+	candidate := map[string]any{root: map[string]any{"value": "candidate"}}
+	plugins := []pluginDef{{
+		name: owner, roots: []string{root}, configCompletion: true,
+		configOps: []rpc.ConfigOperationDecl{{Root: root, Operations: []rpc.ConfigOperationType{transaction.OperationRestoreFilterInputs}}},
+	}}
+	s := newTestReloadServer(t, &mockReloadReactor{tree: previous}, plugins)
+	ctx, complete := s.DeferReloadAcceptance(t.Context())
+	var admission *RestoreBGPAdmission
+	plan := FilterRestorePlan{
+		OwnerRoots: map[string]string{owner: root},
+		Lookup:     func(string, string) (string, []byte, bool, error) { return "", nil, false, nil },
+		Cutover: func(ctx context.Context, a *RestoreBGPAdmission) (context.Context, error) {
+			admission = a
+			return ctx, nil
+		},
+	}
+	t.Cleanup(func() {
+		if admission != nil {
+			admission.Finish(false)
+		}
+	})
+	require.NoError(t, s.ReloadConfigWithFilterRestore(ctx, candidate, nil, plan))
+	require.NotNil(t, admission)
+
+	deliverToRespawn := func() []rpc.ConfigSection {
+		t.Helper()
+		engineConn, pluginMux := newDriverPipe(t)
+		proc := process.NewProcess(plugin.PluginConfig{Name: owner, CompiledPlugin: owner, Internal: true})
+		proc.SetConn(engineConn)
+		proc.SetRegistration(&plugin.PluginRegistration{Name: owner, WantsConfigRoots: []string{root}})
+		pm := s.procManager.Load()
+		orig := pm.GetProcess(owner)
+		pm.RemoveProcess(owner)
+		require.NoError(t, pm.AddProcess(owner, proc))
+		defer func() {
+			pm.RemoveProcess(owner)
+			if orig != nil {
+				require.NoError(t, pm.AddProcess(owner, orig))
+			}
+		}()
+
+		seen := make(chan []rpc.ConfigSection, 1)
+		go func() {
+			select {
+			case req := <-pluginMux.Requests():
+				var input rpc.ConfigureInput
+				if err := json.Unmarshal(req.Params, &input); err == nil {
+					seen <- input.Sections
+				}
+				_ = pluginMux.SendOK(t.Context(), req.ID) //nolint:errcheck // test plugin side
+			case <-t.Context().Done():
+			}
+		}()
+		require.NoError(t, s.deliverConfigRPC(t.Context(), proc))
+		return <-seen
+	}
+
+	// While the transaction is still pending acceptance, a respawn stays private.
+	activeRestore := s.filterRestore.Load()
+	require.NotNil(t, activeRestore)
+	require.True(t, activeRestore.transactionActive.Load())
+	require.True(t, transaction.HasFilterRestoreStartup(deliverToRespawn()))
+
+	// End the transaction (abort/rollback) while keeping s.filterRestore held
+	// as recoverPrevious does when firewall rollback is still retrying.
+	require.NoError(t, complete(false))
+	require.NotNil(t, s.filterRestore.Load(), "s.filterRestore stays held until background recovery settles")
+	require.False(t, activeRestore.transactionActive.Load(), "transaction is no longer active after rollback completes")
+	require.False(t, transaction.HasFilterRestoreStartup(deliverToRespawn()),
+		"respawned owner must configure normally once no ConfigComplete will ever be sent")
+}

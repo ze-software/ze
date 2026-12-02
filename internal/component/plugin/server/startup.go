@@ -1261,8 +1261,13 @@ func (s *Server) deliverConfigRPCWithCoordinator(ctx context.Context, proc *proc
 	restore := selected.restore
 	if restore == nil && !recovering {
 		// A runtime respawn that loses the originally captured receipt stays
-		// private while the live restore still owns native publication.
-		restore = s.filterRestore.Load()
+		// private only while the restore transaction itself is still active.
+		// Once the transaction has ended and s.filterRestore is held only for
+		// background firewall recovery, a respawned owner will never receive
+		// ConfigComplete and must configure normally.
+		if current := s.filterRestore.Load(); current != nil && current.transactionActive.Load() {
+			restore = current
+		}
 	}
 	if restore != nil && restore.plan.OwnerRoots[proc.Name()] != "" {
 		sections = append(sections, rpc.ConfigSection{Root: transaction.FilterRestoreStartupSection, Data: "{}"})

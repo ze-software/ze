@@ -431,15 +431,15 @@ func (p *nftRestorePlan) readSubmission(ctx context.Context, deadline time.Time)
 		if err != nil {
 			return false, errors.Join(asKernelTimeout(p.submitErr), err)
 		}
-		if receipt == p.priorReceipt && receipt != "" {
+		if expected == "" {
+			return false, fmt.Errorf("firewallnft: missing restore receipt: %w", asKernelTimeout(p.submitErr))
+		}
+		if receipt == p.priorReceipt {
 			p.submitErr = nil
 			return false, nil
 		}
 		if receipt != expected {
 			return false, fmt.Errorf("firewallnft: unexpected restore receipt %q: %w", receipt, asKernelTimeout(p.submitErr))
-		}
-		if receipt == "" {
-			return false, fmt.Errorf("firewallnft: missing restore receipt: %w", asKernelTimeout(p.submitErr))
 		}
 	}
 	p.submitErr = nil

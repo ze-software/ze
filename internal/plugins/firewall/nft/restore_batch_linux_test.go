@@ -191,6 +191,90 @@ func TestNftRestoreRequiresMatchingReceiptAfterLostAck(t *testing.T) {
 	require.Equal(t, firewall.TableRestorePrevious, outcome)
 }
 
+// VALIDATES: A first-ever live restore with no prior kernel receipt resolves a
+// non-sequence Flush transport error to TableRestorePrevious when readback
+// confirms the receipt table is still absent.
+// PREVENTS: Wedging a box's first live restore in TableRestoreUnknown forever.
+func TestNftRestoreFirstLiveRestoreResolvesEmptyPriorReceiptAfterLostAck(t *testing.T) {
+	t.Run("immediate resolution", func(t *testing.T) {
+		reads := 0
+		plan := nftRestorePlan{
+			priorReceipt: "",
+			candidateBatch: nftRestoreBatch{
+				receipt: "generation_0123456789abcdef0123456789abcdef",
+				flush:   func(time.Time) error { return io.ErrUnexpectedEOF },
+			},
+			previousBatch: nftRestoreBatch{
+				receipt: "generation_fedcba9876543210fedcba9876543210",
+				flush:   func(time.Time) error { return errors.New("already previous; must not submit compensation") },
+			},
+			read: func(time.Time) (string, error) {
+				reads++
+				return "", nil
+			},
+		}
+
+		outcome, err := plan.Select(t.Context(), true)
+		require.Error(t, err)
+		require.Equal(t, firewall.TableRestorePrevious, outcome)
+		require.Equal(t, 1, reads)
+
+		outcome, err = plan.Select(t.Context(), false)
+		require.NoError(t, err)
+		require.Equal(t, firewall.TableRestorePrevious, outcome)
+		require.Equal(t, 1, reads)
+	})
+
+	t.Run("delayed resolution during abort", func(t *testing.T) {
+		readStarted := make(chan struct{})
+		releaseRead := make(chan struct{})
+		plan := nftRestorePlan{
+			priorReceipt: "",
+			candidateBatch: nftRestoreBatch{
+				receipt: "generation_0123456789abcdef0123456789abcdef",
+				flush:   func(time.Time) error { return io.ErrUnexpectedEOF },
+			},
+			previousBatch: nftRestoreBatch{
+				receipt: "generation_fedcba9876543210fedcba9876543210",
+				flush:   func(time.Time) error { return errors.New("already previous; must not submit compensation") },
+			},
+			read: func(time.Time) (string, error) {
+				close(readStarted)
+				<-releaseRead
+				return "", nil
+			},
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			<-readStarted
+			cancel()
+		}()
+		outcome, err := plan.Select(ctx, true)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, firewall.TableRestoreUnknown, outcome)
+
+		close(releaseRead)
+		outcome, err = plan.Select(t.Context(), false)
+		require.NoError(t, err)
+		require.Equal(t, firewall.TableRestorePrevious, outcome)
+	})
+
+	t.Run("missing expected receipt stays unknown", func(t *testing.T) {
+		plan := nftRestorePlan{
+			priorReceipt: "",
+			candidateBatch: nftRestoreBatch{
+				receipt: "",
+				flush:   func(time.Time) error { return io.ErrUnexpectedEOF },
+			},
+			read: func(time.Time) (string, error) { return "", nil },
+		}
+		outcome, err := plan.Select(t.Context(), true)
+		require.Error(t, err)
+		require.Equal(t, firewall.TableRestoreUnknown, outcome)
+	})
+}
+
 // VALIDATES: Refusing a partially prepared ruleset leaves the next atomic
 // reconcile with only the tables it means to apply.
 // PREVENTS: An abandoned candidate being flushed by a later owner.

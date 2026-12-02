@@ -744,7 +744,9 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	acceptedDecision := false
 	defer func() {
 		if !acceptedDecision {
-			result = errors.Join(result, acceptReload(false))
+			if acceptErr := acceptReload(false); acceptErr != nil {
+				result = errors.Join(result, wrapIncompleteRollback(acceptErr))
+			}
 		}
 	}()
 	candidateSet := false
@@ -1067,10 +1069,21 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 		restoreLGNextHopRanges()
 		if restoreErr := restoreCertificates(); restoreErr != nil {
-			result = withUnwind(result, unwindStep{unwindCertificateRestore, restoreErr})
+			wrapped := wrapIncompleteRollback(restoreErr)
+			if result == nil {
+				result = wrapped
+			} else {
+				result = withUnwind(result, unwindStep{unwindCertificateRestore, wrapped})
+			}
 		}
 		if restoreErr := restoreListeners(); restoreErr != nil {
 			slogutil.Logger("hub.reload").Error("listener rollback failed", "error", restoreErr)
+			wrapped := wrapIncompleteRollback(restoreErr)
+			if result == nil {
+				result = wrapped
+			} else {
+				result = withUnwind(result, unwindStep{unwindListenerRollback, wrapped})
+			}
 			return
 		}
 		restoreIdentity()
@@ -1173,7 +1186,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 					if err := acceptPublished(); err != nil {
 						return filterRestore.retain(err)
 					}
-					return filterRestore.settle()
+					return filterRestore.settleBackground()
 				}, func() error {
 					if candidateBundle != nil {
 						closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
@@ -1188,7 +1201,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 					if failure != nil {
 						return filterRestore.retain(failure)
 					}
-					return filterRestore.abort(filterRestore.recovery, nil)
+					return filterRestore.abortBackground(filterRestore.recovery, nil)
 				})
 			}
 			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
@@ -1351,7 +1364,18 @@ func rollbackReload(ctx context.Context, s *pluginserver.Server, eng *engine.Eng
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("subsystem rollback: %w", err))
 		}
 	}
-	return errors.Join(rollbackErrs...)
+	return wrapIncompleteRollback(errors.Join(rollbackErrs...))
+}
+
+func wrapIncompleteRollback(err error) error {
+	if err == nil {
+		return nil
+	}
+	var incomplete *transaction.IncompleteRollbackError
+	if errors.As(err, &incomplete) {
+		return err
+	}
+	return &transaction.IncompleteRollbackError{Cause: err}
 }
 
 // restorePKI reinstalls a previously captured PKI config. A nil config means

@@ -62,6 +62,7 @@ type liveFilterRestore struct {
 	retained        atomic.Bool
 	settled         bool
 	recovery        context.Context
+	reloads         *sync.Mutex
 	workers         sync.WaitGroup
 }
 
@@ -113,6 +114,7 @@ func newLiveFilterRestoreFunc(s *pluginserver.Server, store storage.Storage, pat
 		if err != nil {
 			return "", err
 		}
+		restore.reloads = signalReloads
 		recovery, stop := transaction.RecoveryContext(ctx)
 		restore.recovery = recovery
 		defer restore.joinWorkers(stop, leave)
@@ -362,10 +364,36 @@ func (r *liveFilterRestore) discardStaging() error {
 }
 
 func (r *liveFilterRestore) settle() error {
-	if err := r.stage.Settle(); err != nil {
+	if err := r.settleCore(); err != nil {
+		return err
+	}
+	r.reconcileDeferred()
+	return nil
+}
+
+func (r *liveFilterRestore) settleBackground() error {
+	if r.reloads != nil {
+		r.reloads.Lock()
+	}
+	err := r.settleCore()
+	if r.reloads != nil {
+		r.reloads.Unlock()
+	}
+	if err != nil {
+		return err
+	}
+	r.reconcileDeferred()
+	return nil
+}
+
+func (r *liveFilterRestore) settleCore() error {
+	// Release the firewall writer before retiring KeyConfigRestoreIntent so
+	// a firewall settlement error can never leave the daemon retained
+	// fail-closed with its on-disk recovery intent already deleted.
+	if err := r.releaseFirewall(); err != nil {
 		return r.retain(err)
 	}
-	if err := r.releaseFirewall(); err != nil {
+	if err := r.stage.Settle(); err != nil {
 		return r.retain(err)
 	}
 	r.settled = true
@@ -378,7 +406,6 @@ func (r *liveFilterRestore) settle() error {
 	if r.admission != nil {
 		r.admission.Finish(false)
 	}
-	r.reconcileDeferred()
 	return nil
 }
 
@@ -420,8 +447,14 @@ func (r *liveFilterRestore) complete(ctx, lifetime context.Context, accept func(
 		r.workers.Go(func() {
 			select {
 			case err := <-result:
-				if err := finish(err); err != nil {
-					reportFilterRestoreSettlementFailure("owner completion", "Ze could not confirm that the filter owners finished the restore.", err)
+				var finishErr error
+				if err != nil {
+					finishErr = r.retain(err)
+				} else {
+					finishErr = r.settleBackground()
+				}
+				if finishErr != nil {
+					reportFilterRestoreSettlementFailure("owner completion", "Ze could not confirm that the filter owners finished the restore.", finishErr)
 				}
 			case <-lifetime.Done():
 			}
@@ -431,6 +464,14 @@ func (r *liveFilterRestore) complete(ctx, lifetime context.Context, accept func(
 }
 
 func (r *liveFilterRestore) abort(lifetime context.Context, reloadErr error) error {
+	return r.abortWith(lifetime, reloadErr, false)
+}
+
+func (r *liveFilterRestore) abortBackground(lifetime context.Context, reloadErr error) error {
+	return r.abortWith(lifetime, reloadErr, true)
+}
+
+func (r *liveFilterRestore) abortWith(lifetime context.Context, reloadErr error, background bool) error {
 	if r.settled {
 		return nil
 	}
@@ -455,6 +496,9 @@ func (r *liveFilterRestore) abort(lifetime context.Context, reloadErr error) err
 			return failure
 		}
 	}
+	if background {
+		return r.settleBackground()
+	}
 	return r.settle()
 }
 
@@ -473,7 +517,7 @@ func (r *liveFilterRestore) recoverPrevious(lifetime context.Context) {
 		if outcome != firewall.TableRestorePrevious {
 			continue
 		}
-		if err := r.settle(); err != nil {
+		if err := r.settleBackground(); err != nil {
 			reportFilterRestoreSettlementFailure("previous filter policy", "Ze could not finish returning to the previous filter policy.", err)
 			continue
 		}

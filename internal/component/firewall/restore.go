@@ -43,23 +43,24 @@ type TableRestoreBackendPlan interface {
 // owns the shared firewall writer through durable selection or compensation.
 // Only its coordinator may call the methods, serially.
 type TableRestore struct {
-	owners        map[string]bool
-	backend       tableRestoreBackend
-	private       Backend
-	backendName   string
-	verify        Verifier
-	plan          TableRestoreBackendPlan
-	replacements  map[string][]Table
-	merged        []Table
-	stageRevision uint64
-	revision      uint64
-	outcome       TableRestoreOutcome
-	writer        bool
-	prepared      bool
-	settled       bool
-	deferred      bool
-	acceptConfig  func()
-	finishCommit  func(error)
+	owners             map[string]bool
+	backend            tableRestoreBackend
+	private            Backend
+	backendName        string
+	verify             Verifier
+	plan               TableRestoreBackendPlan
+	replacements       map[string][]Table
+	merged             []Table
+	stageRevision      uint64
+	revision           uint64
+	outcome            TableRestoreOutcome
+	writer             bool
+	prepared           bool
+	settled            bool
+	deferred           bool
+	suppressedOrdinary bool
+	acceptConfig       func()
+	finishCommit       func(error)
 }
 
 var restoreWriters = struct {
@@ -77,6 +78,7 @@ func lockOrdinaryTableWriter() bool {
 	for {
 		restoreWriters.Lock()
 		if restoreWriters.restore != nil {
+			restoreWriters.restore.suppressedOrdinary = true
 			restoreWriters.Unlock()
 			return false
 		}
@@ -331,7 +333,7 @@ func (r *TableRestore) Settle() error {
 	if r.outcome == TableRestoreCandidate {
 		observed = r.revision
 	}
-	r.deferred = observed != tableRegistry.revision
+	r.deferred = observed != tableRegistry.revision || r.suppressedOrdinary
 	tableRegistry.restore = nil
 	tableRegistry.mu.Unlock()
 	if r.writer {

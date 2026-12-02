@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -37,12 +38,13 @@ type FilterRestorePlan struct {
 }
 
 type serverFilterRestore struct {
-	plan         FilterRestorePlan
-	ctx          context.Context
-	candidate    map[string]any
-	admission    RestoreBGPAdmission
-	cutover      bool
-	releaseState func()
+	plan              FilterRestorePlan
+	ctx               context.Context
+	candidate         map[string]any
+	admission         RestoreBGPAdmission
+	cutover           bool
+	transactionActive atomic.Bool
+	releaseState      func()
 }
 
 // RestoreBGPAdmission collects both incumbent and newly attached reactors'

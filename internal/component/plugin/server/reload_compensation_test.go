@@ -872,3 +872,144 @@ func TestReloadRecoversRemovedServiceAfterOriginalInfrastructureUndo(t *testing.
 		})
 	}
 }
+
+// VALIDATES: A post-commit reload compensation failure is wrapped in
+// *transaction.IncompleteRollbackError so live filter restore aborts fail closed.
+// PREVENTS: Opening BGP admission on split-brain state when undo fails after commit.
+func TestCompensateReloadFailureWrapsIncompleteRollbackError(t *testing.T) {
+	s, _ := newLifecycleStartupServer(t)
+	committed := map[string]any{"revision": 1}
+	candidate := map[string]any{"revision": 2}
+	var refuse atomic.Bool
+	reactor := &refusingCompensationReactor{
+		tree: committed,
+		refuse: func(tree map[string]any) bool {
+			return refuse.Load() && tree["revision"] == 1
+		},
+	}
+	s.reactor = reactor
+
+	ctx, finish := s.DeferReloadAcceptance(t.Context())
+	defer finish(false) //nolint:errcheck // Cleanup; compensation failure is asserted below.
+	require.NoError(t, s.ReloadConfig(ctx, candidate))
+
+	refuse.Store(true)
+	err := finish(false)
+	require.Error(t, err)
+	var incomplete *transaction.IncompleteRollbackError
+	require.ErrorAs(t, err, &incomplete)
+	require.Equal(t, candidate, reactor.GetConfigTree())
+}
+
+// VALIDATES: A retained owner whose ConfigOperationDecl does not decompose its
+// root does not suppress decomposition of that root during reload compensation.
+// PREVENTS: Filter restore owners skipping a sibling decomposer's rollback.
+func TestRestoreReloadNonDecomposingOwnerDoesNotSuppressRootDecomposition(t *testing.T) {
+	snapshot := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+
+	const (
+		sharedRoot   = "shared-restore-root"
+		restoreOwner = "restore-non-decomposer"
+		siblingOwner = "sibling-root-decomposer"
+	)
+	oldTree := map[string]any{sharedRoot: map[string]any{"value": "old"}}
+	candidate := map[string]any{sharedRoot: map[string]any{"value": "new"}}
+	s, _ := newLifecycleStartupServer(t)
+	s.reactor = &removalRecoveryReactor{tree: oldTree}
+
+	var restoreRollbacks atomic.Int64
+	require.NoError(t, registry.Register(registry.Registration{
+		Name: restoreOwner, Description: "non-decomposing filter restore owner",
+		CLIHandler: func([]string) int { return 0 },
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(restoreOwner, conn)
+			p.OnConfigure(func([]sdk.ConfigSection) error { return nil })
+			p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
+			p.OnConfigApply(func([]sdk.ConfigDiffSection) error { return nil })
+			p.OnConfigOperationVerify(func(sdk.ConfigOperationVerifyInput) error { return nil })
+			p.OnConfigOperationApply(func(sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+				return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+			})
+			p.OnConfigOperationCommit(func(sdk.ConfigOperationCommitInput) error { return nil })
+			p.OnConfigOperationRollback(func(sdk.ConfigOperationRollbackInput) error {
+				restoreRollbacks.Add(1)
+				return nil
+			})
+			p.OnConfigComplete(func(context.Context, sdk.ConfigCompleteInput) error { return nil })
+			defer func() { _ = p.Close() }() // Teardown: Run's result is what the fixture reports.
+			if err := p.Run(s.Context(), &sdk.Registration{
+				WantsConfig: []string{sharedRoot},
+				ConfigOperations: []sdk.ConfigOperationDecl{{
+					Root:       sharedRoot,
+					Decompose:  false,
+					Operations: []sdk.ConfigOperationType{transaction.OperationRestoreFilterInputs},
+				}},
+			}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+
+	var decomposeCalls atomic.Int64
+	require.NoError(t, registry.Register(registry.Registration{
+		Name: siblingOwner, Description: "decomposing sibling on the same root",
+		CLIHandler: func([]string) int { return 0 },
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(siblingOwner, conn)
+			p.OnConfigure(func([]sdk.ConfigSection) error { return nil })
+			p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
+			p.OnConfigApply(func([]sdk.ConfigDiffSection) error { return nil })
+			p.OnConfigOperationDecompose(func(sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
+				decomposeCalls.Add(1)
+				return &sdk.ConfigOperationDecomposeOutput{}, nil
+			})
+			p.OnConfigOperationVerify(func(sdk.ConfigOperationVerifyInput) error { return nil })
+			p.OnConfigOperationApply(func(sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+				return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+			})
+			p.OnConfigOperationRollback(func(sdk.ConfigOperationRollbackInput) error { return nil })
+			defer func() { _ = p.Close() }() // Teardown: Run's result is what the fixture reports.
+			if err := p.Run(s.Context(), &sdk.Registration{
+				WantsConfig: []string{sharedRoot},
+				ConfigOperations: []sdk.ConfigOperationDecl{{
+					Root:       sharedRoot,
+					Decompose:  true,
+					Operations: []sdk.ConfigOperationType{testOpSetProperty},
+				}},
+			}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: restoreOwner, Internal: true, Encoder: plugin.EncodingJSON},
+		{Name: siblingOwner, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+
+	ctx, finish := s.DeferReloadAcceptance(t.Context())
+	var admission *RestoreBGPAdmission
+	plan := FilterRestorePlan{
+		OwnerRoots: map[string]string{restoreOwner: sharedRoot},
+		Lookup:     func(string, string) (string, []byte, bool, error) { return "", nil, false, nil },
+		Cutover: func(ctx context.Context, a *RestoreBGPAdmission) (context.Context, error) {
+			admission = a
+			return ctx, nil
+		},
+	}
+	t.Cleanup(func() {
+		if admission != nil {
+			admission.Finish(false)
+		}
+	})
+	require.NoError(t, s.ReloadConfigWithFilterRestore(ctx, candidate, nil, plan))
+	require.Equal(t, int64(1), decomposeCalls.Load())
+
+	require.NoError(t, finish(false))
+	require.Equal(t, int64(1), restoreRollbacks.Load())
+	require.Equal(t, int64(2), decomposeCalls.Load(), "non-decomposing restore owner must not suppress sibling root decomposition during compensation")
+}
