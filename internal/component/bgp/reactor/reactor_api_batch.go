@@ -416,8 +416,8 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 				return errExportGenerationChanged
 			}
 		}
-		if batch.Replay {
-			owner.meta = map[string]any{metaKeyReplay: true}
+		if batch.Replay.IsReplay() {
+			owner.meta = map[string]any{metaKeyReplay: batch.Replay.MetaValue()}
 		}
 		sendErr = target.queueBatchBodyPreFiltered(ctx, update, body, maxSize, addPath, &owner)
 	} else {
@@ -1177,7 +1177,7 @@ var errForwardPoolStopped = errors.New("forward pool stopped: update not queued"
 //
 // The write happens later on the worker, which logs a failure: a nil answer
 // means queued, as a forwarded UPDATE's does.
-func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bool) func(context.Context, *message.Update, int, bool) error {
+func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind) func(context.Context, *message.Update, int, bool) error {
 	return func(ctx context.Context, update *message.Update, maxMsgSize int, addPath bool) error {
 		_, retirement := plugin.OriginRetirementFromContext(ctx)
 		key := fwdKey{peerAddr: target.peer.settings.PeerKey()}
@@ -1190,8 +1190,8 @@ func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEp
 				item.expectedMessage = expectedMessage
 				item.sourcePolicyEpoch = sourcePolicyEpoch
 			}
-			if replay {
-				item.meta = map[string]any{metaKeyReplay: true}
+			if replay.IsReplay() {
+				item.meta = map[string]any{metaKeyReplay: replay.MetaValue()}
 			}
 			if !target.peer.reactor.fwdPool.dispatchOverflow(key, &item) {
 				return errForwardPoolStopped
