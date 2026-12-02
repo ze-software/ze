@@ -141,7 +141,10 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 			if err := item.bound.current(item.peer, s); err != nil {
 				return nil, err
 			}
-		} else if item.authority == adjOutForwarded && !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
+		} else if item.authority == adjOutForwarded && !item.replayRestore && !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
+			// Transactional replayRestore writes verify either a live source or
+			// an active GR retention lease under writeMu immediately before
+			// entering writeRawUpdateBody (handleReplayCommit).
 			return nil, errAdjOutProvenance
 		}
 		if item.authority == adjOutInitial {

@@ -38,6 +38,8 @@
 3 internal/component/bgp/plugins/adj_rib_in/rib_commands.go
 1 internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go
 1 internal/component/bgp/plugins/bmp/sender_config.go
+# The RFC 7911 ADD-PATH Path Identifier of a forward-rail replay source, not an AS number.
+1 internal/component/bgp/plugins/cmd/update/replay_input.go
 5 internal/component/bgp/plugins/cmd/update/update_text.go
 2 internal/component/bgp/plugins/cmd/update/update_text_evpn.go
 1 internal/component/bgp/plugins/cmd/update/update_text_vpls.go
