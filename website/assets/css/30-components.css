@@ -922,9 +922,10 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .router-lab-intro, .router-lab-console { position: absolute; inset: 0; box-sizing: border-box; }
 .router-lab-intro { display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; text-align: center; padding: clamp(0.9rem, 3vw, 1.5rem); isolation: isolate; }
 .router-lab-intro::before { content: ""; position: absolute; inset: clamp(0.5rem, 1.5vw, 1rem); z-index: -1; background: url("product-dashboard.webp") center / contain no-repeat; opacity: 0.09; pointer-events: none; }
-.router-lab-start-content { display: grid; grid-template-rows: auto auto minmax(0, 1fr); justify-items: center; align-items: start; width: 100%; height: min(100%, 18rem); gap: 0.7rem; }
+.router-lab-start-content { display: grid; grid-template-rows: auto auto minmax(1.2rem, max-content) auto; justify-items: center; align-items: start; align-content: start; width: 100%; height: min(100%, 18rem); overflow: auto; gap: 0.7rem; }
 .router-lab-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .site-home .router-lab-intro p { margin: 0; max-width: 36ch; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
+.site-home .router-lab-intro .router-lab-credit { font-size: 0.8rem; max-width: none; }
 .router-lab-sizes { box-sizing: border-box; width: min(100%, 33rem); max-height: 100%; overflow: auto; font-size: 0.8rem; line-height: 1.45; }
 .router-lab-sizes summary { position: sticky; top: 0; width: fit-content; margin-inline: auto; background: var(--panel); cursor: pointer; }
 .router-lab-download-bar { display: grid; height: 0.8rem; margin-top: 0.45rem; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }
@@ -959,6 +960,7 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .site-home #router-lab-status { margin: 0; min-width: 0; color: var(--muted); font: inherit; overflow-wrap: anywhere; }
 #router-lab-terminal { min-width: 0; min-height: 0; overflow: hidden; margin: 0 0.45rem 0.45rem; }
 #router-lab-terminal .xterm, .router-lab-pane { height: 100%; }
+#router-lab-terminal .xterm-viewport { background-color: var(--term-bg); }
 .router-lab-pane:not([hidden]) { display: flex; flex-direction: column; }
 .router-lab-display { flex: 1; min-height: 0; }
 .site-home .showcase { min-width: 0; position: relative; }

@@ -142,7 +142,7 @@
         {
           "title": "Interfaces",
           "slug": "configuration-interfaces",
-          "summary": "Ze manages Linux network interfaces through the iface component, backed by pure netlink sockets."
+          "summary": "Ze manages Linux network interfaces through the iface component, backed by pure netlink."
         },
         {
           "title": "VRRP",
@@ -702,7 +702,7 @@
         {
           "title": "iface-netlink",
           "slug": "iface-netlink",
-          "summary": "Kernel backend for the iface component."
+          "summary": "Netlink backend for the iface component."
         },
         {
           "title": "sysrib",
