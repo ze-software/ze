@@ -17,14 +17,17 @@ file does not apply.
 ## Which machine a test runs on
 
 Development happens on the machine the agent runs on: Thomas starts sessions
-on either one. Every test runs on the server, never on the Mac: unit and
-functional tests, the builds a test needs, QEMU guests, labs, the interop
-Docker host and every other VM. The Mac is the machine Thomas works on, and a
-session that tests there loads it and fills its disk. A session on the Mac
-develops there and sends every run to the server; a session on the server
-develops and tests there, in its shared checkout like any other session. The main thread reads `./le job report` on
-the server before it starts a run there. A test runs once, on one machine:
-the server's run is the run, and the Mac never repeats it.
+on either one. Tests run in preference on the `claude` server when it is
+reachable: unit and functional tests, the builds a test needs, QEMU guests,
+labs, the interop Docker host and every other VM. The Mac is the machine Thomas
+works on, so offloading test runs to `claude` keeps its CPU and disk free. A
+session on the Mac develops there and sends runs to the server whenever
+`claude` is reachable (via Rex or SSH); when `claude` is unreachable, the
+session may run tests locally on the Mac instead. A session on the server
+develops and tests there, in its shared checkout like any other session. The
+main thread reads `./le job report` on the machine running the test before
+starting it. A test runs once, on one machine: once the server runs it, the Mac
+never repeats it.
 
 The one exception is a performance figure (time or throughput that is
 reported, compared or recorded). The server is a KVM guest on a host nobody
@@ -95,9 +98,9 @@ X() { "$REX" -S rex-claude.sock "$@"; }
 X whoami --json   # fails when the tunnel is down; `rex-claude status` says why
 ```
 
-When the tunnel is down, `rex-claude start` on the Mac brings it up. If it
-stays down, report it to Thomas, and run the same commands over SSH host
-`claude` instead of falling back to the Mac.
+When the tunnel is down, `rex-claude start` on the Mac brings it up. If the
+tunnel stays down, try SSH host `claude`; if `claude` itself is unreachable,
+report that to Thomas and run the tests locally on the Mac instead.
 
 Read the server's load before choosing it:
 

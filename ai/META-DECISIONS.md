@@ -486,10 +486,12 @@ rule: it goes in the spec or commit it applies to.
   lint, formatter and heavy `./le` action, so the main thread is the only
   source of that work in its session.
 - On Thomas's two machines, development happens on the machine the agent
-  runs on, the Mac or the Linux server, and every test runs on the server,
-  never on the Mac: unit and functional tests, builds a test needs, QEMU guests, labs, the
-  interop Docker host and every other VM. A session on the Mac reaches the
-  server through Rex. The one exception is a performance figure, which is
+  runs on, the Mac or the Linux server, and tests run in preference on the
+  `claude` Linux server when it is reachable: unit and functional tests,
+  builds a test needs, QEMU guests, labs, the interop Docker host and every
+  other VM. A session on the Mac reaches the server through Rex (or SSH) when
+  it is reachable, and may run tests locally on the Mac when the `claude`
+  server is unreachable. The one exception is a performance figure, which is
   measured on the Mac because its performance is known and the server's is
   not (`ai/owner/machines.md`).
 - A serialized run never leaves agents idle. While a test batch, lab or record
