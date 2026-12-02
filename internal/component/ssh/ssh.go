@@ -1131,7 +1131,12 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 		owner.closer = closer
 	}
 	s.logger.Info("SSH session started", "user", username, "remote", remoteAddr)
-	return model, []tea.ProgramOption{}
+	// The daemon owns SIGINT and SIGTERM for stop-drain and ordered teardown;
+	// wish/v2/bubbletea cancels each session via sess.Context() when Server.Stop
+	// runs. Without this option, Bubble Tea installs a process-wide signal
+	// handler that exits active SSH TUI sessions as soon as SIGTERM arrives,
+	// before the stop drain completes.
+	return model, []tea.ProgramOption{tea.WithoutSignalHandler()}
 }
 
 // sessionCloseMiddleware captures the stable generation assembled by Start
