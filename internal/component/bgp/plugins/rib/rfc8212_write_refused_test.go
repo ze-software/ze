@@ -49,7 +49,7 @@ func TestRFC8212SourcePolicyRIBWriteRefusedFailsPhase(t *testing.T) {
 		require.ErrorIs(t, err, errSendRefusedForTest, "the receipt carries the engine's reason")
 		require.Contains(t, err.Error(), "peer "+f.source.String())
 		require.Contains(t, err.Error(), "peer "+f.destination.String()+" refused the write")
-		require.Contains(t, err.Error(), "`send [ update ]`", "the receipt names the missing grant")
+		require.Contains(t, err.Error(), "each destination's bus filter must allow `bgp:update`", "the receipt names the missing grant")
 
 		r.updateRefuseHook = nil
 		require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyAbort, "tx1", f.source, 5, 7))
@@ -66,6 +66,6 @@ func TestRFC8212SourcePolicyRIBWriteRefusedFailsPhase(t *testing.T) {
 		require.Error(t, err, "a refused re-announcement must fail the abort")
 		require.ErrorIs(t, err, errSendRefusedForTest)
 		require.Contains(t, err.Error(), "peer "+f.destination.String()+" refused the write")
-		require.Contains(t, err.Error(), "`send [ update ]`")
+		require.Contains(t, err.Error(), "each destination's bus filter must allow `bgp:update`")
 	})
 }
