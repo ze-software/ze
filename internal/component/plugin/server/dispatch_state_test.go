@@ -58,6 +58,7 @@ func stateRPCClientAs(t *testing.T, direct bool, owner string) *sdk.Plugin {
 		close(done)
 	} else {
 		pc := plugipc.NewPluginConn(engine, engine)
+		proc.SetConn(pc)
 		go func() {
 			defer close(done)
 			for {

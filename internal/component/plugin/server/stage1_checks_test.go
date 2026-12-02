@@ -267,6 +267,7 @@ func TestStage1TableIsWellFormed(t *testing.T) {
 // PREVENTS: the table changing a refusal text, and an isolated check with no
 // failing case.
 func TestJudgeDeclarationAgreesWithTheValidators(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	cases := stage1Cases()
 	passing := JudgeDeclaration(stage1Subject, validStage1Declaration())
 

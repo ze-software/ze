@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -43,6 +44,7 @@ func confinedReadFile(t *testing.T, content string) string {
 // confined file; the env key is read after each. A read that applied the
 // block sets the key, since the block writes it only while it is unset.
 func TestDaemonReadOfCallerConfigLeavesDaemonEnvironment(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	const levelKey = "ze.log" // The base level `log { level ... }` writes (slogutil envKeyBaseLevel).
 	if before := env.Get(levelKey); before != "" {
 		t.Fatalf("%s is %q before the test: the environment block would not be written over it, so the test proves nothing", levelKey, before)
@@ -86,6 +88,7 @@ func TestDaemonReadOfCallerConfigLeavesDaemonEnvironment(t *testing.T) {
 // Method: dispatch over a confined unformatted file; the warnings must carry
 // the re-indented line the diff adds.
 func TestShowConfigFmtDiffReachesDaemonCallerAsWarnings(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	file := confinedReadFile(t, "bgp {\nrouter-id 1.1.1.1;\n}\n")
 	d, _ := localBridgeDispatcher(t)
 

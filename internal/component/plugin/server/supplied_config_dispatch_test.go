@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -56,6 +57,7 @@ func suppliedInspectionLine(t *testing.T, operation, content string) (line, enco
 // This is shared-dispatch evidence; authenticated transport acceptance is
 // separate from this test.
 func TestSuppliedConfigDispatcherPreservesReaderPolicyAndAccounting(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	for _, operation := range []string{"dump", "validation", "fmt", "graph", "diff"} {
 		t.Run(operation, func(t *testing.T) {
 			d := suppliedInspectionDispatcher(t)

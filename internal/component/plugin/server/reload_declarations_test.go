@@ -54,10 +54,16 @@ func TestDeclarationChangesNamesEachDifference(t *testing.T) {
 	assert.Equal(t, []string{`it changes plugin "live-stages" (encoding, respawn, timeout)`},
 		declarationChanges(started, otherLeaves))
 
+	otherExternal := startedDeclarations()
+	otherExternal[0].OnExit = plugin.OnExitKeep
+	otherExternal[0].DeliveryQueueMax = 64
+	assert.Equal(t, []string{`it changes plugin "live-stages" (on-exit, delivery-queue-max)`},
+		declarationChanges(started, otherExternal))
+
+	// Non-external bus fields reload live without restarting ze.
 	otherField := startedDeclarations()
 	otherField[0].ReceiveUpdate = true
-	assert.Equal(t, []string{`it changes plugin "live-stages" (another part of its declaration)`},
-		declarationChanges(started, otherField))
+	assert.Empty(t, declarationChanges(started, otherField))
 
 	everything := []plugin.PluginConfig{otherRun[1], {Name: "late-plugin", Run: "./late"}}
 	assert.Equal(t, []string{

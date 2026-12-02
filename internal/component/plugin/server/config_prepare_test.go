@@ -174,6 +174,9 @@ func TestConfigPreparationInnerRollbackOutcome(t *testing.T) {
 			if tc.undoFails {
 				responder.opRollbackResp = &rpc.ConfigOperationRollbackOutput{Status: rpc.StatusError, Error: "undo refused"}
 			}
+			if tc.receiptFails {
+				responder.completeErr = errors.New("receipt refused")
+			}
 			responder.mu.Unlock()
 			prepared := &recordedConfigPreparation{}
 			require.NoError(t, RegisterConfigPreparation("native-owner", func(*Server, context.Context, map[string]any, uint64) (ConfigPreparation, error) {

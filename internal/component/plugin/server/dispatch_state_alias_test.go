@@ -58,6 +58,7 @@ func stateRPCClientWithConfig(t *testing.T, direct bool, cfg plugin.PluginConfig
 		close(done)
 	} else {
 		pc := plugipc.NewPluginConn(engine, engine)
+		proc.SetConn(pc)
 		go func() {
 			defer close(done)
 			for {

@@ -20,7 +20,12 @@ const disseminationTestNamespace = "dissemination-test"
 const disseminationTestRole = "selected-output"
 
 func init() {
-	_ = events.RegisterNamespace(disseminationTestNamespace, "update", "state", "refresh", "raw")
+	if err := events.RegisterNamespace(disseminationTestNamespace, "state", "refresh", "raw"); err != nil {
+		panic("BUG: server: register dissemination test namespace: " + err.Error())
+	}
+	if err := events.RegisterMessage(disseminationTestNamespace, "update", events.DirectionTagDef()); err != nil {
+		panic("BUG: server: register dissemination test update message: " + err.Error())
+	}
 }
 
 func disseminationMsg(name string) string {
@@ -39,7 +44,7 @@ func disseminationTestDeclaration() rpc.DisseminationDecl {
 
 func disseminationTestSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
-		{Message: disseminationMsg("update")},
+		{Message: disseminationMsg("update"), Tags: []rpc.MessageTagDecl{{Name: events.TagDirection, Values: []string{events.DirectionReceived, events.DirectionSent}}}},
 		{Message: disseminationMsg("raw")},
 	}
 }

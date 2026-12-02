@@ -100,6 +100,7 @@ type mockPluginResponder struct {
 	opRollbackResp   *rpc.ConfigOperationRollbackOutput
 	opCommitResp     *rpc.ConfigOperationCommitOutput
 	rollbackErr      error  // non-nil → SendError on rollback (CodeBroken path)
+	completeErr      error  // non-nil → SendError on config-complete
 	beforeVerifyRsp  func() // Called BEFORE verify response is sent (blocks coordinator)
 	beforeApplyRsp   func() // Called BEFORE apply response is sent (blocks coordinator)
 	verifyCalls      int
@@ -295,9 +296,13 @@ func (m *mockPluginResponder) start(ctx context.Context) {
 				if m.trace != nil {
 					m.trace.record("complete:" + m.pluginName + ":" + strconv.FormatBool(in.Accepted))
 				}
-				_ = m.pluginConn.SendResult(ctx, req.ID, rpc.ConfigCompleteOutput{
-					TransactionID: in.TransactionID, Accepted: in.Accepted, Status: rpc.StatusOK,
-				})
+				if m.completeErr != nil {
+					_ = m.pluginConn.SendError(ctx, req.ID, m.completeErr.Error())
+				} else {
+					_ = m.pluginConn.SendResult(ctx, req.ID, rpc.ConfigCompleteOutput{
+						TransactionID: in.TransactionID, Accepted: in.Accepted, Status: rpc.StatusOK,
+					})
+				}
 
 			default:
 				_ = m.pluginConn.SendResult(ctx, req.ID, nil)
@@ -1672,7 +1677,7 @@ func TestReloadRollbackOfLostRunningConfigReachesRestart(t *testing.T) {
 	assert.Contains(t, msg, "listener 127.0.0.1:67 lost", "the apply failure comes first")
 	assert.Contains(t, msg, "Rollback: gr could not put its running config back")
 	assert.Contains(t, msg, "listener 127.0.0.1:67 still in use")
-	assert.Contains(t, msg, "ze could not restart it", "the restart function was reached and its failure reported")
+	assert.Contains(t, msg, "ze refused to restart it", "the restart function was reached and its refusal reported")
 	assert.Contains(t, msg, "process manager not started")
 	assert.NotContains(t, msg, "rib could not", "rib put its running config back")
 }

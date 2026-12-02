@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -44,6 +45,10 @@ func localBridgeDispatcher(t *testing.T) (*Dispatcher, map[string][]string) {
 // PREVENTS: the verb `show` making the command read-only on the daemon, so a
 // read-only operator could start processes under the daemon's identity.
 func TestDeclarationsConfigRefusedReadOnly(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
+	if err := config.PublishExternalModules(nil); err != nil {
+		t.Fatal(err)
+	}
 	const path = "show plugin declarations config"
 	d, _ := localBridgeDispatcher(t)
 	cmd := d.Lookup(path)
@@ -65,8 +70,8 @@ func TestDeclarationsConfigRefusedReadOnly(t *testing.T) {
 	}
 	marker := filepath.Join(dir, "started")
 	configFile := filepath.Join(dir, "probe.conf")
-	config := "bus {\n\tendpoint probe {\n\t\texternal {\n\t\t\trun \"touch " + marker + "\";\n\t\t}\n\t}\n}\n"
-	if err := os.WriteFile(configFile, []byte(config), 0o600); err != nil {
+	probeConfig := "bus {\n\tendpoint probe {\n\t\texternal {\n\t\t\trun \"touch " + marker + "\";\n\t\t}\n\t}\n}\n"
+	if err := os.WriteFile(configFile, []byte(probeConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
