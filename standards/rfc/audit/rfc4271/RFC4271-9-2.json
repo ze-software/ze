@@ -1,0 +1,19 @@
+{
+  "note": "Re-judged after 519cb7e04b against RFC 4271 Section 9 ('if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service.'). New positive reactor TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath drives notifyMessageReceiver into the real running bgp-adj-rib-in plugin and reads its stored routes back through its command callback: an accepting import filter first stores 203.0.113.0/24, 198.51.100.0/24 and ADD-PATH paths 7 and 8 of 2001:db8::/32 (exact four-entry precondition, which also fails an over-broad replacement keyed on prefix without path id), then rejected replacements of 203.0.113.0/24 (legacy) and path 7 (MP_REACH_NLRI) plus a rejected never-announced 192.0.2.0/24 leave exactly 198.51.100.0/24 and path 8. The exact list asserts the 'implicitly withdrawing the older route from service' clause on the denial path (producer enqueueFilteredIngress) and, through path 8 and the unrelated prefix, that a non-identical NLRI is not replaced; Ze's Adj-RIB-In is post-policy, so the rejected new route is correctly not stored. Unchanged RIB tests: TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder (Len stays 1, Loc-RIB next hop becomes 10.0.0.2) and TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter (older shorter AS_PATH route leaves service, which a keep-both or keep-better store fails); storage TestRFC4271SamePrefixReplacesRatherThanAccumulates (one entry with the newer attributes) and TestRFC4271WithdrawRemovesFromAdjRIBIn (exact-NLRI keying). The negative tags are weaker than their label (one is a harder positive, one is a withdrawal-keying check); the outside-the-clause case is proven by the new test's body. The new tag carries no discrimination record yet: a ./le rfc record is owed.",
+  "requirement_sha": "0ddd41b24ace783a",
+  "tests": {
+    "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder": "e9b70d21df551f8a",
+    "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter": "e9b70d21df551f8a",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271SamePrefixReplacesRatherThanAccumulates": "d8b54efb525e6be8",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271WithdrawRemovesFromAdjRIBIn": "d8b54efb525e6be8",
+    "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath": "c23bda1d6a0878a4"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder": "89983f22a0a1ada1",
+    "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter": "9a13055d428a7b50",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271SamePrefixReplacesRatherThanAccumulates": "fd852d268e8d082c",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271WithdrawRemovesFromAdjRIBIn": "b31ce68fe4addcd8",
+    "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath": "a5e8199244763961"
+  },
+  "verdict": "enforced"
+}

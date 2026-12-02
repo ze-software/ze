@@ -1,0 +1,39 @@
+{
+  "note": "Re-judged 2026-11-28 by an independent auditor (3c4d467c): After adding a valid Prefix-SID attribute and accept-srv6-prefix-sid true so the flanking ISD route satisfies Section 3.3.3, test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci has exact wire framing (124B UPDATE, 101B attrs, 54B MP_REACH_NLRI carrying ISD + unknown RT 5 + T2ST, 28B Prefix-SID) and still proves ISD and T2ST arrive adjacent while RT 5 never reaches the peer in any framing and the session survives; TestRecognizeNLRIRejectsUnimplementedTypes and all other tagged EVPN/MVPN/BGP-LS units remain unchanged.",
+  "requirement_sha": "9f4d0f6f62749d2a",
+  "tests": {
+    "internal/component/bgp/plugins/nlri/mup/rfc7606_test.go::TestRecognizeNLRIRejectsUnimplementedTypes": "882ac72efa44f38b",
+    "internal/component/bgp/plugins/nlri/mvpn/rfc7606_test.go::TestRecognizeNLRIRejectsUnimplementedTypes": "a372fdc4a42df1c1",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54DiscardsUnrecognizedEVPNType": "d68e07140500e75e",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54DropsMPUnreachOnlyUpdateRatherThanForgeEOR": "d68e07140500e75e",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54PropagatesUnknownBGPLSType": "d68e07140500e75e",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54SessionResetsUnparseableTypedNLRI": "d68e07140500e75e",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54DiscardsUnrecognizedMUPType": "587911a767e20aed",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54DiscardsUnrecognizedMVPNType": "587911a767e20aed",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54FiltersTreatAsWithdrawSynthesis": "587911a767e20aed",
+    "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54FiltersWhenTheAttributeWalkIsAbandoned": "ad0034779c703904",
+    "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54ReadsTypedNLRIUnderAddPath": "ad0034779c703904",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "7aa0ef34755a56dc",
+    "test/plugin/rfc7606-54-bgpls-override-propagates.ci": "e6ca0060490a95d4",
+    "test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci": "a8ed5c217c2c9672",
+    "test/plugin/rfc7606-54-discard-unrecognized-nlri.ci": "098ac67024d1a865"
+  },
+  "units": {
+    "internal/component/bgp/plugins/nlri/mup/rfc7606_test.go::TestRecognizeNLRIRejectsUnimplementedTypes": "2d10edf2bd416f64",
+    "internal/component/bgp/plugins/nlri/mvpn/rfc7606_test.go::TestRecognizeNLRIRejectsUnimplementedTypes": "810205bbda0bc874",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54DiscardsUnrecognizedEVPNType": "8724841c177bbac1",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54DropsMPUnreachOnlyUpdateRatherThanForgeEOR": "80ecfc955783d2bd",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54PropagatesUnknownBGPLSType": "f3d69167c28a318a",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54SessionResetsUnparseableTypedNLRI": "81e8736cd6b83252",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54DiscardsUnrecognizedMUPType": "5f1508f4aebe0dc4",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54DiscardsUnrecognizedMVPNType": "f4bb4d8ea9c92c04",
+    "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54FiltersTreatAsWithdrawSynthesis": "3043d4380ec0a385",
+    "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54FiltersWhenTheAttributeWalkIsAbandoned": "23850caca330dc1a",
+    "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54ReadsTypedNLRIUnderAddPath": "d3d62cdd889ef0c3",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "5a7803b2d085d18c",
+    "test/plugin/rfc7606-54-bgpls-override-propagates.ci": "e6ca0060490a95d4",
+    "test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci": "a8ed5c217c2c9672",
+    "test/plugin/rfc7606-54-discard-unrecognized-nlri.ci": "098ac67024d1a865"
+  },
+  "verdict": "enforced"
+}

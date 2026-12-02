@@ -1,0 +1,20 @@
+{
+  "code": {
+    "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
+    "internal/core/bgp/capability/negotiated.go::CheckRefusedCodes": "5b05d3c0afd9fc02",
+    "internal/core/bgp/capability/negotiated.go::Families": "2bd1bf318e852cfe",
+    "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a",
+    "internal/core/bgp/capability/negotiated.go::PeerAdvertised": "9a63ff2289fa1c26"
+  },
+  "note": "Independent rejudgment 2026-11-24 against draft-abraitis-bgp-version-capability Section 4 (rfc/drafts/draft-abraitis-bgp-version-capability.txt): \"The Software Version Capability MUST only be used for displaying the version of a BGP speaker's router daemon to make troubleshooting easier.\" Verified changes since 592470ea24: capability.go removed unused ConfigProvider/ConfigValues without touching parseCapability; negotiated.go (34227d6869) added PeerFQDN (code 73) in Negotiate without affecting code 75 handling. Both tagged tests are unchanged: TestSoftwareVersionCapabilityIsRecordedForDisplay (positive) asserts parseCapability(75, value) yields *Unknown with exact bytes and Negotiate sets PeerAdvertised(75); TestSoftwareVersionCapabilityDecidesNothing (negative) isolates code 75 between two Multiprotocol capabilities and asserts Families with order, Identity, Encoding, Session, all session flags, exact peerCodes gaining only code 75, and full Negotiated struct equality (including PeerFQDN) with peerCodes cleared. Verdict stands: enforced.",
+  "requirement_sha": "dec94e43b4ec731d",
+  "tests": {
+    "internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go::TestSoftwareVersionCapabilityDecidesNothing": "476b9779b49f937d",
+    "internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go::TestSoftwareVersionCapabilityIsRecordedForDisplay": "476b9779b49f937d"
+  },
+  "units": {
+    "internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go::TestSoftwareVersionCapabilityDecidesNothing": "d170d05ceefc4543",
+    "internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go::TestSoftwareVersionCapabilityIsRecordedForDisplay": "eaf498946edf155a"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,13 @@
+{
+  "note": "Re-judged 2026-10-28 after b505e144ab changed the unit: the only edit drops the removed trailing nil onPanic argument from Authoritative(nil, answerOne); every query and assertion is unchanged (RFC-approved in that commit). Judgement unchanged: the negative asserts an AD=1 query draws a reply with AD clear through the real harness; the positive's answer-equality half runs over the answerOne test stub, which cannot vary, so the AD-echo assertion is the discriminating one",
+  "requirement_sha": "ece156dc4276161a",
+  "tests": {
+    "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored": "a40794dbc2a3a928",
+    "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored#2": "a40794dbc2a3a928"
+  },
+  "units": {
+    "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored": "459b92cfa8d4da1c",
+    "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored#2": "459b92cfa8d4da1c"
+  },
+  "verdict": "enforced"
+}

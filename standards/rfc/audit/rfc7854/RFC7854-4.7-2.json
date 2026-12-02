@@ -1,0 +1,13 @@
+{
+  "note": "Errored PDU with a BGP Message TLV is accepted; Errored PDU without one ends the session",
+  "requirement_sha": "518f7e55bcccfdf2",
+  "tests": {
+    "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854ErroredMirrorWithPDUAccepted": "ed0110c2a4d87e3b",
+    "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854ErroredMirrorWithoutPDUEndsSession": "ed0110c2a4d87e3b"
+  },
+  "units": {
+    "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854ErroredMirrorWithPDUAccepted": "3bbc3dde4867b1af",
+    "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854ErroredMirrorWithoutPDUEndsSession": "ad798ecb268a9290"
+  },
+  "verdict": "enforced"
+}

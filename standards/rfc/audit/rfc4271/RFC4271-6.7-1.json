@@ -1,0 +1,29 @@
+{
+  "note": "Independently re-judged against RFC 4271 Sections 6, 6.6 and 6.7, RFC 6608 Section 4, all ten tagged units and the completed native renewal log job-rfc6608-record-renewals-09a8e39e.log. The prohibition concerns the fatal-error code, not an obligation to choose Cease for every discretionary closure. The running-peer tests distinguish all five Section 6 fatal classes: header code 1, OPEN code 2, UPDATE code 3, Hold Timer Expired code 4 and FSM code 5; each relevant exact-response assertion excludes Cease. The updated FSM expectations are 5/1 in OpenSent and 5/2 in OpenConfirm, as RFC 6608 requires; original error inputs, session release, timer and counter assertions remain. The BFD strict second-OPEN test independently asserts wire Error Code 5 without claiming its whole subcode or teardown outcome. The well-formed prefix-limit case provides the distinct Cease 6/1 control permitted by Section 6.7. TestRFC4271UpdateErrorReportedAsUpdateMessageError and TestPrefixExceedTeardown remain supplementary tagged checks; the refreshed records do not manufacture records for those older units. Whole-producer reverts prove dependence on their named producer, while the exact code assertions supply the semantic distinction. No one-octet RFC 6608 Data claim is credited here.",
+  "requirement_sha": "0d1d2cb48444318c",
+  "tests": {
+    "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection": "21d1d90d68c4aef0",
+    "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenConfirmUpdateIsAnFSMError": "c887bf31eac874ac",
+    "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenSentUnexpectedMessageIsAnFSMError": "c887bf31eac874ac",
+    "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List": "f6d64bd3518413d1",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "480f2a3661193c21",
+    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection": "e1ab594254365884",
+    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "d109d15cc2cda90d",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UpdateErrorReportedAsUpdateMessageError": "2938df3613a2f405",
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "56ded9ff159b946a",
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "7203164076f6f879"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection": "0feb9a83208798c9",
+    "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenConfirmUpdateIsAnFSMError": "64b028ff9de9f2ee",
+    "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenSentUnexpectedMessageIsAnFSMError": "231c882a40a181d3",
+    "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List": "51b56c66410541f9",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "9bc76112384a3dc9",
+    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection": "853449b49fd69683",
+    "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "132a6b151f557edb",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UpdateErrorReportedAsUpdateMessageError": "0a127f4f78abb98f",
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "b29ba6fed1414d29",
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "aedcd5f0ac08ce83"
+  },
+  "verdict": "enforced"
+}

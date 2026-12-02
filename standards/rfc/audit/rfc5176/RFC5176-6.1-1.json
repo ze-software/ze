@@ -1,0 +1,17 @@
+{
+  "note": "Independent re-judgment against RFC 5176 Section 6.1 and HEAD code (coa.go admitRequest, isAllowedSource). TestCoASourceFilterDiscardsWhenNoServerResolved and TestCoASourceFilterAnswersAConfiguredClient prove an empty allowlist silently discards an otherwise valid CoA-Request while a configured loopback allowlist processes it (CoA-NAK). TestRFC5176UntrustedSourceDiscarded proves an otherwise valid Disconnect-Request for a live session is silently discarded with zero teardowns under both a non-matching allowlist (192.0.2.1) and an empty allowlist, while a loopback-trusting listener answers Disconnect-ACK.",
+  "requirement_sha": "44dfbd3b61d4fef1",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_test.go::TestCoASourceFilterAnswersAConfiguredClient": "26886fa0813e7fa4",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_test.go::TestCoASourceFilterDiscardsWhenNoServerResolved": "26886fa0813e7fa4",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UntrustedSourceDiscarded": "3a8cfd0e0589738d",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UntrustedSourceDiscarded#2": "3a8cfd0e0589738d"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_test.go::TestCoASourceFilterAnswersAConfiguredClient": "94a50244372986fa",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_test.go::TestCoASourceFilterDiscardsWhenNoServerResolved": "da6f2603ea0f6b1b",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UntrustedSourceDiscarded": "5462e07c9eb5e3d6",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UntrustedSourceDiscarded#2": "5462e07c9eb5e3d6"
+  },
+  "verdict": "enforced"
+}

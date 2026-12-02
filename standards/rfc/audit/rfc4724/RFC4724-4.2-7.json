@@ -1,0 +1,31 @@
+{
+  "code": {
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.releaseRoutes": "175c73692a2c4633",
+    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.handleTimerExpired": "bfa3a92d9cb60d38",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablished": "5b7fc29551529f3d",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.startRestartTimer": "0713a1a389e2fb02",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "3c98f66ded222dd7"
+  },
+  "note": "Independent re-audit after 26d70dfa0d. releaseRoutes now sends release-routes through dispatchRetained and then forgetEarlierRetained; with no earlier connection recorded (every plain restart) that is exactly the one release-routes to the retained connection, as before. A peer only holds earlier connections while an LLGR family's period runs, where RFC 9494 Section 4.2 replaces this sentence, so the multi-connection release is not this row's. Tagged roots unchanged: TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes requires release-routes owner 701 connection 41 after a 1s Restart Time; TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking requires retain, mark-stale then release order and real-RIB deletion on both event paths; TestGRStateManagerTimerExpiry the state removal; negatives TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes (nothing dispatched for 2s after a timely reconnect), TestGRStateManagerReconnectWithFBit, TestGRStateManagerRestartExpiryRejectsOldCycle and TestGRStateManagerRestartExpiryAfterReconnect.",
+  "requirement_sha": "1a6b5822ed2f2ffa",
+  "tests": {
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryAfterReconnect": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryRejectsOldCycle": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerTimerExpiry": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "2de6d7536ea7370d",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes": "2de6d7536ea7370d",
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking": "398743d2d03dc53d"
+  },
+  "units": {
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "de286e2a37ad3a5b",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryAfterReconnect": "cd8283a556e4c35b",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryRejectsOldCycle": "2747e2b558457638",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerTimerExpiry": "fb4bd32d941e37d6",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "b4884c554946ff88",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes": "0a46242935466061",
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking": "f0b3c7e675449999"
+  },
+  "verdict": "enforced"
+}

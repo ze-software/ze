@@ -1,0 +1,56 @@
+{
+  "schema-version": 1,
+  "stem": "openconfig-gnmi-authentication",
+  "register": "prose",
+  "source-path": "standards/rfc/full/openconfig-gnmi-authentication.txt",
+  "source-sha": "307f04ebf0f9ed94",
+  "signed-off": "2026-11-29",
+  "reviewer": "claude",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 3,
+      "disposition": "walked",
+      "unsourced-ids": [
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-2",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-4",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-5",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-6",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-8",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-12",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-13",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-14",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-15",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-16",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-17",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-21",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-22",
+        "OPENCONFIG-GNMI-AUTHENTICATION-x-23"
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "id": "front:1",
+      "quote": "Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations.",
+      "disposition": "mapped",
+      "mapped-to": "OPENCONFIG-GNMI-AUTHENTICATION-x-1"
+    },
+    {
+      "id": "front:2",
+      "quote": "* All communication between gRPC client and server must be encrypted by TLS (TLS 1.2).",
+      "disposition": "mapped",
+      "mapped-to": "OPENCONFIG-GNMI-AUTHENTICATION-x-9"
+    },
+    {
+      "id": "front:3",
+      "quote": "The gRPC channel must be in an encrypted state before it is considered usable. * If the client and server are unable to negotiate an encrypted channel, the channel establishment should fail with an error. * Fallback to unencrypted communication is prohibited. * The network element will perform certificate based validation of the connecting network management system to ensure the endpoint is an authorized entity. * The target must provide a means for the operator to install a certificate bundle on the network element, and the target must use the supplied bundle to validate incoming connections to the network element. * The target must support a process to periodically rotate the keyfile/certificate bundle.",
+      "disposition": "mapped",
+      "mapped-to": "OPENCONFIG-GNMI-AUTHENTICATION-x-10"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "note": "Independent re-judgment against RFC 5176 Section 3.5 and HEAD code (coa.go). TestRFC5176InvalidEAPPacketCauseNeverSent drives all 15 coaResponsePaths covering all four response codes, verifies exact code and Error-Cause per path, and forbids Error-Cause 202 everywhere. TestRFC5176InvalidEAPPacketCauseNeverSentForAnEAPRequest injects Error-Cause 202 into CoA and Disconnect (plus Proxy-State TLV) asserting [401] only and intact Proxy-State, and sends a malformed EAP-Message in Disconnect asserting Error-Cause [401], never 202.",
+  "requirement_sha": "bc03b14600f3e37f",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176InvalidEAPPacketCauseNeverSent": "05d471c8ea089a5e",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176InvalidEAPPacketCauseNeverSentForAnEAPRequest": "05d471c8ea089a5e"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176InvalidEAPPacketCauseNeverSent": "807fe11eaec464b2",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176InvalidEAPPacketCauseNeverSentForAnEAPRequest": "47ec9eaa2a40cd40"
+  },
+  "verdict": "enforced"
+}

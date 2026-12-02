@@ -1,0 +1,17 @@
+{
+  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 2.1.3 (rfc/full/rfc5216.txt). Only TestRFC5216ServerSendsNoEAPFailureWhenBothSidesAuthenticate changed, adding ServerIdentity=\"eap-tls-server\" (and serverConfig added AllowedIdentities=[\"eap-tls-client\"]). The three positive alert-flight units are unchanged and still prove the no-data Response after the server alert draws EAP-Failure and ends the conversation; the control negative still reaches EAP-Success with no EAP-Failure. Verdict stands: enforced.",
+  "requirement_sha": "8089903a1b56451e",
+  "tests": {
+    "internal/core/eap/rfc5216_eap_tls_alert_flight_test.go::TestEAPTLSAuthenticatorSendsTheAlertBeforeItReportsTheFailure": "ac5154385c90df75",
+    "internal/core/eap/rfc5216_eap_tls_alert_flight_test.go::TestEAPTLSSessionPutsTheAlertOnTheWireBeforeEAPFailure": "ac5154385c90df75",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216AuthenticatorEndsTheConversationAfterItsFailure": "b1836c46916b43d9",
+    "internal/core/eap/rfc5216_termination_test.go::TestRFC5216ServerSendsNoEAPFailureWhenBothSidesAuthenticate": "3a80b0d687bed256"
+  },
+  "units": {
+    "internal/core/eap/rfc5216_eap_tls_alert_flight_test.go::TestEAPTLSAuthenticatorSendsTheAlertBeforeItReportsTheFailure": "63ae77044ade0c99",
+    "internal/core/eap/rfc5216_eap_tls_alert_flight_test.go::TestEAPTLSSessionPutsTheAlertOnTheWireBeforeEAPFailure": "13510c58710e62a3",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216AuthenticatorEndsTheConversationAfterItsFailure": "098102330a6ab9e9",
+    "internal/core/eap/rfc5216_termination_test.go::TestRFC5216ServerSendsNoEAPFailureWhenBothSidesAuthenticate": "1d1d4594725f8d3b"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,17 @@
+{
+  "note": "TestRFC6793LongerASPathPrependsLeadingHops, EqualCountsPrependNothing, LeadingASSetIsTakenWhole assert exact reconstructed bytes; negative: no prepend when AS4_PATH is longer.",
+  "requirement_sha": "c829176eeb670fa9",
+  "tests": {
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793EqualCountsPrependNothing": "bb51ed3f235cf05d",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LeadingASSetIsTakenWhole": "bb51ed3f235cf05d",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerAS4PathIsIgnored": "bb51ed3f235cf05d",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerASPathPrependsLeadingHops": "bb51ed3f235cf05d"
+  },
+  "units": {
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793EqualCountsPrependNothing": "0e5e2e712d063d75",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LeadingASSetIsTakenWhole": "559e8616c078ef74",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerAS4PathIsIgnored": "8685310c7b1a2bf6",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerASPathPrependsLeadingHops": "c4be8c46d32a5fc8"
+  },
+  "verdict": "enforced"
+}

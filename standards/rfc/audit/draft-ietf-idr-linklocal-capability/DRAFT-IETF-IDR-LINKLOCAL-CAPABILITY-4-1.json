@@ -1,0 +1,17 @@
+{
+  "note": "Independent re-judgment after export-chain next-hop unification (cabc8c511e / c2d7117d05) against draft-ietf-idr-linklocal-capability-06 Sections 2 and 4: 'If, after completing these procedures, there are no IPv6 next hop addresses included in the next hop, the BGP route MUST not be advertised to its peer. Instead, treat-as-withdraw (Section 2 of [RFC7606]) is used.' Re-read all four tagged tests and shared helper llnhExternalPeer. The only code change in TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer and llnhExternalPeer replaced deleted PeerSettings.NextHopMode=NextHopUnchanged with ExportPolicyWithNextHop(..., policychain.BuiltinNextHopUnchanged), which precomputeNextHop folds statically to nhModeNone/nhSelfWithheld=false. Both internal and external multihop destinations still negotiate capability 77 (isolating the off-link gate from capability refusal) and are asserted to receive no MP_REACH next hop and the exact MP_UNREACH_NLRI for 2001:db8:7::/64 via egressNextHopWithheldWithSelf -> egressNextHopLinkLocalOnlyOffLink -> SetWithdraw, while the attached control in the same fan-out receives exact fe80::1. The two unchanged buildRIBRouteUpdate tests remain supplementary nil-vs-16-octet Global checks. Q1-Q4 satisfied; polarity pair intact. Source-level judgment only.",
+  "requirement_sha": "b4a8a2902cdd2961",
+  "tests": {
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithANextHopIsAdvertised": "3d69b1a8a0550931",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithNoNextHopIsNotAdvertised": "3d69b1a8a0550931",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer": "2ef0ec2d0b5178be",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer#2": "2ef0ec2d0b5178be"
+  },
+  "units": {
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithANextHopIsAdvertised": "92c01210a50eb8f0",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithNoNextHopIsNotAdvertised": "6be599755e049d98",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer": "16d6e71201f60a5a",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer#2": "16d6e71201f60a5a"
+  },
+  "verdict": "enforced"
+}

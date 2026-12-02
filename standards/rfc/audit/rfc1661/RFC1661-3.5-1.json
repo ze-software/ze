@@ -1,0 +1,17 @@
+{
+  "note": "Re-judged for the two renegotiation tags. Positive TestRenegotiationUnderReauthKeepsAuthProtocol: with reauthInterval set, the renegotiated Configure-Request must carry Authentication-Protocol exactly c22305 and the next frame must be a CHAP Challenge with a new Identifier; TestRFC1661AuthProtocolRequestedDuringEstablishment pins 0xC223 in the first Configure-Request. Negative TestRenegotiationConfigureRequestOmitsAuthProtocol (CHAP-MD5 and PAP, no periodic re-authentication) requires the first request to name the configured protocol byte for byte and the renegotiated one to name none; TestRFC1661NoAuthProtocolWhenNotDesired requires no option for AuthMethodNone. Together they check the condition 'if an implementation desires', so a mutant that always or never sends the option fails one side.",
+  "requirement_sha": "b5dc8cb97c6b5742",
+  "tests": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol": "3add4f380fdf58f5",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationUnderReauthKeepsAuthProtocol": "3add4f380fdf58f5",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661AuthProtocolRequestedDuringEstablishment": "501f5d6d19f891f7",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoAuthProtocolWhenNotDesired": "501f5d6d19f891f7"
+  },
+  "units": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol": "e621213ace43273a",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationUnderReauthKeepsAuthProtocol": "535d40e787513875",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661AuthProtocolRequestedDuringEstablishment": "13cca70ef7e14fbb",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoAuthProtocolWhenNotDesired": "95dfcd752146b236"
+  },
+  "verdict": "enforced"
+}

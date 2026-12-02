@@ -1,0 +1,34 @@
+{
+  "code": {
+    "internal/component/bgp/wireu/aspath_slot.go::recordPrepend": "08a012fce7b95688",
+    "internal/component/bgp/wireu/aspath_slot.go::tryShift": "333357a90b3c8b5b",
+    "internal/core/bgp/attribute/aspath.go::Prepend": "72a5220377e761f4"
+  },
+  "note": "Independent re-judgment against RFC 4271 Section 5.1.2(b) (external-peer AS_PATH prepend rules for leading AS_SEQUENCE including 255-member overflow, leading AS_SET, and empty AS_PATH, scoped to route advertisement) after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestForwardPresentEmptyASPath switched only PeerSettings.NextHopMode=NextHopUnchanged to setExportNextHopUnchanged(ExportPolicy), preserving both cached and fast/rs forwarding rails, 2-byte and 4-byte ASN widths, external/internal/route-server controls, exact AS_SEQUENCE [65000] bytes, unchanged NLRI, and source immutability; TestForwardWithdrawalDoesNotCreateASPath switched only NextHopMode=NextHopSelf to setExportNextHopSelf(filterapi.Policy{}), preserving both the byte-identical attribute-free withdrawal negative and the full-body external advertisement control with local AS 65000 before source AS 65001 and next-hop 192.0.2.1. All other tagged test units (established announce positive/iBGP negative, wireu advertise/AS_SET/overflow, interop checkRelayWithdrawalShape) and the three cited producers (aspath_slot.go::recordPrepend, tryShift; aspath.go::Prepend) are unchanged and remain sound.",
+  "requirement_sha": "a13562e6f3b2682e",
+  "tests": {
+    "internal/component/bgp/reactor/rfc4271_aspath_empty_test.go::TestForwardPresentEmptyASPath": "d7b823866c1dbbb3",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim": "bdfb0904a5ee4763",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_PrependsLocalAS": "bdfb0904a5ee4763",
+    "internal/component/bgp/reactor/rfc4271_withdraw_aspath_pair_test.go::TestForwardWithdrawalDoesNotCreateASPath": "b89cc3c4ebca00c8",
+    "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising": "774ddcc1c9e6b779",
+    "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising#2": "774ddcc1c9e6b779",
+    "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotPrependsBeforeALeadingASSet": "53283b51fb3c3b29",
+    "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull": "53283b51fb3c3b29",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape": "7aa0ef34755a56dc",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape#2": "7aa0ef34755a56dc"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc4271_aspath_empty_test.go::TestForwardPresentEmptyASPath": "90e48db99cf5f525",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim": "f40bdaebab6d5328",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_PrependsLocalAS": "15816d2dbe772dca",
+    "internal/component/bgp/reactor/rfc4271_withdraw_aspath_pair_test.go::TestForwardWithdrawalDoesNotCreateASPath": "7b14a7adaa141568",
+    "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising": "de030e26301a9b3a",
+    "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising#2": "de030e26301a9b3a",
+    "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotPrependsBeforeALeadingASSet": "fd860fa8f88bf938",
+    "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull": "2f4519d040567ccb",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape": "a0493604ab23c0ba",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape#2": "a0493604ab23c0ba"
+  },
+  "verdict": "enforced"
+}

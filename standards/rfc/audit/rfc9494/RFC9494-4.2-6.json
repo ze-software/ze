@@ -1,0 +1,16 @@
+{
+  "code": {
+    "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED": "e475cbde55db8cc0"
+  },
+  "note": "Independent producer-change maintenance rejudgment (2026-11-22): preserve WEAK with no upgrade. Inspected bestpath.go::compareBeforeMED against HEAD: only the RFC 7611 Section 3 post-LOCAL_PREF compareAcceptOwn(a, b) call was inserted after Step 1 (LOCAL_PREF); Step 0 (stale-level depreference at storage.DepreferenceThreshold) is byte-identical and executes first, so LLGR stale depreference is completely unaffected. Both tagged tests in internal/component/bgp/plugins/rib/rfc9494_test.go are unchanged and still prove only depreference (attach-community raises StaleLevel to DepreferenceThreshold, marked LOCAL_PREF 500 loses to fresh LOCAL_PREF 100 in ComparePair/SelectBest, and an unmarked fresh candidate competes normally); they still do not assert all Section 4.3 received/self-attachment triggers, advertisement restrictions, and LLGR_STALE preservation on further advertisement. No machine discrimination record exists for these two tags, and no full-row credit is claimed.",
+  "requirement_sha": "f0d920fae4f620e9",
+  "tests": {
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_LLGRStaleRouteIsLeastPreferred": "697c85fcb4c13cb2",
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred": "697c85fcb4c13cb2"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_LLGRStaleRouteIsLeastPreferred": "1cd10e5263c20439",
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred": "b361f2decc680d29"
+  },
+  "verdict": "weak"
+}

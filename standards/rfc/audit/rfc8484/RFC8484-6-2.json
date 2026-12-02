@@ -1,0 +1,17 @@
+{
+  "note": "The DoH listener test still issues its DNS wire request via the dns query variable using unpadded URL-safe base64. It verifies the returned DNS answer. The tagged rejection cases still cover missing or malformed values. Moving the unrelated media-type tag to the caller leaves every RFC 8484 section 6 assertion intact.",
+  "requirement_sha": "8163061137059f0b",
+  "tests": {
+    "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable": "9ec887386f4c0fff",
+    "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable#2": "9ec887386f4c0fff",
+    "internal/core/dnsserver/secure_test.go::TestDoHGetRejectsBadDNSParam": "1d557b694d149715",
+    "internal/core/dnsserver/secure_test.go::TestDoHListener": "1d557b694d149715"
+  },
+  "units": {
+    "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable": "0ca8820d9f058458",
+    "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable#2": "0ca8820d9f058458",
+    "internal/core/dnsserver/secure_test.go::TestDoHGetRejectsBadDNSParam": "51779e94f9ac6222",
+    "internal/core/dnsserver/secure_test.go::TestDoHListener": "915ee09e9f5a455d"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,29 @@
+{
+  "note": "RFC 4271 Section 9.1.2.2 requires applying tie-breaking criteria (a)-(g) in the order specified. TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified conflicts every adjacent pair from LOCAL_PREF through BGP Identifier in both argument orders and asserts both winner and exact BestStep; structured and JSON receive-rail tests verify step (f) BGP Identifier precedes step (g) peer address and equal identifiers fall through to step (g); whole-set MED tests verify all 6 permutations across SelectBest and handleReceivedStructured/Loc-RIB so MED runs after (a)-(b) and before (d)-(g); FullTiebreak and MED_SameNeighborAS provide supplementary tiebreak and neighbor-AS scoping checks.",
+  "requirement_sha": "25f4bd3bf4eea6fc",
+  "tests": {
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_FullTiebreak": "ae729071cdaf7dce",
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_MED_SameNeighborAS": "ae729071cdaf7dce",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go::TestBestPathEqualBGPIdentifiersOnTheJSONRailFallThroughToPeerAddress": "4dc3497041fe3cb2",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go::TestBestPathStepFComparesThePeerBGPIdentifierOnTheJSONRail": "4dc3497041fe3cb2",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go::TestBestPathEqualBGPIdentifiersFallThroughToPeerAddress": "0e139c9f70dbd3cd",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go::TestBestPathStepFComparesThePeerBGPIdentifier": "0e139c9f70dbd3cd",
+    "internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go::TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified": "a129dac3a74eb33f",
+    "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDBeforeLaterCriteria": "02ae928d5a81809b",
+    "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDEarlierCriteria": "02ae928d5a81809b",
+    "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDRIBBestChange": "02ae928d5a81809b"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_FullTiebreak": "b5d24bd8d66b29b4",
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_MED_SameNeighborAS": "6bf15b9f3232cdc2",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go::TestBestPathEqualBGPIdentifiersOnTheJSONRailFallThroughToPeerAddress": "3ac490b1119e948e",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go::TestBestPathStepFComparesThePeerBGPIdentifierOnTheJSONRail": "697eb3275c4c3f91",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go::TestBestPathEqualBGPIdentifiersFallThroughToPeerAddress": "f73946f99966fd7d",
+    "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go::TestBestPathStepFComparesThePeerBGPIdentifier": "0e1b6f78d15ad5f1",
+    "internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go::TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified": "28fa129380d74765",
+    "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDBeforeLaterCriteria": "c48e748ebc6e8c6c",
+    "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDEarlierCriteria": "6aa91330ddadd008",
+    "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDRIBBestChange": "81e16cf37324abb1"
+  },
+  "verdict": "enforced"
+}

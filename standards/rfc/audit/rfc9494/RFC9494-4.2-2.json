@@ -1,0 +1,32 @@
+{
+  "code": {
+    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "5d9f65046fcdd483",
+    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "0f14d0d456655fe9",
+    "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "b3e02445bfc026d0",
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2"
+  },
+  "note": "Independent re-audit after 26d70dfa0d. Per-family LLST timers are still armed only in enterLLGRLocked (unchanged) at the GR deadline or immediately for omitted-GR families from onSessionDownPlan, whose only change adds preservedLLGRFams; restalePreservedLLGR arms no new timer for a family whose period runs, as RFC9494-4.2-9 requires. The new llgrFamilyActive reconnect guard sits after the timer is armed, so it cannot suppress the timer. Tagged roots unchanged and now run through the RIB's real answers: TestOnTimerExpired_WithLLGR, TestRFC9494RestartTimeThenLongLivedStaleTime and the three omitted-family positives require the per-family timer and its exact 1ns expiry; negatives TestOnSessionDown_ZeroGR_ZeroLLST, TestRFC9494BothTimesZeroRetainsNothing and TestLLGROmittedGRFamilyWithoutLLSTIsRemoved require no timer and no retention for a zero or unexchanged LLST.",
+  "requirement_sha": "1f2696c1a36dff3c",
+  "tests": {
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnTimerExpired_WithLLGR": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing": "21a07e97a84b8f8a",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime": "21a07e97a84b8f8a",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "9cc72000bded0832",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "9cc72000bded0832",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "9cc72000bded0832",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "9cc72000bded0832"
+  },
+  "units": {
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST": "56ad6a0d80f382ec",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnTimerExpired_WithLLGR": "891f31ba4016f6d3",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing": "257fa339a12671b7",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime": "4640a27eb0250be0",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "fb438e5cbe2dd2b1",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "14ef3d5f2cf27965",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "78141e19d59f3ccf",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "8d75c3c2399b0683"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,24 @@
+{
+  "code": {
+    "internal/component/l2tp/ppp/session_run.go::applyTransition": "3d9de803843ee71f",
+    "internal/component/l2tp/ppp/session_run.go::run": "0f739cd18da63ee8",
+    "internal/component/l2tp/ppp/session_run.go::sendConfigureRequest": "ac2d6361902b9606",
+    "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
+    "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "039a2c530a0ae987"
+  },
+  "note": "Rejudged after e4ecb98678 changed applyTransition (and run's re-authentication ticker condition, now reauthInForce): it sets lcpRenegotiating for each transition, asks authOptionRequired, and keeps an established session's negotiated method. The irc load from Max-Terminate or Max-Configure, the zrc timer arming, sendTerminateRequest and armRestartTimer are unchanged, as are the tagged units, so the verdict holds. Earlier judgement: Rejudged at HEAD after applyTransition converted its sessionEndedAt reason/cause if-else chain to a switch statement (no behavior change). Re-read RFC 1661 Section 4.6: 'Max-Configure MUST be configurable, but SHOULD default to ten (10) transmissions.' Producers applyTransition (restartMax := s.lcpConfig.MaxConfigure()), sendConfigureRequest (spendRestartCount), run, pppconfig.ParseLCP, and pppoeclient/session.go::negotiateLCP are unchanged in restart-counter behavior. TestConfiguredLCPMaxConfigure contrasts budgets 3 and 5 before Stopped against an answering peer opening after 2 requests; TestProxyLCPRenegotiationUsesConfiguredRestartBudget and TestProxyLCPRenegotiationAnswerStopsRestartBudget verify the same over Driver+synctest for accepted proxy LCP renegotiation. Verdict stands.",
+  "requirement_sha": "311ab45a10d13659",
+  "tests": {
+    "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure": "b8b9e139eaa3fbaa",
+    "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure#2": "b8b9e139eaa3fbaa",
+    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget": "898b316c9d23f9bb",
+    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "898b316c9d23f9bb"
+  },
+  "units": {
+    "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure": "9eab96bead30aea0",
+    "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure#2": "9eab96bead30aea0",
+    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget": "d3d05fd599b7ce82",
+    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "1ce9a70c572076e0"
+  },
+  "verdict": "enforced"
+}

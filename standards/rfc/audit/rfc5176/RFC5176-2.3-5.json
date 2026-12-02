@@ -1,0 +1,27 @@
+{
+  "note": "Re-judged after e4ecb98678 and Phase 8 against RFC 5176 Section 2.3 Attributes ('If one or more authorization changes specified in a CoA-Request cannot be carried out, the NAS MUST send a CoA-NAK. A NAS MUST respond to a CoA-Request containing one or more unsupported attributes or Attribute values with a CoA-NAK ... A NAS MUST respond to a Disconnect-Request containing one or more unsupported attributes or Attribute values with a Disconnect-NAK'). TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed was strengthened: it now asserts exactly two events, the subscriber rate change (10M, naming the session) and the subscriber CoS change (gold, l2tp-ppp0, naming the session), where it counted three. New PPPoE negative TestCoAUnappliedAnswersNAK drives the real shaper owner over a PPPoE registry session named by its issued id: a rate change the backend refuses is answered exact CoA-NAK 506 (the clause the L2TP-only tags left unproven for PPPoE, D-3). The other units keep exact NAK 401/407, zero events and zero teardowns for unsupported attribute types and values, and the eleven unimplemented identification attributes.",
+  "requirement_sha": "9b063492f7eea058",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAWithAnUnsupportedAttributeValueIsNAKed": "5617395d531bea95",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176CoAWithOneUnsupportedValueBesideSupportedOnesIsNAKed": "b1ba1f8bad25dc94",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176DisconnectWithAnUnsupportedValueIsNAKed": "b1ba1f8bad25dc94",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed": "b1ba1f8bad25dc94",
+    "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestCoAImplementedIdentificationStillApplies": "5886dd26c6f6c191",
+    "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestDynamicAuthorizationRefusesUnimplementedIdentification": "5886dd26c6f6c191",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK": "28fd1c7c5a53de06",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed": "3a8cfd0e0589738d",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed#2": "3a8cfd0e0589738d"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAWithAnUnsupportedAttributeValueIsNAKed": "64288501d122a8dd",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176CoAWithOneUnsupportedValueBesideSupportedOnesIsNAKed": "3fe55db23d920d24",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176DisconnectWithAnUnsupportedValueIsNAKed": "bb92900ee685f8f3",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed": "c564af64e97e8e2b",
+    "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestCoAImplementedIdentificationStillApplies": "88c9b61277ab90fd",
+    "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestDynamicAuthorizationRefusesUnimplementedIdentification": "1ead5116bc191cbb",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK": "6e3d341e7caffa32",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed": "91ea8d819cf930db",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed#2": "91ea8d819cf930db"
+  },
+  "verdict": "enforced"
+}

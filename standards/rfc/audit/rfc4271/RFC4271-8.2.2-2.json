@@ -1,0 +1,17 @@
+{
+  "note": "RFC 4271 Section 8.2.2 Established Event 10 requires a Hold Timer Expired NOTIFICATION and ConnectRetryTimer zero. Re-read all four tagged units: HoldExpiryRunsTheEvent10ActionList and NoHoldExpiryLeavesTheSessionIntact drive real Session.Run, with event10Established explicitly arming ConnectRetryTimer before the expiry/no-expiry split; the positive now requires the exact ErrHoldTimerExpired sentinel, a stopped ConnectRetryTimer, and code 4 on the captured closing connection, while the negative retains the armed timer and Established session. EstablishedHoldTimerExpiryRunsTheEvent10List additionally drives a running Peer and requireReleased demands exactly one 4/0, EOF and stopped timers; EstablishedHoldTimerFedByKeepalivesNeverExpires supplies KEEPALIVEs for three hold times and demands no NOTIFICATION, no close and the same live session. The peer timer alone starts unarmed, but the explicitly armed Session pair makes deletion of timer stopping observable. Producers are the NewSession hold-expiry callback, Run/retireSessionTimers, and fsm.Timers.StopAll/Retire; the sentinel assertion strengthens causal isolation rather than replacing any action assertion. Source judgment only; no native execution in this audit.",
+  "requirement_sha": "d2a9479fad8067f8",
+  "tests": {
+    "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List": "f6d64bd3518413d1",
+    "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires": "f6d64bd3518413d1",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldExpiryRunsTheEvent10ActionList": "2938df3613a2f405",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoHoldExpiryLeavesTheSessionIntact": "2938df3613a2f405"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List": "51b56c66410541f9",
+    "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires": "db606972eff20c1c",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldExpiryRunsTheEvent10ActionList": "13db54147e665521",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoHoldExpiryLeavesTheSessionIntact": "5d0e00e5828e7c3b"
+  },
+  "verdict": "enforced"
+}

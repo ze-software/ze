@@ -1,0 +1,27 @@
+{
+  "note": "Independent rejudgment 2026-11-24 against RFC 4760 Section 7 (rfc/full/rfc4760.txt): \"If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute.\" Verified changes since 9ab57ae45c (ba0f3a3a7d): TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes and TestHandleState_PeerDown migrated peer-table keying from IP address to PeerOwner ID with DestinationSession; both still assert the offender's PeerRIB is deleted on peer-down while a bystander neighbor's routes remain untouched. All message and reactor units (TestRFC4760IncorrectMPAttributeResetsTheSession, TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB, TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes, TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes, and all three CorrectMPReach negatives) are unchanged and prove both the reset trigger and route deletion. Verdict stands: enforced.",
+  "requirement_sha": "dbfbd3ffc825a942",
+  "tests": {
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IncorrectMPAttributeResetsTheSession": "821790db4e6fa5dc",
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IncorrectMPAttributeResetsTheSession#2": "821790db4e6fa5dc",
+    "internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go::TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes": "982b131ed177d453",
+    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleState_PeerDown": "ae5552e17b8b0211",
+    "internal/component/bgp/reactor/rfc4760_peer_down_link_test.go::TestRFC4760CorrectMPReachRaisesNoPeerDown": "25c5fb980583d344",
+    "internal/component/bgp/reactor/rfc4760_peer_down_link_test.go::TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB": "25c5fb980583d344",
+    "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760CorrectMPReachKeepsTheNeighborsRoutes": "227b0b9b839f661e",
+    "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes": "227b0b9b839f661e",
+    "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes": "227b0b9b839f661e"
+  },
+  "units": {
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IncorrectMPAttributeResetsTheSession": "1b7b713f805b5598",
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IncorrectMPAttributeResetsTheSession#2": "1b7b713f805b5598",
+    "internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go::TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes": "102c70faa78af098",
+    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleState_PeerDown": "89c8c736bcdd39d8",
+    "internal/component/bgp/reactor/rfc4760_peer_down_link_test.go::TestRFC4760CorrectMPReachRaisesNoPeerDown": "ea688bcd8765c19a",
+    "internal/component/bgp/reactor/rfc4760_peer_down_link_test.go::TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB": "73585c4cf823dfef",
+    "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760CorrectMPReachKeepsTheNeighborsRoutes": "39d13d3b848c9f6d",
+    "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes": "928a38549b71e018",
+    "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes": "54d0a31489342e51"
+  },
+  "verdict": "enforced"
+}

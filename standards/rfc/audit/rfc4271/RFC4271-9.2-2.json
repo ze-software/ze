@@ -1,0 +1,21 @@
+{
+  "note": "Independent re-judgment against RFC 4271 Section 9.1.3 ('A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table.') after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestRFC4271OrdinaryOutputRequiresForwardableRoute and TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute changed only setting.NextHopMode = NextHopAuto to setting.ExportPolicy = setExportNextHopAuto(setting.ExportPolicy). All stable-revision Routing-Table forwardability checks (forwardabilityWire checking destination host and emitted NEXT_HOP resolution at one unchanged locrib.Revision() matched against captured history), unresolved exclusion alongside resolvable control, reachability-loss withdrawal and recovery without a new UPDATE, replacement-session non-resurrection, and all three unchanged forked-plugin JSON-RPC tests (TestRFC4271ForkedRemotePublicationForwardableAtStableRevision, TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes, TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss) remain intact.",
+  "requirement_sha": "c28e78635e96e5e3",
+  "tests": {
+    "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes": "055c621cfa639a11",
+    "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedRemotePublicationForwardableAtStableRevision": "055c621cfa639a11",
+    "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss": "055c621cfa639a11",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute": "ee2821a864cbd010",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute#2": "ee2821a864cbd010",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute": "ee2821a864cbd010"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes": "8a4b92c11fb9a415",
+    "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedRemotePublicationForwardableAtStableRevision": "bc8b89784a3e010f",
+    "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss": "c7fa3b8521d0a63a",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute": "9ce6eb11ca9986f0",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute#2": "9ce6eb11ca9986f0",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute": "feab1d7a39f46d79"
+  },
+  "verdict": "enforced"
+}

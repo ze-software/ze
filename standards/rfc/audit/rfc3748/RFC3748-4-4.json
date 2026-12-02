@@ -1,0 +1,17 @@
+{
+  "note": "Positive: an Identity Response with 3 octets past Length decodes with Type-Data 'user', and Session.Process records identity 'user' and draws the method Request. Negative: the same octets with Length raised to cover them are delivered as 'userXYZ', so the positive reads the Length field, not the buffer. Distinct inputs, unlike the legacy TestRFC3748LengthBoundsTypeData pair.",
+  "requirement_sha": "d3f61e2496a0f60e",
+  "tests": {
+    "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData": "6b64bdb3fac17d10",
+    "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData#2": "6b64bdb3fac17d10",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData": "692c52dacb0745a9",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData#2": "692c52dacb0745a9"
+  },
+  "units": {
+    "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData": "e00c0c2b74158a14",
+    "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData#2": "e00c0c2b74158a14",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData": "00f57c9832ec3be7",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData#2": "00f57c9832ec3be7"
+  },
+  "verdict": "enforced"
+}

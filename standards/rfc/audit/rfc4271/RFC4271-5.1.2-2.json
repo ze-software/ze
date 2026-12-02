@@ -1,0 +1,37 @@
+{
+  "note": "Re-judged at HEAD against RFC 4271 Section 5.1.2 (\"When a given BGP speaker advertises the route to an internal peer, the advertising speaker SHALL NOT modify the AS_PATH attribute associated with the route.\"). Positive and negative suites across announce (TestRFC4271ASPathUnmodifiedTowardInternalPeer / PrependedTowardExternalPeer, TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim), forward (TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer), export policy edits including as-path-prepend, remove-private and RFC 7705 migration-internal peers (TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath, TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict, TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer, TestRFC4271ForwardExportASPathEditsSkipInternalPeers), route-server export/protocol edits (TestRouteServerIBGPASPathExportEdits, TestRouteServerIBGPASPathProtocolEdits), and stale readvertise (TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers) prove internal peers receive unmodified AS_PATH while external controls apply prepends/strips/overrides.",
+  "requirement_sha": "0cfcf537b0aafcec",
+  "tests": {
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict": "b053f97d9dd545ba",
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath": "b053f97d9dd545ba",
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ForwardExportASPathEditsSkipInternalPeers": "b053f97d9dd545ba",
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer": "b053f97d9dd545ba",
+    "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer": "da6f68511706843f",
+    "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer#2": "da6f68511706843f",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim": "bdfb0904a5ee4763",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathExportEdits": "755711b751a3817b",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathExportEdits#2": "755711b751a3817b",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits": "755711b751a3817b",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits#2": "755711b751a3817b",
+    "internal/component/bgp/reactor/rfc4271_stale_aspath_export_test.go::TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers": "1eeaf74886edb437",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "2938df3613a2f405",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "2938df3613a2f405"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict": "d95ae20500c90ef6",
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath": "cf1b7a86f8549355",
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ForwardExportASPathEditsSkipInternalPeers": "26ef242414359815",
+    "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer": "39061cf70b2cf754",
+    "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer": "a4effe0b15ea5f1c",
+    "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer#2": "a4effe0b15ea5f1c",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim": "f40bdaebab6d5328",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathExportEdits": "1fbb27da50e4efb9",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathExportEdits#2": "1fbb27da50e4efb9",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits": "d0d5f527d391f1c3",
+    "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits#2": "d0d5f527d391f1c3",
+    "internal/component/bgp/reactor/rfc4271_stale_aspath_export_test.go::TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers": "81a55adcb859eaf5",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "8e45c66239854d22",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "5097b5e6c38ac25c"
+  },
+  "verdict": "enforced"
+}

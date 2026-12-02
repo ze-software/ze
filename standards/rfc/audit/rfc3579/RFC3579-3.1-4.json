@@ -1,0 +1,13 @@
+{
+  "note": "a forged challenge is discarded (retransmission observed, error is not a rejection); a verified challenge advances the conversation to a different second request",
+  "requirement_sha": "487fd77a823c79f6",
+  "tests": {
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge": "4470356bd269c520",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapVerifiedChallengeIsAccepted": "4470356bd269c520"
+  },
+  "units": {
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge": "24a572c521c349c7",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapVerifiedChallengeIsAccepted": "b579f7869d1841b7"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,19 @@
+{
+  "note": "Independent re-judgment after export-chain next-hop unification (cabc8c511e / c2d7117d05) against draft-ietf-idr-linklocal-capability-06 Section 4 item 3: 'If a Global IPv6 next hop is not included, the route MUST NOT be advertised to the external peer (treat-as-withdraw).' Re-read all five tagged tests. TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer (external branch, general rail) and TestLinkLocalOnlyRouteServerWithdrawnFromMultihopClient (RS rail, both polarities) migrated NextHopUnchanged to policychain.BuiltinNextHopUnchanged via llnhExternalPeer (capability 77 negotiated); both assert nil announced next hop and exact MP_UNREACH_NLRI for 2001:db8:7::/64 toward the multihop external peer and exact fe80::1 toward the directly attached external control in the same fan-out. The two advertise_test.go units remain unchanged apart from llnhFacts migrating to setExportNextHopSelf and continue to distinguish absent Global (nil UPDATE) from exact 16-octet Global. Q1-Q4 satisfied; polarity pair intact. Source-level judgment only.",
+  "requirement_sha": "95e549321443334b",
+  "tests": {
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithAGlobalNextHopIsAdvertisedToAMultihopExternalPeer": "3d69b1a8a0550931",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithNoGlobalNextHopIsNotAdvertisedToAMultihopExternalPeer": "3d69b1a8a0550931",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteServerWithdrawnFromMultihopClient": "2ef0ec2d0b5178be",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteServerWithdrawnFromMultihopClient#2": "2ef0ec2d0b5178be",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer": "2ef0ec2d0b5178be"
+  },
+  "units": {
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithAGlobalNextHopIsAdvertisedToAMultihopExternalPeer": "08a22c0a0b2832ed",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithNoGlobalNextHopIsNotAdvertisedToAMultihopExternalPeer": "d626a5e598bf0051",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteServerWithdrawnFromMultihopClient": "6c35161971632d1b",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteServerWithdrawnFromMultihopClient#2": "6c35161971632d1b",
+    "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer": "16d6e71201f60a5a"
+  },
+  "verdict": "enforced"
+}

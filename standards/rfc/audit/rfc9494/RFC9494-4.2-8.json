@@ -1,0 +1,27 @@
+{
+  "code": {
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished": "5b7fc29551529f3d",
+    "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily": "566f92750e48fe40"
+  },
+  "note": "Independent re-audit against RFC 9494 Section 4.2 and current gr.go/gr_state.go (post-18b491ae23). Section 4.2 requires immediate removal of retained stale routes for an LLGR-period family on re-establishment when the new LLGR capability clears F, omits the family, or neither GR nor LLGR is received. Commit 18b491ae23 changed onSessionReestablished so surviving families keep their running LLST timers until EoR (as Section 4.2 requires), while families failing reconnectKeepsFamily (or all families when newCap==nil) still have their LLST timers stopped and are returned in purged for immediate purge-stale dispatch in handleStructuredState. All 7 tagged units verified: positives TestOnSessionReestablished_LLGRFBitClearPurges, TestOnSessionReestablished_FamilyAbsentFromLLGRPurges, TestOnSessionReestablished_NoLLGRCapPurgesLLGRPeriodFamily, and TestOnSessionReestablished_DuringLLGR_NoCaps cover every bullet; negatives TestOnSessionReestablished_DuringLLGR, TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily, and TestOnSessionReestablished_GRPeriodFamilyIgnoresLLGRBullets verify keeping both-F-set LLGR families and confining LLGR bullets to families whose LLGR period has begun. Note: TestOnSessionReestablished_DuringLLGR carries a stale doc comment claiming reconnect stops LLST timers, though its assertion only checks purged is empty.",
+  "requirement_sha": "2136b71bc93919d1",
+  "tests": {
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR_NoCaps": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily": "27fe6e209884e873",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_FamilyAbsentFromLLGRPurges": "27fe6e209884e873",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_GRPeriodFamilyIgnoresLLGRBullets": "27fe6e209884e873",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_LLGRFBitClearPurges": "27fe6e209884e873",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_NoLLGRCapPurgesLLGRPeriodFamily": "27fe6e209884e873"
+  },
+  "units": {
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR": "3e4d2a602095d7d4",
+    "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR_NoCaps": "3998e37bfa31030d",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily": "e8bf13b73fed6c90",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_FamilyAbsentFromLLGRPurges": "43c39d769254d8b2",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_GRPeriodFamilyIgnoresLLGRBullets": "7e5d437389e77805",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_LLGRFBitClearPurges": "54651047f4c5634f",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_NoLLGRCapPurgesLLGRPeriodFamily": "ae18fc1f5c6ad03b"
+  },
+  "verdict": "enforced"
+}

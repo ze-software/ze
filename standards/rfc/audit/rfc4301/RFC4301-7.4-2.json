@@ -1,0 +1,23 @@
+{
+  "note": "Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded comments in rfc4301_fragment_integration_linux_test.go (netlink to netlink library); no logic or assertion changed. RFC 4301 Section 7.4: \"All implementations MUST support stateful fragment checking to accommodate BYPASS traffic for which a non-trivial port range is specified.\" TestXFRMPortScopedBypassIsNeverStoredOnTheForwardPath still verifies exact IN/OUT XFRM storage (never FWD, action ALLOW, positive control seen == installed), and all other 6 tagged units (local and forwarded IPv4/IPv6 fragment integration tests plus FWD-projection gating unit tests) are unchanged and still enforce stateful fragment checking for port-scoped BYPASS traffic. Verdict stands.",
+  "requirement_sha": "64572a56cf85efc8",
+  "tests": {
+    "internal/component/ike/dataplane/rfc4301_fragment_integration_linux_test.go::TestXFRMPortScopedBypassIsNeverStoredOnTheForwardPath": "6113cf017d11ba5e",
+    "internal/component/ike/engine/rfc4301_fragment_boundary_integration_linux_test.go::TestRFC4301CleartextFragmentsRespectOperatorDisposition": "3a6d9cabafed5b39",
+    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedFragmentsRespectOperatorDisposition": "7432581f34d6b5da",
+    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedIPv6FragmentsFollowAPortScopedBypass": "7432581f34d6b5da",
+    "internal/component/ike/engine/rfc4301_fragment_test.go::TestPortScopedBypassNeverReachesTheForwardPath": "6d7bf912e4b3bb91",
+    "internal/component/ike/engine/rfc4301_spd_forward_bypass_test.go::TestPortScopedBypassForwardPathFollowsFragmentGathering": "8cbf0ca0390b6ebd",
+    "internal/component/ike/engine/rfc4301_spd_transit_test.go::TestAnyPortBypassReachesTheForwardPath": "af8393ec56d27294"
+  },
+  "units": {
+    "internal/component/ike/dataplane/rfc4301_fragment_integration_linux_test.go::TestXFRMPortScopedBypassIsNeverStoredOnTheForwardPath": "b2b0b557bec0ca21",
+    "internal/component/ike/engine/rfc4301_fragment_boundary_integration_linux_test.go::TestRFC4301CleartextFragmentsRespectOperatorDisposition": "b1bfb26817740dc1",
+    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedFragmentsRespectOperatorDisposition": "c867e54802415947",
+    "internal/component/ike/engine/rfc4301_fragment_forward_integration_linux_test.go::TestRFC4301ForwardedIPv6FragmentsFollowAPortScopedBypass": "69e0dcbc4bf4008a",
+    "internal/component/ike/engine/rfc4301_fragment_test.go::TestPortScopedBypassNeverReachesTheForwardPath": "235473862ec77800",
+    "internal/component/ike/engine/rfc4301_spd_forward_bypass_test.go::TestPortScopedBypassForwardPathFollowsFragmentGathering": "01d0cb148d2f9cde",
+    "internal/component/ike/engine/rfc4301_spd_transit_test.go::TestAnyPortBypassReachesTheForwardPath": "d9b6f4607b10d9c4"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,17 @@
+{
+  "note": "Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: \"This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update.\" Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter's zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.",
+  "requirement_sha": "ecd7a59b5ce3eb18",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go::TestRFC2869GigawordsAbsentOnStart": "81d06721da7242c1",
+    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "dcc127d27c0d07f1",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEGigawordBoundary": "4b6ed90d666aeeb7",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEStartCarriesNoGigawords": "4b6ed90d666aeeb7"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go::TestRFC2869GigawordsAbsentOnStart": "fa140016288f6dcf",
+    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "09adb61d6a950ac3",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEGigawordBoundary": "64a06a92aab2203d",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEStartCarriesNoGigawords": "d9f35ee25d49c4e0"
+  },
+  "verdict": "enforced"
+}

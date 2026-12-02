@@ -1,0 +1,26 @@
+{
+  "code": {
+    "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams": "3a3292b8bf40a0a9"
+  },
+  "note": "Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded comments in xfrmPolicyFromParams (netlink to netlink library); no logic or tagged unit changed. RFC 4301 Section 6.2: \"If no SA exists that would carry the outbound ICMP message in question, and if no SPD entry would allow carriage of this outbound ICMP error message, then an IPsec implementation MUST map the message to the SA that would carry the return traffic associated with the packet that triggered the ICMP error message.\" Tested: \"MUST map the message to the SA that would carry the return traffic\". Gap: \"If no SA exists that would carry the outbound ICMP message in question\" (split by case: ICMPv6 errors, owned by plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md). Producer: internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams (sets XFRM_POLICY_ICMP on outbound PROTECT policies from SPParams.ICMPErrorReturn). All 7 tagged covers still enforce the declared ICMPv4 return-mapping and bypass-overlap refusal scope; ICMPv6 errors remain untested. Scoped evidence only; zero whole-requirement credit.",
+  "requirement_sha": "d5124e8dadafc153",
+  "tests": {
+    "internal/component/ike/engine/rfc4301_icmp_overlap_gate_test.go::TestICMPOverlapBypassTransitGate": "6b6cf1107ed4c0bb",
+    "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassCatchAll": "8ff79a7586d44d4d",
+    "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryAccepted": "8ff79a7586d44d4d",
+    "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryRefused": "8ff79a7586d44d4d",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard": "5effacf0d4c28b10",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard#2": "5effacf0d4c28b10",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301LocalGeneratedICMPUsesReturnSA": "5effacf0d4c28b10"
+  },
+  "units": {
+    "internal/component/ike/engine/rfc4301_icmp_overlap_gate_test.go::TestICMPOverlapBypassTransitGate": "f523cda4126e4069",
+    "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassCatchAll": "a9adcd42a8bce10a",
+    "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryAccepted": "bd2f17a996a8ec7d",
+    "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryRefused": "eb0b3d95295924e5",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard": "8744050d7fe7e8ce",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard#2": "8744050d7fe7e8ce",
+    "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301LocalGeneratedICMPUsesReturnSA": "0191b3d0e8983752"
+  },
+  "verdict": "partial"
+}

@@ -1,0 +1,13 @@
+{
+  "note": "Re-judged against RFC 5176 Section 3.6 Note 7 ('However, the same Attribute MUST NOT be used for both purposes simultaneously.') after commit e4ecb98678 moved TestRFC5176VendorSpecificIsAChangeOnly to subscriber events. The positive asserts the MikroTik Rate-Limit VSA beside Acct-Session-Id 10-20-1 gives CoA-ACK and exactly one *subevents.SessionRateChangePayload at 10 Mbit/s whose SessionID equals the fixture's fixed subscriber ID for session 20, replacing the uint16 20 comparison with the same single-session discrimination. The negative TestRFC5176VendorSpecificIsNeverAnIdentity is unchanged: the VSA alone or beside an unknown Acct-Session-Id gets CoA-NAK 503, in a Disconnect-Request it gets Disconnect-NAK 401, with zero changes and zero teardowns, so the VSA is never read as identification.",
+  "requirement_sha": "74c4feca4fbe26ea",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176VendorSpecificIsAChangeOnly": "05d471c8ea089a5e",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176VendorSpecificIsNeverAnIdentity": "05d471c8ea089a5e"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176VendorSpecificIsAChangeOnly": "002bbc194dd7334c",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176VendorSpecificIsNeverAnIdentity": "c32a22764963b3f4"
+  },
+  "verdict": "enforced"
+}

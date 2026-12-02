@@ -1,0 +1,17 @@
+{
+  "note": "Re-judged 2026-11-09 (independent auditor) after ae8ad2d589 (D-9: offerDNS lowers dnsOffer.leaseSec to shortLeaseSec 60 while the subnet's dns-source list reaches received with nothing usable) and 728c515223 (test edit). RFC 2131 Section 4.4.5: \"T1 MUST be earlier than T2, which, in turn, MUST be earlier than the time at which the client's lease will expire.\" Server: buildOfferedReply writes option 51 from offer.leaseSec and T2 = offer.leaseSec*7/8 from the same value. TestRenewalTimersOrderedWithinLease now gives each of the 60/3600/86400/604800 cases an explicit configured-only dns-source list, pins option 51 to that lease (leaseOf, Fatalf on mismatch), and asserts T2 strictly below the lease the OFFER actually carries rather than the configured input; a fifth D-9 case (configured 86400, default list) pins option 51 to 60 and asserts T2 < 60, so a T2 computed from the configured lease while option 51 is shortened goes red. Negative unchanged: TestShortLeaseTimeRejected requires parseConfig to refuse lease-time 0 (config bound 60..604800, and D-9 only lowers a lease above 60, so no reply can carry a lease of 0). Client half (TestV4ServerTimersHonoredWhenOrdered over v4LeaseTimers: server T2 99 s and 95 s in a 100 s lease used, T2 at 100 s falls back to lease - lease/8) is unchanged and its revert records are current.",
+  "requirement_sha": "6ead253f6787dda5",
+  "tests": {
+    "internal/plugins/dhcpserver/rfc2131_test.go::TestRenewalTimersOrderedWithinLease": "20b0a46da5235a20",
+    "internal/plugins/dhcpserver/rfc2131_test.go::TestShortLeaseTimeRejected": "20b0a46da5235a20",
+    "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4ServerTimersHonoredWhenOrdered": "eb7b155092788240",
+    "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4ServerTimersHonoredWhenOrdered#2": "eb7b155092788240"
+  },
+  "units": {
+    "internal/plugins/dhcpserver/rfc2131_test.go::TestRenewalTimersOrderedWithinLease": "2fe54d514b67e300",
+    "internal/plugins/dhcpserver/rfc2131_test.go::TestShortLeaseTimeRejected": "cd34a97b1f7653da",
+    "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4ServerTimersHonoredWhenOrdered": "1824484423a7939b",
+    "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4ServerTimersHonoredWhenOrdered#2": "1824484423a7939b"
+  },
+  "verdict": "enforced"
+}

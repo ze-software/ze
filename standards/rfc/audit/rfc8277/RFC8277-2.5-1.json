@@ -1,0 +1,15 @@
+{
+  "note": "Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: \"If [RFC7911] is not being used, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. That is, the UPDATE U1 is implicitly withdrawn and is replaced by UPDATE U2.\" TestLabeledImplicitWithdrawalNoAddPath (SAFI 4, pos+neg) proves relabeling at N1 keeps one binding with L2 alone while a different prefix leaves the first binding intact; TestRFC8277VPNRelabelReplacesTheRoute (SAFI 128, pos) proves VPN relabel replaces the stored route and publishes the new label as best.",
+  "requirement_sha": "57e1a0588d672167",
+  "tests": {
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath": "b025cff1556368a0",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2": "b025cff1556368a0",
+    "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestRFC8277VPNRelabelReplacesTheRoute": "308bc08784c6583a"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath": "109c711c49c3648f",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2": "109c711c49c3648f",
+    "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestRFC8277VPNRelabelReplacesTheRoute": "0bba4484062f0a55"
+  },
+  "verdict": "enforced"
+}

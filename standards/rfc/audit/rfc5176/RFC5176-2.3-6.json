@@ -1,0 +1,33 @@
+{
+  "note": "Re-judged after e4ecb98678 and Phase 8 against RFC 5176 Section 2.3 Attributes ('if the CoA-Request is successful for all matching sessions, the NAS MUST send a CoA-ACK in reply, and all requested authorization changes MUST be made. If the CoA-Request is unsuccessful for any matching sessions, the NAS MUST send a CoA-NAK in reply, and the requested authorization changes MUST NOT be made ... a NAS MUST send a Disconnect-NAK in reply if any of the matching sessions cannot be successfully terminated.'). The fixtures now record the issued id with SetAcctSessionID and emit subscriber events; TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed asserts the two exact subscriber events. New PPPoE proofs: TestCoAUnappliedAnswersNAK (negative) asserts that after the CoA-NAK the PPPoE interface carries its prior 10000000 bit/s again and no rate-change event was emitted, so the requested change was not made; TestPPPoEDisconnectUnremovableAnswersNAK (negative) asserts Disconnect-NAK 504 after one DisconnectHandler call that failed, with the session still registered; TestCoAMatchesIssuedAcctSessionID (positive) asserts CoA-ACK with the requested 30M installed on the PPPoE interface only, and Disconnect-ACK only after the PPPoE DisconnectHandler ended the session once with Admin Reset and it left the registry. The L2TP atomic-owner, partial-change and termination units are unchanged in their assertions.",
+  "requirement_sha": "1aade4585fa5416c",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_atomic_owners_test.go::TestCoAMixedOwnerFailureRestoresBothControls": "73506f599dd7abe8",
+    "internal/component/l2tp/plugins/authradius/rfc5176_atomic_owners_test.go::TestCoAMixedOwnersApplyBeforeACK": "73506f599dd7abe8",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoANAKMakesNoPartialChange": "5617395d531bea95",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176DisconnectThatCannotTerminateIsNAKed": "5617395d531bea95",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176DisconnectThatTerminatesIsACKed": "5617395d531bea95",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed": "b1ba1f8bad25dc94",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176SubscriberCoAThatCannotBeCarriedOutWholeMakesNoChange": "b1ba1f8bad25dc94",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAMatchesIssuedAcctSessionID": "28fd1c7c5a53de06",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK": "28fd1c7c5a53de06",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestPPPoEDisconnectUnremovableAnswersNAK": "28fd1c7c5a53de06",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed": "3a8cfd0e0589738d",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed#2": "3a8cfd0e0589738d"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_atomic_owners_test.go::TestCoAMixedOwnerFailureRestoresBothControls": "e5b8b5680aace857",
+    "internal/component/l2tp/plugins/authradius/rfc5176_atomic_owners_test.go::TestCoAMixedOwnersApplyBeforeACK": "9e59f33667ea7881",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoANAKMakesNoPartialChange": "8297365e6cc90973",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176DisconnectThatCannotTerminateIsNAKed": "1e6acc5f8cf322b4",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176DisconnectThatTerminatesIsACKed": "6debd699c469d2a5",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed": "c564af64e97e8e2b",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176SubscriberCoAThatCannotBeCarriedOutWholeMakesNoChange": "176b262f6de7de8c",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAMatchesIssuedAcctSessionID": "743eaf83c4dee4bf",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK": "6e3d341e7caffa32",
+    "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestPPPoEDisconnectUnremovableAnswersNAK": "14d7eb4463b06f11",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed": "23e0e6595aef950e",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed#2": "23e0e6595aef950e"
+  },
+  "verdict": "enforced"
+}

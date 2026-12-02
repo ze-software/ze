@@ -1,0 +1,13 @@
+{
+  "note": "In the successful new TLS 1.2 session, the server-side handshake completion pins the outgoing closing flight independently of EAP-Success. The observed EAP-TLS Request must carry both a ChangeCipherSpec record and a handshake record, and both peers complete authentication with matching exported keys. The rejected-certificate fixture forbids the closing flight, exercising RFC 5216 section 2.1.3.",
+  "requirement_sha": "9697324aefd997fd",
+  "tests": {
+    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216NoClosingFlightOrSuccessWhenThePeerIsRejected": "0380d2c27bcb6300",
+    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess": "0380d2c27bcb6300"
+  },
+  "units": {
+    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216NoClosingFlightOrSuccessWhenThePeerIsRejected": "174ae2e4b4954f1b",
+    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess": "84b344f4f74e999d"
+  },
+  "verdict": "enforced"
+}

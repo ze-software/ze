@@ -1,0 +1,25 @@
+{
+  "note": "Independent rejudge (spec-lifecycle-invariants Phase 8) against RFC 2866 Section 4.1: \"If the Accounting-Request packet includes a Framed-IP-Address, that attribute MUST contain the IP address of the user. If the Access-Accept used the special values for Framed-IP-Address telling the NAS to assign or negotiate an IP address for the user, the Framed-IP-Address (if any) in the Accounting-Request MUST contain the actual IP address assigned or negotiated.\" First clause: TestAcctFramedIPAddressPresent asserts exactly one four-octet attribute equal to the negotiated 10.100.0.2 in Start, Interim-Update and Stop; TestAcctFramedIPAddressIsSubscriberNotNAS asserts the session's 10.100.0.7 and not the NAS source 192.0.2.1 (a NAS-address substitution fails it); TestAcctFramedIPAddressOmittedWhenNotIPv4 asserts no attribute for an unset, IPv6 or unparseable assignment, the case where no IPv4 user address exists. Entry point: TestSessionEventDrivesAddressAndPortID and TestAccountingAddressFamiliesShareLifetime drive onSessionIPAssigned from the subscriber event and assert the Start and Stop on the wire carry the event's IPv4 address, whichever family completed first, and that a replacement lifetime reports its own address. Second clause: TestRFC2866SpecialFramedIPValueIsNeverTheSubscriberAddress asserts 0xFFFFFFFE and 0xFFFFFFFF are never extracted as the user's address (alone or beside another attribute), and TestRFC2866AccountingReportsTheAddressTheNASAssigned asserts the Accept leaves the choice to the Framed-Pool and every record reports the pool's assignment; the link from pool choice to peerAddr is the session-ip-assigned event the entry-point tests exercise. Every assertion is an exact value or an exact absence, each buffer isolates the address, and the pair is a genuine conforming/violating split, so a reported NAS address, a special value, a stale address or a non-IPv4 value encoded into the field each turns a tagged test red. The .ci radius-acct-wire tag adds daemon-level evidence.",
+  "requirement_sha": "02f34df8cc8334e7",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressIsSubscriberNotNAS": "e6fdf10eccb45443",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressOmittedWhenNotIPv4": "e6fdf10eccb45443",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressPresent": "e6fdf10eccb45443",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestSessionEventDrivesAddressAndPortID": "e6fdf10eccb45443",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime": "e99436a9baa5e9d0",
+    "internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go::TestRFC2866AccountingReportsTheAddressTheNASAssigned": "89235ca29a1dfeba",
+    "internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go::TestRFC2866SpecialFramedIPValueIsNeverTheSubscriberAddress": "89235ca29a1dfeba",
+    "test/l2tp/radius-acct-wire.ci": "9337877cb382ca7a"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressIsSubscriberNotNAS": "ab54fbfc2939f352",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressOmittedWhenNotIPv4": "66cda23b7457d764",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressPresent": "adef200920d2a3e8",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestSessionEventDrivesAddressAndPortID": "f2daf0dab9ba1814",
+    "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime": "cb9ddfd00a7b77ca",
+    "internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go::TestRFC2866AccountingReportsTheAddressTheNASAssigned": "693bd72da9f14593",
+    "internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go::TestRFC2866SpecialFramedIPValueIsNeverTheSubscriberAddress": "e2faf19009932469",
+    "test/l2tp/radius-acct-wire.ci": "9337877cb382ca7a"
+  },
+  "verdict": "enforced"
+}

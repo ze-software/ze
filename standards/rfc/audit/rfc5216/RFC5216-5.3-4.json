@@ -1,0 +1,21 @@
+{
+  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 5.3 (rfc/full/rfc5216.txt). Positive units (TestEAPTLSMutualAuthHandshakeSucceeds, TestRFC5216ServerSendsItsChainWithoutTheRoot, TestRFC5216ServerSendsItsIntermediateButNotTheRoot) added matching ServerIdentity and still prove [leaf, intermediate] without root on the wire and successful peer path validation. Negative units are cleanly isolated: TestEAPTLSPeerRejectsUntrustedServerChain now sets ServerIdentity=\"rogue-server\" (matching untrustedServerCertPEM's CN) and asserts x509.UnknownAuthorityError explicitly; TestRFC5216PeerRefusesAServerChainMissingItsIntermediate sets matching ServerIdentity=\"eap-tls-deep-server\" and asserts x509.UnknownAuthorityError; TestEAPTLSPeerWithoutCARefusesToStart asserts errNoPeerTrustAnchor (which precedes the ServerIdentity guard). Verdict stands: enforced.",
+  "requirement_sha": "7c0df425b052cea6",
+  "tests": {
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "741c7e4687582ba3",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerRejectsUntrustedServerChain": "741c7e4687582ba3",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerWithoutCARefusesToStart": "741c7e4687582ba3",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerSendsItsChainWithoutTheRoot": "b1836c46916b43d9",
+    "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216PeerRefusesAServerChainMissingItsIntermediate": "b11c458327c9ecf2",
+    "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216ServerSendsItsIntermediateButNotTheRoot": "b11c458327c9ecf2"
+  },
+  "units": {
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "cd91136eb05b5cd0",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerRejectsUntrustedServerChain": "6c6ab4a82466a97a",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerWithoutCARefusesToStart": "f14b3974299d6ee7",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerSendsItsChainWithoutTheRoot": "b059f88ccf09695d",
+    "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216PeerRefusesAServerChainMissingItsIntermediate": "7cfccd073c625b00",
+    "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216ServerSendsItsIntermediateButNotTheRoot": "46ac10e5f6cccc9d"
+  },
+  "verdict": "enforced"
+}

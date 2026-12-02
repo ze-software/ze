@@ -1,0 +1,17 @@
+{
+  "note": "Re-judged against RFC 1661 Section 3.4 and the Opened column of Section 4.1 (RCR+ tld,scr,sca/8; RCR- tld,scr,scn/6). The earlier question-4 finding is cleared: TestRFC1661RenegotiateOnConfigureRequestInOpened now carries an RFC1661-3.4-2 positive tag and asserts the exact Opened+RCR- edge (Req-Sent, actions exactly [tld, scr, scn]) beside Opened+RCR+ (Ack-Sent, [tld, scr, sca]); its claim states only what the body checks. Its discrimination record breaks ppp_fsm.go:430 (LCPDoTransition, Opened+RCR-) to stay Opened with [scn], which is the violation the earlier finding named: an unacceptable Configure-Request that does not return the link to Link Establishment. Every received Configure-Request raises RCR+ or RCR- (codeToEvent, session_run.go), and both events run through the same applyTransition, so the two session-level positives prove the tld/scr handling in both phases: TestRenegotiationBeforeEstablishmentRerunsAuth for the Authentication phase (CHAP-MD5 and PAP: new Configure-Request, Configure-Ack for Identifier 0x42, EventLCPDown, same Authentication-Protocol, fresh round) and TestRenegotiationRestartsNCPOnKeptAddress for the Network-Layer phase (same LCP restart, IPv4 release on the kept lifetime, new IPCP Configure-Request). The negative TestRFC1661EchoDoesNotRenegotiate asserts Opened+RXR stays Opened with neither tld nor scr (Section 4.1 RXR/Opened = ser/9), so the return is specific to a Configure-Request. Each tagged unit carries a recorded producer break in LCPDoTransition.",
+  "requirement_sha": "3c579bde59dcd2bd",
+  "tests": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth": "3add4f380fdf58f5",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress": "3add4f380fdf58f5",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "501f5d6d19f891f7",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened": "501f5d6d19f891f7"
+  },
+  "units": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth": "2e44484deac4f407",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress": "7be64bafaba8df3b",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "1deeb3f5ed2cbf34",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened": "11f161eb44342523"
+  },
+  "verdict": "enforced"
+}

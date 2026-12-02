@@ -1,0 +1,13 @@
+{
+  "note": "Independent re-judgment from unimplemented against RFC 4301 Section 4.4.2.1(a): \"Note that implementations MUST be able to handle having the counters at the ends of an SA get out of synch, e.g., because of packet loss or because the implementations at each end of the SA aren't doing things the same way.\" TestVolumeRekeyOutOfSyncCounters proves: (1) when peer A reaches softBytes while peer B holds a lower counter and higher ceiling, initiateChildRekey -> respondChildRekey -> applyChildRekeyResponse completes with rotated, cross-matching SPIs; (2) when a peer rekeys first while local maintainSA is below initialLT softBytes (999/1000), maintainSA accepts the rekey, rotates ChildSA SPI, resets childLT via newChildLifetimeState, polls ListSAs at 1500 bytes (catching a nil-reset), and passes rtxExpectSilence (catching a missed reset); and (3) simultaneous volume rekey collision in handleCreateChildSAOwned resolves via localNonceIsLower, abandoning pendingRekey and freeing requestOutstanding on the lower nonce while keeping pendingRekey and rejecting the peer's colliding Child SA (outHigh.newChild == nil) on the higher nonce.",
+  "requirement_sha": "c34a4dddcbd80efb",
+  "tests": {
+    "internal/component/ike/engine/rfc4301_volume_lifetime_test.go::TestVolumeRekeyOutOfSyncCounters": "b6466dfa7cf43122",
+    "internal/component/ike/engine/rfc4301_volume_lifetime_test.go::TestVolumeRekeyOutOfSyncCounters#2": "b6466dfa7cf43122"
+  },
+  "units": {
+    "internal/component/ike/engine/rfc4301_volume_lifetime_test.go::TestVolumeRekeyOutOfSyncCounters": "68f51fcd525659ea",
+    "internal/component/ike/engine/rfc4301_volume_lifetime_test.go::TestVolumeRekeyOutOfSyncCounters#2": "68f51fcd525659ea"
+  },
+  "verdict": "enforced"
+}

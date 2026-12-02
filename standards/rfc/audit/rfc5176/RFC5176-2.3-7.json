@@ -1,0 +1,17 @@
+{
+  "note": "Independent re-judgment against RFC 5176 Section 2.3 and HEAD code (coa.go oneSession). TestRFC5176CoAMatchingSeveralSessionsIsNAKed and TestRFC5176MultipleMatchingSessionsNAKed drive both CoA-Request and Disconnect-Request matching two alice sessions, asserting CoA-NAK/Disconnect-NAK with Error-Cause 508 and zero bus events or teardowns. TestRFC5176CoAMatchingOneSessionIsACKed and the negative half of TestRFC5176MultipleMatchingSessionsNAKed narrow the same requests with NAS-Port 21 to one session and assert ACK with one event/teardown.",
+  "requirement_sha": "00285ea81dc8750a",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAMatchingOneSessionIsACKed": "5617395d531bea95",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAMatchingSeveralSessionsIsNAKed": "5617395d531bea95",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MultipleMatchingSessionsNAKed": "3a8cfd0e0589738d",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MultipleMatchingSessionsNAKed#2": "3a8cfd0e0589738d"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAMatchingOneSessionIsACKed": "814d4d708dbbb804",
+    "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAMatchingSeveralSessionsIsNAKed": "708c09f59ec14c9a",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MultipleMatchingSessionsNAKed": "8e16d539bc03e69d",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MultipleMatchingSessionsNAKed#2": "8e16d539bc03e69d"
+  },
+  "verdict": "enforced"
+}

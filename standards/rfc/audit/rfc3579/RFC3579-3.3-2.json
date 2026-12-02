@@ -1,0 +1,17 @@
+{
+  "note": "Rejudged 2026-10-28 after BlastRADIUS: the two encodeRequest tests no longer pass a Message-Authenticator placeholder because encodeRequest adds one to every Access-Request. TestAccessRequestRefusesTwoCredentialTypes still drives all six pairs of User-Password, CHAP-Password, ARAP-Password, EAP-Message and requires an error naming both types and zero octets; TestRFC3579EachCredentialTypeAloneEncodes encodes each alone, so the refusal is the pair's; TestRFC3579ARAPBesideEAPIsRefusedAtExchange shows no datagram reaches the server. Producer client.go oneCredentialType via encodeRequest.",
+  "requirement_sha": "0842807ab6c82ff7",
+  "tests": {
+    "internal/component/radius/authenticator_eap_test.go::TestAccessRequestRefusesTwoCredentialTypes": "4470356bd269c520",
+    "internal/component/radius/authenticator_eap_test.go::TestRFC3579EachCredentialTypeAloneEncodes": "4470356bd269c520",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage": "4470356bd269c520",
+    "internal/component/radius/rfc3579_credential_types_test.go::TestRFC3579ARAPBesideEAPIsRefusedAtExchange": "7f95995702391441"
+  },
+  "units": {
+    "internal/component/radius/authenticator_eap_test.go::TestAccessRequestRefusesTwoCredentialTypes": "14931b86745093f4",
+    "internal/component/radius/authenticator_eap_test.go::TestRFC3579EachCredentialTypeAloneEncodes": "c14477e7d40290b2",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage": "eaa91bfcf15a7356",
+    "internal/component/radius/rfc3579_credential_types_test.go::TestRFC3579ARAPBesideEAPIsRefusedAtExchange": "74693a66fe8493b5"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,17 @@
+{
+  "note": "RFC 7950 Section 7.6.5 requires the leaf when its closest qualifying ancestor exists. TestRFC7950MandatoryRequiredWhenAncestorExists isolates list and presence-container instances, requires the precise missing paths under non-presence containers, and shows both absent ancestors and supplied leaves pass. TestRFC7950MandatoryOutsideValidatedSections checks BFD is outside the full validation walk and asserts typed LoadConfig refusal naming both missing auth leaves, followed by acceptance of the complete auth container. The compiled schema still carries the presence and mandatory flags consumed by requireMandatoryChildren. The C3 revert records reach mandatoryFailures and fail by disabling it. The exact paths and positive controls supply the behavioral check.",
+  "requirement_sha": "0a31fd7b708ec18f",
+  "tests": {
+    "internal/component/config/rfc7950_mandatory_sections_test.go::TestRFC7950MandatoryOutsideValidatedSections": "23854a259d00edfe",
+    "internal/component/config/rfc7950_mandatory_sections_test.go::TestRFC7950MandatoryOutsideValidatedSections#2": "23854a259d00edfe",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryRequiredWhenAncestorExists": "5a2ddd544e1f680e",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryRequiredWhenAncestorExists#2": "5a2ddd544e1f680e"
+  },
+  "units": {
+    "internal/component/config/rfc7950_mandatory_sections_test.go::TestRFC7950MandatoryOutsideValidatedSections": "1bcf93ee9b08412b",
+    "internal/component/config/rfc7950_mandatory_sections_test.go::TestRFC7950MandatoryOutsideValidatedSections#2": "1bcf93ee9b08412b",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryRequiredWhenAncestorExists": "f8dfd9fe5ac550a6",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryRequiredWhenAncestorExists#2": "f8dfd9fe5ac550a6"
+  },
+  "verdict": "enforced"
+}

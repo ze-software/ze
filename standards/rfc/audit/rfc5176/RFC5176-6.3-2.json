@@ -1,0 +1,13 @@
+{
+  "note": "Independent re-judgment against RFC 5176 Section 6.3 and HEAD code (coa.go coaReplayWindow, pruneReplayLocked, eventTimestampState). TestRFC5176DuplicateAndTimestampWindowsBothHoldInside confirms at coaReplayWindow-10s that a same-socket duplicate gets cached octets with one teardown and an Event-Timestamp of that age gets Disconnect-ACK. TestRFC5176DuplicateAndTimestampWindowsBothEndOutside confirms at coaReplayWindow+10s that a same-socket duplicate runs afresh (two teardowns) and an Event-Timestamp of that age is silently discarded (still two teardowns).",
+  "requirement_sha": "da9e1612d9270ee1",
+  "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176DuplicateAndTimestampWindowsBothEndOutside": "05d471c8ea089a5e",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176DuplicateAndTimestampWindowsBothHoldInside": "05d471c8ea089a5e"
+  },
+  "units": {
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176DuplicateAndTimestampWindowsBothEndOutside": "bf0ddb3f22c38d7b",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176DuplicateAndTimestampWindowsBothHoldInside": "801bf0c792a73ed7"
+  },
+  "verdict": "enforced"
+}

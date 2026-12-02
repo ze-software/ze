@@ -1,0 +1,21 @@
+{
+  "note": "Independent audit after reading RFC 4271 Sections 5.1.6 and 9.1.4, rfc/short/rfc4271.md, all six tagged test units across rfc4271_atomic_aggregate_relay_proof_test.go, rfc4271_atomic_aggregate_policy_rewrite_test.go and rfc4271_atomic_aggregate_mp_replay_proof_test.go, producing code (atomicAggregatePolicyAllowed, runLibraryChain, atomicAggregatePolicyRemovals, buildModifiedPayloadWithLimit and callers), and all six discrimination records. All policy-driven advertising paths converge on runLibraryChain, which enforces canonical native-key subset membership and retained ATOMIC_AGGREGATE against the original chain input; non-policy builders never lengthen prefixes. Legacy IPv4 and IPv6 MP_REACH_NLRI positive controls prove exact /17, /24 and /48 preservation (standalone and mixed), zero-length ATOMIC_AGGREGATE, rebuilt MED, and MP_UNREACH_NLRI retirement of omitted subset keys on both cached and native-RS socket rails; independent unmarked /25 and /32 routes remain advertisable. Negative socket matrices prove raw export /24-to-/25 and /48-to-/49 deaggregation of marked routes (marker retained or stripped) never reaches the socket on either rail, leaves fresh refusals silent, and withdraws prior advertisements via legacy withdrawal or MP_UNREACH_NLRI while identical unmarked controls emit /25 and /49. A native-family census proves subset acceptance and new-identity refusal across every registered family with and without ADD-PATH. Stored-route replay after verified cache eviction proves IPv4 and IPv6 deaggregation refusal with prior-route withdrawal alongside marked attribute-only and unmarked controls. All six tagged units carry distinct verified producer-break mutant records.",
+  "requirement_sha": "9ec8cf51e0aab96e",
+  "tests": {
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateMPNLRIAndNativeFamiliesRefuseDeaggregation": "ec227ea5c1380c3a",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateMPNLRIRelayPreservesExactPrefix": "ec227ea5c1380c3a",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws": "ec227ea5c1380c3a",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_policy_rewrite_test.go::TestRFC4271AtomicAggregatePolicyRewriteDoesNotDeaggregate": "383ac416da65c522",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go::TestRFC4271AtomicAggregateRelayPreservesExactNLRI": "0856bbd4cebacbcd",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go::TestRFC4271IndependentSpecificRoutesRemainAdvertisable": "0856bbd4cebacbcd"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateMPNLRIAndNativeFamiliesRefuseDeaggregation": "c3488d5ec0e06a13",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateMPNLRIRelayPreservesExactPrefix": "7b19ba7477a75d5b",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws": "332ab3469190a348",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_policy_rewrite_test.go::TestRFC4271AtomicAggregatePolicyRewriteDoesNotDeaggregate": "4d2ab35fbfed7662",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go::TestRFC4271AtomicAggregateRelayPreservesExactNLRI": "4cbebc2998edb808",
+    "internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go::TestRFC4271IndependentSpecificRoutesRemainAdvertisable": "d2bc40b1eff677e7"
+  },
+  "verdict": "enforced"
+}
