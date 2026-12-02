@@ -161,7 +161,7 @@ func ownershipReplayBatch(t *testing.T, f *ownershipRailFixture, body []byte) bg
 	}
 	batch := adjOutBatch(syncOrderPrefix, "10.0.0.1")
 	batch.Wire = attribute.NewAttributesWire(parsed.PathAttributes, f.ctxID)
-	batch.Replay = true
+	batch.Replay = bgptypes.ReplayRefresh
 	session := f.destination.currentSession()
 	session.writeMu.Lock()
 	batch.SentOwnerMessage = session.sentReceipt.MessageID()

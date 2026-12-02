@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -1297,4 +1298,76 @@ func TestValidatePipeDeclsBoundsTheDescription(t *testing.T) {
 	if !strings.Contains(err.Error(), "257 bytes (max 256)") {
 		t.Errorf("refusal = %q, want it to name the bound", err.Error())
 	}
+}
+
+// TestDrainedByResolvedAtStartup verifies AC-24's Stage 1 startup refusal for
+// plugins named by a redistevents `drained by` disposition.
+//
+// VALIDATES: a loaded plugin named by a registered protocol's `drained by`
+// disposition is refused at Stage 1 naming both the protocol and the plugin
+// when it omits OnDrain or declares no positive DrainBudget, and succeeds once
+// it declares both.
+// PREVENTS: a protocol declaring `drained by <plugin>` silently running
+// without a live Stage 1 drain handler or drain budget.
+func TestDrainedByResolvedAtStartup(t *testing.T) {
+	t.Cleanup(redistevents.PreserveForTest())
+
+	const (
+		protoName  = "test-drained-by-protocol"
+		pluginName = "test-drained-by-plugin"
+	)
+	redistevents.RegisterProtocol(protoName, redistevents.DrainedBy(pluginName))
+
+	newSink := func(t *testing.T) *engineStartupSink {
+		t.Helper()
+		s, _ := newLifecycleStartupServer(t)
+		proc := process.NewProcess(plugin.PluginConfig{Name: pluginName, Internal: true})
+		return &engineStartupSink{s: s, proc: proc}
+	}
+
+	refusalCases := []struct {
+		name  string
+		input *rpc.DeclareRegistrationInput
+	}{
+		{
+			name: "no OnDrain and no DrainBudget",
+			input: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+			},
+		},
+		{
+			name: "DrainBudget without OnDrain",
+			input: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				DrainBudget:     5,
+				DrainHandler:    false,
+			},
+		},
+		{
+			name: "OnDrain with zero DrainBudget",
+			input: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				DrainBudget:     0,
+				DrainHandler:    true,
+			},
+		},
+	}
+
+	for _, tc := range refusalCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := newSink(t).onRegistration(tc.input)
+			require.Error(t, err, "expected Stage 1 refusal for %s", tc.name)
+			assert.Contains(t, err.Error(), protoName, "refusal must name the protocol")
+			assert.Contains(t, err.Error(), pluginName, "refusal must name the plugin")
+		})
+	}
+
+	t.Run("both OnDrain and positive DrainBudget succeeds", func(t *testing.T) {
+		err := newSink(t).onRegistration(&rpc.DeclareRegistrationInput{
+			ProtocolVersion: rpc.ProtocolVersion,
+			DrainBudget:     5,
+			DrainHandler:    true,
+		})
+		require.NoError(t, err)
+	})
 }

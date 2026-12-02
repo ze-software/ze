@@ -120,6 +120,7 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 		// No global ListenAddr -- Ze derives listeners from per-peer connection > local.
 		RouterID:            globals.RouterID,
 		LocalAS:             globals.LocalAS,
+		DrainOnShutdownSec:  globals.DrainOnShutdownSec,
 		AllowSharedRouterID: allowSharedRouterID,
 		UpdateDelay:         updateDelay,
 		ConfigDir:           configDir,

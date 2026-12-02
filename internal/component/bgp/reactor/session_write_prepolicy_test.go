@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -106,7 +107,7 @@ func TestOriginatedPrePolicyInputSurvivesWriterReuse(t *testing.T) {
 
 	api := newSendPermissionReactor(t, peer)
 	batch := refreshFeedbackBatch()
-	batch.Replay = false
+	batch.Replay = bgptypes.ReplayNone
 	if err := api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestOriginatedInputNamesTwoOctetDestinationWidth(t *testing.T) {
 
 	api := newSendPermissionReactor(t, peer)
 	batch := refreshFeedbackBatch()
-	batch.Replay = false
+	batch.Replay = bgptypes.ReplayNone
 	require.NoError(t, api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()))
 	record := awaitSentPrePolicy(t, records)
 	require.Len(t, readByFilter, 1, "the export filter ran once")

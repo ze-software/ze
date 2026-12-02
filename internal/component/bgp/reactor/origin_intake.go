@@ -58,7 +58,10 @@ func originBatchEligible(batch bgptypes.NLRIBatch) bool {
 	if batch.RecoverySource.IsValid() || batch.RestoreConfigured {
 		return false
 	}
-	if batch.Stale != 0 || batch.Replay {
+	if batch.Stale != 0 {
+		return false
+	}
+	if batch.Replay.IsReplay() {
 		return false
 	}
 	return true

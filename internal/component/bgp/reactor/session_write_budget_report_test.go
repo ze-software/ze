@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
@@ -233,7 +234,7 @@ func TestRequestDeadlineIsNotABudgetExpiry(t *testing.T) {
 
 	written := make(chan error, 1)
 	go func() {
-		written <- p.session.sendUpdateCounted(ctx, budgetAnnounce(100), nil, false, nil, (*Session).writeUpdate)
+		written <- p.session.sendUpdateCounted(ctx, budgetAnnounce(100), nil, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
 	}()
 	select {
 	case err := <-written:

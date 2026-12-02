@@ -357,6 +357,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 	if msg.Direction != rpc.DirectionSent {
 		msg.ReplayTransition = ""
 		msg.ReplayPriorReceipt = 0
+		msg.UndrainedAttrs = nil
 	}
 
 	peerAddr := peer.AddrStr()
@@ -574,6 +575,7 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 		if msg.Direction != rpc.DirectionSent {
 			msg.ReplayTransition = ""
 			msg.ReplayPriorReceipt = 0
+			msg.UndrainedAttrs = nil
 		}
 
 		var snapshotMsg bgptypes.RawMessage

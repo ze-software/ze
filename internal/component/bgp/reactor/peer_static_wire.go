@@ -12,6 +12,7 @@ import (
 	"reflect"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
@@ -80,7 +81,7 @@ func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bo
 			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 			continue
 		}
-		err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, false)
+		err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
@@ -177,7 +178,7 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 				routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 				continue
 			}
-			err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, false)
+			err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone)
 			message.PutUpdateBuilder(ub)
 			if err != nil {
 				p.recordOriginRefusal(err, 1, routeWriteFailed)
@@ -357,7 +358,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}
-		if err := session.sendBodyWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, false); err != nil {
+		if err := session.sendBodyWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, bgptypes.ReplayNone); err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
 			routesLogger().Debug("withdraw send error", "peer", p.addrString, "prefix", route.Prefix, "error", err)
 			if isRouteScopedSendError(err) {

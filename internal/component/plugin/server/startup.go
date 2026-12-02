@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -1677,6 +1678,35 @@ func validateDrainDecl(name string, budgetSeconds int, handler bool) error {
 	if budgetSeconds > 0 && !handler {
 		return fmt.Errorf("plugin %q declares drain-budget %d s (daemon drain ceiling %d s) and no drain handler",
 			name, budgetSeconds, rpc.DrainCeilingSeconds)
+	}
+	return nil
+}
+
+// refuseUndrainedByProtocol refuses a loaded plugin named by a registered
+// redistevents protocol's `drained by <plugin>` disposition when the plugin's
+// Stage 1 declaration omitted either a drain handler or a positive drain
+// budget (AC-24). Negative budgets are left for validateDrainDecl so malformed
+// values keep their own refusal. Each refusal names both the protocol and the
+// plugin.
+func refuseUndrainedByProtocol(pluginName string, budgetSeconds int, handler bool) error {
+	if budgetSeconds < 0 {
+		return nil
+	}
+	for _, entry := range redistevents.DrainDispositions() {
+		if !entry.Disposition.IsDrained() {
+			continue
+		}
+		if entry.Disposition.Plugin() != pluginName {
+			continue
+		}
+		if !handler {
+			return fmt.Errorf("plugin %q is named as drain owner for protocol %q but declared no OnDrain handler at Stage 1",
+				pluginName, entry.Name)
+		}
+		if budgetSeconds == 0 {
+			return fmt.Errorf("plugin %q is named as drain owner for protocol %q but declared no DrainBudget at Stage 1",
+				pluginName, entry.Name)
+		}
 	}
 	return nil
 }

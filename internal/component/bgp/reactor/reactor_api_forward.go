@@ -242,7 +242,7 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 			owner := fwdItem{peer: peer, session: target.session,
 				destinationOwner: target.destinationOwner, destinationSession: target.destinationSession,
 				endOfRIB: &fwdEndOfRIB{session: target.session, family: fam, ownsClaim: claimed}}
-			sendErr = target.session.sendUpdateOwnedWithSplit(context.Background(), update, message.MaxMsgLen, false, false, &owner, (*Session).writeUpdate)
+			sendErr = target.session.sendUpdateOwnedWithSplit(context.Background(), update, message.MaxMsgLen, false, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 		}
 		if err := sendErr; err != nil {
 			// Release, or the family stays marked and the peer never gets it.
@@ -461,7 +461,7 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 				errs = append(errs, errAdjOutSession)
 				continue
 			}
-			err := session.sendUpdateCounted(ctx, &message.Update{}, nil, false, nil, func(current *Session, _ *message.Update) error {
+			err := session.sendUpdateCounted(ctx, &message.Update{}, nil, bgptypes.ReplayNone, nil, func(current *Session, _ *message.Update) error {
 				if err := destinationCurrent(peer, current, sender); err != nil {
 					return err
 				}

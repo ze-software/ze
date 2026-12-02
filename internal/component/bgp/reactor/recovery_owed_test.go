@@ -156,7 +156,7 @@ func owedRailInitialReplay(t *testing.T, rail *owedRail, message uint64) {
 	session.writeMu.Unlock()
 	rail.destination.testInitialSync().initialSyncEOROwed.Store(true)
 	batch := adjOutBatch(syncOrderPrefix, "10.0.0.1")
-	batch.Replay = true
+	batch.Replay = bgptypes.ReplayRefresh
 	batch.SentOwnerMessage = 91
 	batch.InitialReplay = 5
 	batch.InitialSourcePeer = rail.source.Settings().Address.String()

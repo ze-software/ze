@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	routeProtocol = redistevents.RegisterProtocol(SubsystemName)
+	routeProtocol = redistevents.RegisterProtocol(SubsystemName, redistevents.NoDrain("subscriber session routes follow PPPoE session teardown"))
 	routeChange   = events.Register[*redistevents.RouteChangeBatch](SubsystemName, redistevents.EventType)
 )
 

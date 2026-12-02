@@ -86,7 +86,7 @@ func TestOrdinaryRefreshDoesNotDoublePrepend(t *testing.T) {
 	refresh.Attrs = nil
 	refresh.Wire = attribute.NewAttributesWire(attrs, bgpctx.APIContextID)
 	refresh.PrePolicy = recorded
-	refresh.Replay = true
+	refresh.Replay = bgptypes.ReplayRefresh
 	refresh.SentOwnerMessage = peer.session.sentReceipt.MessageID()
 	if refresh.SentOwnerMessage == 0 {
 		t.Fatal("first send produced no ownership receipt")

@@ -46,6 +46,7 @@ func (r *Reactor) setGlobals(globals Globals) {
 
 	r.config.RouterID = globals.RouterID
 	r.config.LocalAS = globals.LocalAS
+	r.config.DrainOnShutdownSec = globals.DrainOnShutdownSec
 	if globals.LocalAS != 0 {
 		ribpolicy.SetLocalOriginAS(globals.LocalAS)
 	}
@@ -55,10 +56,14 @@ func (r *Reactor) setGlobals(globals Globals) {
 	r.rmetrics.setInfo(localRouterIDString(globals.RouterID), textbuf.StringUint(uint64(globals.LocalAS)))
 }
 
-// globals returns the reactor's global router-id and local AS. Safe for
-// concurrent use: it takes r.mu.
+// globals returns the reactor's global router-id, local AS, and drain wait.
+// Safe for concurrent use: it takes r.mu.
 func (r *Reactor) globals() Globals {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return Globals{RouterID: r.config.RouterID, LocalAS: r.config.LocalAS}
+	return Globals{
+		RouterID:           r.config.RouterID,
+		LocalAS:            r.config.LocalAS,
+		DrainOnShutdownSec: r.config.DrainOnShutdownSec,
+	}
 }

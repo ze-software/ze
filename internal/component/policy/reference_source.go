@@ -44,7 +44,7 @@ type chainSite struct {
 type chainLeaf struct {
 	attachment string
 	check      ChainMemberCheck
-	rib        *ribImport
+	rib        *RIBImport
 	// routeChain marks a site MustRegisterRouteChainPath declared: its check
 	// is checkRouteChain's over the policy root it is asked over.
 	routeChain bool
@@ -221,7 +221,7 @@ func chainLeafAt(at []string) (chainLeaf, error) {
 // ribMemberCheck is the check readRIBChain runs at verify over policyCfg,
 // asked of a chain holding member alone: every member is judged on its own
 // there too.
-func ribMemberCheck(imp ribImport, policyCfg map[string]any) ChainMemberCheck {
+func ribMemberCheck(imp RIBImport, policyCfg map[string]any) ChainMemberCheck {
 	return func(reg *Registry, member, _ string) error {
 		// The member check requires a final but does not depend on its value.
 		chainCfg := map[string]any{chainFilterContainer: map[string]any{"import": map[string]any{

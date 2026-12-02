@@ -3,6 +3,7 @@ package message
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/netip"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // =============================================================================
@@ -1250,6 +1252,135 @@ func TestSplitUpdate_AddPath(t *testing.T) {
 		totalNLRIBytes += len(chunk.NLRI)
 	}
 	assert.Equal(t, len(nlri), totalNLRIBytes, "all Add-Path NLRIs should be preserved")
+}
+
+// TestNLRITooLargeErrorCarriesMaxSize verifies that ChunkMPNLRI, SplitMPNLRI,
+// and Splitter.Split wrap oversized-NLRI refusals in *NLRITooLargeError carrying
+// the exact NLRI size and maxSize budget passed to the refusing chunker.
+//
+// VALIDATES: errors.As yields *NLRITooLargeError with exact Size and MaxSize,
+// errors.Is(err, ErrNLRITooLarge) holds, and the error text preserves the
+// existing format across direct calls and all Splitter.Split paths.
+// PREVENTS: Callers recomputing splitter headroom with stale arithmetic instead
+// of reading the splitter's own MaxSize.
+func TestNLRITooLargeErrorCarriesMaxSize(t *testing.T) {
+	v6Slash64 := []byte{64, 0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 0}                           // 9 bytes
+	v6Slash128 := []byte{128, 0x20, 0x01, 0x0d, 0xb8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1} // 17 bytes
+	v6Mixed := append(append([]byte{}, v6Slash64...), v6Slash128...)                      // 26 bytes
+	v4Slash32 := []byte{32, 10, 0, 0, 1}                                                  // 5 bytes
+	v4Mixed := append([]byte{24, 10, 0, 1}, v4Slash32...)                                 // 9 bytes
+	noAddPath := func(family.Family) bool { return false }
+	originAS := []byte{0x40, 1, 1, 0, 0x40, 2, 0}              // 7 bytes (ORIGIN + empty AS_PATH)
+	nextHop := []byte{0x40, 3, 4, 192, 0, 2, 1}                // 7 bytes
+	extComm := append([]byte{0xC0, 16, 8}, make([]byte, 8)...) // 11 bytes (high-coded attr > 14)
+
+	t.Run("ChunkMPNLRI direct", func(t *testing.T) {
+		_, err := ChunkMPNLRI(v6Slash128, family.AFIIPv6, family.SAFIUnicast, false, 10, nil)
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		require.True(t, errors.As(err, &tooLarge))
+		assert.Equal(t, 17, tooLarge.Size)
+		assert.Equal(t, 10, tooLarge.MaxSize)
+		assert.Equal(t, "single NLRI exceeds available space: 17 bytes, max 10", err.Error())
+	})
+
+	t.Run("SplitMPNLRI direct", func(t *testing.T) {
+		_, _, err := SplitMPNLRI(v6Slash128, family.AFIIPv6, family.SAFIUnicast, false, 10)
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		require.True(t, errors.As(err, &tooLarge))
+		assert.Equal(t, 17, tooLarge.Size)
+		assert.Equal(t, 10, tooLarge.MaxSize)
+		assert.Equal(t, "single NLRI exceeds available space: 17 bytes, max 10", err.Error())
+	})
+
+	t.Run("Splitter.Split IPv4 NLRI", func(t *testing.T) {
+		attrs := append(append([]byte{}, originAS...), nextHop...) // 14 bytes
+		u := &Update{PathAttributes: attrs, NLRI: v4Mixed}
+		// overhead(23) + attrs(14) + nlriSpace(4) = 41; /32 is 5 bytes > 4.
+		maxSize := HeaderLen + 4 + len(attrs) + 4
+		s := NewSplitter()
+		err := s.Split(u, maxSize, noAddPath, func(*Update) error { return nil })
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		require.True(t, errors.As(err, &tooLarge))
+		assert.Equal(t, 5, tooLarge.Size)
+		assert.Equal(t, 4, tooLarge.MaxSize)
+		assert.Equal(t, "chunking NLRI: single NLRI exceeds available space: 5 bytes, max 4", err.Error())
+	})
+
+	t.Run("Splitter.Split MP_REACH_NLRI highLen=0", func(t *testing.T) {
+		nh := netip.MustParseAddr("2001:db8::1")
+		mp := attribute.NewMPReachNLRI(attribute.AFIIPv6, attribute.SAFIUnicast, []netip.Addr{nh}, v6Mixed)
+		mpBuf := make([]byte, attribute.AttrWireLen(mp))
+		attribute.WriteAttrTo(mp, mpBuf, 0)
+		attrs := append(append([]byte{}, originAS...), mpBuf...) // baseLen=7, no high-coded attrs
+		u := &Update{PathAttributes: attrs}
+		mpOverhead := mp.Len() - len(mp.NLRI) // 21 bytes
+		// overhead(23) + baseLen(7) + mpAttrHeaderSize(4) + mpOverhead(21) + nlriSpace(16) = 71.
+		maxSize := HeaderLen + 4 + len(originAS) + 4 + mpOverhead + 16
+		s := NewSplitter()
+		err := s.Split(u, maxSize, noAddPath, func(*Update) error { return nil })
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		require.True(t, errors.As(err, &tooLarge))
+		assert.Equal(t, 17, tooLarge.Size)
+		assert.Equal(t, 16, tooLarge.MaxSize)
+		assert.Equal(t, "splitting MP_REACH_NLRI: chunking MP_REACH_NLRI: single NLRI exceeds available space: 17 bytes, max 16", err.Error())
+	})
+
+	t.Run("Splitter.Split MP_REACH_NLRI highLen>0", func(t *testing.T) {
+		nh := netip.MustParseAddr("2001:db8::1")
+		mp := attribute.NewMPReachNLRI(attribute.AFIIPv6, attribute.SAFIUnicast, []netip.Addr{nh}, v6Mixed)
+		mpBuf := make([]byte, attribute.AttrWireLen(mp))
+		attribute.WriteAttrTo(mp, mpBuf, 0)
+		var attrs []byte
+		attrs = append(attrs, originAS...)
+		attrs = append(attrs, mpBuf...)
+		attrs = append(attrs, extComm...) // high-coded attr after MP_REACH
+		baseLen := len(originAS) + len(extComm)
+		u := &Update{PathAttributes: attrs}
+		mpOverhead := mp.Len() - len(mp.NLRI)
+		maxSize := HeaderLen + 4 + baseLen + 4 + mpOverhead + 16
+		s := NewSplitter()
+		err := s.Split(u, maxSize, noAddPath, func(*Update) error { return nil })
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		require.True(t, errors.As(err, &tooLarge))
+		assert.Equal(t, 17, tooLarge.Size)
+		assert.Equal(t, 16, tooLarge.MaxSize)
+		assert.Equal(t, "splitting MP_REACH_NLRI: chunking MP_REACH_NLRI: single NLRI exceeds available space: 17 bytes, max 16", err.Error())
+	})
+
+	t.Run("Splitter.Split MP_UNREACH_NLRI", func(t *testing.T) {
+		mp := &attribute.MPUnreachNLRI{AFI: attribute.AFIIPv6, SAFI: attribute.SAFIUnicast, NLRI: v6Mixed}
+		mpBuf := make([]byte, attribute.AttrWireLen(mp))
+		attribute.WriteAttrTo(mp, mpBuf, 0)
+		u := &Update{PathAttributes: mpBuf}
+		// overhead(23) + baseLen(0) + mpAttrHeaderSize(4) + mpUnreachOverhead(3) + nlriSpace(16) = 46.
+		maxSize := HeaderLen + 4 + 4 + 3 + 16
+		s := NewSplitter()
+		err := s.Split(u, maxSize, noAddPath, func(*Update) error { return nil })
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		require.True(t, errors.As(err, &tooLarge))
+		assert.Equal(t, 17, tooLarge.Size)
+		assert.Equal(t, 16, tooLarge.MaxSize)
+		assert.Equal(t, "splitting MP_UNREACH_NLRI: chunking MP_UNREACH_NLRI: single NLRI exceeds available space: 17 bytes, max 16", err.Error())
+	})
+
+	t.Run("control plain fmt.Errorf fails errors.As", func(t *testing.T) {
+		plain := fmt.Errorf("%w: %d bytes, max %d", ErrNLRITooLarge, 17, 16)
+		assert.True(t, errors.Is(plain, ErrNLRITooLarge))
+		var tooLarge *NLRITooLargeError
+		assert.False(t, errors.As(plain, &tooLarge))
+	})
 }
 
 // =============================================================================

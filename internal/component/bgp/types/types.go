@@ -386,6 +386,72 @@ const (
 	ReplayConfiguredKeyMeta = "replay-configured-key"
 )
 
+// MetaReplayDrain is the wire and metadata value of meta["replay"] that marks a
+// graceful-shutdown drain re-advertisement.
+const MetaReplayDrain = "drain"
+
+// ReplayKind distinguishes why an announce batch re-advertises a route the
+// destination peer may already hold. Zero is an ordinary announcement.
+type ReplayKind uint8
+
+const (
+	// ReplayNone is an ordinary announcement, not a replay.
+	ReplayNone ReplayKind = iota
+	// ReplayRefresh is a route-refresh or operator-triggered Adj-RIB-Out replay
+	// (meta["replay"] == true).
+	ReplayRefresh
+	// ReplayDrain is a graceful-shutdown Adj-RIB-Out drain replay
+	// (meta["replay"] == "drain").
+	ReplayDrain
+)
+
+// IsReplay reports whether k re-advertises an existing Adj-RIB-Out entry.
+func (k ReplayKind) IsReplay() bool {
+	return k != ReplayNone
+}
+
+// MetaValue returns the value to place under meta["replay"], or nil for
+// ReplayNone.
+func (k ReplayKind) MetaValue() any {
+	switch k {
+	case ReplayNone:
+		return nil
+	case ReplayRefresh:
+		return true
+	case ReplayDrain:
+		return MetaReplayDrain
+	default:
+		panic("BUG: unhandled ReplayKind")
+	}
+}
+
+// ReplayKindFromMetaValue decodes a meta["replay"] value. It accepts bool
+// (false -> ReplayNone, true -> ReplayRefresh), the string "drain"
+// (-> ReplayDrain), and ReplayKind directly. Any other value returns ok false.
+func ReplayKindFromMetaValue(v any) (ReplayKind, bool) {
+	switch val := v.(type) {
+	case bool:
+		if val {
+			return ReplayRefresh, true
+		}
+		return ReplayNone, true
+	case string:
+		if val == MetaReplayDrain {
+			return ReplayDrain, true
+		}
+		return ReplayNone, false
+	case ReplayKind:
+		switch val {
+		case ReplayNone, ReplayRefresh, ReplayDrain:
+			return val, true
+		default:
+			return ReplayNone, false
+		}
+	default:
+		return ReplayNone, false
+	}
+}
+
 // ReplayAction names one session-bound replay transaction control verb.
 // Zero means an ordinary route command, not a replay transaction control.
 type ReplayAction uint8
@@ -523,16 +589,15 @@ type NLRIBatch struct {
 	// leaves ordinary announce/refresh behavior unchanged.
 	ReplayControl ReplayControl
 	// Replay marks a batch that RE-ADVERTISES what a peer was already sent, so
-	// the destination peer's Adj-RIB-Out must not suppress it. It is set by the
-	// RIB plugin's resend rail, which is what `clear bgp rib out` and the
-	// RFC 2918 Section 3 route refresh behind it reach. Answering a request to
-	// re-send with silence is the one way the Adj-RIB-Out can blackhole a
-	// prefix, so the request says so rather than the reactor guessing.
+	// the destination peer's Adj-RIB-Out must not suppress it. ReplayRefresh is
+	// set by the RIB plugin's resend rail (clear bgp rib out and RFC 2918
+	// Section 3 route refresh); ReplayDrain is set by the graceful-shutdown
+	// drain replay so the reactor applies drain withholding and counters.
 	//
 	// A peer-up replay does NOT need it: a session teardown empties the
 	// Adj-RIB-Out (Peer.clearEncodingContexts), so the new session's table
 	// suppresses nothing.
-	Replay bool
+	Replay ReplayKind
 }
 
 // RIBStatsInfo holds RIB statistics for Adj-RIB-In and Adj-RIB-Out.

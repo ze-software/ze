@@ -344,7 +344,7 @@ func TestAtomicRetirementStaleSender(t *testing.T) {
 		batch.NLRIs = append(batch.NLRIs, prefix)
 	}
 	batch.Attrs.SetAtomicAggregate().SetMED(10)
-	batch.Replay = true
+	batch.Replay = bgptypes.ReplayRefresh
 	adapter := &reactorAPIAdapter{r: f.r}
 	facts := announceFactsFor(f.destination, batch.Family, netip.MustParseAddr("10.0.0.1"), false, f.destination.negotiated.Load())
 	seed, err := adapter.buildBatchAnnounceUpdate(make([]byte, message.MaxMsgLen), make([]byte, message.MaxMsgLen), batch, facts)

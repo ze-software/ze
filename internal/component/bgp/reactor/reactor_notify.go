@@ -696,9 +696,27 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			sessionLogger().Debug("WireUpdate.Attrs error", "peer", peerAddr, "error", parseErr)
 		}
 	} else {
-		// Non-UPDATE or sent messages: copy bytes for async processing safety
-		bytes := make([]byte, len(rawBytes))
-		copy(bytes, rawBytes)
+		var origin *wireu.SentOrigin
+		if wireUpdate != nil {
+			origin = wireUpdate.SentOrigin()
+		}
+		// Non-UPDATE or sent messages: copy bytes for async processing safety.
+		// When the stop-drain rewrite changed the wire body, copy the wire
+		// bytes and the non-MP undrained attribute block U into one allocation.
+		var rawCopy, undrainedCopy []byte
+		if origin != nil && len(origin.UndrainedAttrs) > 0 {
+			undrainedLen := nonMPAttrsLen(origin.UndrainedAttrs)
+			combined := make([]byte, len(rawBytes)+undrainedLen)
+			copy(combined, rawBytes)
+			rawCopy = combined[:len(rawBytes):len(rawBytes)]
+			if undrainedLen > 0 {
+				copyNonMPAttrs(combined[len(rawBytes):], origin.UndrainedAttrs)
+				undrainedCopy = combined[len(rawBytes):]
+			}
+		} else {
+			rawCopy = make([]byte, len(rawBytes))
+			copy(rawCopy, rawBytes)
+		}
 
 		// Tag config-static routes so the RIB skips only their peer-up replay.
 		// The sendingConfigStatic flag is set by sendInitialRoutes during
@@ -724,7 +742,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		// writeMu). "" for received and non-forward sends.
 		msg = bgptypes.RawMessage{
 			Type:            msgType,
-			RawBytes:        bytes,
+			RawBytes:        rawCopy,
+			UndrainedAttrs:  undrainedCopy,
 			Timestamp:       timestamp,
 			Direction:       direction,
 			MessageID:       messageID,
@@ -732,10 +751,9 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			SourcePeerStr:   sentSourcePeerStr,
 			SourceMessageID: sourceMessageID,
 		}
-		var origin *wireu.SentOrigin
 		if wireUpdate != nil {
 			msg.SourceID = uint32(wireUpdate.SourceID())
-			if origin = wireUpdate.SentOrigin(); origin != nil {
+			if origin != nil {
 				msg.SourceOwner = origin.SourceOwner
 				msg.SourcePolicyEpoch = origin.SourcePolicyEpoch
 				msg.SourceReceipt = origin.SourceReceipt
@@ -751,8 +769,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		// WireUpdate is needed by structured handlers (e.g., RIB plugin's
 		// handleSentStructured) to extract NLRIs via wu.NLRI()/MPReach().
 		// AttrsWire is needed to extract path attributes for ribOut storage.
-		if msgType == msgtype.TypeUPDATE && len(bytes) >= 4 {
-			wu := wireu.NewWireUpdate(bytes, ctxID)
+		if msgType == msgtype.TypeUPDATE && len(rawCopy) >= 4 {
+			wu := wireu.NewWireUpdate(rawCopy, ctxID)
 			wu.SetMessageID(messageID)
 			msg.WireUpdate = wu
 			if aw, parseErr := wu.Attrs(); parseErr == nil {

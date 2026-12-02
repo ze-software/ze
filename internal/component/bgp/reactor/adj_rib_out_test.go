@@ -136,7 +136,7 @@ func TestReplayAnnounceIsNotSuppressed(t *testing.T) {
 	require.NoError(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), adjOutBatch("2.2.0.1/32", "1.1.1.1"), plugin.OperatorSender()))
 
 	replay := adjOutBatch("2.2.0.1/32", "1.1.1.1")
-	replay.Replay = true
+	replay.Replay = bgptypes.ReplayRefresh
 	require.NoError(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), replay, plugin.OperatorSender()))
 
 	assert.Len(t, framesOf(t, conn, false), 2, "a replay re-sends what the peer already holds")
@@ -417,7 +417,7 @@ func TestAdjOutEntryStoreReusesFreedSlots(t *testing.T) {
 
 	require.NoError(t, adapter.WithdrawNLRIBatch(t.Context(), selector.All(), adjOutBatch("2.2.0.1/32", "1.1.1.1"), plugin.OperatorSender()))
 	replay := adjOutBatch("3.3.0.1/32", "1.1.1.1")
-	replay.Replay = true
+	replay.Replay = bgptypes.ReplayRefresh
 	require.NoError(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), replay, plugin.OperatorSender()))
 	require.Len(t, framesOf(t, conn, false), 3, "announce, withdraw, announce of another prefix")
 

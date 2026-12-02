@@ -40,7 +40,7 @@ import (
 // Source set on every locrib.Path SPF inserts and the key sysrib uses to look up
 // the IS-IS admin distance. The single name "isis" matches the existing
 // rib.distance.isis leaf and the single redistribution source (isis-11).
-var isisProtocolID = redistevents.RegisterProtocol("isis")
+var isisProtocolID = redistevents.RegisterProtocol("isis", redistevents.DrainedBy("isis"))
 
 // ProtocolID returns the registered IS-IS Loc-RIB / redistribute protocol ID.
 // Exposed so the redistribution spec (isis-11) reuses the SAME identity rather

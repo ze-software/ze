@@ -65,6 +65,14 @@ type RawMessage struct {
 	ReplayTransition   string
 	ReplayPriorReceipt uint64
 
+	// UndrainedAttrs holds the undrained egress path-attribute block U when
+	// the session writer's stop-drain rewrite f(U, scope) modified the wire
+	// body. Nil for undrained writes and received events. bgp-rib interns
+	// UndrainedAttrs into ribOut instead of the drained wire attributes so
+	// ribOut retains U while RawBytes and WireUpdate keep the wire bytes for
+	// BMP and MRT.
+	UndrainedAttrs []byte
+
 	// ReactorForwarded is true when reactorForwardRS already forwarded this
 	// UPDATE to eligible RS peers. bgp-rs checks this to skip ForwardCached.
 	ReactorForwarded bool

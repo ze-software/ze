@@ -9,7 +9,7 @@ import (
 
 const Namespace = "connected"
 
-var ProtocolID = redistevents.RegisterProtocol(Namespace)
+var ProtocolID = redistevents.RegisterProtocol(Namespace, redistevents.NoDrain("interface-owned prefixes; no routing-protocol neighbor to signal"))
 
 var _ = registerProducer()
 

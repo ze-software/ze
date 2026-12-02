@@ -330,7 +330,7 @@ func TestJudgeDeclarationNamesTheChecksItCannotJudge(t *testing.T) {
 		assert.NotEmpty(t, check.Section, "%s: no section", check.Check)
 	}
 	assert.Equal(t, []string{
-		"ambiguous-registration", "terminal-cleanup-agreement", "doctor-check-declared-twice", "bus-declaration-agreement", "respawn-agreement",
+		"ambiguous-registration", "terminal-cleanup-agreement", "drained-by", "doctor-check-declared-twice", "bus-declaration-agreement", "respawn-agreement",
 		"schema-unchanged", "dependencies", "registration-conflicts",
 	}, unjudged)
 	assert.Len(t, judgement.Verdicts, len(stage1Checks)-len(unjudged))

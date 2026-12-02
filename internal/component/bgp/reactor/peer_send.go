@@ -201,7 +201,7 @@ func (p *Peer) sendQueuedRefreshMarker(marker []byte, session *Session) error {
 // It is the session's method, so every chunk stays on the session used to
 // resolve and encode it, even if the peer installs a replacement connection
 // meanwhile.
-func (session *Session) sendUpdateWithSplit(ctx context.Context, update *message.Update, maxSize int, addPath, replay bool) error {
+func (session *Session) sendUpdateWithSplit(ctx context.Context, update *message.Update, maxSize int, addPath bool, replay bgptypes.ReplayKind) error {
 	return session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, replay, nil, (*Session).writeUpdate)
 }
 
@@ -210,7 +210,7 @@ func (session *Session) sendUpdateWithSplit(ctx context.Context, update *message
 // A failure retains completed input chunks. If the failing callback itself
 // committed output after export policy transformed it, partial says that no
 // input-prefix boundary can be inferred from the completed-chunk count.
-func (session *Session) sendUpdateOwnedWithSplit(ctx context.Context, update *message.Update, maxSize int, addPath, replay bool, owner *fwdItem, writeUpdate func(*Session, *message.Update) error) error {
+func (session *Session) sendUpdateOwnedWithSplit(ctx context.Context, update *message.Update, maxSize int, addPath bool, replay bgptypes.ReplayKind, owner *fwdItem, writeUpdate func(*Session, *message.Update) error) error {
 	if update == nil {
 		return errBuildRejected
 	}
@@ -273,7 +273,7 @@ func isRouteScopedSendError(err error) bool {
 // path, which applies attribute modifications on the flat body (buildModifiedPayload)
 // and then needs the same size-aware split send as the batch announce rail. The
 // section slices are copied because the caller's flat body is pooled/transient.
-func (session *Session) sendBodyWithSplit(ctx context.Context, body []byte, maxSize int, addPath, replay bool) error {
+func (session *Session) sendBodyWithSplit(ctx context.Context, body []byte, maxSize int, addPath bool, replay bgptypes.ReplayKind) error {
 	sec, err := wire.ParseUpdateSections(body)
 	if err != nil {
 		return fmt.Errorf("parse modified update body: %w", err)

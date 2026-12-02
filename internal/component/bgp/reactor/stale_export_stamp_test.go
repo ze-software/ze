@@ -113,7 +113,7 @@ func TestStaleRailAnswerAfterExportChange(t *testing.T) {
 				if !tc.unknown {
 					f.batch.SentOwnerMessage = owner
 				}
-				f.batch.Replay = true
+				f.batch.Replay = bgptypes.ReplayRefresh
 				if tc.withdraws {
 					f.answers = map[string]rpc.FilterUpdateOutput{"ordinary": {Action: rpc.FilterWithdraw}}
 				}
@@ -182,7 +182,7 @@ func TestStaleRailWithdrawalOfAnEmptyKey(t *testing.T) {
 			} else {
 				f.answers = map[string]rpc.FilterUpdateOutput{"stale": {Action: rpc.FilterWithdraw}}
 			}
-			f.batch.Replay = true
+			f.batch.Replay = bgptypes.ReplayRefresh
 
 			before := len(f.conn.written())
 			sent, err := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},

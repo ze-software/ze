@@ -44,7 +44,11 @@ func TestOriginAcceptedWithdrawalPreservesContextID(t *testing.T) {
 			require.NoError(t, err)
 			redistevents.RegisterProtocol("static")
 			ctx := plugin.WithOriginProducerContext(plugin.WithOriginAdmissionID(t.Context(), 51), owner, nil)
-			batch := bgptypes.NLRIBatch{Family: family.IPv4Unicast, Replay: replay,
+			replayKind := bgptypes.ReplayNone
+			if replay {
+				replayKind = bgptypes.ReplayRefresh
+			}
+			batch := bgptypes.NLRIBatch{Family: family.IPv4Unicast, Replay: replayKind,
 				NLRIs: []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("10.0.0.0/24"), 0, false)}}
 			_, err = f.api.WithdrawNLRIBatchResult(ctx, selector.All(), batch, owner.Sender())
 			if replay {

@@ -33,6 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/core/capture"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/locatororigin"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -266,6 +267,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 	defer func() { _ = p.Close() }()
 
 	var bgpReactor registry.BGPReactorHandle
+	var reactorMu sync.RWMutex
 	var attachedCoord registry.CoordinatorAccessor
 	var attachment any
 	defer func() {
@@ -314,10 +316,13 @@ func runBGPEngine(conn net.Conn) (result int) {
 		if err != nil {
 			return fmt.Errorf("bgp: select Configure authority: %w", err)
 		}
-		bgpReactor, err = factoryFn(coord, selected)
+		createdReactor, err := factoryFn(coord, selected)
 		if err != nil {
 			return fmt.Errorf("bgp: create reactor: %w", err)
 		}
+		reactorMu.Lock()
+		bgpReactor = createdReactor
+		reactorMu.Unlock()
 
 		// The startup config gets the bfd-profile check a commit gets, before
 		// anything starts: a peer naming an undefined profile cannot boot,
@@ -432,15 +437,18 @@ func runBGPEngine(conn net.Conn) (result int) {
 			}
 			bgpTree, err := parseBGPSection(s.Data)
 			if err != nil {
-				return fmt.Errorf("bgp verify: %w", err)
+				return wrapBGPVerifyErr(err)
+			}
+			if err := verifyBGPDrainOnShutdown(bgpTree); err != nil {
+				return wrapBGPVerifyErr(err)
 			}
 			// Validate via reactor (checks peer field constraints).
 			if bgpReactor != nil {
 				if _, err := bgpReactor.PeerDiffCount(bgpTree); err != nil {
-					return fmt.Errorf("bgp verify: %w", err)
+					return wrapBGPVerifyErr(err)
 				}
 				if err := bgpReactor.VerifyPeerBFDProfiles(bgpTree, bfdData); err != nil {
-					return fmt.Errorf("bgp verify: %w", err)
+					return wrapBGPVerifyErr(err)
 				}
 			}
 			pendingTree = bgpTree
@@ -554,6 +562,13 @@ func runBGPEngine(conn net.Conn) (result int) {
 		return completeBGPTransaction(ctx, input.TransactionID, input.Accepted, operationJournals, complete)
 	})
 
+	p.OnDrain(func(ctx context.Context, input rpc.DrainInput) error {
+		reactorMu.RLock()
+		h := bgpReactor
+		reactorMu.RUnlock()
+		return handleBGPDrain(ctx, input, h)
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
@@ -573,6 +588,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		}},
 		VerifyBudget: 5,
 		ApplyBudget:  30,
+		DrainBudget:  bgpDrainBudgetSeconds,
 	}); err != nil {
 		log.Error("bgp plugin failed", "error", err)
 		return 1
@@ -587,4 +603,16 @@ func recordBGPRollbackFailure(handle registry.BGPReactorHandle) {
 	if recorder, ok := handle.(interface{ RecordRollbackFailure() }); ok {
 		recorder.RecordRollbackFailure()
 	}
+}
+
+// wrapBGPVerifyErr passes an operator error from BGP config verification
+// through unchanged and wraps any plain validation error as an opererr.Error.
+func wrapBGPVerifyErr(err error) *opererr.Error {
+	var opErr *opererr.Error
+	if errors.As(err, &opErr) {
+		return opErr
+	}
+	return opererr.Wrap(err, "BGP configuration verification failed",
+		"The candidate BGP configuration could not be validated.",
+		"show configuration bgp")
 }

@@ -368,7 +368,7 @@ func TestQueuedLocalAnnounceSurvivesRemoteWithdrawal(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			r, src, dst, conn, ctxID := newSyncOrderRail(t)
-			require.NoError(t, dst.QueueAnnounce(testRoute(syncOrderPrefix), bgptypes.NextHopExplicit, false))
+			require.NoError(t, dst.QueueAnnounce(testRoute(syncOrderPrefix), bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 			adapter := &reactorAPIAdapter{r: r}
 			send := func(id uint64, body []byte) {
 				update := syncOrderPublish(t, r, ctxID, id, body)

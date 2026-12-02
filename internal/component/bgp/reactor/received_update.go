@@ -23,6 +23,12 @@ func nextMsgID() uint64 {
 	return msgIDCounter.Add(1)
 }
 
+// currentMsgID returns the latest allocated message ID without advancing it.
+// Used by RunStopDrain as the message-ID cut M after all peer writeMu fences.
+func currentMsgID() uint64 {
+	return msgIDCounter.Load()
+}
+
 // ReceivedUpdate represents an immutable snapshot of a received UPDATE.
 // Each UPDATE gets a unique ID; updates to same NLRI create new IDs.
 //

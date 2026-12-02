@@ -453,7 +453,7 @@ func TestInitialSyncJoinReturnsDuringQueueDrain(t *testing.T) {
 	awaitSessionsEstablished(t, n.peer, 1)
 	session := n.peer.currentSession()
 	for _, prefix := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"} {
-		require.NoError(t, n.peer.QueueAnnounce(testRoute(prefix), bgptypes.NextHopExplicit, false),
+		require.NoError(t, n.peer.QueueAnnounce(testRoute(prefix), bgptypes.NextHopExplicit, bgptypes.ReplayNone),
 			"the session's queue gate must be closed while its sync is held")
 	}
 

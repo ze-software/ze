@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 
+	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -542,11 +543,11 @@ func (s *Session) triggerHoldTimerExpiry() {
 // writeUpdate writes an UPDATE to bufWriter without locking or flushing, running
 // the peer's export filter gate. Caller must hold writeMu.
 //
-// Use this for originated and injected routes, and for the bgp-rs `update text`
-// re-advertisement -- anything that has NOT already been through the peer's
-// export filter chain. Forwarded routes must use writeUpdatePreFiltered instead,
-// and so does the bgp-adj-rib-in stored-route replay, which reaches the wire
-// through forwardUpdateCore.
+// Use this for originated and injected routes, and for bgp-rib's `update text` /
+// `update hex` replays -- anything that has NOT already been through the peer's
+// export filter chain. Forwarded routes (including bgp-rs fast-path forwards)
+// must use writeUpdatePreFiltered instead, and so does the bgp-adj-rib-in
+// stored-route replay, which reaches the wire through forwardUpdateCore.
 func (s *Session) writeUpdate(update *message.Update) error {
 	return s.writeUpdateGated(update, true)
 }
@@ -852,6 +853,10 @@ func (s *Session) writeRawUpdateBody(body []byte) error {
 // that share common path attributes to a peer, or to withdraw multiple
 // unfeasible routes from service (see 3.1)".
 func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result error) {
+	return s.writeUpdateBodyWithDrain(body, raw, drainWriteNormal, nil)
+}
+
+func (s *Session) writeUpdateBodyWithDrain(body []byte, raw bool, mode drainWriteMode, refusalErr error) (opaque bool, result error) {
 	if s.writeFailed != nil {
 		return false, s.writeFailed
 	}
@@ -885,17 +890,32 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 	if !s.settings.AIGPEnabled() && aigpPresent(body) {
 		return s.writeUpdateWithoutAIGP(body, raw)
 	}
+	// Load the drain scope once per write inside writeMu, after the AIGP
+	// re-entry branch and before beginAdjOut. Undrained idle writes pay only
+	// this single atomic load and take no pool buffer.
+	scope := s.loadDrainScope()
+	drainActive := scope.Router || !scope.EqualsReplaced()
+
 	ownership, err := s.beginAdjOut(raw)
 	if err != nil {
 		return false, err
 	}
 	written := false
+	ownershipReleased := false
+	var uHandle BufHandle
 	defer func() {
 		if result != nil && written {
 			s.retireWrite(result)
 		}
 	}()
-	defer ownership.release()
+	defer func() {
+		if uHandle.Buf != nil {
+			s.returnReadBuffer(uHandle)
+		}
+		if !ownershipReleased {
+			ownership.release()
+		}
+	}()
 
 	// The session buffer is private; normalize before duplicate comparison.
 	if len(body)+message.HeaderLen > len(s.writeBuf.Buffer()) {
@@ -919,6 +939,74 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 	// source's route (commitAIGPWrites).
 	if !raw && s.sentAIGPCostWithheld {
 		s.noteAIGPWrite(body, true)
+	}
+
+	var effectiveReplayKind bgptypes.ReplayKind
+	var undrainedAttrs []byte
+	sentUntaggedNoRoom := false
+	if drainActive {
+		if reachable, parsed := drainverdict.HasReachableNLRI(body); parsed && reachable {
+			replayKind := metaReplayKind(s.sentMeta)
+			effectiveReplayKind = replayKind
+			if replayKind == bgptypes.ReplayDrain && scope.EqualsReplaced() {
+				effectiveReplayKind = bgptypes.ReplayRefresh
+			}
+			prov := s.drainProvenance(ownership, body)
+			if prov == drainverdict.ProvenanceNone {
+				sessionLogger().Warn("bgp drain: UPDATE has unknown provenance; sent without graceful-shutdown attributes",
+					"code", codeDoctorBGPDrainIncomplete,
+					"peer", s.drainPeerName())
+			} else {
+				dest := s.drainDestClass()
+				suppressStdComm := s.drainSuppressesStdCommunities()
+				action := drainverdict.Judge(prov, dest, suppressStdComm, scope)
+				if suppressStdComm && scope.Router && action == drainverdict.ActionUntouched && drainverdict.Judge(prov, dest, false, scope).AddsTag() {
+					s.logDrainStdCommSuppressedOnce()
+				}
+				if mode != drainWriteForcedUntagged && effectiveReplayKind == bgptypes.ReplayDrain {
+					if withhold, ok := drainverdict.WithholdReplay(body, prov, dest, suppressStdComm, scope); ok && withhold {
+						if p := s.drainPeer(); p != nil {
+							p.drainWithheld.Add(countAnnouncedNLRI(body, ownership.encoding))
+						}
+						return false, nil
+					}
+				}
+				if action != drainverdict.ActionUntouched {
+					g, gOK := drainverdict.Growth(body, action)
+					switch {
+					case mode == drainWriteForcedUntagged:
+						s.logDrainNoRoom(action, refusalErr)
+						sentUntaggedNoRoom = true
+					case !gOK:
+						s.logDrainNoRoom(action, message.ErrAttributesTooLarge)
+						sentUntaggedNoRoom = true
+					case g > 0 && message.HeaderLen+len(body)+g > len(s.writeBuf.Buffer()):
+						if mode == drainWriteNormal {
+							uHandle = getReadBuf(len(body) > message.MaxMsgLen-message.HeaderLen)
+							uCopy := uHandle.Buf[:len(body)]
+							copy(uCopy, body)
+							ownership.release()
+							ownershipReleased = true
+							return false, s.splitAndWriteDrainUpdate(uCopy, g, raw)
+						}
+						s.logDrainNoRoom(action, refusalErr)
+						sentUntaggedNoRoom = true
+					default:
+						if ch, chOK := drainverdict.EvalChange(body, action); chOK && ch.Any() {
+							uHandle = getReadBuf(len(body) > message.MaxMsgLen-message.HeaderLen)
+							uCopy := uHandle.Buf[:len(body)]
+							copy(uCopy, body)
+							if newLen, _, ok := drainverdict.Rewrite(s.writeBuf.Buffer()[message.HeaderLen:], uCopy, action); ok {
+								body = s.writeBuf.Buffer()[message.HeaderLen : message.HeaderLen+newLen]
+								if uSec, parseErr := wire.ParseUpdateSections(uCopy); parseErr == nil {
+									undrainedAttrs = uSec.Attrs(uCopy)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 	// RFC 4760 Section 8 / RFC 4659 Section 3.4: family admission applies to
 	// parseable raw UPDATEs as well as managed writes (owner approval,
@@ -1058,6 +1146,13 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 	s.updateSendTotals.updates++
 	s.updateSendTotals.announcedRoutes += ownership.announcedRoutes
 	s.updateSendTotals.withdrawnRoutes += ownership.withdrawnRoutes
+	if peer := s.drainPeer(); peer != nil && ownership.announcedRoutes > 0 {
+		if sentUntaggedNoRoom {
+			peer.drainSentUntagged.Add(ownership.announcedRoutes)
+		} else if effectiveReplayKind == bgptypes.ReplayDrain && !scope.EqualsReplaced() {
+			peer.drainReadvertised.Add(ownership.announcedRoutes)
+		}
+	}
 	if !opaque {
 		s.noteAIGPWrite(body, false)
 	}
@@ -1098,6 +1193,7 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 			Paths:              ownership.pathSources,
 			ReplayTransition:   s.activeReplayTransition(),
 			ReplayPriorReceipt: s.activeReplayPriorReceipt(),
+			UndrainedAttrs:     undrainedAttrs,
 		}
 		s.sentOrigin.SourcePolicyEpoch = ownership.policyEpoch
 		s.sentOrigin.SourceReceipt = ownership.sourceReceipt
@@ -1317,14 +1413,14 @@ func (s *Session) flushFwdDirty() {
 // Uses zero-allocation path via Update.WriteTo and session write buffer.
 // Concurrent calls are serialized by writeMu.
 func (s *Session) SendUpdate(update *message.Update) error {
-	return s.sendUpdateCounted(context.Background(), update, nil, false, nil, (*Session).writeUpdate)
+	return s.sendUpdateCounted(context.Background(), update, nil, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
 }
 
 // sendUpdateCounted captures this write's admission result while writeMu is
 // held. Named commits must not count paths withheld by the session as sent.
 // writeUpdate MUST consume the borrowed UPDATE synchronously under writeMu;
 // sendUpdateOwnedWithSplit MUST keep owner alive through every such call.
-func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update, counts *updateSendCounts, replay bool, owner *fwdItem, writeUpdate func(*Session, *message.Update) error) error {
+func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update, counts *updateSendCounts, replay bgptypes.ReplayKind, owner *fwdItem, writeUpdate func(*Session, *message.Update) error) error {
 	// The budget is the earlier of the request's deadline and the session
 	// budget, so a background context is bounded like any other writer.
 	if err := s.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
@@ -1362,11 +1458,12 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 			return err
 		}
 	}
-	// A refresh re-advertises an existing Adj-RIB-Out entry. Preserve its
-	// origin when the sent event returns to the RIB plugin; it is not a new
-	// plugin-owned replacement of a config-static route.
-	if replay {
-		s.sentMeta = map[string]any{metaKeyReplay: true}
+	// A refresh or drain replay re-advertises an existing Adj-RIB-Out entry.
+	// Preserve its replay kind and origin when the sent event returns to the
+	// RIB plugin; it is not a new plugin-owned replacement of a config-static
+	// route.
+	if replay.IsReplay() {
+		s.sentMeta = map[string]any{metaKeyReplay: replay.MetaValue()}
 		defer func() { s.sentMeta = nil }()
 	}
 	before := s.updateSendTotals

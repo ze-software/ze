@@ -1418,17 +1418,41 @@ carries message zero, and the update parser refuses the key on a local replay.
 See [replay cursor](bgp/replay-cursor.md) for the distinct initial and refresh receipts.
 
 Cursor replay clears prior cursor state before its first group and after its
-last group. Each emitted command carries `replay: true`, the captured sent
-message-ID receipt and the group's stale level when present. Receipts travel as
-lossless decimal strings; stale replay or cleanup cannot overwrite a newer
-writer owner. Replay preserves the existing ownership and revision because the
-projection ignores replay feedback. ADD-PATH framing remains explicit even for
-identifier zero: `formatCursorCommands` emits `path-information` whenever the
-stored route has ADD-PATH enabled.
+last group. Each emitted command carries `meta["replay"]` (`true` for refresh
+replays, `"drain"` for graceful-shutdown drain replays; decoded by
+`replayFromMeta` into `bgptypes.ReplayKind` across both `update text` and
+`update hex`, refusing any other value), the captured sent message-ID receipt
+and the group's stale level when present. Receipts travel as lossless decimal
+strings; stale replay or cleanup cannot overwrite a newer writer owner. Replay
+preserves the existing ownership and revision because the projection ignores
+replay feedback. ADD-PATH framing remains explicit even for identifier zero:
+`formatCursorCommands` emits `path-information` whenever the stored route has
+ADD-PATH enabled.
 The existing sent event also retains the stable source-Peer incarnation and
 received path identity needed when destination encoding removed it. Its scalar
 origin is body-common; extra family/announcement ordinals are emitted only for
 received ADD-PATH paths. Source attributes are not copied into the writer table.
+
+For `ReplayDrain` writes, `Session.writeUpdateBody` applies `f(U, scope)` once
+per write from the single scope loaded under `writeMu`. When `f`'s change under
+the active scope equals its change under `scope.Replaced`, the writer withholds
+the duplicate replay before `ownership.filter` (RFC 4271 Section 9.2) and counts
+its announced NLRIs in `Peer.drainWithheld`; when the active scope equals its
+own `Replaced` (initial epoch 0), `ReplayDrain` is demoted to `ReplayRefresh`.
+If `f(U, scope)` grows a near-maximum UPDATE past `len(s.writeBuf.Buffer())`,
+the writer copies `U` into a pooled buffer, releases the `adjOut` mutex first
+to prevent re-entrant deadlock, and splits `U` (not `f(U)`) via
+`message.Splitter` at `maxSize - g`. On splitter refusal (`*NLRITooLargeError`,
+`ErrAttributesTooLarge`, `ErrMPOverheadTooLarge`, or framing error), only the
+oversized NLRI or refusing section goes out unchanged with a warning and
+`Peer.drainSentUntagged` count (announced NLRIs only), while remaining sections
+re-enter the normal split path so every fitting route still goes out drained.
+Whenever `f` modifies the wire attributes, the sent event carries the undrained
+attribute block `U` beside the drained wire body so `ribOut` keeps `U`.
+<!-- source: internal/component/bgp/types/types.go -- ReplayKind, ReplayKindFromMetaValue -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- replayFromMeta -->
+<!-- source: internal/component/bgp/reactor/drain.go -- splitAndWriteDrainUpdate, isolateDrainOversizedNLRI, isolateDrainRefusedSection -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateBodyWithDrain -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendRoutesWithCursor, formatCursorCommands -->
 
 A replayed command carries `path-information <id>` only when the stored route

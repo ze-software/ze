@@ -16,7 +16,7 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-var ospfProtocolID = redistevents.RegisterProtocol("ospf")
+var ospfProtocolID = redistevents.RegisterProtocol("ospf", redistevents.DrainedBy("ospf"))
 
 // ProtocolID returns the single OSPF Loc-RIB source identity. Redistribution in a
 // later spec reuses this identity rather than registering a second source.

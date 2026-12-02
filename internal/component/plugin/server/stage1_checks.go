@@ -209,6 +209,17 @@ var stage1Checks = []stage1Check{
 		daemonState: "it compares an internal process's cleanup declaration with its compiled registration",
 	},
 	{
+		// A route-producing protocol that declared `drained by <plugin>` relies
+		// on that plugin declaring both a drain handler and a positive drain
+		// budget at Stage 1; without both, daemon stop would skip the protocol
+		// drain silently (AC-24).
+		name: "drained-by", section: sectionStage1, phase: stage1PhaseSink,
+		live: func(e *engineStartupSink, input *rpc.DeclareRegistrationInput) error {
+			return refuseUndrainedByProtocol(e.registrationName(), input.DrainBudget, input.DrainHandler)
+		},
+		daemonState: "it compares the declaration with the redistevents protocols whose drain disposition names this plugin",
+	},
+	{
 		// The drain declaration is validated before conversion: a budget the
 		// daemon could not honor is refused, never clamped.
 		name: "drain", section: sectionStage1, phase: stage1PhaseSink,

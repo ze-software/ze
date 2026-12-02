@@ -95,7 +95,11 @@ func TestReplayInputMetadataDecodesOnBothTransports(t *testing.T) {
 // PREVENTS: the input becoming a condition of every update-route request.
 func TestReplayInputMetadataAbsentIsNoInput(t *testing.T) {
 	for _, meta := range []map[string]any{nil, {}, {"replay": true, bgptypes.SentOwnerMessageMeta: "7"}} {
-		input, policyMeta, err := prePolicyFromMeta(meta, replayFromMeta(meta), 7, bgptypes.ReplayActionNone)
+		replay, err := replayFromMeta(meta)
+		if err != nil {
+			t.Fatalf("meta %v replayFromMeta error: %v", meta, err)
+		}
+		input, policyMeta, err := prePolicyFromMeta(meta, replay.IsReplay(), 7, bgptypes.ReplayActionNone)
 		if err != nil || input.Recorded() || policyMeta != nil {
 			t.Fatalf("meta %v decoded as %+v, %v, %v", meta, input, policyMeta, err)
 		}

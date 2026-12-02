@@ -1361,7 +1361,10 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	// holds, and each peer's Adj-RIB-Out is what answers that (adj_rib_out.go).
 	// A RESEND exists to put those same routes back on the wire, so it says so
 	// and the reactor sends them.
-	replay := replayFromMeta(ctx.Meta)
+	replay, replayErr := replayFromMeta(ctx.Meta)
+	if replayErr != nil {
+		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, replayErr)
+	}
 	recoverySource, recoveryGeneration, recoveryErr := recoveryFromMeta(ctx.Meta)
 	if recoveryErr != nil {
 		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, recoveryErr)
@@ -1398,7 +1401,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	// Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
 	// outbound route filtering policy." A replay hands back the input that
 	// policy first read beside the sent block, and the reactor picks the view.
-	prePolicy, prePolicyMeta, prePolicyErr := prePolicyFromMeta(ctx.Meta, replay, sentOwnerMessage, replayControl.Action)
+	prePolicy, prePolicyMeta, prePolicyErr := prePolicyFromMeta(ctx.Meta, replay.IsReplay(), sentOwnerMessage, replayControl.Action)
 	if prePolicyErr != nil {
 		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, prePolicyErr)
 	}
@@ -1629,19 +1632,29 @@ func replayEORFromMeta(meta map[string]any) bool {
 	return ok && replayEOR
 }
 
-// replayFromMeta reports whether this command re-advertises what the peer was
-// already sent, so the destination peer's Adj-RIB-Out must not suppress it.
+// replayFromMeta decodes meta["replay"] into a ReplayKind.
 //
-// False when meta is nil or carries no "replay" key, which is every ordinary
-// announce. In-process (DirectBridge) the value arrives as the bool the RIB set;
-// a forked plugin's JSON round-trip decodes it as a bool too, so one case
-// covers both.
-func replayFromMeta(meta map[string]any) bool {
+// Absent or false returns ReplayNone (an ordinary announcement). Boolean true
+// returns ReplayRefresh (route-refresh or operator-triggered Adj-RIB-Out
+// replay). The string "drain" returns ReplayDrain (graceful-shutdown drain
+// replay). Any other value, including an unknown string or non-boolean type,
+// is refused with an error so malformed metadata never silently downgrades a
+// replay. Both DirectBridge and forked JSON transports preserve bool and
+// string values directly.
+func replayFromMeta(meta map[string]any) (bgptypes.ReplayKind, error) {
 	if meta == nil {
-		return false
+		return bgptypes.ReplayNone, nil
 	}
-	replay, ok := meta["replay"].(bool)
-	return ok && replay
+	v, present := meta["replay"]
+	// refuse-by-default: guards DispatchNLRIGroups -- ordinary non-replay requests omit meta["replay"]
+	if !present {
+		return bgptypes.ReplayNone, nil
+	}
+	kind, ok := bgptypes.ReplayKindFromMetaValue(v)
+	if !ok {
+		return bgptypes.ReplayNone, errors.New(`meta["replay"] must be a boolean or "drain"`)
+	}
+	return kind, nil
 }
 
 func destinationOwnerFromMeta(meta map[string]any) (uint64, error) {
@@ -1693,6 +1706,7 @@ func sentOwnerMessageFromMeta(meta map[string]any) (uint64, error) {
 func initialReplayFromMeta(meta map[string]any, sentOwner uint64) (bgptypes.NLRIBatch, error) {
 	var batch bgptypes.NLRIBatch
 	raw, present := meta[bgptypes.InitialReplayMeta]
+	// refuse-by-default: guards DispatchNLRIGroups -- non-initial-replay updates omit initial-replay metadata after checking for orphan sibling keys
 	if !present {
 		for _, key := range []string{bgptypes.InitialLocalMeta, bgptypes.InitialSourcePeerMeta,
 			bgptypes.InitialSourceIDMeta, bgptypes.InitialSourceOwnerMeta, bgptypes.InitialSourcePathMeta,

@@ -10,18 +10,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/message"
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
-	"github.com/ze-software/ze/internal/core/family"
-
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -405,8 +404,8 @@ func TestPeerOpQueueOrdering(t *testing.T) {
 	route1 := testRoute("10.0.0.0/8")
 	route2 := testRoute("20.0.0.0/8")
 
-	require.NoError(t, peer.QueueAnnounce(route1, bgptypes.NextHopExplicit, false))
-	require.NoError(t, peer.QueueAnnounce(route2, bgptypes.NextHopExplicit, false))
+	require.NoError(t, peer.QueueAnnounce(route1, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
+	require.NoError(t, peer.QueueAnnounce(route2, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 
 	// Verify queue order
 	peer.mu.RLock()
@@ -448,7 +447,7 @@ func TestPeerShouldQueue(t *testing.T) {
 
 	// The gate is open, so the queue refuses: nothing would drain the route.
 	route := testRoute("10.0.0.0/8")
-	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false), errQueueGateOpen)
+	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone), errQueueGateOpen)
 	require.ErrorIs(t, peer.QueueWithdraw(route.NLRI(), &queuedWithdrawal{}), errQueueGateOpen)
 	require.False(t, peer.shouldQueue(), "a refused operation must not close the gate")
 
@@ -457,7 +456,7 @@ func TestPeerShouldQueue(t *testing.T) {
 	peer.opQueue = append(peer.opQueue, peerOp{Type: PeerOpAnnounce, Route: route})
 	peer.mu.Unlock()
 	require.True(t, peer.shouldQueue(), "should queue when opQueue non-empty")
-	require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false), "a closed gate queues")
+	require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone), "a closed gate queues")
 
 	// Clear queue, still established → should not queue
 	peer.mu.Lock()
@@ -514,9 +513,9 @@ func TestPeerOpQueueMixedOperations(t *testing.T) {
 	route1 := testRoute("10.0.0.0/8")
 	route2 := testRoute("20.0.0.0/8")
 
-	require.NoError(t, peer.QueueAnnounce(route1, bgptypes.NextHopExplicit, false))
+	require.NoError(t, peer.QueueAnnounce(route1, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 	require.NoError(t, peer.Teardown(4, ""))
-	require.NoError(t, peer.QueueAnnounce(route2, bgptypes.NextHopExplicit, false))
+	require.NoError(t, peer.QueueAnnounce(route2, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 
 	peer.mu.RLock()
 	require.Len(t, peer.opQueue, 3, "queue should have 3 items")
@@ -572,7 +571,7 @@ func TestPeerOpQueueOverflow(t *testing.T) {
 	// Fill queue to capacity with valid routes
 	route := testRoute("10.0.0.0/8")
 	for range DefaultOpQueueSize {
-		require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false))
+		require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 	}
 
 	peer.mu.RLock()
@@ -580,7 +579,7 @@ func TestPeerOpQueueOverflow(t *testing.T) {
 	peer.mu.RUnlock()
 
 	// Past the cap the route is DROPPED, not delayed, and the caller is told.
-	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false), ErrOpQueueFull)
+	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone), ErrOpQueueFull)
 	require.ErrorIs(t, peer.Teardown(4, ""), ErrOpQueueFull)
 
 	peer.mu.RLock()

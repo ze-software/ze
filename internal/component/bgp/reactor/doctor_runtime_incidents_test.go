@@ -128,7 +128,7 @@ func TestShowDoctorReportsDroppedRouteOperations(t *testing.T) {
 	publishDoctorTestPeer(t, peer)
 	first := testRoute("198.51.100.0/24")
 	second := testRoute("203.0.113.0/24")
-	require.NoError(t, peer.QueueAnnounce(first, bgptypes.NextHopExplicit, false))
+	require.NoError(t, peer.QueueAnnounce(first, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 	check := func(operation string) {
 		t.Helper()
 		row, found := findingNaming(showDoctorTestFindings(t), codeDoctorBGPOpQueueFull, "bgp warning on 192.0.2.73")
@@ -138,7 +138,7 @@ func TestShowDoctorReportsDroppedRouteOperations(t *testing.T) {
 		assert.Contains(t, row.Message, "Ze dropped the "+operation+".")
 		assert.Equal(t, "set bgp peer 192.0.2.73 behavior op-queue-size 2", row.Fix)
 	}
-	require.ErrorIs(t, peer.QueueAnnounce(second, bgptypes.NextHopExplicit, false), ErrOpQueueFull)
+	require.ErrorIs(t, peer.QueueAnnounce(second, bgptypes.NextHopExplicit, bgptypes.ReplayNone), ErrOpQueueFull)
 	check("announcement")
 	require.ErrorIs(t, peer.QueueWithdraw(second.NLRI(), &queuedWithdrawal{}), ErrOpQueueFull)
 	check("withdrawal")
@@ -155,7 +155,7 @@ func TestDoctorRefusedSessionChanges(t *testing.T) {
 	publishDoctorTestPeer(t, peer)
 	peer.opQueueMax = 1
 	route := testRoute("198.51.100.0/24")
-	require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false))
+	require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 	check := func(detail, fixSuffix string) {
 		t.Helper()
 		rows := showDoctorTestFindings(t)

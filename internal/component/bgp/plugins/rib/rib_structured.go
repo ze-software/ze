@@ -637,9 +637,14 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	sourceOwner := msg.SourceOwner
 	localOrigin := msg.SourceLocal
 
-	// Intern wire attribute bytes once for the entire UPDATE.
+	// Intern wire attribute bytes once for the entire UPDATE. When the
+	// stop-drain rewrite modified the wire body, UndrainedAttrs carries the
+	// undrained egress attribute block U so ribOut retains U while the wire
+	// body stays untouched for BMP and MRT.
 	var attrHandle attrpool.Handle
-	if msg.AttrsWire != nil {
+	if len(msg.UndrainedAttrs) > 0 {
+		attrHandle, _ = pool.RibOut.Intern(msg.UndrainedAttrs)
+	} else if msg.AttrsWire != nil {
 		if packed := msg.AttrsWire.Packed(); len(packed) > 0 {
 			attrHandle, _ = pool.RibOut.Intern(packed)
 		}

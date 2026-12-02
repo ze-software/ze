@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -327,7 +328,7 @@ func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, ses
 	if err := stage.current(target, session); err != nil {
 		return err
 	}
-	err := session.sendUpdateCounted(ctx, &message.Update{}, nil, false, owner, func(s *Session, _ *message.Update) error {
+	err := session.sendUpdateCounted(ctx, &message.Update{}, nil, bgptypes.ReplayNone, owner, func(s *Session, _ *message.Update) error {
 		defer func() {
 			s.sentMeta = nil
 			s.sentSourcePeerStr = ""

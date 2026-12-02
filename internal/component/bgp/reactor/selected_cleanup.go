@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -132,7 +133,7 @@ func (s *Session) retireSelectedOwnerKind(ctx context.Context, peer *Peer, owner
 	work := selectedWrite{output: selectedOutput{owner: owner, revision: math.MaxUint64},
 		session: s, destinationSession: s.initialReplay.Load(), absent: true, cleanup: &permit}
 	item := fwdItem{peer: peer, session: s, authority: adjOutSelected, selected: &work}
-	return s.sendUpdateCounted(ctx, &message.Update{}, nil, false, &item,
+	return s.sendUpdateCounted(ctx, &message.Update{}, nil, bgptypes.ReplayNone, &item,
 		func(session *Session, _ *message.Update) (result error) {
 			defer func() {
 				if result != nil {

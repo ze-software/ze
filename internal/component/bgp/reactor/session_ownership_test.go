@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -448,7 +449,7 @@ func TestAdjOutAnnouncementOwedWhenEntryExists(t *testing.T) {
 		api := &reactorAPIAdapter{r: f.r}
 		sel := selector.ParseDefault(f.destination.Settings().Address.String())
 		batch := adjOutBatch(syncOrderPrefix, "10.0.0.1")
-		batch.Replay = true
+		batch.Replay = bgptypes.ReplayRefresh
 		batch.SentOwnerMessage = 91
 		batch.InitialReplay = 5
 		batch.InitialSourcePeer = f.source.Settings().Address.String()

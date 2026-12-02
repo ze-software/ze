@@ -868,6 +868,7 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 	buf = appendPrePolicyJSON(buf, msg.PrePolicy)
 	if direction == rpc.DirectionSent {
 		buf = appendReplayTransitionJSON(buf, msg.ReplayTransition, msg.ReplayPriorReceipt)
+		buf = appendUndrainedAttrsJSON(buf, msg.UndrainedAttrs)
 	}
 	buf = append(buf, '}') // close "raw"
 
@@ -951,7 +952,7 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 			switch k {
 			case "source-peer", "source-message-id", "source-id",
 				bgptypes.SourceConnectionMeta, bgptypes.SourceOwnerMeta, bgptypes.SourceLocalMeta, bgptypes.SentPathSourcesMeta,
-				"replay-transition", "replay-prior-receipt":
+				"replay-transition", "replay-prior-receipt", "undrained-attributes":
 				continue // Transport provenance cannot be replaced by route policy.
 			}
 			mark := len(buf)
@@ -1044,6 +1045,25 @@ func appendReplayTransitionJSON(buf []byte, transition string, priorReceipt uint
 		buf = strconv.AppendUint(buf, priorReceipt, 10)
 	}
 	return buf
+}
+
+// appendUndrainedAttrsJSON emits the undrained egress attribute block U (with
+// MP_REACH and MP_UNREACH excluded, matching raw.attributes) into the open
+// "raw" object on sent events only, when the stop-drain rewrite changed the
+// wire attributes. External bgp-rib interns this hex instead of raw.attributes
+// so ribOut holds U while raw.attributes and raw.update keep the wire bytes.
+func appendUndrainedAttrsJSON(buf, undrainedAttrs []byte) []byte {
+	if len(undrainedAttrs) == 0 {
+		return buf
+	}
+	mark := len(buf)
+	buf = append(buf, `,"undrained-attributes":"`...)
+	beforeHex := len(buf)
+	buf = appendAttrHexFilterMP(buf, undrainedAttrs)
+	if len(buf) == beforeHex {
+		return buf[:mark]
+	}
+	return append(buf, '"')
 }
 
 // appendRawSectionsJSON writes the "raw" object contents directly from

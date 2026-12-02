@@ -103,6 +103,15 @@ module ze-bgp-conf {
             ze:help "Enable RFC 7611 ACCEPT_OWN community handling (disabled by default).";
         }
 
+        leaf drain-on-shutdown {
+            type uint32;
+            units "seconds";
+            default 0;
+            description "RFC 8326 Section 4.3: \"BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown.\"
+                Seconds to advertise GRACEFUL_SHUTDOWN (65535:0) and LOCAL_PREF 0 before tearing down BGP sessions on daemon stop. Zero disables the stop drain. Commit verification refuses values above the daemon drain budget.";
+            ze:help "Seconds to drain BGP sessions with GRACEFUL_SHUTDOWN before daemon stop (0 = disabled).";
+        }
+
         container multipath {
             description "The container holds maximum-paths and relax-as-path. When maximum-paths is more than 1, Ze
                 mirrors the equal-cost siblings of the best path into the shared Loc-RIB. The sysrib component

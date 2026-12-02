@@ -9,7 +9,7 @@ import (
 
 const Namespace = "static"
 
-var ProtocolID = redistevents.RegisterProtocol(Namespace)
+var ProtocolID = redistevents.RegisterProtocol(Namespace, redistevents.NoDrain("operator static routes; no routing-protocol neighbor to signal"))
 
 var _ = registerProducer()
 

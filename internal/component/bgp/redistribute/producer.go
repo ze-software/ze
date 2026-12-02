@@ -33,7 +33,7 @@ const protocolName = "bgp"
 var unknownActionSkips atomic.Uint64
 
 // ProtocolID is the generic redistribution protocol identity for BGP best paths.
-var ProtocolID = redistevents.RegisterProtocol(protocolName)
+var ProtocolID = redistevents.RegisterProtocol(protocolName, redistevents.DrainedBy("bgp"))
 
 // RouteChange is the generic redistribution event emitted from BGP RIB best changes.
 var RouteChange = events.Register[*redistevents.RouteChangeBatch](protocolName, redistevents.EventType)

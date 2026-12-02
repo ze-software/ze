@@ -22,6 +22,7 @@ const (
 )
 
 func init() {
+	redistevents.RegisterProtocol(testFloodProtocol, redistevents.NoDrain("policy doctor unit test fixture"))
 	MustRegisterRouteAttachment(testFloodRoot, testFloodAttach, []Field{FieldPrefix, FieldFamily}, nil)
 	MustRegisterRIBImport(RIBImport{Attachment: testFloodAttach, Root: testFloodRoot, Scope: RIBScopeSource, Protocol: testFloodProtocol, Floods: true})
 }

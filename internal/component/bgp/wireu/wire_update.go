@@ -377,6 +377,12 @@ type SentOrigin struct {
 	// caller-supplied route metadata.
 	ReplayTransition   string
 	ReplayPriorReceipt uint64
+	// UndrainedAttrs holds the borrowed undrained egress path-attribute block U
+	// when the stop-drain rewrite modified the wire body. Borrowed for the
+	// synchronous sent-event callback only; notifyOneMessage copies its non-MP
+	// attributes alongside the wire bytes in one allocation so ribOut interns U
+	// while BMP and MRT keep the drained wire bytes.
+	UndrainedAttrs []byte
 }
 
 // SentOrigin borrows the writer's receipt for this synchronous callback only.

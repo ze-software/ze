@@ -37,6 +37,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 
+	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
@@ -172,6 +173,11 @@ type Config struct {
 	// every peer takes the path it took before the feature existed. See the
 	// UpdateDelay type (update_delay.go).
 	UpdateDelay UpdateDelay
+
+	// DrainOnShutdownSec is the configured graceful-shutdown drain wait in
+	// seconds (`bgp drain-on-shutdown`, default 0 = disabled).
+	// RFC 8326 Section 4.3: "BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown."
+	DrainOnShutdownSec uint32
 
 	// RestartUntil is the deadline until which this speaker advertises R=1
 	// (Restart State) in GR capabilities. Set from a zefs marker on startup.
@@ -549,6 +555,11 @@ type Reactor struct {
 	// and armed only when Config.UpdateDelay names a max-delay (update_delay.go).
 	updateDelay updateDelayHold
 
+	// drainMu serializes drain scope transitions and RunStopDrain runs.
+	// drainScope holds the immutable scope read lock-free by Session.writeUpdateBody.
+	drainMu    sync.Mutex
+	drainScope atomic.Pointer[drainverdict.Scope]
+
 	mu sync.RWMutex
 
 	// API process synchronization state.
@@ -672,6 +683,8 @@ func New(config *Config) *Reactor {
 	}
 	// The published peer list starts empty, as r.peers does.
 	r.peerList.Store(&[]*Peer{})
+	// The initial drain scope is undrained (epoch 0, replaced equals active).
+	r.drainScope.Store(&drainverdict.Scope{})
 
 	if config.ConfigTree != nil {
 		t := config.ConfigTree

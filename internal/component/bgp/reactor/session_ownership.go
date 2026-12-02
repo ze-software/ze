@@ -217,13 +217,15 @@ func (w *adjOutWrite) release() {
 	adjOutWritePool.Put(w)
 }
 
-// key follows registered native identity rather than a family enumeration.
+// adjOutKeyFor computes the Adj-RIB-Out route key for a single
+// destination-framed NLRI using the same ADD-PATH stripping and native identity
+// normalization that adjOutWrite.allow and adjOutWrite.recordNLRI use.
 // RFC 8277 Section 2.4: "Upon reception, the value of the Compatibility field
 // MUST be ignored." RFC 7911 Section 3: "In order to carry the Path Identifier
 // in an UPDATE message, the NLRI encoding MUST be extended by prepending the
 // Path Identifier field, which is of four octets."
-func (w *adjOutWrite) key(fam family.Family, raw []byte, withdraw bool) (adjOutKey, error) {
-	key := adjOutKey{addPath: w.encoding.AddPathFor(fam)}
+func adjOutKeyFor(encoding *bgpctx.EncodingContext, fam family.Family, raw []byte, withdraw bool, scratch []byte) (adjOutKey, error) {
+	key := adjOutKey{addPath: encoding.AddPathFor(fam)}
 	id := uint32(0)
 	if key.addPath {
 		if len(raw) < 4 {
@@ -233,8 +235,90 @@ func (w *adjOutWrite) key(fam family.Family, raw []byte, withdraw bool) (adjOutK
 		raw = raw[4:]
 	}
 	// RFC 8277 Section 2.4 and RFC 7911 Section 5.
-	err := fwdPathKeyFor(&key.path, fam, id, raw, withdraw, w.keyScratch[:])
+	err := fwdPathKeyFor(&key.path, fam, id, raw, withdraw, scratch)
 	return key, err
+}
+
+// walkAnnouncedNLRI walks every announced NLRI in body (legacy IPv4 unicast
+// NLRI first, then each MP_REACH_NLRI attribute in wire order) using the same
+// nlrisplit.Get framing as adjOutWrite.filter. Returning false from visit stops
+// the walk early.
+func walkAnnouncedNLRI(body []byte, encoding *bgpctx.EncodingContext, visit func(fam family.Family, raw []byte, multiprotocol bool, occurrence int) bool) error {
+	sec, err := wire.ParseUpdateSections(body)
+	if err != nil {
+		return err
+	}
+	stopped := false
+	if legacy := sec.NLRI(body); len(legacy) > 0 {
+		split := nlrisplit.Get(family.IPv4Unicast)
+		if split == nil {
+			return errAdjOutProvenance
+		}
+		occ := 0
+		_, err = split(legacy, encoding.AddPathFor(family.IPv4Unicast), func(raw []byte) bool {
+			keep := visit(family.IPv4Unicast, raw, false, occ)
+			occ++
+			if !keep {
+				stopped = true
+				return false
+			}
+			return true
+		})
+		if err != nil {
+			return err
+		}
+		if stopped {
+			return nil
+		}
+	}
+	attrs := sec.Attrs(body)
+	iter := attribute.NewAttrIterator(attrs)
+	for code, _, value, ok := iter.Next(); ok; code, _, value, ok = iter.Next() {
+		if code != attribute.AttrMPReachNLRI {
+			continue
+		}
+		fam, off, cause := pathsLimitMP(value, true)
+		if cause != nil {
+			return cause
+		}
+		nlriBytes := value[off:]
+		if len(nlriBytes) == 0 {
+			continue
+		}
+		split := nlrisplit.Get(fam)
+		if split == nil {
+			return errAdjOutProvenance
+		}
+		occ := 0
+		_, err = split(nlriBytes, encoding.AddPathFor(fam), func(raw []byte) bool {
+			keep := visit(fam, raw, true, occ)
+			occ++
+			if !keep {
+				stopped = true
+				return false
+			}
+			return true
+		})
+		if err != nil {
+			return err
+		}
+		if stopped {
+			return nil
+		}
+	}
+	if iter.Remaining() != 0 {
+		return wire.ErrUpdateTruncated
+	}
+	return nil
+}
+
+// key follows registered native identity rather than a family enumeration.
+// RFC 8277 Section 2.4: "Upon reception, the value of the Compatibility field
+// MUST be ignored." RFC 7911 Section 3: "In order to carry the Path Identifier
+// in an UPDATE message, the NLRI encoding MUST be extended by prepending the
+// Path Identifier field, which is of four octets."
+func (w *adjOutWrite) key(fam family.Family, raw []byte, withdraw bool) (adjOutKey, error) {
+	return adjOutKeyFor(w.encoding, fam, raw, withdraw, w.keyScratch[:])
 }
 
 // recoverySpares reports whether the owed record of an ADD-PATH identifier's
@@ -628,7 +712,7 @@ func (w *adjOutWrite) holdsLocal(key adjOutKey, entry *adjRIBOutRoute, raw []byt
 	if _, announced := w.owners[key]; announced {
 		return false
 	}
-	if replay, _ := w.session.sentMeta["replay"].(bool); replay {
+	if metaReplayKind(w.session.sentMeta).IsReplay() {
 		return false
 	}
 	return sig.equal(entry.signature) && adjOutExactNLRI(entry, key, raw)

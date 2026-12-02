@@ -25,7 +25,9 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ErrIncompleteConfig indicates a peer is missing required fields (remote IP, ASN, etc.)
@@ -717,16 +719,20 @@ func validateBFDHoldDown(peerName string, bfd *BFDSettings, holdTime time.Durati
 }
 
 // Globals holds the BGP-wide defaults a configuration declares: the global
-// router-id and the global local AS. A peer inherits each one unless it sets
-// its own. Zero means the configuration declares no global value.
+// router-id, the global local AS, and the graceful-shutdown stop-drain wait.
+// A peer inherits router-id and local AS unless it sets its own. Zero means
+// the configuration declares no global value (or stop-drain disabled).
 type Globals struct {
-	RouterID uint32
-	LocalAS  uint32
+	RouterID           uint32
+	LocalAS            uint32
+	DrainOnShutdownSec uint32
 }
 
 // GlobalsFromTree reads the global defaults from a BGP config tree. The global
 // local AS sits under bgp > session > asn > local, the router-id at bgp >
-// router-id. Both are optional. An invalid router-id is an error.
+// router-id, and drain-on-shutdown at bgp > drain-on-shutdown. All are
+// optional. An invalid router-id or an out-of-budget drain-on-shutdown is an
+// error.
 func GlobalsFromTree(bgpTree map[string]any) (Globals, error) {
 	var globals Globals
 	if sessionMap, ok := mapMap(bgpTree, "session"); ok {
@@ -734,6 +740,12 @@ func GlobalsFromTree(bgpTree map[string]any) (Globals, error) {
 			globals.LocalAS, _ = mapUint32(asnMap, "local")
 		}
 	}
+
+	drainSec, err := parseDrainOnShutdown(bgpTree)
+	if err != nil {
+		return Globals{}, err
+	}
+	globals.DrainOnShutdownSec = drainSec
 
 	v, ok := mapString(bgpTree, "router-id")
 	if !ok {
@@ -745,6 +757,94 @@ func GlobalsFromTree(bgpTree map[string]any) (Globals, error) {
 	}
 	globals.RouterID = id
 	return globals, nil
+}
+
+// parseDrainOnShutdown parses and bounds `bgp drain-on-shutdown` against the
+// BGP drain budget (rpc.DrainCeilingSeconds). The YANG leaf admits the full
+// uint32 range; commit verification and startup enforce the plugin budget here
+// without duplicating the daemon ceiling constant in YANG (AC-5).
+// RFC 8326 Section 4.3: "BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown."
+func parseDrainOnShutdown(bgpTree map[string]any) (uint32, error) {
+	if bgpTree == nil {
+		return 0, nil
+	}
+	raw, present := bgpTree["drain-on-shutdown"]
+	// refuse-by-default: guards GlobalsFromTree -- omitted drain-on-shutdown uses YANG default 0 (disabled)
+	if !present {
+		return 0, nil
+	}
+	val, ok := parseUint32Value(raw)
+	if !ok {
+		var tb textbuf.Buffer
+		return 0, opererr.New(
+			"bgp drain-on-shutdown must be a whole number of seconds between 0 and 4294967295",
+			"An out-of-range or non-numeric wait cannot bound the shutdown drain.",
+			tb.Str("set bgp drain-on-shutdown ").Int(rpc.DrainCeilingSeconds).String(),
+		)
+	}
+	if val > uint32(rpc.DrainCeilingSeconds) {
+		var tb textbuf.Buffer
+		what := tb.Str("bgp drain-on-shutdown ").Uint32(val).
+			Str(" exceeds the BGP drain budget of ").Int(rpc.DrainCeilingSeconds).Str(" seconds").String()
+		why := tb.Reset().Str("The daemon bounds the stop drain to ").Int(rpc.DrainCeilingSeconds).
+			Str(" seconds so the supervisor does not kill Ze before teardown finishes.").String()
+		fix := tb.Reset().Str("set bgp drain-on-shutdown ").Int(rpc.DrainCeilingSeconds).String()
+		return 0, opererr.New(what, why, fix)
+	}
+	return val, nil
+}
+
+func parseUint32Value(raw any) (uint32, bool) {
+	switch v := raw.(type) {
+	case string:
+		n, err := strconv.ParseUint(v, 10, 32)
+		if err != nil {
+			return 0, false
+		}
+		return uint32(n), true
+	case uint32:
+		return v, true
+	case uint64:
+		if v > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(v), true
+	case int:
+		if v < 0 {
+			return 0, false
+		}
+		if int64(v) > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(v), true
+	case int64:
+		if v < 0 {
+			return 0, false
+		}
+		if v > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(v), true
+	case float64:
+		if math.IsNaN(v) {
+			return 0, false
+		}
+		if math.IsInf(v, 0) {
+			return 0, false
+		}
+		if v < 0 {
+			return 0, false
+		}
+		if v > math.MaxUint32 {
+			return 0, false
+		}
+		if math.Trunc(v) != v {
+			return 0, false
+		}
+		return uint32(v), true
+	default:
+		return 0, false
+	}
 }
 
 // PeersFromTree parses all peer settings from a bgp subtree (map[string]any).

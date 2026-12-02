@@ -1,0 +1,207 @@
+{
+  "schema-version": 1,
+  "stem": "rfc8326",
+  "register": "manual-walk",
+  "register-reason": "Zero gated (MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED) obligations is a property of RFC 8326, not a gap in the walk. RFC 8326 is Standards Track and carries the BCP 14 key-words paragraph at Section 1 (citing RFC 2119 and RFC 8174), which states that key words carry normative meaning only when in all capitals; outside that paragraph the entire text contains zero capitalised MUST-level keywords. All six normative RFC 2119 sentences in the document are advisory (three SHOULD at Sections 4, 4.3, and 6; one RECOMMENDED at Section 4; two MAY in informative Appendix C.2.1). DeriveRegister (internal/le/rfc/inventory.go) grades the source 'prose' because the case-insensitive modal scan hits two non-normative lowercase words: 'must' in the IETF Trust Copyright Notice boilerplate (front:1) and 'required' in informational Appendix C.1 (C.1:1, 'no specific graceful shutdown action is required'). Signing under 'manual-walk' records the weaker grade permitted by the schema because the mechanical inventory consists solely of those two excluded non-normative sites and the sign-off rests on the complete section walk below.",
+  "source-path": "standards/rfc/full/rfc8326.txt",
+  "source-sha": "ee4a14e2ca39d098",
+  "signed-off": "2026-12-02",
+  "reviewer": "ze-work agent, spec-daemon-drain-before-stop Q-4, rfc8326",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 1,
+      "disposition": "skipped",
+      "skip-kind": "front-matter",
+      "reason": "Front matter. Title block, Abstract, Status of This Memo, Copyright Notice and Table of Contents. The Abstract summarizes the GRACEFUL_SHUTDOWN community and operational procedures and directs no speaker. Its one site is the Copyright Notice boilerplate, excluded below."
+    },
+    {
+      "id": "1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Introduction. Motivates planned maintenance graceful shutdown, references RFC 1997 and RFC 6198, scopes out IBGP session shutdown and EBGP session establishment (deferred to informational Appendix C), and carries the BCP 14 (RFC 2119 / RFC 8174) key-words paragraph excluded by the scanner. No obligation on a speaker."
+    },
+    {
+      "id": "2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Terminology. Defines 'graceful shutdown initiator' and 'graceful shutdown receiver'. Pure definitions with no RFC 2119 keywords."
+    },
+    {
+      "id": "3",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Packet Loss upon Manual EBGP Session Shutdown. Explains two causes of transient packet loss on EBGP shutdown (hidden alternate paths when RFC 7911 is unused, and transient FIB inconsistency) and states that RFC 8326 addresses only the first. Descriptive prose with no RFC 2119 keywords."
+    },
+    {
+      "id": "4",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Procedure for EBGP Graceful Shutdown. States the goal of retaining paths with a lower LOCAL_PREF rather than withdrawing them, and carries two advisory BCP 14 statements: the LOCAL_PREF SHOULD (RFC8326-x-1) and the RECOMMENDED value 0 (RFC8326-4-1). Both are advisory and below the MUST-level scanner threshold, so both are declared unsourced here.",
+      "unsourced-ids": [
+        "RFC8326-x-1",
+        "RFC8326-4-1"
+      ]
+    },
+    {
+      "id": "4.1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Pre-configuration. Describes the receiver-side inbound EBGP route policy matching GRACEFUL_SHUTDOWN and setting LOCAL_PREF to a low value, referencing informational examples in Appendix B. Indicative operational procedure with no RFC 2119 keywords; the normative LOCAL_PREF strength sits in Section 4."
+    },
+    {
+      "id": "4.2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Operations at Maintenance Time. Describes the initiator-side operational steps (outbound tag on the EBGP session, inbound tag with low LOCAL_PREF, wait for re-advertisement and convergence, session shutdown optionally using RFC 8203) and whole-router shutdown (tagging originated routes with low LOCAL_PREF). Indicative operational procedure with no RFC 2119 keywords."
+    },
+    {
+      "id": "4.3",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "BGP Implementation Support for Graceful Shutdown. Carries one advisory SHOULD recommending that BGP implementers provide configuration knobs utilizing GRACEFUL_SHUTDOWN (RFC8326-4.3-1), and states that implementation details are outside scope. Advisory level, declared unsourced here.",
+      "unsourced-ids": [
+        "RFC8326-4.3-1"
+      ]
+    },
+    {
+      "id": "5",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "iana",
+      "reason": "IANA Considerations. Records that IANA renamed 'planned-shut' (0xFFFF0000) to 'GRACEFUL_SHUTDOWN' in the BGP Well-known Communities registry and updated the reference to RFC 8326. Binds IANA, not a speaker."
+    },
+    {
+      "id": "6",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Security Considerations. Analyses inbound traffic-engineering abuse by a neighboring AS and carries one operator-bound SHOULD recommending that an ISP monitor use of the graceful shutdown community if abuse is not tolerated (RFC8326-6-1). Advisory level, declared unsourced here.",
+      "unsourced-ids": [
+        "RFC8326-6-1"
+      ]
+    },
+    {
+      "id": "7",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "references",
+      "reason": "References. Parent heading for sections 7.1 and 7.2."
+    },
+    {
+      "id": "7.1",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "references",
+      "reason": "Normative References: RFC 1997, RFC 2119, RFC 6198, RFC 8174."
+    },
+    {
+      "id": "7.2",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "references",
+      "reason": "Informative References: BEST-EXTERNAL, RFC 7911, RFC 8203."
+    },
+    {
+      "id": "A",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "Alternative Techniques with Limited Applicability. Informative parent appendix introducing rejected alternatives referenced from Section 4."
+    },
+    {
+      "id": "A.1",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "Multi-Exit Discriminator Tweaking. Informative explanation of why MED tweaking has limited applicability. No RFC 2119 keywords."
+    },
+    {
+      "id": "A.2",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "IGP Distance Poisoning. Informative explanation of why IGP distance poisoning has limited applicability. No RFC 2119 keywords."
+    },
+    {
+      "id": "B",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "Configuration Examples. Explicitly states 'This appendix is non-normative.' Introduces routing policy examples."
+    },
+    {
+      "id": "B.1",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "Cisco IOS XR. Non-normative configuration example."
+    },
+    {
+      "id": "B.2",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "BIRD. Non-normative configuration example."
+    },
+    {
+      "id": "B.3",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "OpenBGPD. Non-normative configuration example."
+    },
+    {
+      "id": "C",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "Beyond EBGP Graceful Shutdown. Informative parent appendix; Section 1 states that IBGP shutdown and EBGP establishment are out of scope and briefly discussed here for informational purposes."
+    },
+    {
+      "id": "C.1",
+      "sites": 1,
+      "disposition": "walked",
+      "reason": "IBGP Graceful Shutdown. Informative discussion of IBGP session shutdown. Walked because the prose scan attributes one site here (C.1:1 on lowercase 'required'), which states the absence of any graceful shutdown requirement and is excluded below."
+    },
+    {
+      "id": "C.2",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "EBGP Session Establishment. Informative introduction to the two causes of transient packet loss on EBGP establishment."
+    },
+    {
+      "id": "C.2.1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Unreachability Local to the ASBR. Informative discussion of unresolved third-party NEXT_HOP MAC addresses containing two capitalised MAY statements: speaker-side NEXT_HOP resolution (RFC8326-C.2.1-1) and operator script pre-pinging (RFC8326-C.2.1-2). Both are advisory and declared unsourced here.",
+      "unsourced-ids": [
+        "RFC8326-C.2.1-1",
+        "RFC8326-C.2.1-2"
+      ]
+    },
+    {
+      "id": "C.2.2",
+      "sites": 0,
+      "disposition": "skipped",
+      "skip-kind": "appendix-non-normative",
+      "reason": "IBGP Convergence. Informative Route Reflector convergence corner case, followed by Acknowledgments and Authors' Addresses (which have no numbered headings and fall under this section)."
+    }
+  ],
+  "sites": [
+    {
+      "id": "front:1",
+      "quote": "Code Components extracted from this document must include Simplified BSD License text as described in Section 4.e of the Trust Legal Provisions and are provided without warranty as described in the Simplified BSD License.",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "IETF Trust Copyright Notice boilerplate raised only by the case-insensitive prose scan on lowercase 'must'. It binds a person extracting Code Components from the document to retain Simplified BSD License text and directs no BGP protocol behavior."
+    },
+    {
+      "id": "C.1:1",
+      "quote": "As a consequence, no specific graceful shutdown action is required.",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "Indicative descriptive prose in informational Appendix C.1, raised only by the case-insensitive prose scan on lowercase 'required'. Section 1 states that IBGP session shutdown is out of scope and Appendix C is informational; this sentence states that no graceful shutdown action is required rather than imposing an obligation."
+    }
+  ]
+}

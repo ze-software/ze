@@ -233,7 +233,7 @@ func eorFamilyClaimed(peer *Peer) bool {
 // Method: the destination's connection is the record of the wire.
 func TestExplicitEndOfRIBDuringSyncFollowsQueuedRoutes(t *testing.T) {
 	adapter, dst, conn := newEORSyncRail(t, false)
-	require.NoError(t, dst.QueueAnnounce(testRoute(syncOrderPrefix), bgptypes.NextHopExplicit, false))
+	require.NoError(t, dst.QueueAnnounce(testRoute(syncOrderPrefix), bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 
 	require.NoError(t, adapter.AnnounceEOR(selector.Addr(dst.Settings().Address),
 		uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.OperatorSender()))
@@ -298,7 +298,7 @@ func TestReplayEndOfRIBStandsDownWhileSyncOwesItsMarker(t *testing.T) {
 // Method: the destination's connection is the record of the wire.
 func TestManualEORPeerReceivesOnlyTheRequestedMarker(t *testing.T) {
 	adapter, dst, conn := newEORSyncRail(t, true)
-	require.NoError(t, dst.QueueAnnounce(testRoute(syncOrderPrefix), bgptypes.NextHopExplicit, false))
+	require.NoError(t, dst.QueueAnnounce(testRoute(syncOrderPrefix), bgptypes.NextHopExplicit, bgptypes.ReplayNone))
 	sel := selector.Addr(dst.Settings().Address)
 	ipv4, unicast := uint16(family.AFIIPv4), uint8(family.SAFIUnicast)
 

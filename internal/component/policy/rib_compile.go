@@ -38,7 +38,7 @@ type ribImportConfig struct {
 // ribChainConfig is one attachment's chain: its refs in order, the config of
 // the instance each ref names (parallel to refs), and its final.
 type ribChainConfig struct {
-	imp       ribImport
+	imp       RIBImport
 	refs      []string
 	instances []ribInstanceConfig
 	final     Final
@@ -128,7 +128,11 @@ func compileRIBSnapshot(cfg ribImportConfig) (*ribpolicy.Snapshot, error) {
 		}
 		switch chain.imp.Scope {
 		case RIBScopeSource:
-			sources[chain.imp.protocolID] = compiled
+			protocolID, ok := redistevents.ProtocolIDOf(chain.imp.Protocol)
+			if !ok {
+				return nil, fmt.Errorf("policy: Loc-RIB import %s names unregistered protocol %q", chain.imp.Attachment, chain.imp.Protocol)
+			}
+			sources[protocolID] = compiled
 		case RIBScopeCentral:
 			central = compiled
 		case RIBScopeUnspecified:
@@ -139,7 +143,7 @@ func compileRIBSnapshot(cfg ribImportConfig) (*ribpolicy.Snapshot, error) {
 }
 
 // readsRoot answers whether the policy plugin reads root.
-func readsRoot(imports []ribImport, root string) bool {
+func readsRoot(imports []RIBImport, root string) bool {
 	if root == RootName {
 		return true
 	}
@@ -188,7 +192,7 @@ func RegistryFromSection(section sdk.ConfigSection) (*Registry, error) {
 // readRIBChain reads `filter { import { filters [ ... ]; final ...; } }` from
 // one attachment's root and checks every name it holds. configured is false
 // when the root holds no import chain.
-func readRIBChain(imp ribImport, rootCfg map[string]any, reg *Registry, policyCfg map[string]any) (ribChainConfig, bool, error) {
+func readRIBChain(imp RIBImport, rootCfg map[string]any, reg *Registry, policyCfg map[string]any) (ribChainConfig, bool, error) {
 	filterCfg, ok := rootCfg[chainFilterContainer].(map[string]any)
 	if !ok {
 		return ribChainConfig{}, false, nil

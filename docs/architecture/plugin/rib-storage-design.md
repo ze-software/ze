@@ -778,6 +778,49 @@ expiry and release encode their source-specific withdrawals here.
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- RemoveFamilyMatching -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- formatCursorCommands -->
 
+### Stop-drain replay and undrained attributes
+
+During graceful stop-drain (RFC 8326), the BGP egress rewrite `f(U, scope)` may
+add `GRACEFUL_SHUTDOWN` (`65535:0`) and/or set `LOCAL_PREF` to `0` on the wire
+UPDATE while keeping the route's undrained egress attribute block `U` intact for
+later undrain or re-evaluation. When the wire attributes differ from `U`, the
+sent event carries `U` alongside the drained wire UPDATE:
+`RawMessage.UndrainedAttrs` on the in-process structured path and
+`raw.undrained-attributes` (hex-encoded with `MP_REACH_NLRI`/`MP_UNREACH_NLRI`
+excluded, matching `raw.attributes`) on the JSON path. `handleSentStructured`
+and `handleSent` intern `UndrainedAttrs` into `ribOut` (`AttrHandle`) whenever
+present, falling back to the wire attributes when absent. The wire UPDATE body
+stays untouched so BMP and MRT record the drained bytes actually transmitted.
+
+To sweep held `ribOut` routes across all up peers on a drain scope transition,
+`bgp-rib` registers the hidden internal command
+`request bgp rib drain-replay generation <G> epoch <N> [cut <M>]` (declared with
+`Hidden: true`, no YANG RPC):
+
+- Acquires `peerMu.Lock()` (write lock) to check and update the monotonic
+  snapshot epoch `(generation, counter)` on `RIBManager` and snapshot every up
+  peer's `ribOut` groups atomically.
+- Refuses any request whose `(generation, counter)` is strictly older than the
+  last accepted snapshot epoch (returning an error naming the command, the
+  request epoch, and the stored epoch); accepts equal or newer epochs.
+- When `cut > 0`, skips `ribOut` entries whose `MsgID > cut` so routes written
+  under the new epoch are not replayed twice.
+- Includes every held `ribOut` entry regardless of RPKI validation eligibility
+  or `ConfigStatic` origin, because the sweep drains routes already advertised
+  on the wire rather than re-electing candidates.
+- Dispatches each peer's grouped batches over the cursor transport with
+  `meta["replay"] = "drain"` beside `sent-owner-message` (and `stale` when
+  non-zero), carrying no BoRR/EoRR markers, no `pre-policy-*` metadata, and no
+  extra provenance fields (the reactor reads provenance from the live `adjOut`
+  owner matched by `sent-owner-message`), and returns the `{resent, refused,
+  peers}` summary map.
+<!-- source: internal/component/bgp/drainverdict/verdict.go -- Epoch, Scope, Judge -->
+<!-- source: internal/component/bgp/drainverdict/rewrite.go -- Growth, Rewrite, RewriteAttrs, WithholdReplay -->
+<!-- source: internal/component/bgp/plugins/rib/rib_drain.go -- drainReplayCommand, drainReplayWalk, collectGroupedRibOutRoutesForDrainLocked, drainReplayRequestMeta -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- RIBManager.handleSent, commandDecls -->
+<!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- RIBManager.handleSentStructured -->
+<!-- test: internal/component/bgp/plugins/rib/rib_drain_test.go -- TestRIBDrainReplayCommand, TestRIBDrainWalkIncludesIneligible, TestRIBOutInternsUndrainedAttrs -->
+
 ### Source-DOWN replacement and sent ordering
 
 RS drains the departed source's workers and submits its existing native/text

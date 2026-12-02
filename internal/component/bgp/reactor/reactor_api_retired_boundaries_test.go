@@ -218,7 +218,7 @@ func apiRetiredAuthority(t *testing.T, initial, groups, seal bool) {
 	require.NotZero(t, receipt, "the maintenance request captures a real sent advertisement")
 	require.Equal(t, []netip.Prefix{netip.MustParsePrefix(syncOrderPrefix)}, wirePrefixes(t, conn.written(), false))
 	batch := adjOutBatch(syncOrderPrefix, "10.0.0.1")
-	batch.Replay = true
+	batch.Replay = bgptypes.ReplayRefresh
 	batch.SentOwnerMessage = receipt
 	session := old
 	if initial {

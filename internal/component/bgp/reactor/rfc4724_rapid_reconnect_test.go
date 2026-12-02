@@ -129,7 +129,7 @@ func TestPredecessorSyncWritesNothingOnSuccessor(t *testing.T) {
 	secondConn := n.accept(t)
 	n.establish(t, secondConn, 90)
 	awaitSessionsEstablished(t, n.peer, 2)
-	require.NoError(t, n.peer.QueueAnnounce(testRoute(rapidReconnectPrefix), bgptypes.NextHopExplicit, false),
+	require.NoError(t, n.peer.QueueAnnounce(testRoute(rapidReconnectPrefix), bgptypes.NextHopExplicit, bgptypes.ReplayNone),
 		"the second session's queue gate must be closed while its sync is held")
 
 	if !fired {

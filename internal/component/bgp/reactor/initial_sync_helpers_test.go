@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 )
 
 // testInitialSync returns the session the peer's initial-sync state lives on,
@@ -58,5 +59,5 @@ func (p *Peer) runInitialSyncNow() {
 // connection. A test that drives the split through the peer has one session
 // and passes the ADD-PATH mode its UPDATE was built with.
 func (p *Peer) sendUpdateWithSplit(ctx context.Context, update *message.Update, maxSize int, addPath bool) error { //nolint:unparam // tests name the ADD-PATH mode their UPDATE was built with, and every current one builds without it.
-	return p.currentSession().sendUpdateWithSplit(ctx, update, maxSize, addPath, false)
+	return p.currentSession().sendUpdateWithSplit(ctx, update, maxSize, addPath, bgptypes.ReplayNone)
 }

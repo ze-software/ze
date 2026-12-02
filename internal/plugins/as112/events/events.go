@@ -40,7 +40,7 @@ var (
 
 // ProtocolID is allocated once and shared; the producer fills it into
 // RouteChangeBatch.Protocol. RegisterProtocol is idempotent by name.
-var ProtocolID = redistevents.RegisterProtocol(Namespace)
+var ProtocolID = redistevents.RegisterProtocol(Namespace, redistevents.NoDrain("local sinkhole prefixes; withdrawn on stop"))
 
 // registerProducer marks as112 as having a producer so the redistribute
 // orchestrator discovers it via redistevents.Producers(). RegisterProducer

@@ -29,7 +29,7 @@ func TestQueueRefusedAfterGateOpens(t *testing.T) {
 	require.False(t, peer.drainAndCloseQueueGate(peer.testInitialSync(), "192.0.2.1", 4096), "an empty drain tears nothing down")
 
 	route := testRoute("203.0.113.0/24")
-	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false), errQueueGateOpen)
+	require.ErrorIs(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, bgptypes.ReplayNone), errQueueGateOpen)
 	require.ErrorIs(t, peer.QueueWithdraw(route.NLRI(), &queuedWithdrawal{}), errQueueGateOpen)
 	peer.mu.RLock()
 	parked := len(peer.opQueue)

@@ -370,7 +370,7 @@ func TestFinalWriterInitialLocalReplay(t *testing.T) {
 			peer.session.adjOut = &peer.adjOut
 			peer.testInitialSync().initialSyncEOROwed.Store(true)
 			target := announceTarget{peer: peer, session: peer.session}
-			batch := bgptypes.NLRIBatch{Replay: true, SentOwnerMessage: receipt}
+			batch := bgptypes.NLRIBatch{Replay: bgptypes.ReplayRefresh, SentOwnerMessage: receipt}
 			if err := target.sendBatchUpdate(context.Background(), update, message.MaxMsgLen, false, batch); err != nil {
 				t.Fatal(err)
 			}

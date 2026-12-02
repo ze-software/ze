@@ -37,6 +37,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
@@ -96,6 +97,10 @@ const (
 	protocolNameBGP = "bgp"
 	// metaKeyReplay marks re-advertisements and their sent-event feedback.
 	metaKeyReplay = "replay"
+	// metaReplayDrain is the replay meta value sent by request bgp rib drain-replay.
+	metaReplayDrain = "drain"
+	// cmdDrainReplay is the hidden internal command triggered by BGP stop drain.
+	cmdDrainReplay = "request bgp rib drain-replay"
 )
 
 // loggerPtr is the package-level logger, disabled by default.
@@ -462,6 +467,13 @@ type RIBManager struct {
 	// RFC 7313 Section 4.
 	borrActive map[uint64]map[family.Family]bool
 
+	// drainSnapshotTaken and drainSnapshotEpoch record the latest drain scope
+	// epoch for which request bgp rib drain-replay snapshotted ribOut.
+	// Protected by peerMu (written under peerMu.Lock). A drain-replay carrying
+	// an epoch older than drainSnapshotEpoch is refused.
+	drainSnapshotTaken bool
+	drainSnapshotEpoch drainverdict.Epoch
+
 	// bestPrev tracks the previous best-path per (family, prefix) for change
 	// detection. Sharded by prefix: each family is split across N shards
 	// (default GOMAXPROCS, ze.bgp.rib.bestprev.shards override), each with
@@ -779,9 +791,9 @@ func (r *RIBManager) updateMetrics() {
 // bgpProtocolID is the canonical ProtocolID for BGP under the shared
 // redistevents registry. Registered at package init so every RIBManager
 // shares the same numeric identity when it publishes into Loc-RIB.
-var bgpProtocolID = redistevents.RegisterProtocol(protocolNameBGP)
+var bgpProtocolID = redistevents.RegisterProtocol(protocolNameBGP, redistevents.DrainedBy("bgp"))
 
-var bmpProtocolID = redistevents.RegisterProtocol("bmp")
+var bmpProtocolID = redistevents.RegisterProtocol("bmp", redistevents.NoDrain("monitoring collector; installs no forwarding routes"))
 
 // SetLocRIB wires the shared cross-protocol Loc-RIB into the RIBManager.
 // Every BGP best-path change will be mirrored into loc so non-BGP
@@ -1204,9 +1216,16 @@ func (r *RIBManager) handleSent(event *Event) {
 	// Full events carry native bytes even when the family has no text projection.
 	// Intern wire bytes BEFORE acquiring peerMu to maintain lock ordering
 	// (pool.RibOut.mu must not be acquired under peerMu).
+	// When the stop-drain rewrite modified the wire body, the sent event carries
+	// the undrained egress attribute block U in undrained-attributes; ribOut
+	// interns U so replays always start from U while BMP/MRT keep the wire bytes.
 	rawHex := event.GetRawAttributesHex()
 	var attrHandle attrpool.Handle
-	if rawHex != "" {
+	undrainedBytes, undrainedErr := event.GetUndrainedAttributesBytes()
+	if undrainedErr == nil && len(undrainedBytes) > 0 {
+		attrHandle, _ = pool.RibOut.Intern(undrainedBytes)
+	}
+	if !attrHandle.IsValid() && rawHex != "" {
 		if rawBytes, err := hex.DecodeString(rawHex); err == nil {
 			attrHandle, _ = pool.RibOut.Intern(rawBytes)
 		}
@@ -1218,14 +1237,16 @@ func (r *RIBManager) handleSent(event *Event) {
 		}
 	}
 	// The export input beside the sent view, interned before peerMu too. An
-	// absent raw.attributes is an empty sent block, so an input that shares it
-	// is empty: packEventAttrs above is a display reconstruction, never input.
+	// absent raw.attributes (and undrained-attributes) is an empty sent block,
+	// so an input that shares it is empty: packEventAttrs above is a display
+	// reconstruction, never input.
 	if event.PrePolicyErr != nil {
 		logger().Warn(sentInputUnrecorded+": the event's pre-policy members do not decode",
 			"code", codeDoctorBGPSelectedOutput, "peer", event.GetPeerAddress(), "error", event.PrePolicyErr,
 			"fix", fixSentInputUnrecorded)
 	}
-	input := newSentInput(event.PrePolicy, rawHex == "", event.RouteMeta)
+	sentAttrsEmpty := rawHex == "" && len(undrainedBytes) == 0
+	input := newSentInput(event.PrePolicy, sentAttrsEmpty, event.RouteMeta)
 	defer input.release()
 
 	var sourcePeer string
@@ -2161,6 +2182,8 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: "request bgp rib purge-stale"},
 		// Source-owned DOWN selection; the engine provides causal sent ordering.
 		{Name: "request bgp rib recovery", Hidden: true, Shape: shapeMap},
+		// BGP stop-drain Adj-RIB-Out replay; the BGP plugin orders it with DrainEventsApplied.
+		{Name: cmdDrainReplay, Hidden: true, Shape: shapeMap},
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
 		{Name: flowSpecGateCommand, Hidden: true, Shape: shapeMap},

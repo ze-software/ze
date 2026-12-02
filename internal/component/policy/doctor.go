@@ -56,9 +56,14 @@ type hiddenIGPPath struct {
 func floodingAttachments() map[redistevents.ProtocolID]string {
 	out := make(map[redistevents.ProtocolID]string)
 	for _, imp := range ribReg.importList() {
-		if imp.Floods {
-			out[imp.protocolID] = imp.Attachment
+		if !imp.Floods {
+			continue
 		}
+		protocolID, ok := redistevents.ProtocolIDOf(imp.Protocol)
+		if !ok {
+			continue
+		}
+		out[protocolID] = imp.Attachment
 	}
 	return out
 }

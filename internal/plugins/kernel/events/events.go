@@ -9,7 +9,7 @@ import (
 
 const Namespace = "kernel"
 
-var ProtocolID = redistevents.RegisterProtocol(Namespace)
+var ProtocolID = redistevents.RegisterProtocol(Namespace, redistevents.NoDrain("kernel-imported routes; owned outside Ze"))
 
 var _ = registerProducer()
 

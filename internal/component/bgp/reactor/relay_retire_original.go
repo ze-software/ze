@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
@@ -76,7 +77,7 @@ func (a *reactorAPIAdapter) retireOriginalStoredRoute(ctx context.Context, peers
 		}
 		owner := fwdItem{peer: peer, session: session, authority: adjOutExpected}
 		owner.destinationOwner, owner.destinationSession = sender.Destination()
-		err := session.sendUpdateCounted(ctx, &message.Update{}, nil, false, &owner, func(s *Session, _ *message.Update) error {
+		err := session.sendUpdateCounted(ctx, &message.Update{}, nil, bgptypes.ReplayNone, &owner, func(s *Session, _ *message.Update) error {
 			if bound != nil {
 				if err := bound.owner.Current(); err != nil {
 					return err

@@ -78,18 +78,12 @@ type RIBImport struct {
 	Floods bool
 }
 
-// ribImport is a registered RIBImport with its protocol resolved.
-type ribImport struct {
-	RIBImport
-	protocolID redistevents.ProtocolID
-}
-
 // ribRegistry holds the route evaluators and the Loc-RIB attachments. Written
 // from init(), read at config verify and apply. Safe for concurrent use.
 type ribRegistry struct {
 	mu         sync.RWMutex
 	evaluators map[string]RouteEvaluatorCompiler
-	imports    []ribImport
+	imports    []RIBImport
 }
 
 var ribReg = &ribRegistry{evaluators: make(map[string]RouteEvaluatorCompiler)}
@@ -123,13 +117,11 @@ func MustRegisterRIBImport(imp RIBImport) {
 	if imp.Root == "" {
 		panic("BUG: policy: Loc-RIB import " + imp.Attachment + " registered with no config root")
 	}
-	resolved := ribImport{RIBImport: imp}
 	switch imp.Scope {
 	case RIBScopeSource:
 		if imp.Protocol == "" {
 			panic("BUG: policy: Loc-RIB source import " + imp.Attachment + " names no protocol")
 		}
-		resolved.protocolID = redistevents.RegisterProtocol(imp.Protocol)
 	case RIBScopeCentral:
 		if imp.Protocol != "" {
 			panic("BUG: policy: Loc-RIB central import " + imp.Attachment + " names a protocol")
@@ -156,7 +148,7 @@ func MustRegisterRIBImport(imp RIBImport) {
 			panic("BUG: policy: a second central Loc-RIB import " + imp.Attachment + " registered")
 		}
 	}
-	ribReg.imports = append(ribReg.imports, resolved)
+	ribReg.imports = append(ribReg.imports, imp)
 	addPolicyConfigRead(imp.Root)
 }
 
@@ -177,10 +169,17 @@ func RIBImportRoots() []string {
 // bool is false when no such attachment is registered, which a hidden path
 // cannot meet, because a chain hid it.
 func ImportAttachment(source redistevents.ProtocolID, role ribpolicy.ChainRole) (string, bool) {
+	sourceName := ""
+	if role == ribpolicy.ChainRoleSource {
+		sourceName = redistevents.ProtocolName(source)
+		if sourceName == "" {
+			return "", false
+		}
+	}
 	for _, imp := range ribReg.importList() {
 		switch role {
 		case ribpolicy.ChainRoleSource:
-			if imp.Scope == RIBScopeSource && imp.protocolID == source {
+			if imp.Scope == RIBScopeSource && imp.Protocol == sourceName {
 				return imp.Attachment, true
 			}
 		case ribpolicy.ChainRoleCentral:
@@ -201,8 +200,8 @@ func (r *ribRegistry) compiler(filterType string) (RouteEvaluatorCompiler, bool)
 	return compile, ok
 }
 
-func (r *ribRegistry) importList() []ribImport {
+func (r *ribRegistry) importList() []RIBImport {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return append([]ribImport(nil), r.imports...)
+	return append([]RIBImport(nil), r.imports...)
 }

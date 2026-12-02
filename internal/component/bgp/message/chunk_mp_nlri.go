@@ -61,7 +61,7 @@ func (w *nlriChunkWalk) next(part []byte) bool {
 // Returns subslices of nlriData (zero-copy).
 //
 // Returns error if:
-//   - Single NLRI exceeds maxSize (ErrNLRITooLarge)
+//   - Single NLRI exceeds maxSize (*NLRITooLargeError wrapping ErrNLRITooLarge)
 //   - NLRI is truncated/malformed (ErrNLRIMalformed)
 //
 // RFC 4271 Section 4.3 - UPDATE message format, max 4096 bytes.
@@ -100,7 +100,7 @@ func ChunkMPNLRI(nlriData []byte, afi family.AFI, safi family.SAFI, addPath bool
 	dst = w.chunks
 	switch {
 	case w.tooLarge != 0:
-		err = fmt.Errorf("%w: %d bytes, max %d", ErrNLRITooLarge, w.tooLarge, maxSize)
+		err = &NLRITooLargeError{Size: w.tooLarge, MaxSize: maxSize}
 	case err != nil:
 		err = fmt.Errorf("%w: %w", ErrNLRIMalformed, err)
 	case w.offset > w.chunkStart:
@@ -157,7 +157,7 @@ func SplitMPNLRI(nlriData []byte, afi family.AFI, safi family.SAFI, addPath bool
 	_, err = walk(nlriData, addPath, w.visit)
 	offset := w.offset
 	if w.tooLarge != 0 {
-		err = fmt.Errorf("%w: %d bytes, max %d", ErrNLRITooLarge, w.tooLarge, maxSize)
+		err = &NLRITooLargeError{Size: w.tooLarge, MaxSize: maxSize}
 	} else if err != nil {
 		err = fmt.Errorf("%w: %w", ErrNLRIMalformed, err)
 	}

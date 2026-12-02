@@ -46,7 +46,7 @@ func replayBatch(t *testing.T) bgptypes.NLRIBatch {
 		NLRIs:            []nlri.NLRI{route},
 		NextHop:          bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),
 		Wire:             attribute.NewAttributesWire(replaySentAttrs, bgpctx.APIContextID),
-		Replay:           true,
+		Replay:           bgptypes.ReplayRefresh,
 		SentOwnerMessage: 7,
 	}
 }
@@ -366,7 +366,7 @@ func TestAnnounceReplayRestatesRawMPNextHop(t *testing.T) {
 				Family:           tc.fam,
 				NLRIs:            []nlri.NLRI{route},
 				Wire:             attribute.NewAttributesWire(replaySentAttrs, bgpctx.APIContextID),
-				Replay:           true,
+				Replay:           bgptypes.ReplayRefresh,
 				SentOwnerMessage: 7,
 				PrePolicy: wireu.PrePolicyInput{
 					Rail:               wireu.PrePolicyRailAnnounce,
@@ -420,7 +420,7 @@ func TestAnnounceReplayRestatesRawMPNextHop(t *testing.T) {
 					Family:           family.IPv6Unicast,
 					NLRIs:            []nlri.NLRI{route},
 					Wire:             attribute.NewAttributesWire(replaySentAttrs, bgpctx.APIContextID),
-					Replay:           true,
+					Replay:           bgptypes.ReplayRefresh,
 					SentOwnerMessage: 7,
 					PrePolicy: wireu.PrePolicyInput{
 						Rail:               wireu.PrePolicyRailAnnounce,

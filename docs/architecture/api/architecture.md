@@ -1221,6 +1221,30 @@ rerunning the external filter chain. Raw's AS_SET exception is independent of
 this admission check and remains available only when export permits the route.
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateBody -->
 
+Graceful-shutdown stop drain (RFC 8326) also runs at this single final writer,
+never as a step in `orderedEgressSteps` or on per-rail forward paths. Inside
+`writeMu`, `Session.writeUpdateBody` loads the reactor's immutable drain scope
+once (zero extra work and zero pool buffers when undrained) and evaluates
+`drainverdict.Judge` inside the open `beginAdjOut` ownership section from the
+path's provenance (forwarded `writePath`, `adjOutExpected` Adj-RIB-Out owner,
+`adjOutInitial`, or local origination), the destination class (`PeerSettings`
+`isIBGPWith` and `RSClient`), and `sendCommunitySuppression`. When `f(U, scope)`
+changes attributes, the writer copies the undrained egress body `U` into a
+pooled read buffer, rewrites `f(U, scope)` back into `writeBuf` before
+`ownership.filter`, and passes `U`'s non-MP attributes on `SentOrigin.UndrainedAttrs`
+so `notifyOneMessage` copies both wire and undrained attributes in one
+allocation. `bgp-rib` interns `UndrainedAttrs` into `ribOut` while BMP and MRT
+continue to observe the drained wire bytes. On daemon stop with
+`bgp drain-on-shutdown` above 0, `Reactor.RunStopDrain` publishes the drain
+scope, fences every Established peer's `writeMu`, reads the message-ID cut `M`,
+waits for `bgp-rib` to apply queued sent events (`DrainEventsApplied`),
+dispatches `request bgp rib drain-replay` with the epoch and cut, waits up to
+the drain deadline, and logs per-peer NLRI deltas.
+<!-- source: internal/component/bgp/reactor/drain.go -- RunStopDrain, drainProvenance, splitAndWriteDrainUpdate -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateBodyWithDrain -->
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyOneMessage -->
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
+
 Named-commit announcement and withdrawal results count the final writer's accepted
 UPDATEs and route directions, not the offered input families. Export policy can
 replace a withdrawal with announcements or grow one input into several messages.

@@ -3,6 +3,7 @@
 package bgpconfig
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -304,6 +305,18 @@ type bgpCaptureHandle interface {
 }
 
 var _ bgpCaptureHandle = (*reactor.Reactor)(nil)
+
+// bgpDrainHandle is the method set the BGP plugin's OnDrain callback reaches
+// through a type assertion on the handle this factory returns
+// (internal/component/bgp/plugin/drain.go, bgpDrainReactor). Making it a
+// compile-time check here ensures reactor.Reactor never silently drifts out of
+// sync with the plugin's drain interface.
+type bgpDrainHandle interface {
+	DrainOnShutdown() time.Duration
+	RunStopDrain(ctx context.Context, generation uint64, waitDuration time.Duration, deadline time.Time) error
+}
+
+var _ bgpDrainHandle = (*reactor.Reactor)(nil)
 
 // createReactorFromCoordinator builds the whole reactor from the exact selected
 // Configure map. Bootstrap contains infrastructure/schema selectors, not a

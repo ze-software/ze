@@ -158,7 +158,7 @@ type peerOp struct {
 	Type          PeerOpType
 	Route         *rib.Route             // For PeerOpAnnounce
 	NextHopPolicy bgptypes.NextHopPolicy // Resolve against the session that drains this announcement.
-	Replay        bool                   // Preserve the sent entry's origin when a refresh is queued.
+	Replay        bgptypes.ReplayKind    // Preserve the sent entry's origin when a refresh or drain replay is queued.
 	// Admission is the accepted redistribution ID a PeerOpAnnounce was admitted
 	// under, zero for every other announce. Retired is set under p.mu by the
 	// queued withdrawal of the same ID and route (QueueWithdraw), and both
@@ -384,6 +384,19 @@ type Peer struct {
 	// delta between two loads. It lives on Peer because the Adj-RIB-Out is
 	// reset per session.
 	owedRefused atomic.Uint64
+
+	// drainReadvertised, drainWithheld, and drainSentUntagged count NLRI
+	// outcomes on graceful-shutdown drain writes toward this peer (written
+	// under Session.writeMu, read atomically by RunStopDrain). Monotonic and
+	// never reset; RunStopDrain takes the delta between two loads.
+	drainReadvertised atomic.Uint64
+	drainWithheld     atomic.Uint64
+	drainSentUntagged atomic.Uint64
+
+	// drainStdCommSuppressedLogged ensures the warning that standard
+	// communities are suppressed toward an eBGP peer during drain is logged
+	// at most once per peer.
+	drainStdCommSuppressedLogged atomic.Bool
 
 	// Reconnect configuration
 	reconnectMin time.Duration
@@ -2893,7 +2906,7 @@ func handshakeInFlight(session *Session) bool {
 // NEVER, because the queue is the only path while the gate is closed, and a
 // caller that cannot tell a queued route from a dropped one reports success for
 // a RIB the peer will never receive (ai/rules/principles.md).
-func (p *Peer) QueueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bool) error {
+func (p *Peer) QueueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind) error {
 	return p.queueAnnounce(route, nextHopPolicy, replay, 0)
 }
 
@@ -2901,7 +2914,7 @@ func (p *Peer) QueueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 // ID the announce was admitted under, so a later queued withdrawal of that
 // original can retire it before any drain writes it (peerOp.Admission).
 // admission is zero for every other announce.
-func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bool, admission uint64) error {
+func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind, admission uint64) error {
 	p.mu.Lock()
 	if !p.queueGateClosedLocked() {
 		p.mu.Unlock()

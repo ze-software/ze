@@ -199,7 +199,7 @@ func TestOriginIntakeMaintenanceMarkersStayOnExistingRails(t *testing.T) {
 	for _, change := range []func(*bgptypes.NLRIBatch){
 		func(b *bgptypes.NLRIBatch) { b.SentOwnerMessage = 1 }, func(b *bgptypes.NLRIBatch) { b.InitialReplay = 1 },
 		func(b *bgptypes.NLRIBatch) { b.SourcePolicyEpoch = 1 }, func(b *bgptypes.NLRIBatch) { b.RecoverySource = netip.MustParseAddr("192.0.2.1") },
-		func(b *bgptypes.NLRIBatch) { b.RestoreConfigured = true }, func(b *bgptypes.NLRIBatch) { b.Stale = 1 }, func(b *bgptypes.NLRIBatch) { b.Replay = true },
+		func(b *bgptypes.NLRIBatch) { b.RestoreConfigured = true }, func(b *bgptypes.NLRIBatch) { b.Stale = 1 }, func(b *bgptypes.NLRIBatch) { b.Replay = bgptypes.ReplayRefresh },
 	} {
 		batch := base
 		change(&batch)

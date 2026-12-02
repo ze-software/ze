@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw/yang" // blank import: registers ze-raw-cmd.yang (send bgp selector leaf) for pluginserver.NewServer
 	evpn "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/evpn"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/flowspec" // blank import: registers the FlowSpec families and NLRI encoder
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/labeled"  // blank import: registers InProcessNLRIDecoder
@@ -4259,4 +4260,94 @@ func TestRegistrySectionRefusesLaterAddDel(t *testing.T) {
 
 func (m *mockReactorBatch) WithdrawAdvertised(_ context.Context, _ *selector.Selector, _ uint16, _ uint8, _ plugin.Sender) (int, error) {
 	return 0, nil
+}
+
+// TestUpdateTextReplayKindMeta verifies replayFromMeta and DispatchNLRIGroups
+// through both `update text` and `update hex`: bool true becomes ReplayRefresh,
+// string "drain" becomes ReplayDrain, false or absent becomes ReplayNone, and
+// any other value (including unknown strings and non-boolean types) is refused.
+//
+// VALIDATES: AC-9, AC-27 (round 3 I-2, round 4 N-1/N-2): meta["replay"] carries
+// the replay kind end-to-end across both update text and update hex without a
+// second metadata key, refusing malformed values instead of downgrading them.
+// PREVENTS: a drain replay being mistaken for an ordinary refresh or an invalid
+// replay value silently bypassing Adj-RIB-Out suppression.
+func TestUpdateTextReplayKindMeta(t *testing.T) {
+	textArgs := []string{
+		"origin", "igp",
+		"nhop", "10.0.0.1",
+		"nlri", "add", "10.0.0.0/24",
+	}
+	hexArgs := []string{
+		"attr", "set", "400101",
+		"nhop", "set", "0a000001",
+		"nlri", "ipv4/unicast", "add", "180a0000",
+	}
+
+	accepted := []struct {
+		name string
+		meta map[string]any
+		want bgptypes.ReplayKind
+	}{
+		{name: "absent", meta: nil, want: bgptypes.ReplayNone},
+		{name: "false", meta: map[string]any{"replay": false}, want: bgptypes.ReplayNone},
+		{name: "refresh true", meta: map[string]any{"replay": true}, want: bgptypes.ReplayRefresh},
+		{name: "drain string", meta: map[string]any{"replay": bgptypes.MetaReplayDrain}, want: bgptypes.ReplayDrain},
+	}
+
+	for _, rail := range []struct {
+		name string
+		run  func(ctx *pluginserver.CommandContext) (*plugin.Response, error)
+	}{
+		{name: "update-text", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+			return handleUpdateText(ctx, textArgs)
+		}},
+		{name: "update-hex", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) { return handleUpdateHex(ctx, hexArgs) }},
+	} {
+		t.Run(rail.name, func(t *testing.T) {
+			for _, tc := range accepted {
+				t.Run(tc.name, func(t *testing.T) {
+					reactor := &mockReactorBatch{}
+					ctx := &pluginserver.CommandContext{
+						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+						Peer:   "192.0.2.1",
+						Meta:   tc.meta,
+					}
+					resp, err := rail.run(ctx)
+					require.NoError(t, err)
+					require.NotNil(t, resp)
+					assert.Equal(t, plugin.StatusDone, resp.Status)
+					require.Len(t, reactor.announceCalls, 1)
+					assert.Equal(t, tc.want, reactor.announceCalls[0].Replay)
+				})
+			}
+
+			refused := []struct {
+				name string
+				meta map[string]any
+			}{
+				{name: "unknown string", meta: map[string]any{"replay": "unknown"}},
+				{name: "empty string", meta: map[string]any{"replay": ""}},
+				{name: "integer", meta: map[string]any{"replay": 1}},
+				{name: "float64", meta: map[string]any{"replay": float64(1)}},
+			}
+			for _, tc := range refused {
+				t.Run("refuse/"+tc.name, func(t *testing.T) {
+					reactor := &mockReactorBatch{}
+					ctx := &pluginserver.CommandContext{
+						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+						Peer:   "192.0.2.1",
+						Meta:   tc.meta,
+					}
+					resp, err := rail.run(ctx)
+					if err == nil && resp != nil {
+						assert.Equal(t, plugin.StatusError, resp.Status, "invalid replay value must be refused")
+					} else {
+						require.Error(t, err)
+					}
+					assert.Empty(t, reactor.announceCalls, "refused replay metadata must not dispatch announce batch")
+				})
+			}
+		})
+	}
 }

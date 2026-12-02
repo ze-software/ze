@@ -10,6 +10,7 @@ import (
 	"math"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -19,7 +20,7 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 	session := work.session
 	owner := fwdItem{peer: peer, session: session, authority: adjOutSelected, selected: work}
 	var counts updateSendCounts
-	err := session.sendUpdateCounted(ctx, &message.Update{}, &counts, false, &owner,
+	err := session.sendUpdateCounted(ctx, &message.Update{}, &counts, bgptypes.ReplayNone, &owner,
 		func(s *Session, _ *message.Update) (result error) {
 			// A late failure after a prior body buffered bytes cannot hand a
 			// speculative frontier to another writer. Session retirement is

@@ -236,8 +236,7 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 		w.table.removeOwed(key, w.table.owed[key])
 	}
 	if w.session.sentForward == nil || w.session.sentForward.authority != adjOutExpected {
-		replay, _ := w.session.sentMeta["replay"].(bool)
-		if !replay || entry.revision == 0 {
+		if !metaReplayKind(w.session.sentMeta).IsReplay() || entry.revision == 0 {
 			entry.revision = w.session.sentReceipt.MessageID()
 		}
 	} else if entry.revision == 0 {

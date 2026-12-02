@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -623,7 +624,7 @@ func TestSelectedRefreshOwnerCleanupJoinsCanceledLocalWriter(t *testing.T) {
 			localDone, localJoined := make(chan error, 1), make(chan struct{})
 			go func() {
 				defer close(localJoined)
-				localDone <- session.sendUpdateCounted(local, &message.Update{}, nil, false, nil, (*Session).writeUpdate)
+				localDone <- session.sendUpdateCounted(local, &message.Update{}, nil, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
 			}()
 			t.Cleanup(func() {
 				stopLocal()
@@ -715,7 +716,7 @@ func TestSelectedRefreshPreexpiredCleanupJoinsLocalWriter(t *testing.T) {
 	localDone, localJoined := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(localJoined)
-		localDone <- session.sendUpdateCounted(local, &message.Update{}, nil, false, nil, (*Session).writeUpdate)
+		localDone <- session.sendUpdateCounted(local, &message.Update{}, nil, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
 	}()
 	retirementJoined := make(chan struct{})
 	t.Cleanup(func() {

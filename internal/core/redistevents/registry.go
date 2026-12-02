@@ -17,10 +17,126 @@
 package redistevents
 
 import (
+	"cmp"
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 )
+
+// DrainDispositionKind classifies how a route-producing protocol participates in
+// daemon stop drain. Zero is DrainDispositionUnspecified (invalid); every
+// production protocol MUST declare either DrainDispositionDrainedBy or
+// DrainDispositionNoDrain.
+type DrainDispositionKind uint8
+
+const (
+	// DrainDispositionUnspecified is the zero value: no drain disposition declared.
+	DrainDispositionUnspecified DrainDispositionKind = iota
+	// DrainDispositionDrainedBy declares that a named plugin drains this
+	// protocol through its Stage 1 OnDrain handler and DrainBudget.
+	DrainDispositionDrainedBy
+	// DrainDispositionNoDrain declares that this protocol has no routing-protocol
+	// drain of its own, with a human-readable reason explaining why.
+	DrainDispositionNoDrain
+)
+
+// DrainDisposition declares a registered protocol's stop-drain disposition.
+// Value type with unexported fields so callers construct it only via DrainedBy
+// or NoDrain.
+type DrainDisposition struct {
+	kind   DrainDispositionKind
+	plugin string
+	reason string
+}
+
+// ProtocolDisposition is a snapshot of one registered protocol and its declared
+// stop-drain disposition. Value type; no pointers escape the registry.
+type ProtocolDisposition struct {
+	ID          ProtocolID
+	Name        string
+	Disposition DrainDisposition
+}
+
+// DrainedBy declares that the plugin named plugin handles stop drain for this
+// protocol through its Stage 1 OnDrain handler and DrainBudget.
+func DrainedBy(plugin string) DrainDisposition {
+	return DrainDisposition{
+		kind:   DrainDispositionDrainedBy,
+		plugin: plugin,
+	}
+}
+
+// NoDrain declares that this protocol performs no routing-protocol drain of its
+// own, with a non-empty human-readable reason explaining why.
+func NoDrain(reason string) DrainDisposition {
+	return DrainDisposition{
+		kind:   DrainDispositionNoDrain,
+		reason: reason,
+	}
+}
+
+// Kind returns the classification of d.
+func (d DrainDisposition) Kind() DrainDispositionKind {
+	return d.kind
+}
+
+// Plugin returns the draining plugin name when d was constructed by DrainedBy,
+// or empty otherwise.
+func (d DrainDisposition) Plugin() string {
+	return d.plugin
+}
+
+// NoDrainReason returns the reason string when d was constructed by NoDrain,
+// or empty otherwise.
+func (d DrainDisposition) NoDrainReason() string {
+	return d.reason
+}
+
+// IsDrained reports whether d declares a non-empty drained-by plugin.
+func (d DrainDisposition) IsDrained() bool {
+	if d.kind != DrainDispositionDrainedBy {
+		return false
+	}
+	return d.plugin != ""
+}
+
+// IsValid reports whether d declares either a non-empty drained-by plugin or a
+// non-empty no-drain reason.
+func (d DrainDisposition) IsValid() bool {
+	switch d.kind {
+	case DrainDispositionDrainedBy:
+		return d.plugin != ""
+	case DrainDispositionNoDrain:
+		return d.reason != ""
+	case DrainDispositionUnspecified:
+		return false
+	default:
+		panic("BUG: redistevents.DrainDisposition.IsValid: unknown kind")
+	}
+}
+
+// String returns a human-readable form for diagnostics and error messages:
+// "drained by <plugin>", "no drain: <reason>", or "unspecified".
+func (d DrainDisposition) String() string {
+	switch d.kind {
+	case DrainDispositionDrainedBy:
+		if d.plugin == "" {
+			return "drained by <empty>"
+		}
+		return "drained by " + d.plugin
+	case DrainDispositionNoDrain:
+		if d.reason == "" {
+			return "no drain: <empty>"
+		}
+		return "no drain: " + d.reason
+	case DrainDispositionUnspecified:
+		return "unspecified"
+	default:
+		panic("BUG: redistevents.DrainDisposition.String: unknown kind")
+	}
+}
 
 // protocolEntry is the value-typed record stored for each registered
 // protocol. No pointers escape the registry.
@@ -29,6 +145,7 @@ type protocolEntry struct {
 	name        string
 	hasProducer bool
 	osInstalled bool
+	disposition DrainDisposition
 }
 
 var (
@@ -42,16 +159,46 @@ var (
 // returns its allocated ProtocolID. Idempotent on name -- a second call with
 // the same name returns the existing ID.
 //
+// Production callers MUST pass a valid DrainDisposition (DrainedBy or NoDrain).
+// Omitting disp leaves the entry's disposition unspecified (preserving any
+// already-recorded disposition), which CheckDrainDispositions refuses. Passing
+// more than one disposition, an invalid disposition, or a disposition that
+// conflicts with an earlier registration for the same name panics with the
+// "BUG:" prefix.
+//
 // Allocates IDs starting at 1; ID 0 is reserved as ProtocolUnspecified.
 // Panics with the "BUG:" prefix if name is empty (programmer error: the
 // caller must supply a non-empty canonical name at init time).
-func RegisterProtocol(name string) ProtocolID {
+func RegisterProtocol(name string, disp ...DrainDisposition) ProtocolID {
 	if name == "" {
 		panic("BUG: redistevents.RegisterProtocol: empty name")
+	}
+	if len(disp) > 1 {
+		panic("BUG: redistevents.RegisterProtocol(" + name + "): at most one DrainDisposition may be supplied")
+	}
+	hasDisp := len(disp) == 1
+	var declared DrainDisposition
+	if hasDisp {
+		declared = disp[0]
+		if !declared.IsValid() {
+			panic("BUG: redistevents.RegisterProtocol(" + name + "): invalid DrainDisposition (" + declared.String() + ")")
+		}
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if id, ok := byName[name]; ok {
+		if !hasDisp {
+			return id
+		}
+		existing := entries[id].disposition
+		if existing.IsValid() {
+			if existing != declared {
+				panic("BUG: redistevents.RegisterProtocol(" + name + "): conflicting DrainDisposition: existing " +
+					existing.String() + ", new " + declared.String())
+			}
+			return id
+		}
+		entries[id].disposition = declared
 		return id
 	}
 	// Guard against silent uint16 truncation. ProtocolID space is 1..65535;
@@ -62,7 +209,7 @@ func RegisterProtocol(name string) ProtocolID {
 		panic("BUG: redistevents.RegisterProtocol: ProtocolID space exhausted (>65535 protocols)")
 	}
 	id := ProtocolID(len(entries)) // first allocation: len==1, id=1
-	entries = append(entries, protocolEntry{id: id, name: name})
+	entries = append(entries, protocolEntry{id: id, name: name, disposition: declared})
 	byName[name] = id
 	return id
 }
@@ -194,6 +341,42 @@ func ProtocolIDOf(name string) (ProtocolID, bool) {
 	defer mu.RUnlock()
 	id, ok := byName[name]
 	return id, ok
+}
+
+// DrainDispositions returns a fresh slice of every registered protocol and its
+// declared DrainDisposition, sorted alphabetically by Name. Diagnostic and
+// startup path -- not on the per-event hot path.
+func DrainDispositions() []ProtocolDisposition {
+	mu.RLock()
+	defer mu.RUnlock()
+	out := make([]ProtocolDisposition, 0, max(len(entries)-1, 0))
+	for i := 1; i < len(entries); i++ {
+		out = append(out, ProtocolDisposition{
+			ID:          entries[i].id,
+			Name:        entries[i].name,
+			Disposition: entries[i].disposition,
+		})
+	}
+	slices.SortFunc(out, func(a, b ProtocolDisposition) int {
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
+// CheckDrainDispositions verifies that every registered protocol declares a
+// valid DrainDisposition (DrainedBy or NoDrain). Returns nil when all are
+// valid, or an error naming every registered protocol that lacks one.
+func CheckDrainDispositions() error {
+	var missing []string
+	for _, entry := range DrainDispositions() {
+		if !entry.Disposition.IsValid() {
+			missing = append(missing, entry.Name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return errors.New("redistevents protocols with no drain disposition: " + strings.Join(missing, ", "))
 }
 
 // WouldLoop reports whether redistributing a route from the source protocol

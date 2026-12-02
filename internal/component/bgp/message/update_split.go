@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Errors for UPDATE splitting and bounds checking.
@@ -25,6 +26,8 @@ var (
 	ErrAttributesTooLarge = errors.New("attributes exceed max message size")
 
 	// ErrNLRITooLarge is returned when a single NLRI exceeds available space.
+	// ChunkMPNLRI and SplitMPNLRI wrap it in *NLRITooLargeError, which carries
+	// the oversized NLRI's length and the exact maxSize budget it exceeded.
 	ErrNLRITooLarge = errors.New("single NLRI exceeds available space")
 
 	// ErrMPOverheadTooLarge is returned when MP attribute overhead exceeds maxAttrSize.
@@ -36,6 +39,26 @@ var (
 	// Single-route builders return this when the atomic route cannot fit.
 	ErrUpdateTooLarge = errors.New("UPDATE message exceeds max size")
 )
+
+// NLRITooLargeError is the typed refusal returned by ChunkMPNLRI and
+// SplitMPNLRI when a single NLRI exceeds the available chunk space.
+// Unwrap returns ErrNLRITooLarge so errors.Is(err, ErrNLRITooLarge) holds.
+// MaxSize is the exact byte budget the refusing chunker was called with.
+type NLRITooLargeError struct {
+	Size    int
+	MaxSize int
+}
+
+// Error formats the refusal using the sentinel text and exact byte counts.
+func (e *NLRITooLargeError) Error() string {
+	var b textbuf.Buffer
+	return b.Str(ErrNLRITooLarge.Error()).Str(": ").Int(int64(e.Size)).Str(" bytes, max ").Int(int64(e.MaxSize)).String()
+}
+
+// Unwrap returns ErrNLRITooLarge for errors.Is matching.
+func (e *NLRITooLargeError) Unwrap() error {
+	return ErrNLRITooLarge
+}
 
 // Splitter chunks an oversized UPDATE into smaller ones and delivers each chunk
 // via a callback. It owns a scratch buffer that backs every emitted chunk's
@@ -134,7 +157,7 @@ func (s *Splitter) alloc(n int) []byte {
 //
 // Returns error if:
 //   - Attributes alone exceed maxSize (ErrAttributesTooLarge)
-//   - Single NLRI exceeds available space (ErrNLRITooLarge)
+//   - Single NLRI exceeds available space (*NLRITooLargeError wrapping ErrNLRITooLarge)
 //   - emit returns non-nil (propagated)
 //
 // Note: maxSize is always 4096 or 65535 from MaxMessageLength() -- no validation needed.
@@ -543,7 +566,7 @@ func (s *Splitter) splitUpdateIPv4(u *Update, maxSize int, addPath bool, emit fu
 // When addPath is false, validates and chunks using basic prefix format.
 // When addPath is true, uses ChunkMPNLRI with Add-Path awareness.
 //
-// Returns ErrNLRITooLarge if a single NLRI exceeds maxSize.
+// Returns *NLRITooLargeError (wrapping ErrNLRITooLarge) if a single NLRI exceeds maxSize.
 // Returns ErrNLRIMalformed if NLRI structure is invalid.
 //
 // AFI=1 (IPv4), SAFI=1 (Unicast) is used for ChunkMPNLRI.

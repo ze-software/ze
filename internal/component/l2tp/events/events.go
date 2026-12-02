@@ -37,7 +37,7 @@ const Namespace = "l2tp"
 // ProtocolID is the numeric identity allocated for L2TP by the
 // redistevents registry. Used by the observer to fill
 // RouteChangeBatch.Protocol.
-var ProtocolID = redistevents.RegisterProtocol(Namespace)
+var ProtocolID = redistevents.RegisterProtocol(Namespace, redistevents.NoDrain("subscriber session routes follow L2TP tunnel teardown"))
 
 // registerProducer marks L2TP as having a producer so
 // bgp-redistribute discovers it via redistevents.Producers().

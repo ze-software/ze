@@ -75,7 +75,7 @@ func forwardReplayBatch(t *testing.T, f *ownershipRailFixture, fam family.Family
 		NextHop:           bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),
 		Wire:              attribute.NewAttributesWire(record.sentAttrs, bgpctx.APIContextID),
 		PrePolicy:         replayedInput(t, record),
-		Replay:            true,
+		Replay:            bgptypes.ReplayRefresh,
 		SentOwnerMessage:  receipt,
 		SourcePolicyEpoch: f.source.sourcePolicyEpoch.Load(),
 		ReplaySource: bgptypes.ReplaySource{Peer: f.source.Settings().Address.String(), Owner: f.source.sourceOwner,

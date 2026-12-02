@@ -586,7 +586,7 @@ func TestRefreshReceivedProvenanceMatrix(t *testing.T) {
 				NextHop:          bgptypes.NewNextHopExplicit(matrixOriginNH4),
 				Wire:             attribute.NewAttributesWire(first.sentAttrs, bgpctx.APIContextID),
 				PrePolicy:        replayedInput(t, first),
-				Replay:           true,
+				Replay:           bgptypes.ReplayRefresh,
 				SentOwnerMessage: receipt,
 			}
 			require.NoError(t, replayForward(t, f, refreshBatch))

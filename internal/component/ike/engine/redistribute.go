@@ -37,7 +37,7 @@ func registerIPsecRedistSources() {
 // source, its protocol, and the kernel capability subsystem.
 const ipsecName = "ipsec"
 
-var ipsecProtocolID = redistevents.RegisterProtocol(ipsecName)
+var ipsecProtocolID = redistevents.RegisterProtocol(ipsecName, redistevents.NoDrain("IPsec tunnel routes follow IKE SA teardown, not routing-protocol drain"))
 
 var _ = registerIPsecProducer()
 

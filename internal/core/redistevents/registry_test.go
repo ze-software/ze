@@ -1,9 +1,11 @@
 package redistevents
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestWouldLoop verifies the single definition of the redistribution loop
@@ -70,4 +72,138 @@ func TestOSInstalledIsDeclaredNotDerived(t *testing.T) {
 	if osInstalled, known := OSInstalled(ProtocolUnspecified); osInstalled || known {
 		t.Errorf("OSInstalled(ProtocolUnspecified) = (%v, %v), want (false, false)", osInstalled, known)
 	}
+}
+
+func capturePanicText(fn func()) (text string, panicked bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			panicked = true
+			text = fmt.Sprint(r)
+		}
+	}()
+	fn()
+	return "", false
+}
+
+// TestRegisterProtocolRepeatedNameSameDisposition pins AC-24's registry
+// contract for drain dispositions.
+//
+// VALIDATES: a protocol registered with no disposition fails
+// CheckDrainDispositions naming it; an explicit invalid disposition panics
+// naming the protocol; repeated registration of the same name with the same
+// disposition is idempotent; repeated registration with a different
+// disposition panics naming the protocol and both dispositions; and
+// DrainDispositions reports every registered protocol's disposition.
+// PREVENTS: a route-producing protocol silently omitting its drain disposition
+// or two packages registering conflicting dispositions for the same protocol.
+func TestRegisterProtocolRepeatedNameSameDisposition(t *testing.T) {
+	t.Cleanup(PreserveForTest())
+	ResetForTest()
+
+	t.Run("missing disposition fails CheckDrainDispositions naming protocol", func(t *testing.T) {
+		t.Cleanup(PreserveForTest())
+		ResetForTest()
+
+		RegisterProtocol("test-valid-proto", NoDrain("test fixture"))
+		RegisterProtocol("test-no-disp-proto")
+
+		err := CheckDrainDispositions()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "test-no-disp-proto")
+		assert.NotContains(t, err.Error(), "test-valid-proto")
+	})
+
+	t.Run("explicit invalid disposition panics naming protocol", func(t *testing.T) {
+		cases := []struct {
+			name string
+			disp []DrainDisposition
+		}{
+			{name: "zero disposition", disp: []DrainDisposition{{}}},
+			{name: "empty drained-by plugin", disp: []DrainDisposition{DrainedBy("")}},
+			{name: "empty no-drain reason", disp: []DrainDisposition{NoDrain("")}},
+			{name: "two dispositions", disp: []DrainDisposition{DrainedBy("bgp"), NoDrain("extra")}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Cleanup(PreserveForTest())
+				ResetForTest()
+
+				msg, panicked := capturePanicText(func() {
+					RegisterProtocol("test-invalid-proto", tc.disp...)
+				})
+				require.True(t, panicked, "expected panic for %s", tc.name)
+				assert.Contains(t, msg, "test-invalid-proto")
+			})
+		}
+	})
+
+	t.Run("repeated name with same disposition is idempotent", func(t *testing.T) {
+		t.Cleanup(PreserveForTest())
+		ResetForTest()
+
+		first := RegisterProtocol("bgp", DrainedBy("bgp"))
+		second := RegisterProtocol("bgp", DrainedBy("bgp"))
+		third := RegisterProtocol("bgp")
+
+		assert.Equal(t, first, second)
+		assert.Equal(t, first, third)
+		require.NoError(t, CheckDrainDispositions())
+
+		disps := DrainDispositions()
+		require.Len(t, disps, 1)
+		assert.Equal(t, "bgp", disps[0].Name)
+		assert.Equal(t, first, disps[0].ID)
+		assert.True(t, disps[0].Disposition.IsValid())
+		assert.True(t, disps[0].Disposition.IsDrained())
+		assert.Equal(t, "bgp", disps[0].Disposition.Plugin())
+		assert.Equal(t, "drained by bgp", disps[0].Disposition.String())
+	})
+
+	t.Run("unspecified entry accepts later disposition", func(t *testing.T) {
+		t.Cleanup(PreserveForTest())
+		ResetForTest()
+
+		first := RegisterProtocol("ospf")
+		second := RegisterProtocol("ospf", DrainedBy("ospf"))
+
+		assert.Equal(t, first, second)
+		require.NoError(t, CheckDrainDispositions())
+	})
+
+	t.Run("repeated name with different disposition panics naming protocol and both dispositions", func(t *testing.T) {
+		t.Cleanup(PreserveForTest())
+		ResetForTest()
+
+		RegisterProtocol("bgp", DrainedBy("bgp"))
+
+		msg, panicked := capturePanicText(func() {
+			RegisterProtocol("bgp", NoDrain("monitoring only"))
+		})
+		require.True(t, panicked, "expected panic on conflicting disposition")
+		assert.Contains(t, msg, "bgp")
+		assert.Contains(t, msg, "drained by bgp")
+		assert.Contains(t, msg, "no drain: monitoring only")
+	})
+
+	t.Run("DrainDispositions returns every registered protocol sorted by name", func(t *testing.T) {
+		t.Cleanup(PreserveForTest())
+		ResetForTest()
+
+		staticID := RegisterProtocol("static", NoDrain("operator static routes"))
+		bgpID := RegisterProtocol("bgp", DrainedBy("bgp"))
+
+		require.NoError(t, CheckDrainDispositions())
+		disps := DrainDispositions()
+		require.Len(t, disps, 2)
+
+		assert.Equal(t, "bgp", disps[0].Name)
+		assert.Equal(t, bgpID, disps[0].ID)
+		assert.Equal(t, DrainedBy("bgp"), disps[0].Disposition)
+
+		assert.Equal(t, "static", disps[1].Name)
+		assert.Equal(t, staticID, disps[1].ID)
+		assert.Equal(t, NoDrain("operator static routes"), disps[1].Disposition)
+		assert.Equal(t, "operator static routes", disps[1].Disposition.NoDrainReason())
+		assert.False(t, disps[1].Disposition.IsDrained())
+	})
 }

@@ -300,6 +300,7 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 		PrePolicyMPNextHop  *string         `json:"pre-policy-mp-next-hop"`
 		ReplayTransition    string          `json:"replay-transition,omitempty"`
 		ReplayPriorReceipt  json.RawMessage `json:"replay-prior-receipt,omitempty"`
+		UndrainedAttributes string          `json:"undrained-attributes,omitempty"`
 	}
 	if err := json.Unmarshal(rawData, &rawFields); err == nil {
 		// A sent event whose input does not decode still stores its route: the
@@ -312,6 +313,12 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 			event.ReplayTransition = rawFields.ReplayTransition
 			if prior, ok := parseLosslessJSONUint64(rawFields.ReplayPriorReceipt); ok {
 				event.ReplayPriorReceipt = prior
+			}
+		}
+		if rawFields.UndrainedAttributes != "" {
+			event.UndrainedAttributes = rawFields.UndrainedAttributes
+			if b, err := hex.DecodeString(rawFields.UndrainedAttributes); err == nil {
+				event.UndrainedAttributeBytes = b
 			}
 		}
 		if rawFields.Attributes != "" {
@@ -593,9 +600,11 @@ type Event struct {
 	// Decoded byte caches: set directly by structured producers to skip the
 	// hex encode/decode round-trip. Accessors return these when present,
 	// falling back to hex decoding the string fields for JSON-sourced events.
-	RawAttributeBytes []byte                   `json:"-"`
-	RawNLRIBytes      map[family.Family][]byte `json:"-"`
-	RawWithdrawnBytes map[family.Family][]byte `json:"-"`
+	RawAttributeBytes       []byte                   `json:"-"`
+	RawNLRIBytes            map[family.Family][]byte `json:"-"`
+	RawWithdrawnBytes       map[family.Family][]byte `json:"-"`
+	UndrainedAttributes     string                   `json:"-"` // Hex-encoded undrained egress path attributes U (sent events only)
+	UndrainedAttributeBytes []byte                   `json:"-"` // Decoded undrained egress path attributes U (sent events only)
 
 	// RFC 7911: ADD-PATH per-family flags from negotiated capabilities (format=full only).
 	// When true for a family, NLRI wire bytes include 4-byte path-ID prefix.
@@ -861,6 +870,23 @@ func (e *Event) GetRawAttributesBytes() ([]byte, error) {
 	b, err := hex.DecodeString(e.RawAttributes)
 	if err != nil {
 		return nil, fmt.Errorf("raw attributes are not hex: %w", err)
+	}
+	return b, nil
+}
+
+// GetUndrainedAttributesBytes answers the undrained egress attribute bytes U
+// carried on a sent event rewritten by BGP stop drain. Returns (nil, nil) when
+// absent (undrained write or received event).
+func (e *Event) GetUndrainedAttributesBytes() ([]byte, error) {
+	if e.UndrainedAttributeBytes != nil {
+		return e.UndrainedAttributeBytes, nil
+	}
+	if e.UndrainedAttributes == "" {
+		return nil, nil
+	}
+	b, err := hex.DecodeString(e.UndrainedAttributes)
+	if err != nil {
+		return nil, fmt.Errorf("undrained attributes are not hex: %w", err)
 	}
 	return b, nil
 }

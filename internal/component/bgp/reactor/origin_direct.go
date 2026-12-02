@@ -458,7 +458,7 @@ func directOriginOwnerForWithdraw(ctx context.Context, batch bgptypes.NLRIBatch,
 	if batch.Stale != 0 {
 		return plugin.SelectedOwner{}, false
 	}
-	if batch.Replay {
+	if batch.Replay.IsReplay() {
 		return plugin.SelectedOwner{}, false
 	}
 	owner := batch.OriginOwner

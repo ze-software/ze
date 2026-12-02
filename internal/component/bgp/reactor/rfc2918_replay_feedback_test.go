@@ -22,7 +22,7 @@ func refreshFeedbackBatch() bgptypes.NLRIBatch {
 		Family:  family.IPv4Unicast,
 		NLRIs:   []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("192.0.2.0/24"), 0, false)},
 		NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.1")),
-		Replay:  true,
+		Replay:  bgptypes.ReplayRefresh,
 	}
 }
 
@@ -52,7 +52,7 @@ func TestRefreshSentFeedbackRetainsReplayOrigin(t *testing.T) {
 		if queued {
 			peer.runInitialSyncNow()
 		}
-		batch.Replay = false
+		batch.Replay = bgptypes.ReplayNone
 		batch.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"), 0, false)}
 		if err := api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()); err != nil {
 			t.Fatal(err)

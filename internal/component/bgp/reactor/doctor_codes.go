@@ -23,8 +23,9 @@ const (
 	codeDoctorBGPMalformedFromPeer       = "doctor-bgp-malformed-from-peer"
 	// CodeDoctorBGPGRMarker identifies a failure reserving, preparing or consuming the
 	// local graceful-restart marker.
-	CodeDoctorBGPGRMarker      = "doctor-bgp-gr-marker"
-	codeDoctorBGPPeerCongested = "doctor-bgp-peer-congested"
+	CodeDoctorBGPGRMarker        = "doctor-bgp-gr-marker"
+	codeDoctorBGPDrainIncomplete = "doctor-bgp-drain-incomplete"
+	codeDoctorBGPPeerCongested   = "doctor-bgp-peer-congested"
 	// CodeDoctorBGPRFC8212NoPolicy is the doctor diagnostic code "doctor-bgp-rfc8212-no-policy".
 	CodeDoctorBGPRFC8212NoPolicy = "doctor-bgp-rfc8212-no-policy"
 	// CodeDoctorBGPCaptureDirectory is the doctor diagnostic code "doctor-bgp-capture-directory".
@@ -348,6 +349,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Ze does not send the route unchanged, because it would carry the attribute the filter meant to change, so the route is not sent to that peer. " +
 			"Remedy: check the filter with show policy test, and load the plugin that handles the attribute.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic " + codeDoctorBGPFilterFailing},
+	},
+	{
+		Code:  codeDoctorBGPDrainIncomplete,
+		Title: "BGP graceful-shutdown drain did not tag or replay all routes",
+		Description: "During a BGP graceful-shutdown stop drain (RFC 8326), Adj-RIB-Out replay did not complete (bgp-rib absent, event barrier failed, or drain-replay failed), a destination peer suppressed standard communities, a path had unknown provenance, or a near-maximum UPDATE left no room for GRACEFUL_SHUTDOWN / LOCAL_PREF 0 and went out unchanged. " +
+			"Remedy: inspect the drain log entries with ze show log recent component bgp.reactor and verify bgp-rib and peer send-community settings.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic " + codeDoctorBGPDrainIncomplete},
 	},
 }
 

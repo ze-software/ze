@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -441,7 +442,7 @@ func TestStaleWriterQueuedOutput(t *testing.T) {
 				if batch.SentOwnerMessage == 0 {
 					t.Fatal("actual seed write produced no ownership receipt")
 				}
-				batch.Replay = true
+				batch.Replay = bgptypes.ReplayRefresh
 				done := make(chan struct{}, 1)
 				pool := newFwdPool(func(key fwdKey, items []fwdItem) {
 					fwdBatchHandler(key, items)

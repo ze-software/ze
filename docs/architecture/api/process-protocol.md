@@ -1972,8 +1972,11 @@ answers `drain`; the Go SDK sets `drain-handler` when `OnDrain` registered a
 handler. The engine refuses the plugin at Stage 1, naming the plugin, the
 budget and the ceiling, when the budget is above the daemon drain ceiling of
 60 s (`rpc.DrainCeilingSeconds`) or when a budget comes with no handler. A
-budget is refused, never clamped.
-<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl -->
+budget is refused, never clamped. When a registered `redistevents` protocol
+declares `drained by <plugin>`, the engine also refuses that plugin at Stage 1,
+naming both the protocol and the plugin, if it omitted either a drain handler
+or a positive `drain-budget`.
+<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl, refuseUndrainedByProtocol -->
 
 The deadline is the earlier of the ceiling counted from the start of the stop
 and the largest declared budget counted from the start of the drain, so a slow

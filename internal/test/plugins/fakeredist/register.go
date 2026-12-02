@@ -17,7 +17,7 @@ import (
 func init() {
 	// Register fakeredist with both upstream registries so bgp-redistribute
 	// finds it during its own startup enumeration.
-	ProtocolID = redistevents.RegisterProtocol(ProtocolName)
+	ProtocolID = redistevents.RegisterProtocol(ProtocolName, redistevents.NoDrain("test fixture"))
 	redistevents.RegisterProducer(ProtocolID)
 	if err := configredist.RegisterSource(configredist.RouteSource{
 		Name:        ProtocolName,

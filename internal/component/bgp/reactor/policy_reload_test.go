@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -249,7 +250,7 @@ func TestFilterDefinitionEventRaisesWatermark(t *testing.T) {
 		f.peer.settings.ExportPolicy = answerPolicyAt(t, "bgp export", routepolicy.FinalAccept, "stale", "passes")
 		owner := f.seedOwner(t)
 		f.batch.SentOwnerMessage = owner
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 		require.False(t, staleChainFor(f.peer, owner).judgeAll, "seeded route must start current")
 
 		genBefore := f.peer.exportGeneration.Load()

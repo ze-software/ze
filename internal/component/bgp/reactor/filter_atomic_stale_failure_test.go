@@ -58,7 +58,7 @@ func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 				batch.NLRIs = append(batch.NLRIs, prefix)
 			}
 			batch.Attrs.SetAtomicAggregate().SetMED(10)
-			batch.Replay = true
+			batch.Replay = bgptypes.ReplayRefresh
 			adapter := &reactorAPIAdapter{r: f.r}
 			facts := announceFactsFor(f.destination, batch.Family, global, false, f.destination.negotiated.Load())
 			seed := atomicRetirementMPNextHopBody(t, append(bytes.Clone(first), second...), global.AsSlice(), 10)

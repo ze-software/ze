@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -628,7 +629,7 @@ func (c *commitUpdateSender) SendUpdate(update *message.Update) error {
 		return ErrNotConnected
 	}
 	var counts updateSendCounts
-	err := session.sendUpdateCounted(context.Background(), update, &counts, false, nil, (*Session).writeUpdate)
+	err := session.sendUpdateCounted(context.Background(), update, &counts, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
 	if err != nil {
 		c.acceptedBeforeError = int(counts.announcedRoutes + counts.withdrawnRoutes) //nolint:gosec // Counts cover only this single submitted UPDATE.
 	}

@@ -4,6 +4,10 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
@@ -12,9 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // The egress/ingress policy chains are guards whose purpose is to reject. Their
@@ -655,4 +656,38 @@ func TestForwardedExportChainPassesTheSourceContextWidthToThePrepend(t *testing.
 				"the local AS leads the path twice, at the source session's width")
 		})
 	}
+}
+
+// TestOrderedEgressStepsHoldNoDrainStep verifies that the drain rewrite lives
+// solely at Session.writeUpdateBody and never as a step in orderedEgressSteps,
+// and that an export policy rejection during an active drain leaves the route
+// rejected and never produces a tagged wire override.
+//
+// VALIDATES: redesign 2026-10-14: orderedEgressSteps contains only the peer
+// export policy chain (no drain step), so policy-rejected routes are never
+// tagged or emitted during a drain.
+// PREVENTS: re-introducing a second drain step in orderedEgressSteps that tags
+// routes outside Session.writeUpdateBody or leaks across policy rejection.
+func TestOrderedEgressStepsHoldNoDrainStep(t *testing.T) {
+	r := New(&Config{LocalAS: 65000})
+	r.setDrainScope(drainverdict.Scope{
+		Router: true,
+		Epoch:  drainverdict.Epoch{Counter: 1},
+	})
+
+	steps := buildOrderedEgressSteps()
+	require.Len(t, steps, 1, "orderedEgressSteps must hold only the peer policy chain step")
+	assert.Equal(t, policyChainStepName, steps[0].name,
+		"no drain step may appear in orderedEgressSteps")
+
+	// Export policy that rejects every route (FinalReject, no members).
+	rejectPolicy := mustPolicy(t, nil, routepolicy.FinalReject)
+	ctxID, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+	require.NoError(t, err)
+
+	body := asPathBodyAtWidth(true)
+	res := r.runEgressPolicyChain(rejectPolicy, "10.0.0.22", 65001, 65000, false, explicitExportTestSession(true),
+		wireu.NewWireUpdate(body, ctxID))
+	assert.False(t, res.accept, "an export policy reject must still drop the route during drain")
+	assert.Nil(t, res.wireOverride, "a rejected route must carry no drain wire override")
 }
