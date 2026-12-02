@@ -4,28 +4,28 @@
       "action": "Write a test for a {gap} requirement, or for one carrying no test and no annotation, then record its break with `./le rfc record`: a requirement counts as proven only when a discrimination record still verifies on a walked summary. Not-applicable needs no test.",
       "annotations": {
         "feature-declined": 0,
-        "gap": 1337,
+        "gap": 1347,
         "linux-limit": 0,
         "lower-layer": 235,
-        "not-applicable": 99,
+        "not-applicable": 103,
         "partial": 33,
-        "rollup": 15,
+        "rollup": 16,
         "single-polarity": 511
       },
-      "detail": "57.6% of the 4633 MUST rows ze and the OS owe in the walked RFCs ze implements are proven with a recorded break: a discrimination record that still verifies against this tree. 2665 of them are proven by ze, and 3 are performed by the OS with a verified test (OS verified), whose record broke the state ze installs for that layer. Of the rest, 232 are performed by the OS with no verified test yet (a tag alone, a stale record, or a no-break or kernel-producer escape), and 1733 are owed by ze and not proven: proof pending 411 (a tagged test and no recorded break yet), exclusion unchecked 21 (a not-owed claim whose evidence fails its check), not assessed 0 (no tagged test covers the row, so nothing yet says whether ze meets it), not built 1301 (the summary or the audit says the obligation is unmet). 74 further MUST rows are not owed (not applicable, declined, OS blocked) and are in neither count. Until 2026-10-31 this figure was taken over every MUST row of those RFCs but rollups, annotated rows included, so a row that does not bind ze counted against it; until 2026-11-13 its numerator held the rows ze proves alone, and an OS verified row was counted only in the denominator. 0 of the 191 RFCs ze implements are not walked yet: their requirement lists are unbounded, so they are left out of every count rather than measured. The gate holds a wider set -- 4739 MUST rows across 199 enrolled RFCs -- and of the 2216 of those not proven in both polarities: 99 not-applicable (recorded as not binding ze, and counted not owed only once its evidence passes: one whose evidence fails stays among the rows ze owes, as exclusion unchecked), 1337 known gap (unimplemented, genuinely untested), 33 partial (scoped evidence with a remaining gap; subset of annotated, zero whole-requirement credit), 511 single-polarity -- those DO have a passing tagged test, just one side of the pair, and the RFC gate fails if that test is missing -- 235 met by a layer under ze on state ze installs, which the annotation names with the producer that installs it: those are owed by the stack, so they count in the MUST rows owed above, and in the proven rows only once a record that broke that producer verifies (OS verified), never in the rows proven by ze, 0 conditional on an optional feature ze does not offer, each quoting the RFC sentence that makes it optional: the condition is false, so the row is counted not owed only once its evidence passes, and otherwise stays among the rows ze owes, as exclusion unchecked, 0 blocked by a Linux kernel limitation: no proof credit, and counted not owed as OS blocked only once its register entry verifies, because ze cannot meet it on Linux; one whose entry fails stays among the rows ze owes, as not built, and 0 with no test and no annotation at all, which is what `./le rfc check` is red about. Gaps, remaining partial obligations and unexcused rows are work Ze owes; Linux limits separately name the primitive the kernel cannot provide. Apart from every figure above, 15 rows carry {rollup}: each derives its state from rows already counted here, and none is in any count above.",
-      "gated_without_any_test": 0,
+      "detail": "66.4% of the 4624 MUST rows ze and the OS owe in the walked RFCs ze implements are proven with a recorded break: a discrimination record that still verifies against this tree. 3068 of them are proven by ze, and 3 are performed by the OS with a verified test (OS verified), whose record broke the state ze installs for that layer. Of the rest, 231 are performed by the OS with no verified test yet (a tag alone, a stale record, or a no-break or kernel-producer escape), and 1322 are owed by ze and not proven: proof pending 2 (a tagged test and no recorded break yet), exclusion unchecked 21 (a not-owed claim whose evidence fails its check), not assessed 6 (no tagged test covers the row, so nothing yet says whether ze meets it), not built 1293 (the summary or the audit says the obligation is unmet). 78 further MUST rows are not owed (not applicable, declined, OS blocked) and are in neither count. Until 2026-10-31 this figure was taken over every MUST row of those RFCs but rollups, annotated rows included, so a row that does not bind ze counted against it; until 2026-11-13 its numerator held the rows ze proves alone, and an OS verified row was counted only in the denominator. 0 of the 193 RFCs ze implements are not walked yet: their requirement lists are unbounded, so they are left out of every count rather than measured. The gate holds a wider set -- 4734 MUST rows across 201 enrolled RFCs -- and of the 2244 of those not proven in both polarities: 103 not-applicable (recorded as not binding ze, and counted not owed only once its evidence passes: one whose evidence fails stays among the rows ze owes, as exclusion unchecked), 1347 known gap (unimplemented, genuinely untested), 33 partial (scoped evidence with a remaining gap; subset of annotated, zero whole-requirement credit), 511 single-polarity -- those DO have a passing tagged test, just one side of the pair, and the RFC gate fails if that test is missing -- 235 met by a layer under ze on state ze installs, which the annotation names with the producer that installs it: those are owed by the stack, so they count in the MUST rows owed above, and in the proven rows only once a record that broke that producer verifies (OS verified), never in the rows proven by ze, 0 conditional on an optional feature ze does not offer, each quoting the RFC sentence that makes it optional: the condition is false, so the row is counted not owed only once its evidence passes, and otherwise stays among the rows ze owes, as exclusion unchecked, 0 blocked by a Linux kernel limitation: no proof credit, and counted not owed as OS blocked only once its register entry verifies, because ze cannot meet it on Linux; one whose entry fails stays among the rows ze owes, as not built, and 14 with no test and no annotation at all, which is what `./le rfc check` is red about. Gaps, remaining partial obligations and unexcused rows are work Ze owes; Linux limits separately name the primitive the kernel cannot provide. Apart from every figure above, 16 rows carry {rollup}: each derives its state from rows already counted here, and none is in any count above.",
+      "gated_without_any_test": 14,
       "key": "rfc-proof-density",
       "label": "RFC MUST requirements proven by test, by ze or as OS verified, over the RFCs ze implements",
       "proof_density": {
-        "denominator": 4633,
-        "numerator": 2668,
-        "percent": 57.6
+        "denominator": 4624,
+        "numerator": 3071,
+        "percent": 66.4
       },
       "question": "Q2",
-      "rfcs_total": 200,
-      "rfcs_without_any_proof": 21,
-      "status": "warn",
-      "value": "2668 / 4633",
+      "rfcs_total": 204,
+      "rfcs_without_any_proof": 25,
+      "status": "ok",
+      "value": "3071 / 4624",
       "worst": [
         {
           "gated": 40,
@@ -34,6 +34,10 @@
         {
           "gated": 34,
           "rfc": "rfc2132"
+        },
+        {
+          "gated": 20,
+          "rfc": "openconfig-gnmi-authentication"
         },
         {
           "gated": 18,
@@ -62,10 +66,6 @@
         {
           "gated": 11,
           "rfc": "rfc2784"
-        },
-        {
-          "gated": 11,
-          "rfc": "rfc5382"
         }
       ]
     },
@@ -77,11 +77,12 @@
       "question": "Q2",
       "status": "warn",
       "unproven": {
-        "denominator": 200,
-        "numerator": 21,
-        "percent": 10.5
+        "denominator": 204,
+        "numerator": 25,
+        "percent": 12.3
       },
       "unproven_rfcs": [
+        "openconfig-gnmi-authentication",
         "rfc2003",
         "rfc2132",
         "rfc2784",
@@ -98,27 +99,30 @@
         "rfc5882",
         "rfc5905",
         "rfc5998",
+        "rfc6585",
         "rfc6810",
         "rfc7012",
         "rfc7166",
+        "rfc7235",
+        "rfc7617",
         "rfc8707",
         "rfc9582"
       ],
-      "value": "21 / 200"
+      "value": "25 / 204"
     },
     {
       "action": "Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test).",
       "detail": "These execute code and pass unconditionally. Breaking the code under test would not turn them red.",
       "inert": {
-        "denominator": 53650,
-        "numerator": 108,
+        "denominator": 55871,
+        "numerator": 109,
         "percent": 0.2
       },
       "key": "assert-nothing",
       "label": "Tests with no reachable failure call",
       "question": "Q1",
-      "status": "ok",
-      "value": "108 / 53650 (floor 108)",
+      "status": "warn",
+      "value": "109 / 55871 (floor 108)",
       "worst": [
         {
           "file": "internal/chaos/chaos_test.go",
@@ -176,31 +180,31 @@
     {
       "action": "This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.",
       "counts": {
-        "bench_funcs": 162,
-        "ci_files": 3228,
-        "et_files": 210,
-        "fuzz_funcs": 121,
-        "test_files": 11462,
-        "test_funcs": 53696
+        "bench_funcs": 167,
+        "ci_files": 3453,
+        "et_files": 212,
+        "fuzz_funcs": 124,
+        "test_files": 11975,
+        "test_funcs": 55917
       },
-      "detail": "11462 Go test files, 121 fuzz targets, 162 benchmarks, 3228 .ci scenarios, 210 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and gokrazy/modcache/ are third-party module trees and are excluded.",
+      "detail": "11975 Go test files, 124 fuzz targets, 167 benchmarks, 3453 .ci scenarios, 212 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and gokrazy/modcache/ are third-party module trees and are excluded.",
       "key": "inventory",
       "label": "In-repo test inventory",
       "question": "Q2",
       "status": "ok",
-      "value": "53696 test functions"
+      "value": "55917 test functions"
     },
     {
       "action": "Replace a sleep with a payload-predicate wait (wait_until, dispatch_until), then lower the floor in the same change.",
-      "actual": 0,
+      "actual": 1,
       "baseline": 0,
       "detail": "A sleep is a guess about timing that hides the race it was added to mask. The ratchet allows the count to fall, never rise.",
-      "headroom": 0,
+      "headroom": -1,
       "key": "ci-sleeps",
       "label": "time.sleep() calls in .ci tests",
       "question": "Q1",
-      "status": "ok",
-      "value": "0 (floor 0)"
+      "status": "warn",
+      "value": "1 (floor 0)"
     },
     {
       "action": "Take the lowest-ranked subsystem and add malformed-input or fault-injection cases.",
@@ -208,13 +212,13 @@
       "key": "negative-tests",
       "label": "Test files that expect a specific error",
       "overall": {
-        "denominator": 11462,
-        "numerator": 4733,
-        "percent": 41.3
+        "denominator": 11975,
+        "numerator": 4995,
+        "percent": 41.7
       },
       "question": "Q2",
       "status": "ok",
-      "value": "4733 / 11462",
+      "value": "4995 / 11975",
       "worst": [
         {
           "area": "internal/chaos/report",
@@ -253,16 +257,10 @@
           "percent": 5.9
         },
         {
-          "area": "internal/component/cmd",
-          "files": 22,
-          "negative": 2,
-          "percent": 9.1
-        },
-        {
           "area": "internal/le/hookruntime",
-          "files": 55,
+          "files": 62,
           "negative": 5,
-          "percent": 9.1
+          "percent": 8.1
         },
         {
           "area": "internal/le/workflowcheck",
@@ -275,6 +273,12 @@
           "files": 10,
           "negative": 1,
           "percent": 10.0
+        },
+        {
+          "area": "internal/component/cmd",
+          "files": 28,
+          "negative": 3,
+          "percent": 10.7
         }
       ]
     },
@@ -288,9 +292,9 @@
           "with_rfc_tag": 0
         },
         "2026": {
-          "packages": 807,
+          "packages": 826,
           "with_ci": 38,
-          "with_fuzz": 54,
+          "with_fuzz": 56,
           "with_rfc_tag": 145
         }
       },
