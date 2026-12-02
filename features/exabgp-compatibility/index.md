@@ -3,11 +3,13 @@
 <!-- source: internal/plugins/exabgp/main.go -- ze exabgp subcommands -->
 <!-- source: internal/plugins/exabgp/main_sdk.go -- SDK/TLS connect-back mode -->
 <!-- source: internal/exabgp/migration/migrate.go -- ExaBGP config migration -->
+<!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- plugin-format base64 -->
 
 - Automatic detection and migration of ExaBGP configuration files
-- `ze exabgp plugin` runs ExaBGP processes with ze as the BGP engine
+- ExaBGP scripts run as external `bus { endpoint }` wrappers via `ze exabgp plugin` rather than an internal bridge plugin
 - Two modes: standalone (stdin/stdout) for development, TLS connect-back when launched by engine
-- Bidirectional translation: ze JSON events to ExaBGP JSON, ExaBGP text commands to ze commands
+- Bidirectional translation: Ze events to ExaBGP text or JSON, ExaBGP text commands to Ze commands
+- Event transport: `bgp plugin format base64` (`FormatBase64`) emits positional ASCII `upd` wire lines carrying base64 UPDATE bytes beside JSON control events. On `ze_bgp` builds, live `ze exabgp plugin` endpoints select `FormatBase64` automatically whenever a script receives UPDATEs (non-`ze_bgp` builds and standalone JSON inputs continue using `FormatFull`)
 - Forward-barrier flush injected after route commands for ordering guarantees
 - `ze exabgp migrate` converts ExaBGP configs to ze format
 - `ze exabgp migrate --env` converts ExaBGP INI environment files to ze config
@@ -21,3 +23,6 @@
   receive request its OPEN advertises (PATHS-LIMIT), and ExaBGP has no
   send-side limit, so the migration writes no `send` leaf. A family named
   without a limit migrates with no `limit` container.
+
+<!-- source: internal/component/plugin/types.go -- FormatBase64 -->
+<!-- source: internal/plugins/exabgp/bridgerun/ -- EventFormat -->

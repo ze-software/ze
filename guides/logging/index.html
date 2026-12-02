@@ -58,6 +58,7 @@
 <li><a href="#environment-variables">Environment Variables</a></li>
 <li><a href="#cli-flag">CLI Flag</a></li>
 <li><a href="#runtime-change">Runtime Change</a></li>
+<li><a href="#recent-entries-show-log-recent">Recent Entries (show log recent)</a></li>
 </ol></li>
 <li><a href="#priority-order">Priority Order</a></li>
 <li><a href="#backends">Backends</a>
@@ -140,6 +141,16 @@ level again. <code>show log levels</code> reports it as <code>disabled</code>, a
 started disabled through <code>ze.log.&lt;subsystem&gt;=disabled</code> is listed the same way,
 so the runtime command can enable it. A level set at runtime is lost on
 restart.</p>
+<h3 id="recent-entries-show-log-recent">Recent Entries (<code>show log recent</code>)</h3>
+<p><code>show log recent</code> reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so <code>show log recent level err</code> retains recent faults.</p>
+<pre><code class="language-bash">ze show log recent
+ze show log recent level err count 50
+ze show log recent component bgp.reactor
+ze show log recent | operation &lt;id&gt;
+ze show log recent | plugin &lt;name&gt;
+ze show log recent level warn | plugin &lt;name&gt; | operation &lt;id&gt;
+</code></pre>
+<p>Narrow results with <code>level &lt;debug|info|warn|err&gt;</code>, <code>component &lt;name&gt;</code>, <code>count &lt;N&gt;</code>, <code>| operation &lt;id&gt;</code>, and <code>| plugin &lt;name&gt;</code>. The <code>| plugin &lt;name&gt;</code> and <code>| operation &lt;id&gt;</code> pipes compose on the same command line. When an external plugin RPC fails or times out, <code>| plugin &lt;name&gt;</code> returns a non-lethal host snapshot (<code>fallback: true</code>, <code>fallback-reason</code>, Linux <code>/proc/&lt;pid&gt;</code> stats, and up to 32 <code>stderr-tail</code> lines) and sends no signal to the plugin process.</p>
 <h2 id="priority-order">Priority Order</h2>
 <p>Most specific wins, environment beats config:</p>
 <ol>
@@ -452,7 +463,7 @@ ze cli -c "show log levels"    # show runtime log levels
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

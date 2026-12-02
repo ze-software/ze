@@ -17,7 +17,7 @@ unregistered access (`env.MustRegister()`).
 
 | Command | What it shows |
 |---------|---------------|
-| `ze schema list` | All registered YANG modules (65 modules) |
+| `ze schema list` | All registered YANG modules |
 | `ze schema show <module>` | Full YANG content for a module |
 | `ze schema methods [module]` | All RPCs with parameters from YANG |
 | `ze schema events` | All notification/event types from YANG |
@@ -66,8 +66,8 @@ block says which binary holds the plugin's code. An `internal` block names code
 this binary carries, so the row is answered from the compiled-in
 `registry.Registration` and no process is started. An `external` block names
 another program, whatever name the block gives it, so only that program can
-answer. A block reading `external mrt { run "/opt/vendor/my-mrt" }` is a
-vendor's program that took a name Ze also uses, and Ze's own `mrt` declaration
+answer. A block reading `bus { endpoint mrt { external { run "/opt/vendor/my-mrt"; } } }`
+is a vendor program that took a name Ze also uses, and Ze's own `mrt` declaration
 is never its answer.
 
 Whether that program is asked depends on where the command runs. With no

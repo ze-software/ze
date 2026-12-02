@@ -263,7 +263,7 @@ commands expose decoded values, never the tree's framing bytes.</p>
 </tr>
 <tr>
 <td><code>ze data restore &lt;file&gt; config [name &lt;source-name&gt;]</code></td>
-<td>Commit the artifact's config as a new active version; offline only</td>
+<td>Commit the artifact's config and saved IRR or firewall DNS filter inputs as a new active version when offline. While a daemon owns the store, run <code>request data restore path &lt;absolute-file&gt; config</code> live through the daemon.</td>
 </tr>
 <tr>
 <td><code>ze data restore &lt;file&gt; full</code></td>
@@ -275,7 +275,7 @@ commands expose decoded values, never the tree's framing bytes.</p>
 </tr>
 <tr>
 <td><code>request data restore path &lt;absolute-file&gt; config [name &lt;source-name&gt;]</code></td>
-<td>Live config restore: staged as the candidate, active only when the reload accepts it; refused while a <code>commit confirmed</code> window is open</td>
+<td>Live config restore through the daemon: stages the artifact's config and saved IRR or firewall DNS filter inputs as the candidate, active only when the reload accepts it. Refused while a <code>commit confirmed</code> window is open.</td>
 </tr>
 <tr>
 <td><code>request data restore path &lt;absolute-file&gt; config [name &lt;source-name&gt;] client &lt;name&gt;</code></td>
@@ -904,9 +904,12 @@ refuses to load without it.</p>
 </code></pre>
 </li>
 <li>
-<p><strong>Enable debug logging:</strong></p>
+<p><strong>Enable debug logging and watch live state transitions:</strong></p>
 <pre><code class="language-bash">ze cli -c "request log level bgp.fsm debug"
-ze cli -c "bgp monitor event state"
+</code></pre>
+<p>Then run the live event stream or BGP dashboard inside an interactive <code>ze cli</code> session:</p>
+<pre><code>monitor event include state
+monitor bgp
 </code></pre>
 </li>
 <li>
@@ -1020,8 +1023,8 @@ message when it sent one:</p>
 </code></pre>
 </li>
 <li>
-<p><strong>Check peer is sending updates:</strong></p>
-<pre><code class="language-bash">ze cli -c "bgp monitor peer transit-a event update direction received"
+<p><strong>Check peer is sending updates</strong> inside an interactive <code>ze cli</code> session (or open <code>monitor bgp</code>):</p>
+<pre><code>monitor event peer transit-a include update direction received
 </code></pre>
 </li>
 <li>
@@ -1130,7 +1133,7 @@ ze signal quit                 # goroutine dump (kills daemon!)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

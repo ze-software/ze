@@ -190,9 +190,10 @@ and called <code>ze_reference</code>. Codex 0.167.1 opened with the <code>2025-0
 <p><code>server/discover</code>, <code>tools/list</code>, <code>resources/list</code> and <code>resources/read</code> return <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 <code>ttlMs</code> and <code>cacheScope</code>, so a client can hold a result and does not re-fetch it
 every turn. The tool inventory and the discovery result are fresh for 60
-seconds. The embedded UI assets are fresh for one hour. Every one of them is
-scoped <code>private</code>, so a shared gateway is not permitted to serve one caller's
-response to another.</p>
+seconds. Embedded <code>ui://</code> assets are fresh for one hour. Read-only live-state
+<code>ze://</code> resources (such as <code>ze://triage</code>) carry <code>ttlMs: 5000</code> (5 seconds).
+Every cacheable result carries <code>cacheScope: "private"</code>, so a shared gateway is
+not permitted to serve one caller's response to another.</p>
 <p><code>tools/call</code> and the <code>tasks/*</code> methods return no hints. Their results are not <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 cacheable.</p>
 <p>Ze has no push invalidation. That 60-second TTL is therefore also the window in
@@ -218,6 +219,12 @@ conformant caller while <code>server/discover</code> advertised the capability a
 <p>A <code>ui://</code> URI is validated before any read: the scheme must match, the cleaned
 path must equal the given path, and the depth is capped at 8 segments. A URI that
 fails validation gets <code>invalid uri</code>, and one that resolves to nothing gets
+<code>resource not found</code>.</p>
+<p>Ze also exposes the read-only live-state resource <code>ze://triage</code> through
+<code>resources/read</code> when command dispatch is active. Reading <code>ze://triage</code> enforces
+caller scope via <code>checkCommandScope("show system triage")</code>, runs
+<code>show system triage</code> in JSON format, and returns the live JSON triage snapshot
+with <code>ttlMs: 5000</code> and <code>cacheScope: "private"</code>. Unknown <code>ze://</code> URIs return
 <code>resource not found</code>.</p>
 <h2 id="testing">Testing</h2>
 <p><code>le test mcp</code> provides a functional test client with <code>wait-established</code>
@@ -277,7 +284,7 @@ that prints a violation.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

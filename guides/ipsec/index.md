@@ -1826,9 +1826,10 @@ A peer with `vti bind` checks ICMP that arrives on its xfrm interface at the
 interface's `if_id`, where no `vpn ipsec policy` entry applies and the
 interface's own catch-all decides.
 
-These entries install inbound and outbound policies only. ICMP that Ze forwards
-between two other hosts is decided by the Child SA forward policies and the
-catch-all entry below; an operator entry does not reach it yet.
+These entries also decide forwarded ICMP traffic between a host behind Ze and
+the outside. An `in` or `both` entry installs a `fwd` policy at its order, and
+an `out` or `both` entry decides forwarded traffic leaving Ze, as shown in the
+forwarding table above.
 
 The VPP dataplane compares ports only for TCP, UDP and SCTP, so an ICMP type
 entry there would match every ICMP message. The VPP backend holds a refusal of
@@ -1889,8 +1890,9 @@ the clear:
   matches every protocol, so with no bypass the router cannot resolve an IPv6
   neighbor on a link and sends it nothing.
 
-Only IKE (UDP 500 and 4500, the control-plane bypass at order 100), the
-negotiated tunnels and your `policy` entries stay open. So write a `bypass`
+Only Ze's own IKE sockets (UDP 500 and 4500, exempted by per-socket bypass
+policies with SPD `socket` and role `ike-bypass`), the negotiated tunnels, and
+your `policy` entries stay open. So write a `bypass`
 entry under `policy` for every flow that must still cross in the clear, for
 example a BGP neighbor:
 

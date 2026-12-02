@@ -160,7 +160,7 @@ addresses, or report-bus warnings.
 | **Platform** | Pluggable backend interface | have | |
 | | Linux kernel backend (default) | have | |
 | | YANG `backend` leaf (config-driven selection) | have | `backend vpp` starts the VPP component with the interface plugin. A build without `ze_vpp` refuses it when the config is validated, committed or booted, naming the leaf and the tag, rather than at apply |
-| | VPP backend (ifacevpp, via GoVPP) | have | ResetCounters via sw_interface_clear_stats; ListKernelRoutes via ip_route_v2_dump; RouteLookup via IPRouteLookupV2 (VPP FIB is authoritative); ListNeighbors via ip_neighbor_dump; VXLAN/GRE/IPIP/LCP/stats-socket/mirror/STP pending third-party vendoring |
+| | VPP backend (ifacevpp, via GoVPP) | have | Works behind `ze_vpp`, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, ListKernelRoutes via `ip_route_v2_dump`, RouteLookup via `IPRouteLookupV2` (VPP FIB is authoritative), and ListNeighbors via `ip_neighbor_dump`. STP and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- CreateVXLAN --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/lcp.go -- SetupLCPPair --> |
 | | macOS / Darwin | missing | lower |
 | | FreeBSD / OpenBSD | missing | lower |
 | | systemd-networkd | missing | lower |
@@ -364,7 +364,7 @@ Config (YANG: ze-iface-conf.yang, "backend" leaf selects backend)
 iface component (register.go) -- OnConfigure() loads backend, starts monitor
   |
   v
-Backend interface (backend.go) -- 45 methods: lifecycle, address, route, bridge, mirror, monitor
+Backend interface (backend.go) -- lifecycle, address, route, bridge, mirror, monitor
   |
   v
 +------------------+--------------------+
@@ -516,7 +516,7 @@ device appears, and a config is validated on machines that will never run it.
 - **Descriptive names as keys, MAC as binding.** Interface names in config are user-chosen
   descriptive labels. The MAC address ties the config entry to physical hardware. This
   separates the logical identity (name) from the physical identity (MAC).
-- **Pluggable backends.** The iface component defines a `Backend` interface (34 methods).
+- **Pluggable backends.** The iface component defines the `Backend` interface.
   OS-specific operations live in backend plugins (`ifacenetlink` for Linux). The YANG
   `backend` leaf selects the backend (default: `kernel`). DHCP is a separate plugin
   (`ifacedhcp`) that uses the backend for address operations.
@@ -1590,12 +1590,13 @@ the direct form on either end.
 
 ## Backend Implementations
 
-The `Backend` interface declares 34 methods. Three implementations ship in
-tree; coverage varies per platform and dataplane. The table below lists
-each method against the backend and whether it is wired or returns an
-error. `err` means the method is implemented as a stub that rejects every
-call with a descriptive error. `real` means the method drives the
-underlying mechanism. Cells with a footnote carry a caveat.
+The `Backend` interface defines the contract between the `iface` component and
+its backend plugins. Three implementations ship in tree, and coverage varies
+per platform and dataplane. The table below lists each method against the
+backend and whether it is wired or returns an error. `err` means the method is
+implemented as a stub that rejects every call with a descriptive error. `real`
+means the method drives the underlying mechanism. Cells with a footnote carry a
+caveat.
 
 | Category | Method | kernel (Linux) | VPP | stub (non-Linux) |
 |---|---|---|---|---|

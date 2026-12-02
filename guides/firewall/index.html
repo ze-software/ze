@@ -1523,12 +1523,20 @@ term.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>ze firewall show</code></td>
-<td>Display all firewall tables and rules</td>
+<td><code>show firewall ruleset &lt;name&gt;</code></td>
+<td>Display the live firewall ruleset and per-term packet and byte counters for a table (<code>kernel</code> backend)</td>
 </tr>
 <tr>
-<td><code>ze firewall counters</code></td>
-<td>Show per-term packet and byte counters</td>
+<td><code>show firewall group [&lt;name&gt;]</code></td>
+<td>List applied named sets or show the elements of one set (<code>kernel</code> backend)</td>
+</tr>
+<tr>
+<td><code>show firewall trace table &lt;name&gt; ...</code></td>
+<td>Evaluate a synthetic packet read-only against applied firewall rules (<code>kernel</code> and <code>vpp</code> backends)</td>
+</tr>
+<tr>
+<td><code>show system conntrack</code></td>
+<td>Show the kernel connection tracking table (<code>kernel</code> backend)</td>
 </tr>
 <tr>
 <td><code>show firewall irr</code></td>
@@ -1633,7 +1641,7 @@ A crash bypasses this path entirely, leaving tables in place.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

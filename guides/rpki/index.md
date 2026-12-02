@@ -261,6 +261,59 @@ Invalid. Replacing a length-only authorization with one for a different origin
 makes the retained route ineligible; restoring the correct origin can admit it
 again without another UPDATE.
 
+#### Origin Validation State Extended Community (RFC 8097)
+
+RFC 8097 defines the BGP Prefix Origin Validation State extended community
+(type `0x43`, sub-type `0x00`). By default, Ze drops this community when
+received from an eBGP peer and strips it from every UPDATE sent to an eBGP
+peer. Internal (iBGP) sessions are unaffected and always accept and send the
+community.
+
+| Path | Type | Default | Description |
+|------|------|---------|-------------|
+| `peer / session / accept-origin-validation-state` | boolean | false | Accept and process RFC 8097 extended community (`0x43/0x00`) from this eBGP peer |
+| `peer / session / send-origin-validation-state` | boolean | false | Send RFC 8097 extended community (`0x43/0x00`) to this eBGP peer |
+
+Enable these leaves only for trusted eBGP peers such as an IXP route server or
+an adjacent AS under common administration.
+
+```
+bgp {
+    router-id 192.0.2.1;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    peer trusted-ebgp {
+        connection {
+            remote {
+                ip 198.51.100.1;
+            }
+            local {
+                ip 198.51.100.2;
+            }
+        }
+        session {
+            asn {
+                remote 65001;
+            }
+            accept-origin-validation-state true;
+            send-origin-validation-state true;
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- accept-origin-validation-state, send-origin-validation-state -->
+
 ### Bus Delivery
 
 Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update-received` and `bgp:state` on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; `bgp-adj-rib-in` owns the validation gate and retained received routes.

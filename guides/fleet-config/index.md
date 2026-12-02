@@ -7,8 +7,10 @@ hub, the hub tells that client, and the client fetches and applies the change.
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
 
-> **Status:** Implemented. The hub serves each client its configuration, and
-> a client fetches, applies, caches and reconnects.
+> **Status:** Implemented (Experimental / post-release). The first release
+> supports BGP and BMP. Fleet Management ships as an Experimental capability.
+> The hub serves each client its configuration, and a client fetches, applies,
+> caches, and reconnects.
 
 ```
         Hub                                Managed clients
@@ -26,7 +28,7 @@ What you get, and what you do not:
 |--------------------------|------------------------------|
 | Keep one full configuration for each client, on the hub | Build a configuration from a template: each client has its own file |
 | Push a change to the one client it belongs to | Roll a change out to a group of clients in stages |
-| Track each device's connection state, labels, version, configuration state, hardware inventory, component health, up to 7 days of bounded metric history, and hub-derived fleet alarms with bounded episode history (`show fleet devices`, `show fleet device name <name>`, `show fleet device inventory name <name>`, `show fleet device health name <name>`, `show fleet health`, `show fleet sample latest`, `show fleet sample series`, `show fleet sample storage`, `show fleet alarm`, `show fleet alarm history device <name>`) | Automatically enroll undeclared devices, acknowledge or silence alarms, or replace Prometheus for arbitrary metrics and long-term retention |
+| Track each device's state, labels, version, inventory, health, 7-day metric history, alarms, and fleet audit log (`show fleet devices`, `device`, `health`, `sample`, `alarm`, `audit`) | Automatically enroll undeclared devices, acknowledge or silence alarms, or replace Prometheus for arbitrary metrics and long-term retention |
 | Keep a client running when the hub is down | Run a device without its hub-served or cached configuration |
 
 This guide follows the order of a first deployment:
@@ -718,11 +720,10 @@ it is changed.
 
 ## Inspect the Fleet
 
-On the hub, `show fleet devices` lists every declared device (plus any removed
-device whose history record still exists) with its connection state,
+On the hub, `show fleet devices` lists every declared device plus any removed
+device whose history record still exists. Each row shows connection state,
 configuration state (`in-sync`, `pending`, `rejected`, `diverged`,
-`never-fetched`), declared labels, hub and device versions, fetch timestamps,
-and remote address. Managed devices also push bounded hardware inventory
+`never-fetched`), labels, versions, fetch timestamps, and remote address. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching `/health`), and a fixed set of 15 operational metric figures
@@ -733,8 +734,10 @@ byte caps). The hub continuously derives open fleet alarms and bounded closed
 episode history from those facts (`device-offline`, `component-down`,
 `component-degraded`, `config-diverged`, `config-rejected`,
 `config-resync-failed`, `resource-high`,
-`software-behind`, and `history-full`), tuned under `bus { hub { alarms { ... } } }`.
-All ten hub commands work on every command surface (CLI, SSH,
+`software-behind`, and `history-full`), tuned under `bus { hub { alarms { ... } } }`,
+and records fleet lifecycle events in a centralized fleet audit log (`show fleet
+audit`), tuned under `bus { hub { audit { ... } } }`.
+All eleven hub commands work on every command surface (CLI, SSH,
 MCP, REST, gRPC, and the web command line), scoped locally to the devices the
 authenticated operator is authorized to read:
 
@@ -757,7 +760,100 @@ show fleet alarm | severity critical | limit 100
 show fleet alarm | kind device-offline | device edge-01
 show fleet alarm history device edge-01
 show fleet alarm history device edge-01 | limit 50
+show fleet audit
+show fleet audit | device edge-01 | type config.fetch
+show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
 ```
+
+### Metric History Settings
+
+Configure device sampling and hub-side storage budgets under
+`bus { hub { history { ... } } }`:
+
+```
+bus {
+    hub {
+        history {
+            interval 60;
+            retention-days 7;
+            device-budget-bytes 1048576;
+            hub-budget-bytes 2147483648;
+        }
+    }
+}
+```
+
+| Leaf | Range | Default | Description |
+|------|-------|---------|-------------|
+| `interval` | `0..3600` seconds | `60` | Seconds between periodic metric sample reports advertised to connected clients. Set `0` to disable sampling. Configuration sync stays active. |
+| `retention-days` | `1..7` days | `7` | Maximum days the hub retains coarse metric history per device before old buckets expire. |
+| `device-budget-bytes` | `4096..max` bytes | `1048576` (1 MiB) | Hard persisted byte cap per managed device, including indices, the retained latest observation, and write headroom. Oldest buckets evict first. |
+| `hub-budget-bytes` | `4096..max` bytes | `2147483648` (2 GiB) | Hard persisted byte cap across all managed devices on the hub. Reserves at least 4,096 bytes per declared device. |
+
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history -->
+<!-- source: pkg/fleet/sample.go -- DefaultSampleIntervalSeconds, DefaultHistoryRetentionDays, DefaultHistoryPerDeviceBytes, DefaultHistoryHubBytes -->
+
+### Centralized Fleet Audit Log
+
+The hub records fleet lifecycle events in an append-only, bounded audit log
+persisted in ZeFS pages under `meta/fleet/audit`. Tune retention under
+`bus { hub { audit { ... } } }`:
+
+```
+bus {
+    hub {
+        audit {
+            max-entries 10000;
+        }
+    }
+}
+```
+
+| Leaf | Range | Default | Description |
+|------|-------|---------|-------------|
+| `max-entries` | `100..100000` | `10000` | Maximum fleet audit entries retained in the hub store before oldest entries are pruned on publication. |
+
+Query the log on any command surface with `show fleet audit`. Four pipe filters
+narrow results, and every query is scoped to devices the caller is authorized to
+read:
+
+- `| device <name>` selects entries for one managed device.
+- `| type <event-type>` selects entries by dot-separated event type.
+- `| since <rfc3339>` selects entries with `event-time` at or after the timestamp.
+- `| until <rfc3339>` selects entries with `event-time` at or before the timestamp.
+
+The hub records twelve built-in fleet audit event types:
+
+| Event type | Meaning |
+|------------|---------|
+| `device.connect` | Managed client authenticated and opened a hub session |
+| `device.disconnect` | Managed client hub session ended |
+| `config.fetch` | Hub served a configuration fetch answer to a client |
+| `config.push` | Hub pushed a `config-changed` notice to a connected client |
+| `config.ack` | Client reported a successful configuration apply |
+| `config.reject` | Client refused to apply a hub-served configuration |
+| `config.held` | Client reported a local-edit hold or uploaded its held copy |
+| `divergence.adopt` | Operator adopted a client's held configuration on the hub |
+| `divergence.revert` | Operator requested reverting a client back to the hub's configuration |
+| `fleet.disable` | Device left the fleet (`request fleet disable`), delivered via receipt outbox |
+| `fleet.enable` | Device rejoined the fleet (`request fleet enable`), delivered via receipt outbox |
+| `fleet.receipt.gap` | Device reported an overflow gap in its offline receipt outbox |
+
+Offline `request fleet disable` and `request fleet enable` transitions are
+recorded locally in the device's bounded receipt outbox
+(`meta/managed/audit-receipts`, up to 1,024 unacknowledged entries). When the
+device next authenticates to its hub, it drains retained receipts in batches of
+up to 32 entries until the hub acknowledges them. If more than 1,024
+unacknowledged mode changes occur while offline, the oldest receipts evict and
+the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
+
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container audit -->
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
+<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap -->
+<!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
+<!-- source: pkg/fleet/envelope.go -- FleetAuditReceiptsOutboxMax, FleetAuditReceiptsBatchMax, VerbFleetAuditReceipts -->
+
+### Fleet Alarm Settings
 
 Alarm delays, thresholds, and closed-episode retention caps live under
 `bus { hub { alarms { ... } } }` and apply live on reload without restarting the
@@ -899,6 +995,10 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-alarm-corrupt` on the hub | A persisted fleet alarm shard failed byte-bound, version, or schema validation at startup (healthy shards stay readable and live alarms continue to be derived) | Inspect `ze show fleet alarm` and `ze show warnings`; the next alarm state transition replaces the damaged shard |
 | `doctor-managed-chain-drift` on the client or hub | A managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (the client keeps running its last committed configuration, and the hub opens `config-resync-failed` for non-verify failures) | Run `ze show fleet status` on the client and `ze show fleet alarm` / `ze show doctor` on the hub to see the chain hashes and failure cause, fix the reported issue, and let the client resync or reconnect |
 | `doctor-managed-chain-unreadable` on the client or hub | The persisted hash-chain key (`meta/managed/chain-state` on a client or `meta/managed/client/<name>/chain` on a hub) failed storage read, write, or strict JSON decode (never treated as absent) | Run `ze show data check` to inspect the state store; the next confirmed full configuration replay overwrites and heals the key |
+| `doctor-managed-audit-write-failed` on the hub | Persisting a batch of fleet audit pages or the audit manifest failed (configuration delivery continues and previously published audit rows remain readable) | Run `ze show data check` and repair the daemon state store before the next fleet audit batch writes |
+| `doctor-managed-audit-dropped` on the hub | The hub fleet audit admission queue dropped events under overload, or a managed device reported an overflow gap in its offline mode-change receipt outbox | Inspect hub storage latency with `ze show data check`, review `ze show warnings`, and check affected devices with `ze show fleet devices` |
+| `doctor-managed-audit-corrupt` on the hub | One or more persisted fleet audit manifest or page keys under `meta/fleet/audit/` failed validation on startup load and were skipped while healthy pages remained readable | Run `ze show data check` to inspect damaged keys under `meta/fleet/audit/` |
+| `doctor-managed-audit-receipt-gap` on the client | The device's offline fleet mode-change receipt outbox (`meta/managed/audit-receipts`) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or failed read or decode | Run `ze show data check` and `ze show fleet status` on the device. Reconnect to the hub so the device drains pending receipts and reports any gap |
 | `doctor-managed-client-rejected` on the hub, the reason starts with `holding:` | The same: that client holds | See [When a Client Holds](#when-a-client-holds) |
 | A client holds after `request fleet enable` | The client was changed while it was out of the fleet | See [When a Client Holds](#when-a-client-holds) |
 | `request fleet enable` is refused: the configuration names no hub | The client's configuration has no `client` block, so the client has no hub to rejoin | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
@@ -907,11 +1007,12 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `show fleet status` shows `managed` true and `client` `stopped` | The client's configuration names no hub | See the `doctor-hub-client-missing` row |
 | `show fleet status` shows `managed` true and `client` `stopped`, and the configuration names a hub | The client left the fleet with `request fleet disable`, and `meta/instance/managed` was then written back to `true` with `ze data write` or `update data key`. A raw write starts no client | Run `ze request fleet enable` on the client |
 | `show fleet status` shows `managed` true and `client` `stopped`, and the client logged `config-hub-invalid` at start | The client could not read the `client` block of its configuration, so it started no hub client | Correct the `client` block in its configuration on the hub, and check it there with `ze config validate`. Then run `ze init --managed --force` on the client, and start it |
-<!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedClientRejected, checkManagedListenerUnbound, checkManagedAlarmWrite, checkManagedAlarmCorrupt, checkManagedChainDrift, checkManagedChainUnreadable -->
+<!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedClientRejected, checkManagedListenerUnbound, checkManagedAlarmWrite, checkManagedAlarmCorrupt, checkManagedChainDrift, checkManagedChainUnreadable, checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
+<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
 <!-- source: cmd/ze/hub/managed_owner.go -- startAtBoot, state -->
 <!-- source: internal/component/plugin/server/managed_doctor.go -- authRefused, notifyDropped, appendChainHealth -->
-<!-- source: internal/component/managed/doctor.go -- checkHubReachable, checkHubClientDeclared, checkManagedDiverged, checkManagedChain, checkManagedChainDrift -->
-<!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedReportFailed -->
+<!-- source: internal/component/managed/doctor.go -- checkHubReachable, checkHubClientDeclared, checkManagedDiverged, checkManagedChain, checkManagedChainDrift, checkManagedAuditReceipts -->
+<!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedReportFailed, CodeDoctorManagedAuditReceiptGap -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter, ProjectFleetHealth -->
 <!-- source: internal/component/managed/client.go -- configFetchTimeout, handleConfigChangedRequest -->
 <!-- source: internal/component/managed/cmd_fleet.go -- noDeclaredHub, daemonClientReport, reportOf -->
@@ -984,12 +1085,13 @@ MIIB...
 | `meta/managed/hub/trust` | `first-use` when first use was chosen | `ze init --hub-trust-first-use` |
 | `meta/managed/base-version` | The hash of the last configuration the hub gave this client. See [When a Client Holds](#when-a-client-holds) | The client: at its first start, each time it applies a configuration from the hub, and when the hub confirms that it holds the configuration the client runs |
 | `meta/managed/chain-state` | Persisted SHA-1 configuration hash chain state (`version` + 40-hex `chain`) | The client: at its first start, after applying a diff or full replay, and when re-anchoring on a `current` reply |
+| `meta/managed/audit-receipts` | Bounded offline outbox (up to 1,024 entries) of local `fleet.disable` and `fleet.enable` mode-change receipts awaiting hub acknowledgement | `request fleet disable`, `request fleet enable`, and the client receipt drain on reconnect |
 
 `request fleet disable` and `request fleet enable` change
 `meta/instance/managed` with no change to the client's configuration. See
 [Leave and Rejoin the Fleet](#leave-and-rejoin-the-fleet).
 <!-- source: internal/component/managed/cmd_fleet.go -- storeManagedFlag -->
-<!-- source: pkg/zefs/keys.go -- KeyManagedHubAddress, KeyManagedHubToken, KeyManagedHubCA, KeyManagedHubTrust, KeyManagedBaseVersion, KeyManagedChainState -->
+<!-- source: pkg/zefs/keys.go -- KeyManagedHubAddress, KeyManagedHubToken, KeyManagedHubCA, KeyManagedHubTrust, KeyManagedBaseVersion, KeyManagedChainState, KeyManagedAuditReceipts -->
 <!-- source: internal/component/managed/baseline.go -- StoreBaseline -->
 <!-- source: cmd/ze/ze_core_start.go -- isManaged -->
 

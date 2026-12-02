@@ -935,7 +935,7 @@ addresses, or report-bus warnings.</p>
 <td></td>
 <td>VPP backend (ifacevpp, via GoVPP)</td>
 <td>have</td>
-<td>ResetCounters via sw_interface_clear_stats; ListKernelRoutes via ip_route_v2_dump; RouteLookup via IPRouteLookupV2 (VPP FIB is authoritative); ListNeighbors via ip_neighbor_dump; VXLAN/GRE/IPIP/LCP/stats-socket/mirror/STP pending third-party vendoring</td>
+<td>Works behind <code>ze_vpp</code>, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via <code>sw_interface_clear_stats</code>, ListKernelRoutes via <code>ip_route_v2_dump</code>, RouteLookup via <code>IPRouteLookupV2</code> (VPP FIB is authoritative), and ListNeighbors via <code>ip_neighbor_dump</code>. STP and stats-socket readback remain unimplemented</td>
 </tr>
 <tr>
 <td></td>
@@ -1160,7 +1160,7 @@ with no IPv4 <code>rpf-check</code> and refuses one that sets it, naming the plu
 iface component (register.go) -- OnConfigure() loads backend, starts monitor
   |
   v
-Backend interface (backend.go) -- 45 methods: lifecycle, address, route, bridge, mirror, monitor
+Backend interface (backend.go) -- lifecycle, address, route, bridge, mirror, monitor
   |
   v
 +------------------+--------------------+
@@ -1294,7 +1294,7 @@ device appears, and a config is validated on machines that will never run it.</p
 <li><strong>Descriptive names as keys, MAC as binding.</strong> Interface names in config are user-chosen
 descriptive labels. The MAC address ties the config entry to physical hardware. This
 separates the logical identity (name) from the physical identity (MAC).</li>
-<li><strong>Pluggable backends.</strong> The iface component defines a <code>Backend</code> interface (34 methods).
+<li><strong>Pluggable backends.</strong> The iface component defines the <code>Backend</code> interface.
 OS-specific operations live in backend plugins (<code>ifacenetlink</code> for Linux). The YANG
 <code>backend</code> leaf selects the backend (default: <code>kernel</code>). DHCP is a separate plugin
 (<code>ifacedhcp</code>) that uses the backend for address operations.</li>
@@ -2464,12 +2464,13 @@ a peer name, and the ensure chain invokes parent handlers with no arguments
 deliberately absent from the table above; create the pair first, then use
 the direct form on either end.</p>
 <h2 id="backend-implementations">Backend Implementations</h2>
-<p>The <code>Backend</code> interface declares 34 methods. Three implementations ship in
-tree; coverage varies per platform and dataplane. The table below lists
-each method against the backend and whether it is wired or returns an
-error. <code>err</code> means the method is implemented as a stub that rejects every
-call with a descriptive error. <code>real</code> means the method drives the
-underlying mechanism. Cells with a footnote carry a caveat.</p>
+<p>The <code>Backend</code> interface defines the contract between the <code>iface</code> component and
+its backend plugins. Three implementations ship in tree, and coverage varies
+per platform and dataplane. The table below lists each method against the
+backend and whether it is wired or returns an error. <code>err</code> means the method is
+implemented as a stub that rejects every call with a descriptive error. <code>real</code>
+means the method drives the underlying mechanism. Cells with a footnote carry a
+caveat.</p>
 <table>
 <thead>
 <tr>
@@ -3014,7 +3015,7 @@ available through ordinary interface discovery without gaining this lease.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

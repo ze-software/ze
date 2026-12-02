@@ -60,6 +60,9 @@
 <li><a href="#route-aggregation-bgp-aggregate">Route aggregation (bgp aggregate)</a></li>
 <li><a href="#long-lived-graceful-restart-readvertisement">Long-Lived Graceful Restart readvertisement</a></li>
 <li><a href="#egress-attribute-rules">Egress attribute rules</a></li>
+<li><a href="#opt-in-pre-policy-adj-rib-in-retention-pre-policy-rib">Opt-in pre-policy Adj-RIB-In retention (pre-policy-rib)</a></li>
+<li><a href="#per-family-peer-overview-and-bulk-session-resets">Per-family peer overview and bulk session resets</a></li>
+<li><a href="#excluded-by-design-bgp-route-flap-dampening-rfc-2439">Excluded by design: BGP route-flap dampening (RFC 2439)</a></li>
 <li><a href="#unrecognized-nlri-types-in-a-typed-family">Unrecognized NLRI types in a typed family</a></li>
 <li><a href="#rfc-7911-path-identifier-regeneration">RFC 7911 Path Identifier regeneration</a></li>
 <li><a href="#protocol-event-capture-and-replay">Protocol event capture and replay</a></li>
@@ -701,12 +704,43 @@ rail did not.</p>
 <td>An UPDATE whose AS_PATH or AS4_PATH holds a set segment is handled as a withdrawal of its prefixes (RFC 7606), whatever the AS width, on every session except one whose <code>session as-set</code> the operator set to <code>accept</code> (default <code>withdraw</code>). The log line carries <code>RFC 9774 Section 3: AS_SET in AS_PATH</code>. Proven by <code>bgp-rfc9774-as-set-frr</code>, where Ze's own RIB never holds the injected set route. <span class="ev-src"><span class="ev-ref"><code>test/plugin/rfc9774-as-set-receive-treat-as-withdraw.ci</code></span></span></td>
 </tr>
 <tr>
+<td>Origin Validation State extended community (<code>0x43/0x00</code>) eBGP boundary</td>
+<td>8097 Section 2</td>
+<td>Dropped on receipt from an eBGP peer unless <code>session { accept-origin-validation-state true; }</code> is set (default <code>false</code>), and stripped on send to an eBGP peer unless <code>session { send-origin-validation-state true; }</code> is set (default <code>false</code>). iBGP sessions always accept and send the community.</td>
+</tr>
+<tr>
 <td>A modification that cannot be applied suppresses the route</td>
 <td>none</td>
 <td>The route is withheld from that destination rather than forwarded unmodified. Counted on <code>ze_bgp_update_modify_failed_total{reason}</code>.</td>
 </tr>
 </tbody>
 </table>
+<h3 id="opt-in-pre-policy-adj-rib-in-retention-pre-policy-rib">Opt-in pre-policy Adj-RIB-In retention (<code>pre-policy-rib</code>)</h3>
+<p><code>bgp { pre-policy-rib { ... } }</code> retains an independent copy of original routes
+received from listed peers and address families before inbound import policy
+modifies or rejects them. The shared pool bounds total retained paths
+(<code>maximum-paths</code>, range 1..262144, default 32768) and wire bytes
+(<code>maximum-wire-bytes</code>, range 1024..268435456, default 33554432). Pre-policy
+copies never install routes into Loc-RIB or advertise routes to peers. Inspect
+retained paths with <code>show bgp adj-rib-in pre-policy</code>, using <code>| peer</code>,
+<code>| family</code>, or <code>| exact</code> pipes.</p>
+<h3 id="per-family-peer-overview-and-bulk-session-resets">Per-family peer overview and bulk session resets</h3>
+<p><code>show bgp family &lt;afi&gt; &lt;safi&gt;</code> lists sessions configured for one registered
+address family, including sessions that are down or have not negotiated that
+family.</p>
+<p><code>request bgp reset</code> provides explicitly scoped bulk resets and refreshes with
+per-peer results:</p>
+<ul>
+<li><code>request bgp reset all</code>: hard Administrative Reset of every current BGP session.</li>
+<li><code>request bgp reset external &lt;afi&gt; &lt;safi&gt;</code>: hard reset of eBGP peers configured for that family.</li>
+<li><code>request bgp reset peer-group hard &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>: hard reset of group members configured for that family.</li>
+<li><code>request bgp reset peer-group soft in|out|both &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>: soft Route Refresh or outbound replay for established group members that negotiated that family.</li>
+</ul>
+<h3 id="excluded-by-design-bgp-route-flap-dampening-rfc-2439">Excluded by design: BGP route-flap dampening (RFC 2439)</h3>
+<p>Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support and
+vendor parity commands that depend on flap-history suppression. See
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening" target="_blank" rel="noopener">BGP Reactions to Interface Address Changes</a>
+for the design decision and references.</p>
 <h3 id="unrecognized-nlri-types-in-a-typed-family">Unrecognized NLRI types in a typed family</h3>
 <p>RFC 7606 Section 5.4 requires a speaker advertising a typed address family to
 discard routes carrying an NLRI type it does not implement, "unless the relevant
@@ -971,7 +1005,7 @@ whether an enabled peer's capture directory is usable
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

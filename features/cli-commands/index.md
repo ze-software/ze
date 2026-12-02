@@ -186,7 +186,7 @@ fix: | text | match peer/upstream
 
 `ze config diff` compares every root of the two configurations: the `bgp`
 block as resolved values after template expansion, every other root as
-written (for example, `~ plugin/hub/client/edge-01/host: 10.0.0.1 -> 10.0.0.2`).
+written (for example, `~ bus/hub/client/edge-01/host: 10.0.0.1 -> 10.0.0.2`).
 It also reports entry-order changes for every YANG `ordered-by user` list,
 including nested lists outside BGP. Plain-list reorder alone reports
 `No differences`. Comparisons need no BGP block.

@@ -47,9 +47,13 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Feature</span>
     <h1 id="fleet-management">Fleet Management</h1>
-    <p>Ze supports centralized configuration for multi-node deployments. A central hub
-serves configuration to remote ze instances over TLS.</p>
 </div>
+<blockquote>
+<p><strong>Level: experimental</strong> (post-release). The first release supports BGP and
+BMP. Fleet Management ships as an Experimental capability.</p>
+</blockquote>
+<p>Ze supports centralized configuration for multi-node deployments. A central hub
+serves configuration to remote ze instances over TLS.</p>
 <ul>
 <li>Named hub blocks: <code>server &lt;name&gt; { ip; port; secret; }</code> for listeners, <code>client &lt;name&gt; { host; port; secret; ca; }</code> for outbound</li>
 <li>Per-client secrets: each managed client authenticates with its own token</li>
@@ -64,6 +68,7 @@ never a fall-through to another anchor</li>
 <li>Device metric sampling and hub-side history: managed clients push a fixed set of 15 operational figures (<code>sample-report</code>) at the hub-configured <code>bus hub history interval</code> (default 60s). The hub retains a bounded dual-resolution store (1-minute buckets for 1 day, 15-minute buckets for up to 7 days with aligned per-minute peaks; default 1 MiB/device and 2 GiB/hub) persisted across restarts and serves caller-scoped <code>show fleet sample latest</code>, <code>show fleet sample series</code>, and <code>show fleet sample storage</code> on every command surface.</li>
 <li>Hub-derived fleet alarms, same-device cause hiding, and episode history: the hub derives open alarm occurrences across eight built-in kinds (<code>device-offline</code>, <code>component-down</code>, <code>component-degraded</code>, <code>config-diverged</code>, <code>config-rejected</code>, <code>resource-high</code>, <code>software-behind</code>, <code>history-full</code>) plus <code>config-resync-failed</code> (<code>Configuration resync failed</code>, Warning, caused by <code>device-offline</code>, registered from <code>internal/component/managed/alarm_resync.go</code>) and an open kind registration seam, tuned under <code>bus { hub { alarms { ... } } }</code> and persisted in bounded ZeFS shards (<code>meta/fleet/alarm/device/{name}</code>, <code>meta/fleet/alarm/hub</code>). Kinds declare same-device causes and settling on their own registration (<code>component-down</code>, <code>component-degraded</code>, <code>config-resync-failed</code>, and <code>resource-high</code> declare <code>device-offline</code>), validated at hub startup. Caller-scoped <code>show fleet alarm</code> (with <code>hidden-behind</code> and <code>| hidden true|false</code>) and <code>show fleet alarm history device &lt;name&gt;</code> (with derived <code>hidden</code>, <code>hidden-behind</code>, and <code>hidden-unknown</code> overlap markers) answer identically on every command surface with snapshot-bound continuation pagination and full authorized counts.</li>
 <li>SHA-1 hash-chain drift detection and deterministic diff-based resync: clients and their hub fold each applied configuration change into a persistent 40-hex SHA-1 hash chain (<code>meta/managed/chain-state</code>, <code>meta/managed/client/{name}/chain</code>) and compare chain heads on every managed reply, including 30-second heartbeats (<code>ping</code>). Updates and mismatch resyncs transmit deterministic line diffs (<code>mode: "diff"</code>) computed from hub version history, reconstructing byte-exact target configs for full YANG validation and guarded reload while preserving local-edit holds and automatically falling back once to full configuration replay (<code>mode: "full"</code>) on first boot, revert, missing history, oversized diffs, or diff failure. Operators inspect chain status in <code>show fleet status</code> (<code>chain-hash</code>, <code>chain-state</code>, <code>last-resync</code>), failures in <code>ze doctor</code> (<code>doctor-managed-chain-drift</code>, <code>doctor-managed-chain-unreadable</code>) and <code>show fleet alarm</code> (<code>config-resync-failed</code>), and counts in Prometheus metrics.</li>
+<li>Centralized fleet audit log: the hub persists an append-only, bounded fleet audit log under <code>meta/fleet/audit</code>, tuned with <code>bus { hub { audit { max-entries } } }</code> (100..100000, default 10000). It records twelve built-in event types (<code>device.connect</code>, <code>device.disconnect</code>, <code>config.fetch</code>, <code>config.push</code>, <code>config.ack</code>, <code>config.reject</code>, <code>config.held</code>, <code>divergence.adopt</code>, <code>divergence.revert</code>, <code>fleet.disable</code>, <code>fleet.enable</code>, <code>fleet.receipt.gap</code>). Managed clients record offline <code>request fleet disable</code> and <code>request fleet enable</code> transitions in a bounded local receipt outbox (<code>meta/managed/audit-receipts</code>, 1,024-entry cap) and drain batches to the hub on reconnect. Caller-scoped <code>show fleet audit</code> queries the log on every command surface with <code>| device</code>, <code>| type</code>, <code>| since</code>, and <code>| until</code> filters. Health checks surface write failures, queue drops, corrupt audit keys, and device receipt gaps under <code>doctor-managed-audit-write-failed</code>, <code>doctor-managed-audit-dropped</code>, <code>doctor-managed-audit-corrupt</code>, and <code>doctor-managed-audit-receipt-gap</code>.</li>
 <li>Config fetch with version hashing: clients only download when config changes</li>
 <li>Two-phase config change: hub notifies, client fetches when ready</li>
 <li>Partition resilience: clients cache config locally and start from cache when hub is unreachable</li>
@@ -108,7 +113,7 @@ never a fall-through to another anchor</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

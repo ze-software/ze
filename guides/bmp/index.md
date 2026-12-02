@@ -163,6 +163,7 @@ established peer requires that BGP peer to reconnect before it can be monitored.
 | `port` | 11019 | Collector TCP port |
 | `source-address` | - | Source IP address for outbound BMP connections |
 | `route-monitoring-policy` | all | `pre-policy` (Adj-RIB-In), `post-policy` (Adj-RIB-Out, RFC 8671), or `all` |
+| `adj-rib-out-pre-policy` | false | Stream pre-policy Adj-RIB-Out candidate UPDATEs with flags O=1 and L=0 before outbound policy runs (RFC 8671 Section 5.2) |
 | `route-mirroring` | false | Stream verbatim copies of every BGP message as Route Mirroring (RFC 7854 Section 4.7) |
 | `loc-rib` | false | Stream local RIB best-path changes as Loc-RIB Route Monitoring (RFC 9069, Peer Type 3) |
 | `statistics-timeout` | 0 | Seconds between Statistics Reports (RFC 7854 Section 4.8). 0 sends none |
@@ -286,6 +287,7 @@ quiet.
 - Sends Peer Down on session close or detach only for a peer whose Peer Up was sent (RFC 7854 Section 3.3: "If any BGP peers for which Peer Up messages were sent transition out of the Established state, corresponding Peer Down messages are sent."), with that peer's identity and mapped reason code, even after BGP has cleared the negotiated router ID. A peer with no cached OPENs, such as one on a binding without `open`, gets neither a Peer Up nor a Peer Down
 - Wraps received BGP UPDATEs as Route Monitoring (pre-policy, Adj-RIB-In)
 - Wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy, Adj-RIB-Out, RFC 8671)
+- With `adj-rib-out-pre-policy true`, streams pre-policy Adj-RIB-Out candidate UPDATEs with O=1 and L=0 flags before outbound policy runs (RFC 8671 Section 5.2). Unknown mandatory attributes such as next hop encode as zero or empty length
 - With `route-mirroring true`, wraps every BGP message (OPEN, UPDATE, NOTIFICATION,
   KEEPALIVE, ROUTE-REFRESH, both directions) as Route Mirroring (RFC 7854 Section 4.7).
   The O flag follows the direction, as it does for Route Monitoring
@@ -366,12 +368,13 @@ followed by a Peer Up and a current route snapshot with per-family End-of-RIB.
 The collector therefore relearns the peer under the new configuration. The TCP
 connection stays open and no Termination is sent.
 
-Ze acts on a change, not on a commit. Four leaves decide what a collector
+Ze acts on a change, not on a commit. Five leaves decide what a collector
 session carries, and only a move in one of them bounces the peers:
 
 | Leaf | Why it alters the session |
 |------|---------------------------|
 | `route-monitoring-policy` | decides which direction is streamed |
+| `adj-rib-out-pre-policy` | decides whether pre-policy Adj-RIB-Out candidate UPDATEs (O=1, L=0) are streamed |
 | `route-mirroring` | decides whether verbatim BGP messages are streamed |
 | `loc-rib` | decides whether the Loc-RIB feed is streamed |
 | `statistics-timeout` | decides whether a periodic Statistics Report is sent, and how often |
@@ -402,7 +405,7 @@ new TCP session and replays the state selected for that session.
 
 <!-- source: internal/component/bgp/plugins/bmp/sender_config.go -- applySenderConfig, behaviorOf, syncSenders -->
 <!-- source: internal/component/bgp/plugins/bmp/bmp_events.go -- bounceMonitoredPeers -->
-<!-- source: internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang -- the four sender behavior leaves -->
+<!-- source: internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang -- the five sender behavior leaves -->
 
 A move in `statistics-timeout` also replaces the report timer: exactly one
 report stream is live per configuration, so a collector never reads two streams

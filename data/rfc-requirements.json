@@ -260600,8 +260600,8 @@
         "optional-not-offered": 0,
         "linux-cannot": 0,
         "derived-from-other-rows": 0,
-        "tags": 99,
-        "units": 99,
+        "tags": 100,
+        "units": 100,
         "audited": 43,
         "discrimination-records": 80,
         "escapes": 0,
@@ -261194,7 +261194,7 @@
           "gated": false,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go` `TestSenderStopSendsTerminationToCollector` (unit/verify), `internal/component/bgp/plugins/bmp/rfc7854_sender_test.go` `TestBMPSenderTermination` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} Termination is produced unconditionally when the session is torn down, so there is no valid shutdown that omits it to reject",
+          "note": "**audit: enforced, shifted** {single-polarity} Termination is produced unconditionally when the session is torn down, so there is no valid shutdown that omits it to reject",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -261206,7 +261206,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector",
               "file": "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go",
-              "line": 562,
+              "line": 563,
               "carrier": "unit/verify",
               "claim": "-- a Termination message is produced when the session is being closed, driven through the teardown path a shutdown actually takes (stop() racing holdConnection -\u003e terminateAndClose) rather than by calling the encoder. Deleting the sendTermination call from terminateAndClose leaves TestBMPSenderTermination, which carries the same tag, green; it turns this test red (mutation-tested, 2026-08-30).",
               "tags": 1
@@ -261233,7 +261233,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-09-29: the stale unit TestSenderStopSendsTerminationToCollector changed only by an added RFC7854-4.5-5 tag comment; body unchanged. It still requires the collector to read a Termination through stop() racing holdConnection, and the writeTerminationLocked break recorded under RFC7854-4.5-5 on this same unit was observed red. sender_test.go::TestBMPSenderTermination covers the encoder, no record. {single-polarity: positive} holds for a MAY that ze always exercises.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector"
+            ]
           }
         },
         {
@@ -261803,9 +261806,9 @@
           "section": "3.3",
           "text": "Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section)",
           "gated": true,
-          "positive-test": "`internal/component/bgp/plugins/bmp/rfc7854_replay_test.go` `TestRFC7854AdjReplayEndsEachFamily` (unit/verify)",
+          "positive-test": "`internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go` `TestDumpMarkersFollowRoutesWithQueuedRIB` (unit/verify), `internal/component/bgp/plugins/bmp/rfc7854_replay_test.go` `TestRFC7854AdjReplayEndsEachFamily` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc7854_replay_test.go` `TestRFC7854AdjReplayCompletionIsSessionScoped` (unit/verify), `internal/component/bgp/plugins/bmp/rfc7854_replay_test.go` `TestRFC7854IncompleteAdjReplayCannotClaimCompletion` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -261836,6 +261839,15 @@
             },
             {
               "polarity": "positive",
+              "unit": "internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB",
+              "file": "internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go",
+              "line": 69,
+              "carrier": "unit/verify",
+              "claim": "-- \"Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer.\" With a queued RIB whose delivery runs after ReplayRequest.Emit returns, every dumped Route Monitoring precedes the IPv4 and IPv6 End-of-RIB markers.",
+              "tags": 1
+            },
+            {
+              "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily",
               "file": "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go",
               "line": 67,
@@ -261856,7 +261868,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5 at HEAD. primeSender -\u003e replayPeerLocked (bmp_events.go, bmp_replay.go) emits Peer Up, replays surviving routes, then writes per-family EOR markers via buildEndOfRIBBody; any replayErr aborts without EOR and closes the collector. Positive TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message wire stream: PeerUp, surviving route only (withdrawn route excluded), IPv4 EOR, IPv6 EOR. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves a second collector's snapshot leaves a settled collector untouched and an incremental UPDATE emits no EOR; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB"
+            ]
           }
         },
         {
@@ -262389,7 +262404,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go` `TestSenderStopSendsTerminationToCollector` (unit/verify), `internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go` `TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} a router that closes with no Termination message sends no non-compliant input, because the sentence permits exactly that close, so the station has nothing to refuse. TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination proves the station clause and TestSenderStopSendsTerminationToCollector proves the RECOMMENDED clause on the router side",
+          "note": "**audit: enforced, shifted** {single-polarity} a router that closes with no Termination message sends no non-compliant input, because the sentence permits exactly that close, so the station has nothing to refuse. TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination proves the station clause and TestSenderStopSendsTerminationToCollector proves the RECOMMENDED clause on the router side",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -262401,7 +262416,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector",
               "file": "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go",
-              "line": 569,
+              "line": 570,
               "carrier": "unit/verify",
               "claim": "-- the router side of the Section 4.5 sentence, \"use of this message is RECOMMENDED\": when ze stops a BMP session, the collector reads a Termination message before the connection ends.",
               "tags": 1,
@@ -262436,7 +262451,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Station clause: termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination sends Initiation + Peer Up, confirms one router and one peer held, closes the pipe with no Termination, and requires handleSession to return with zero routers and zero peers (record: removeRouter break observed red). RECOMMENDED clause: sender_queue_test.go::TestSenderStopSendsTerminationToCollector reads a Termination on the collector side through stop() racing holdConnection (record: writeTerminationLocked break observed red). {single-polarity: positive} holds: the sentence permits the no-message close, so no non-compliant router input exists for the station to refuse.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector"
+            ]
           }
         },
         {
@@ -303282,7 +303300,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc8671_msg_test.go` `TestBMPPeerUpRoundTrip` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} ze builds every Peer Up from the peer's cached sent and received OPEN messages (cacheOpenPDU and recordPeerUp in internal/component/bgp/plugins/bmp/bmp_events.go, pair.sent/pair.received) regardless of the O flag, so an Adj-RIB-Out Peer Up carries the same OPENs as an Adj-RIB-In one by construction; there is no \"different OPENs for Adj-RIB-Out\" case to assert as a negative. The positive (a Peer Up round-trips its sent/received OPENs) is proven in TestBMPPeerUpRoundTrip, and the independence through the producer in TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB, which primes one collector per route-monitoring policy (pre-policy, post-policy, all) over the same Established peer and finds the same Peer Up on each. The Peer Down half is proven in TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB, which drives the same down event through a plugin per policy and finds the same Peer Down, header, reason and data, on each",
+          "note": "**audit: enforced, shifted** {single-polarity} ze builds every Peer Up from the peer's cached sent and received OPEN messages (cacheOpenPDU and recordPeerUp in internal/component/bgp/plugins/bmp/bmp_events.go, pair.sent/pair.received) regardless of the O flag, so an Adj-RIB-Out Peer Up carries the same OPENs as an Adj-RIB-In one by construction; there is no \"different OPENs for Adj-RIB-Out\" case to assert as a negative. The positive (a Peer Up round-trips its sent/received OPENs) is proven in TestBMPPeerUpRoundTrip, and the independence through the producer in TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB, which primes one collector per route-monitoring policy (pre-policy, post-policy, all) over the same Established peer and finds the same Peer Up on each. The Peer Down half is proven in TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB, which drives the same down event through a plugin per policy and finds the same Peer Down, header, reason and data, on each",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -303311,7 +303329,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go",
-              "line": 359,
+              "line": 361,
               "carrier": "unit/verify",
               "claim": "-- the Peer Down a session carries when a monitored peer goes down is the same, octet for octet apart from the timestamp, whether the session monitors the Adj-RIB-In (pre-policy), the Adj-RIB-Out (post-policy) or both: its presence, its per-peer header, its reason and its data do not depend on which RIBs route monitoring covers.",
               "tags": 1,
@@ -303328,7 +303346,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go",
-              "line": 414,
+              "line": 416,
               "carrier": "unit/verify",
               "claim": "-- the Peer Up a new session carries for an Established peer is the same, octet for octet apart from the timestamp, whether the session monitors the Adj-RIB-In (pre-policy), the Adj-RIB-Out (post-policy) or both: its presence and its content do not depend on which RIBs route monitoring covers.",
               "tags": 1,
@@ -303346,7 +303364,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-23. TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB changed by one fixture line: PeerAS is now rpc.RemoteASOf(65001), the type StructuredEvent.PeerAS became, with the same known AS, so the event takes the same mirror path. The comparison of presence, per-peer header, reason and data across pre-policy, post-policy and all is unchanged and runs through handleSenderState. The other two units are unchanged. {single-polarity: positive} holds.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB"
+            ]
           }
         },
         {
@@ -303368,7 +303390,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671ReservedPeerFlagsTransmittedAsZero` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671ReservedPeerFlagsIgnoredOnReceipt` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -303410,7 +303432,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read 2026-10-23 after peerHeaderFromEvent became (PeerHeader, error). Transmit clause: TestRFC8671ReservedPeerFlagsTransmittedAsZero, over a known AS and through mustPeerHeader (fatal on any error), still fails if peerHeaderFromEvent, locRIBPeerHeader or the byte writePeerHeader puts on the wire carries a reserved bit, for IPv4 and IPv6, both directions. Receipt clause: TestRFC8671ReservedPeerFlagsIgnoredOnReceipt fails if a header with every reserved bit set is refused or changes a defined flag, over two bases. The unit edits are the AS type change only; no assertion moved.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671ReservedPeerFlagsIgnoredOnReceipt",
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671ReservedPeerFlagsTransmittedAsZero"
+            ]
           }
         },
         {
@@ -303583,7 +303609,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671OFlagSetOnAdjRIBOutMessages` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671OFlagClearOnAdjRIBInMessages` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -303625,7 +303651,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read 2026-09-27. Forbidden: O not matching the RIB conveyed on Route Monitoring or Route Mirroring. TestRFC8671OFlagSetOnAdjRIBOutMessages fails if either message for a sent UPDATE lacks O; TestRFC8671OFlagClearOnAdjRIBInMessages fails if either for a received UPDATE carries it. Both read off the collector pipe after handleStructuredEvent.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671OFlagClearOnAdjRIBInMessages",
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671OFlagSetOnAdjRIBOutMessages"
+            ]
           }
         },
         {
@@ -303724,14 +303754,14 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671UnrelatedBGPChangeBouncesNothing` (unit/verify), `internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC8671RemovingEveryCollectorBouncesTheSession` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession",
               "file": "internal/component/bgp/plugins/bmp/rfc8671_test.go",
-              "line": 1022,
+              "line": 1023,
               "carrier": "unit/verify",
               "claim": "-- the bounce is not skipped when the change is the removal of every collector. That reload ENDS an existing BMP session rather than altering one, so the session is stopped with the RFC 7854 Section 4.5 Termination it is owed, rather than left streaming to a collector the configuration no longer names. It is the Section 7.2 peer bounce that must not happen here: the section governs a session that CONTINUES under altered behavior, and there is no session left to announce a peer on.",
               "tags": 1
@@ -303740,7 +303770,7 @@
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing",
               "file": "internal/component/bgp/plugins/bmp/rfc8671_test.go",
-              "line": 967,
+              "line": 968,
               "carrier": "unit/verify",
               "claim": "-- the bounce is owed to a change in BEHAVIOR, and a reload that alters none owes the collector nothing. The plugin is handed the whole `bgp` root, so it is told about every neighbor the operator adds; a plugin that acted on arrival rather than on comparison would bounce every peer on every collector each time an unrelated neighbor was configured.",
               "tags": 1,
@@ -303757,7 +303787,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession",
               "file": "internal/component/bgp/plugins/bmp/rfc8671_test.go",
-              "line": 848,
+              "line": 849,
               "carrier": "unit/verify",
               "claim": "-- \"In case of any change that results in the alteration of behavior of an existing BMP session (i.e., changes to filtering and table names), the session MUST be bounced with a Peer Down/Peer Up sequence.\" Changing the route-monitoring policy under two established peers puts a Peer Down and then a Peer Up on the wire for EACH of them, and leaves the BMP session up: the collector keeps its connection and re-reads both peers under the new policy. These fixtures hold empty Adj-RIBs, so each Peer Up is followed by an IPv4 End-of-RIB for the newly selected post-policy direction, not a fabricated route.",
               "tags": 1,
@@ -303775,7 +303805,12 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read 2026-09-27. Forbidden: a behaviour-altering change (the RFC's i.e.: filtering, table names) without a Peer Down/Peer Up per peer. Filtering: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession fails unless each of two peers gets exactly one Peer Down then one Peer Up after a route-monitoring-policy change through the engine reload rail. Table names: the Loc-RIB table name is the constant locRIBTableName, so no change can occur. Negatives: TestRFC8671UnrelatedBGPChangeBouncesNothing, TestRFC8671RemovingEveryCollectorBouncesTheSession. Not asserted: that other behavior leaves (route-mirroring, loc-rib) also bounce.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession",
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession",
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing"
+            ]
           }
         }
       ],
@@ -321461,7 +321496,7 @@
         "audited": 16,
         "discrimination-records": 29,
         "escapes": 0,
-        "stale-records": 0
+        "stale-records": 4
       },
       "requirements": [
         {
@@ -321472,7 +321507,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBPeerHeader` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} the Loc-RIB PeerType=3 per-peer header is constructed with Flags 0 (locRIBPeerHeader, internal/component/bgp/plugins/bmp/bmp_locrib.go) and no code path ever sets the V/L/A/O bits for a Loc-RIB header, so there is no non-conformant flag-setting case to assert as a negative; the positive (Flags==0) is proven in TestLocRIBPeerHeader",
+          "note": "**audit: enforced, shifted** {single-polarity} the Loc-RIB PeerType=3 per-peer header is constructed with Flags 0 (locRIBPeerHeader, internal/component/bgp/plugins/bmp/bmp_locrib.go) and no code path ever sets the V/L/A/O bits for a Loc-RIB header, so there is no non-conformant flag-setting case to assert as a negative; the positive (Flags==0) is proven in TestLocRIBPeerHeader",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321502,7 +321537,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-audit against RFC 9069 Section 4.2 ('The unused bits are reserved for future use. They MUST be transmitted as 0') at HEAD. locRIBPeerHeader (bmp_locrib.go) is the sole PeerTypeLocRIB constructor and sets Flags=0; writePeerHeader (header.go) writes Flags unmodified. TestLocRIBPeerHeader asserts PeerType==PeerTypeLocRIB and Flags==0 (fails on any set bit). Single-polarity annotation holds (no Ze path sets any reserved bit on PeerType=3). Note: the row quotes only the transmit half; the receipt-ignore clause is not in this row.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader"
+            ]
           }
         },
         {
@@ -321513,7 +321551,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBSinglePeerUpPerInstance` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} the Loc-RIB Peer Up is emitted once per RIB instance per collector session, behind the one-shot senderSession.locRIBUpSent.CompareAndSwap taken by ensureLocRIBPeerUp and primeLocRIBPeerUp (internal/component/bgp/plugins/bmp/bmp_locrib.go), and best changes from any number of BGP peers pass through that same guard. Corrected 2026-09-01: this row named BMPPlugin.locRIBUp as the one-shot, which is set AFTER the announcement and records only that Loc-RIB monitoring has been announced at all -- it is what sendLocRIBPeerDown keys off, and it guards nothing, so \"one Peer Up per instance\" is a single count-equals-one assertion with no separate per-peer path to reject; TestLocRIBSinglePeerUpPerInstance drives two peers' best changes and asserts exactly one Peer Up",
+          "note": "**audit: enforced, stale-unit** {single-polarity} the Loc-RIB Peer Up is emitted once per RIB instance per collector session, behind the one-shot senderSession.locRIBUpSent.CompareAndSwap taken by ensureLocRIBPeerUp and primeLocRIBPeerUp (internal/component/bgp/plugins/bmp/bmp_locrib.go), and best changes from any number of BGP peers pass through that same guard. Corrected 2026-09-01: this row named BMPPlugin.locRIBUp as the one-shot, which is set AFTER the announcement and records only that Loc-RIB monitoring has been announced at all -- it is what sendLocRIBPeerDown keys off, and it guards nothing, so \"one Peer Up per instance\" is a single count-equals-one assertion with no separate per-peer path to reject; TestLocRIBSinglePeerUpPerInstance drives two peers' best changes and asserts exactly one Peer Up",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321531,10 +321569,11 @@
               "tags": 1,
               "proof": {
                 "route": "mutant",
-                "state": "verified",
+                "state": "unit-changed",
+                "detail": "the tagged unit's behavior changed since the red was observed",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::ensureLocRIBPeerUp",
                 "break": "line 845: \"claimed := ss.locRIBUpSent.CompareAndSwap(false, true)\" -\u003e \"claimed := ss.locRIBUpSent.CompareAndSwap(false, true) || true\"",
-                "verified": true,
+                "verified": false,
                 "proves": true
               }
             }
@@ -321543,7 +321582,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-audit against RFC 9069 Section 6.1.1 ('There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs.') at HEAD. ensureLocRIBPeerUp and primeLocRIBPeerUp (bmp_locrib.go) emit the PeerType=3 Peer Up behind the per-collector senderSession.locRIBUpSent.CompareAndSwap one-shot guard. TestLocRIBSinglePeerUpPerInstance drives two distinct best-change batches through handleBestChange over net.Pipe and asserts exactly one PeerType=3 Peer Up, two non-EOR Route Monitoring messages, zero EORs, and locRIBUp set; missing or duplicate Peer Ups fail. Single-polarity annotation accurately names senderSession.locRIBUpSent for Ze's single global Loc-RIB instance.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance"
+            ]
           }
         },
         {
@@ -321554,7 +321596,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestHandleBestChangeEmitsPeerUpThenRM` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} ensureLocRIBPeerUp and primeLocRIBPeerUp (internal/component/bgp/plugins/bmp/bmp_locrib.go) are the only two producers of a Loc-RIB Peer Up and each passes one fabricateLocRIBOpen result to BOTH fields, so there is no path that sends a different received OPEN to assert as a negative; the positive (both fields present, equal, and decoding as a BGP OPEN) is proven in TestHandleBestChangeEmitsPeerUpThenRM. Corrected 2026-08-31: this row declared \"zero-length OPEN messages\", which RFC 9069 Section 5.2 requires the opposite of, and its test asserted the defect",
+          "note": "**audit: enforced, stale-unit** {single-polarity} ensureLocRIBPeerUp and primeLocRIBPeerUp (internal/component/bgp/plugins/bmp/bmp_locrib.go) are the only two producers of a Loc-RIB Peer Up and each passes one fabricateLocRIBOpen result to BOTH fields, so there is no path that sends a different received OPEN to assert as a negative; the positive (both fields present, equal, and decoding as a BGP OPEN) is proven in TestHandleBestChangeEmitsPeerUpThenRM. Corrected 2026-08-31: this row declared \"zero-length OPEN messages\", which RFC 9069 Section 5.2 requires the opposite of, and its test asserted the defect",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321572,10 +321614,11 @@
               "tags": 1,
               "proof": {
                 "route": "mutant",
-                "state": "verified",
+                "state": "unit-changed",
+                "detail": "the tagged unit's behavior changed since the red was observed",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::ensureLocRIBPeerUp",
                 "break": "line 848: \"err = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, open, tlvs)\" -\u003e \"err = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, func() []byte { r := append([]byte(nil), open...); r[20] ^= 1; return r }(), tlvs)\"",
-                "verified": true,
+                "verified": false,
                 "proves": true
               }
             }
@@ -321584,7 +321627,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read RFC 9069 section 5.2 and the current TestHandleBestChangeEmitsPeerUpThenRM after its fixture gained the complete stored four-octet AS_PATH for the same ASN 65001. The collector must read a Peer Up with a nonempty sent OPEN, byte-identical received OPEN, decodable BGP OPEN, the local router-id, ASN4 capability and a family capability before Route Monitoring. Empty OPENs, a different received OPEN, undecodable bytes or lost capabilities fail exact assertions. The single-polarity annotation is valid: ensureLocRIBPeerUp and primeLocRIBPeerUp each build one fabricateLocRIBOpen result and pass that same byte slice to both OPEN fields; there is no separate valid input selecting a received OPEN. The fixture repair changes neither these assertions nor their coverage.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestHandleBestChangeEmitsPeerUpThenRM"
+            ]
           }
         },
         {
@@ -321595,7 +321641,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestStartLocRIBTriggersInitialDump` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} startLocRIB in internal/component/bgp/plugins/bmp/bmp_locrib.go emits exactly one replay-request carrying a per-dump token from nextDumpToken, and the RIB's replayBestPaths walks its whole best-path table for any token, so the initial synchronization either happens or the subscription is absent and no non-conformant input exists to reject. TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring proves the dump reaches the collector: after the Loc-RIB Peer Up, the replayed route arrives as a Route Monitoring of Peer Type 3 carrying its prefix. TestStartLocRIBTriggersInitialDump proves the trigger: one replay-request with a token, and distinct tokens for successive dumps",
+          "note": "**audit: enforced, stale-unit** {single-polarity} startLocRIB in internal/component/bgp/plugins/bmp/bmp_locrib.go emits exactly one replay-request carrying a per-dump token from nextDumpToken, and the RIB's replayBestPaths walks its whole best-path table for any token, so the initial synchronization either happens or the subscription is absent and no non-conformant input exists to reject. TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring proves the dump reaches the collector: after the Loc-RIB Peer Up, the replayed route arrives as a Route Monitoring of Peer Type 3 carrying its prefix. TestStartLocRIBTriggersInitialDump proves the trigger: one replay-request with a token, and distinct tokens for successive dumps",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321622,10 +321668,11 @@
               "tags": 1,
               "proof": {
                 "route": "revert",
-                "state": "verified",
+                "state": "unit-changed",
+                "detail": "the tagged unit's behavior changed since the red was observed",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::startLocRIB",
                 "break": "body of startLocRIB replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
-                "verified": true,
+                "verified": false,
                 "proves": true
               }
             }
@@ -321634,7 +321681,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-09-29 (row prose rewritten, claim unchanged). rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring subscribes a stand-in RIB that answers startLocRIB's replay-request with one best change carrying its token, and requires after the Loc-RIB Peer Up a Route Monitoring of Peer Type 3 carrying 10.20.30.0/24: the initial synchronization arrives as Route Monitoring. bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump asserts the trigger and its per-dump tokens; it carries no discrimination record, the delivery unit does (startLocRIB break). {single-polarity: positive} holds: no non-conformant input to refuse.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring"
+            ]
           }
         },
         {
@@ -321645,7 +321696,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBPeerHeader` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} the Loc-RIB per-peer header leaves Peer Address all-zero by construction (locRIBPeerHeader, internal/component/bgp/plugins/bmp/bmp_locrib.go, no Address assignment) and no path sets it, so there is no non-zero-address case to assert as a negative; the positive (Address==0) is proven in TestLocRIBPeerHeader",
+          "note": "**audit: enforced, shifted** {single-polarity} the Loc-RIB per-peer header leaves Peer Address all-zero by construction (locRIBPeerHeader, internal/component/bgp/plugins/bmp/bmp_locrib.go, no Address assignment) and no path sets it, so there is no non-zero-address case to assert as a negative; the positive (Address==0) is proven in TestLocRIBPeerHeader",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321675,7 +321726,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-audit against RFC 9069 Section 5.1 ('Peer Address: Zero-filled. The remote peer address is not applicable.') at HEAD. locRIBPeerHeader (bmp_locrib.go) leaves Address all-zero and writePeerHeader (header.go) copies all 16 bytes directly to wire offsets 10..26. TestLocRIBPeerHeader asserts ph.Address == [16]byte{} and fails on any non-zero octet. Single-polarity annotation holds (no Ze path assigns Peer Address on PeerType=3).",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader"
+            ]
           }
         },
         {
@@ -321686,7 +321740,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBRouteMonitoringUsesFourByteASNs` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBRouteMonitoringUsesFourByteASNs` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -321728,7 +321782,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-23. The Route Monitoring UPDATE now carries the best path's stored attributes, so AGGREGATOR became a second ASN carrier and the unit was extended to it. TestLocRIBRouteMonitoringUsesFourByteASNs asserts: AS_PATH value 2+4n octets (Fatal) with ASN 4200000001 whole (Errorf); AGGREGATOR value 8 octets with AS 4200000001 (Fatal/Errorf); AS4_PATH and AS4_AGGREGATOR absent (RFC 6793 Section 4.1), red observed with the attrCodeAfter AS4 filter removed. The stored AGGREGATOR's four-octet form is established at ingest (attribute.ReconcileASPathFamily, per storage.ParseAttributes), outside this unit: the unit proves the encoder carries it as stored and adds no two-octet companion. Both polarity tags on one unit.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBRouteMonitoringUsesFourByteASNs",
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBRouteMonitoringUsesFourByteASNs#2"
+            ]
           }
         },
         {
@@ -321739,7 +321797,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestFabricatedLocRIBOpenCarriesTheRequiredCapabilities` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestFabricatedLocRIBOpenCarriesOnlyCapabilitiesTheRouteMonitoringUses` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestLocRIBIPv4RouteWithIPv6NextHopIsBackedByExtendedNextHop` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} fabricateLocRIBOpen (internal/component/bgp/plugins/bmp/bmp_locrib.go) builds the capability list from dumpFamilies, the same list the dump closes with End-of-RIB markers, plus one Extended Next Hop capability for IPv4 unicast with an IPv6 next hop, the one Route Monitoring encoding buildLocRIBUpdateBody writes that the Multiprotocol capabilities do not cover. There is no second list that could advertise a family the dump never delivers and no divergent case to assert as a negative. The count is asserted as well as the membership, which is what \"Only include capabilities if they will be used for Loc-RIB monitoring messages\" forbids going past; proven in TestFabricatedLocRIBOpenCarriesTheRequiredCapabilities, TestFabricatedLocRIBOpenCarriesOnlyCapabilitiesTheRouteMonitoringUses and TestLocRIBIPv4RouteWithIPv6NextHopIsBackedByExtendedNextHop, which encodes that route and requires the capability",
+          "note": "**audit: enforced, shifted** {single-polarity} fabricateLocRIBOpen (internal/component/bgp/plugins/bmp/bmp_locrib.go) builds the capability list from dumpFamilies, the same list the dump closes with End-of-RIB markers, plus one Extended Next Hop capability for IPv4 unicast with an IPv6 next hop, the one Route Monitoring encoding buildLocRIBUpdateBody writes that the Multiprotocol capabilities do not cover. There is no second list that could advertise a family the dump never delivers and no divergent case to assert as a negative. The count is asserted as well as the membership, which is what \"Only include capabilities if they will be used for Loc-RIB monitoring messages\" forbids going past; proven in TestFabricatedLocRIBOpenCarriesTheRequiredCapabilities, TestFabricatedLocRIBOpenCarriesOnlyCapabilitiesTheRouteMonitoringUses and TestLocRIBIPv4RouteWithIPv6NextHopIsBackedByExtendedNextHop, which encodes that route and requires the capability",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321803,7 +321861,12 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read the whole RFC 9069 section 5.2 fabricated-OPEN sentence, the single-polarity annotation, all three tagged tests and fabricateLocRIBOpen/buildLocRIBUpdateBody. The required-capability test decodes the fabricated BGP OPEN and requires the router's 4200000001 ASN4 capability and the dump's exact family set. The separate capability census requires exactly one ASN4 capability, the exact Multiprotocol list, exactly the one IPv4-unicast/IPv6-next-hop pair and no other capability code. The IPv4-with-IPv6-next-hop test now supplies a complete stored ORIGIN plus valid empty AS_PATH, proves the produced MP_REACH_NLRI uses AFI 1 with a 16-octet next hop, and requires the OPEN's matching Extended Next Hop capability. Thus missing, surplus and representation-incompatible capabilities fail distinct assertions. The single producer's fixed capability declaration is shared with the dump families; no separate nonconformant input is needed for the valid single-polarity annotation.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestFabricatedLocRIBOpenCarriesTheRequiredCapabilities",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestFabricatedLocRIBOpenCarriesOnlyCapabilitiesTheRouteMonitoringUses",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocRIBIPv4RouteWithIPv6NextHopIsBackedByExtendedNextHop"
+            ]
           }
         },
         {
@@ -321814,7 +321877,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBPeerHeader` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBPeerHeaderCarriesTheIdentityItIsGiven` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -321838,7 +321901,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity",
               "file": "internal/component/bgp/plugins/bmp/rfc8671_test.go",
-              "line": 1284,
+              "line": 1285,
               "carrier": "unit/verify",
               "claim": "RFC9069-5.2-1 positive -- the Loc-RIB emulated peer a collector is actually sent describes this router: RFC 9069 Section 5.1 \"Peer Autonomous System (AS): Set to the primary router BGP autonomous system number (ASN)\", and Section 5.2 \"Sent OPEN Message: This is a fabricated BGP OPEN message. Capabilities MUST include the 4-octet ASN and all necessary capabilities to represent the Loc-RIB Route Monitoring messages\", repeated into the received OPEN field.",
               "tags": 1,
@@ -321873,7 +321936,12 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-audit against RFC 9069 Section 5.1 ('Peer Autonomous System (AS): Set to the primary router BGP autonomous system number (ASN).') at HEAD. locRIBPeerHeader sets PeerAS from localIdentity() (parsed from bgp config). Positive: TestLocRIBPeerHeader pins 4-octet ASN 4200000001; TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity commits loc-rib=true over the reload rail with an empty openCache and asserts PeerAS==4200000001 and ASN4 capability==4200000001 off the net.Pipe wire. Negative: TestLocRIBPeerHeaderCarriesTheIdentityItIsGiven passes two distinct identities (65001, 65002) and asserts distinct exact PeerAS values, catching hardcoded or zero-filled PeerAS.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity",
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader",
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeaderCarriesTheIdentityItIsGiven"
+            ]
           }
         },
         {
@@ -321884,7 +321952,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc8671_test.go` `TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} sendLocRIBPeerDown (internal/component/bgp/plugins/bmp/bmp_locrib.go) is the only producer of a Loc-RIB Peer Down and it passes one constant reason, so there is no second Loc-RIB path to reject as a negative. The neighbouring risk -- reason 6 used for a peer the requirement does not cover -- is closed elsewhere: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession requires a PeerTypeGlobal Peer Down to carry reason 5, and TestPeerDownReasonMapping requires every mapped BGP close reason to be one of 1 to 5. The positive (reason 6 on the Loc-RIB peer) is proven in TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo, over the plugin's own reload rail",
+          "note": "**audit: enforced, shifted** {single-polarity} sendLocRIBPeerDown (internal/component/bgp/plugins/bmp/bmp_locrib.go) is the only producer of a Loc-RIB Peer Down and it passes one constant reason, so there is no second Loc-RIB path to reject as a negative. The neighbouring risk -- reason 6 used for a peer the requirement does not cover -- is closed elsewhere: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession requires a PeerTypeGlobal Peer Down to carry reason 5, and TestPeerDownReasonMapping requires every mapped BGP close reason to be one of 1 to 5. The positive (reason 6 on the Loc-RIB peer) is proven in TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo, over the plugin's own reload rail",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321896,7 +321964,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo",
               "file": "internal/component/bgp/plugins/bmp/rfc8671_test.go",
-              "line": 1194,
+              "line": 1195,
               "carrier": "unit/verify",
               "claim": "-- \"The Peer Down notification MUST use reason code 6.\" The Loc-RIB Peer Down this reload puts on the wire carries reason 6. What follows the reason is the VRF/Table Name TLV every ze Loc-RIB Peer Up carries, which is RFC9069-5.2.1-1 rather than this row, and is asserted there.",
               "tags": 1,
@@ -321914,7 +321982,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read RFC 9069 section 5.3, the checklist single-polarity annotation, sendLocRIBPeerDown and the full current TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo. The fixture now installs a real test event bus before runtime startup, requires startup to establish its subscription, and wraps the actual unsubscribe callback instead of replacing an absent subscription with a counter. The same real SDK reload disables Loc-RIB and the collector must read a Loc-RIB Peer Down with reason exactly PeerDownTLVData (constant 6), followed by Termination. The test also requires the real subscription to be removed and the announced state cleared. A missing Peer Down, wrong peer type, reason other than 6, or a reload that fails to stop the feed fails an exact assertion. The single-polarity annotation remains valid: sendLocRIBPeerDown is the one Loc-RIB Peer Down producer and always supplies reason 6; the existing separate monitored-peer reason assertions exclude misuse outside this conditional Loc-RIB requirement. The new bus fixture supplies the live-feed precondition introduced by runtime admission without weakening any original expectation. The main-thread native producer-halt record establishes only dependence on sendLocRIBPeerDown (the halt is reached at initial configuration); the reason-code judgment rests on the primary RFC text, the unchanged actual wire assertion after reload, and the reviewed constant 6 supplied by the real producer, not on that panic.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo"
+            ]
           }
         },
         {
@@ -321925,7 +321996,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go` `TestLocRIBPeerHeader` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} the Loc-RIB per-peer header sets Peer BGP ID to the `bgp router-id` leaf (locRIBPeerHeader and BMPPlugin.localIdentity, internal/component/bgp/plugins/bmp/bmp_locrib.go) and ze has exactly one local router-id, so there is no non-conformant BGP-ID value to reject as a negative; a plugin that has been handed no configuration emits nothing rather than the zero identifier RFC 6286 forbids; the positive (Peer BGP ID == router-id) is proven in TestLocRIBPeerHeader and TestHandleBestChangeEmitsPeerUpThenRM",
+          "note": "**audit: enforced, shifted** {single-polarity} the Loc-RIB per-peer header sets Peer BGP ID to the `bgp router-id` leaf (locRIBPeerHeader and BMPPlugin.localIdentity, internal/component/bgp/plugins/bmp/bmp_locrib.go) and ze has exactly one local router-id, so there is no non-conformant BGP-ID value to reject as a negative; a plugin that has been handed no configuration emits nothing rather than the zero identifier RFC 6286 forbids; the positive (Peer BGP ID == router-id) is proven in TestLocRIBPeerHeader and TestHandleBestChangeEmitsPeerUpThenRM",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -321955,7 +322026,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-audit against RFC 9069 Section 5.1 ('Peer BGP ID: Set the ID to the router-id of the VRF instance if VRF is used; otherwise, set to the global instance router-id.') at HEAD. locRIBPeerHeader sets PeerBGPID from localIdentity().routerID and writePeerHeader encodes it big-endian at offsets 30..34; missing identity suppresses emission rather than emitting zero. TestLocRIBPeerHeader asserts ph.PeerBGPID == 0x0a141e01. Single-polarity annotation holds (Ze has one global instance and no VRF Loc-RIB instances).",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader"
+            ]
           }
         },
         {
@@ -321966,14 +322040,14 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go",
-              "line": 278,
+              "line": 280,
               "carrier": "unit/verify",
               "claim": "-- the inputs are pushed toward the violation and the output still complies. The locally sourced route (empty AS_PATH) names as its next hop the address of a BGP peer the plugin monitors, the one fact a producer attributing a route to \"the peer it came from\" would use to convey it under that peer's Global Instance Peer header. The route still reaches the collector under the Loc-RIB Instance Peer Type with the router's own identity, and no message carrying it names the monitored peer.",
               "tags": 1,
@@ -321990,7 +322064,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 137,
+              "line": 138,
               "carrier": "unit/verify",
               "claim": "-- RFC 9069 Section 4.2: \"If locally sourced routes are communicated using BMP, they MUST be conveyed using the Loc-RIB Instance Peer Type.\" The Loc-RIB feed is the path that communicates them, and both messages it emits -- the Peer Up announcing the emulated peer and the Route Monitoring carrying the route -- carry Peer Type 3.",
               "tags": 1,
@@ -322007,7 +322081,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go",
-              "line": 253,
+              "line": 255,
               "carrier": "unit/verify",
               "claim": "-- a locally sourced route (one this router originated, so its AS_PATH is empty) that the Loc-RIB feed carries reaches the collector as a Route Monitoring of Peer Type 3, after a Peer Up of Peer Type 3.",
               "tags": 1,
@@ -322025,7 +322099,12 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-read RFC 9069 section 4.2 and all three tagged tests. The feed test requires Peer Type 3 on the Peer Up and Route Monitoring. The locally sourced positive and negative now carry an explicit present empty AS_PATH in their complete stored attributes, matching their empty flattened summary, so they still exercise a valid local route. They require the advertised 10.20.30.0/24 prefix and Peer Type 3 at the collector. The negative deliberately gives that local route the monitored BGP peer's next hop and additionally requires zero peer address plus the router's own ASN and BGP ID on both headers: attributing it to that monitored peer fails. These inputs isolate locally sourced route attribution rather than relying on malformed or absent mandatory attributes. locRIBPeerHeader and both Peer Up producers preserve that identity independently of the path's source peer.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer"
+            ]
           }
         },
         {
@@ -322036,23 +322115,24 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestLocRIBReplayAndPeerUpCarryNoTimestamp` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 113,
+              "line": 114,
               "carrier": "unit/verify",
               "claim": "-- the same sentence's own answer for the case ze cannot report: \"If zero, the time is unavailable.\" A full-table replay re-reads a table installed at times nobody recorded, and the Peer Up that precedes it encapsulates no route at all, so both carry zero. An implementation reading a wall clock into the field -- which is what ze did until 2026-09-01 -- passes the positive above and fails here, because it dates every replayed route to the moment the collector connected.",
               "tags": 1,
               "proof": {
                 "route": "revert",
-                "state": "verified",
+                "state": "unit-changed",
+                "detail": "the tagged unit's behavior changed since the red was observed",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::locRIBPeerHeader",
                 "break": "body of locRIBPeerHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
-                "verified": true,
+                "verified": false,
                 "proves": true
               }
             },
@@ -322060,7 +322140,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 89,
+              "line": 90,
               "carrier": "unit/verify",
               "claim": "-- RFC 9069 Section 5.1: \"Timestamp: The time when the encapsulated routes were installed in the Loc-RIB, expressed in seconds and microseconds since midnight (zero hour), January 1, 1970 (UTC).\" An incremental best change is delivered on the goroutine that installed it, so the Route Monitoring carrying it reports that install: a timestamp inside the window this test brackets.",
               "tags": 1,
@@ -322078,7 +322158,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Forbidden: a timestamp that is not the install time (a wall clock on a replay), or zero where the install time is known. internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime: got==0 Fatal and outside [before,after] Errorf; ::TestLocRIBReplayAndPeerUpCarryNoTimestamp: replay RM and Peer Up timestamps must be (0,0). Precision is implementation dependent, so microseconds are not owed.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp"
+            ]
           }
         },
         {
@@ -322089,14 +322172,14 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestMonitoredPeerUpCarriesNoTableNameTLV` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestMonitoredPeerUpCarriesNoTableNameTLV",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 253,
+              "line": 254,
               "carrier": "unit/verify",
               "claim": "-- the TLV names the LOC-RIB instance, so a monitored BGP peer's Peer Up carries none of it. RFC 9069 Section 5.2.1 sits under Section 5, \"Loc-RIB Monitoring\", and the name it fixes is \"for the default Loc-RIB instance with a zero-filled distinguisher\" -- an implementation appending the TLV to every Peer Up would tell a collector that a peer's Adj-RIB-In is the router's Loc-RIB. It passes the positive above and fails here.",
               "tags": 1,
@@ -322113,7 +322196,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 187,
+              "line": 188,
               "carrier": "unit/verify",
               "claim": "-- RFC 9069 Section 5.2.1 registers \"Type = 3: VRF/Table Name. The Information field contains a UTF-8 string whose value MUST be equal to the value of the VRF or table name (e.g., RD instance name) being conveyed. The string size MUST be within the range of 1 to 255 bytes\", and fixes the name of the one instance ze runs: \"The default value of \"global\" MUST be used for the default Loc-RIB instance with a zero-filled distinguisher.\" Section 5.3 carries the same TLV onto the Peer Down: \"The VRF/Table Name informational TLV MUST be included if it was in the Peer Up.\" This drives the pair over one session and reads both off the wire.",
               "tags": 1,
@@ -322131,7 +322214,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Forbidden: a Loc-RIB Peer Up without the type-3 TLV, a name other than 'global' for the zero-distinguisher default instance, a value outside 1..255 bytes, or a Peer Down missing the TLV. internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName: Distinguisher 0, exactly one TLV, assertTableNameTLV (type, value, 1..255, length field) on Peer Up and on the Peer Down after reason 6. Negative ::TestMonitoredPeerUpCarriesNoTableNameTLV. 'If a name is configured' is conditional on a table-name leaf ze does not have.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName",
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestMonitoredPeerUpCarriesNoTableNameTLV"
+            ]
           }
         },
         {
@@ -322142,7 +322229,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestLocRIBPeerUpOpenIndicatesTheAddressFamilies` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} ze has one emulated peer, and every producer of its Peer Up (ensureLocRIBPeerUp, primeLocRIBPeerUp, internal/component/bgp/plugins/bmp/bmp_locrib.go) passes the one fabricateLocRIBOpen result, whose Multiprotocol capabilities are built from dumpFamilies, so no input yields a Loc-RIB Peer Up without the families to refuse. Proven positive by TestLocRIBPeerUpOpenIndicatesTheAddressFamilies, which reads both OPEN fields of the Peer Up off the wire",
+          "note": "**audit: enforced, shifted** {single-polarity} ze has one emulated peer, and every producer of its Peer Up (ensureLocRIBPeerUp, primeLocRIBPeerUp, internal/component/bgp/plugins/bmp/bmp_locrib.go) passes the one fabricateLocRIBOpen result, whose Multiprotocol capabilities are built from dumpFamilies, so no input yields a Loc-RIB Peer Up without the families to refuse. Proven positive by TestLocRIBPeerUpOpenIndicatesTheAddressFamilies, which reads both OPEN fields of the Peer Up off the wire",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -322172,7 +322259,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "First verdict 2026-09-29. rfc9069_verdict_test.go::TestLocRIBPeerUpOpenIndicatesTheAddressFamilies drives one best change, reads the Loc-RIB Peer Up off the collector end of the pipe (Peer Type 3), and requires both the sent and the received OPEN to carry Multiprotocol capabilities equal to dumpFamilies, the families the emulated peer's Route Monitoring and End-of-RIB carry. {single-polarity: positive} holds: ze has one emulated peer and every producer of its Peer Up passes the one fabricateLocRIBOpen result, so no input yields a Loc-RIB Peer Up to refuse.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocRIBPeerUpOpenIndicatesTheAddressFamilies"
+            ]
           }
         },
         {
@@ -322183,14 +322273,14 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestReceiverRecordsThePeerUpAddressFamilies` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestReceiverKeepsEachPeersAddressFamiliesApart` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 318,
+              "line": 319,
               "carrier": "unit/verify",
               "claim": "-- the association is READ, never assumed. A Peer Up whose OPEN advertises no Multiprotocol capability records no family, because a guessed family is indistinguishable from an advertised one at every reader (ai/rules/principles.md) and would answer \"which peer belongs to which address family\" with an invention. An implementation defaulting to IPv4 unicast passes the positive above and fails here.",
               "tags": 1,
@@ -322207,7 +322297,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestReceiverRecordsThePeerUpAddressFamilies",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 285,
+              "line": 286,
               "carrier": "unit/verify",
               "claim": "-- RFC 9069 Section 6.1.1: \"Each emulated peer instance MUST send a Peer Up with the OPEN message indicating the address family capabilities. A BMP receiver MUST process these capabilities to know which peer belongs to which address family.\" The receiver reads them off the Peer Up's OPEN and records the association against that peer, where `show bmp peers` reports it.",
               "tags": 1,
@@ -322242,7 +322332,12 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-14 (independent auditor). TestReceiverRecordsThePeerUpAddressFamilies changed only by calling mustFabricateLocRIBOpen; it still reads back through the receiver the families the Peer Up OPEN advertised. With TestReceiverKeepsEachPeersAddressFamiliesApart (two peers of one router keep their own family) and TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone (negative), a receiver that ignored, defaulted or merged the capabilities goes red. Separate finding: the discrimination record for the positive at TestReceiverKeepsEachPeersAddressFamiliesApart is producer-changed and needs re-recording.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone",
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestReceiverRecordsThePeerUpAddressFamilies",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestReceiverKeepsEachPeersAddressFamiliesApart"
+            ]
           }
         },
         {
@@ -322253,14 +322348,14 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestBehaviorChangeBouncesThePeersOfALocRIBSession` (unit/verify), `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` `TestBehaviorChangeBouncesTheLocRIBEmulatedPeer` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/bmp/rfc9069_test.go` `TestAConfigurationThatAltersNoBehaviorBouncesNothing` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestAConfigurationThatAltersNoBehaviorBouncesNothing",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 493,
+              "line": 494,
               "carrier": "unit/verify",
               "claim": "-- the bounce is owed to \"any change that results in the alteration of behavior\", so a configuration that alters none owes the collector nothing. Ze is handed the whole `bgp` root and hears about every edit an operator makes, so an implementation bouncing on arrival rather than on comparison passes the positive above and costs every collector a bounce for a change no collector can see.",
               "tags": 1,
@@ -322277,7 +322372,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestBehaviorChangeBouncesThePeersOfALocRIBSession",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_test.go",
-              "line": 457,
+              "line": 458,
               "carrier": "unit/verify",
               "claim": "-- RFC 9069 Section 6.1.3: \"In case of any change that results in the alteration of behavior of an existing BMP session, i.e., changes to filtering and table names, the session MUST be bounced with a Peer Down / Peer Up sequence.\" Ze bounces the peers reported on the session and leaves the session itself up, which is the answer RFC8671-7.2-1 records for the identical sentence in RFC 8671 Section 7.2. Moving one behavior leaf puts a Peer Down and then a Peer Up on the wire for the established peer.",
               "tags": 1,
@@ -322294,7 +322389,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestBehaviorChangeBouncesTheLocRIBEmulatedPeer",
               "file": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go",
-              "line": 313,
+              "line": 315,
               "carrier": "unit/verify",
               "claim": "-- a behavior change on a session that carries the Loc-RIB puts a Peer Down and then a Peer Up of the Loc-RIB emulated peer (Peer Type 3) on the wire: the emulated peer is bounced too.",
               "tags": 1,
@@ -322312,7 +322407,12 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-09-29. rfc9069_verdict_test.go::TestBehaviorChangeBouncesTheLocRIBEmulatedPeer applies a route-monitoring-policy change through applySenderConfig on a session with the Loc-RIB Peer Up sent, and requires the Peer Type 3 messages to be exactly [Peer Down, Peer Up]; TestBehaviorChangeBouncesThePeersOfALocRIBSession requires the monitored BGP peer's Peer Down then Peer Up; TestAConfigurationThatAltersNoBehaviorBouncesNothing requires no bounce on a reload that moves no behavior leaf. Row prose now names these units. Table names: ze has the one fixed name 'global', so no rename input exists.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestAConfigurationThatAltersNoBehaviorBouncesNothing",
+              "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestBehaviorChangeBouncesThePeersOfALocRIBSession",
+              "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestBehaviorChangeBouncesTheLocRIBEmulatedPeer"
+            ]
           }
         }
       ],
@@ -322652,7 +322752,7 @@
         "optional-profiles": [],
         "path": "",
         "walked": true,
-        "mandatory-proven": 16,
+        "mandatory-proven": 13,
         "mandatory-total": 16,
         "optional-proven": 0,
         "optional-total": 0,
@@ -322660,10 +322760,10 @@
           "must": {
             "total": 16,
             "kept": 16,
-            "ze-proven": 16,
+            "ze-proven": 13,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 0,
+            "proof-pending": 3,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 0,
@@ -322684,7 +322784,7 @@
           }
         },
         "mandatory-by-kind": {
-          "unit": 16
+          "unit": 13
         },
         "unmet": []
       }
@@ -374095,7 +374195,7 @@
         "optional-profiles": [],
         "path": "",
         "walked": true,
-        "mandatory-proven": 16,
+        "mandatory-proven": 13,
         "mandatory-total": 16,
         "optional-proven": 0,
         "optional-total": 0,
@@ -374103,10 +374203,10 @@
           "must": {
             "total": 16,
             "kept": 16,
-            "ze-proven": 16,
+            "ze-proven": 13,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 0,
+            "proof-pending": 3,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 0,
@@ -374127,7 +374227,7 @@
           }
         },
         "mandatory-by-kind": {
-          "unit": 16
+          "unit": 13
         },
         "unmet": []
       },
@@ -400781,7 +400881,7 @@
       "rollup": {
         "rfcs": 18,
         "not-walked": 0,
-        "mandatory-proven": 355,
+        "mandatory-proven": 352,
         "mandatory-total": 362,
         "optional-proven": 11,
         "optional-total": 99,
@@ -400789,10 +400889,10 @@
           "must": {
             "total": 362,
             "kept": 359,
-            "ze-proven": 355,
+            "ze-proven": 352,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 0,
+            "proof-pending": 3,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 4,
@@ -401691,7 +401791,7 @@
           "optional-profiles": [],
           "path": "route-collector: required by standards/rfc/short/rfc9069.md",
           "walked": true,
-          "mandatory-proven": 16,
+          "mandatory-proven": 13,
           "mandatory-total": 16,
           "optional-proven": 0,
           "optional-total": 0,
@@ -401699,10 +401799,10 @@
             "must": {
               "total": 16,
               "kept": 16,
-              "ze-proven": 16,
+              "ze-proven": 13,
               "os-verified": 0,
               "os-gap": 0,
-              "proof-pending": 0,
+              "proof-pending": 3,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
               "not-built": 0,
@@ -401723,7 +401823,7 @@
             }
           },
           "mandatory-by-kind": {
-            "unit": 16
+            "unit": 13
           },
           "unmet": []
         },
@@ -411048,7 +411148,7 @@
       "rollup": {
         "rfcs": 4,
         "not-walked": 0,
-        "mandatory-proven": 84,
+        "mandatory-proven": 81,
         "mandatory-total": 84,
         "optional-proven": 8,
         "optional-total": 15,
@@ -411056,10 +411156,10 @@
           "must": {
             "total": 84,
             "kept": 84,
-            "ze-proven": 84,
+            "ze-proven": 81,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 0,
+            "proof-pending": 3,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 0,
@@ -411079,7 +411179,7 @@
             "not-owed-by-kind": {}
           }
         },
-        "mandatory-complete": true
+        "mandatory-complete": false
       },
       "rows": [
         {
@@ -411275,7 +411375,7 @@
           "optional-profiles": [],
           "path": "bgp-monitoring: aggregate named by standards/rfc/short/rfc9069.md",
           "walked": true,
-          "mandatory-proven": 16,
+          "mandatory-proven": 13,
           "mandatory-total": 16,
           "optional-proven": 0,
           "optional-total": 0,
@@ -411283,10 +411383,10 @@
             "must": {
               "total": 16,
               "kept": 16,
-              "ze-proven": 16,
+              "ze-proven": 13,
               "os-verified": 0,
               "os-gap": 0,
-              "proof-pending": 0,
+              "proof-pending": 3,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
               "not-built": 0,
@@ -411307,7 +411407,7 @@
             }
           },
           "mandatory-by-kind": {
-            "unit": 16
+            "unit": 13
           },
           "unmet": []
         }

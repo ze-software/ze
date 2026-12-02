@@ -155,10 +155,10 @@ commands expose decoded values, never the tree's framing bytes.
 | `ze data check` | Check integrity; exits 0 clean, 1 corrupt, 2 unreadable; runs while ze runs |
 | `ze data repair --output <path>` | Copy recoverable keys into a new destination; runs while ze runs, and installing the copy needs ze stopped |
 | `ze data backup <file> [spare <n>]` | Copy every key to one exact-fit 0600 blob artifact under the store lock; offline only |
-| `ze data restore <file> config [name <source-name>]` | Commit the artifact's config as a new active version; offline only |
+| `ze data restore <file> config [name <source-name>]` | Commit the artifact's config and saved IRR or firewall DNS filter inputs as a new active version when offline. While a daemon owns the store, run `request data restore path <absolute-file> config` live through the daemon. |
 | `ze data restore <file> full` | Offline, replace the whole tree with the artifact's keys, keeping the previous tree as `database.replaced-<stamp>` and the artifact unchanged. While a daemon owns the selected store, request verified recovery through that owner; replacement follows clean teardown. |
 | `request data backup path <absolute-file> [spare <n>] [force]` | Live backup of the daemon's store, written on the daemon's host |
-| `request data restore path <absolute-file> config [name <source-name>]` | Live config restore: staged as the candidate, active only when the reload accepts it; refused while a `commit confirmed` window is open |
+| `request data restore path <absolute-file> config [name <source-name>]` | Live config restore through the daemon: stages the artifact's config and saved IRR or firewall DNS filter inputs as the candidate, active only when the reload accepts it. Refused while a `commit confirmed` window is open. |
 | `request data restore path <absolute-file> config [name <source-name>] client <name>` | On a hub: restore the config it serves to managed client `<name>`; the hub pushes `config-changed` and does not reload |
 | `request data restore path <absolute-file> full` | Accept a verified complete copy for recovery after clean shutdown and successful store close; response delivery triggers the existing restart, and acceptance is distinct from completion |
 | `delete data key <key>` | Live removal of one runtime-state key (under `meta/` outside `meta/config/`) through the daemon's own store; a configuration key, a key whose granted plugin runs, and an absent key are refused |
@@ -169,7 +169,8 @@ commands expose decoded values, never the tree's framing bytes.
 | `ze data encode [--crc\|--header] [--cap N] <string\|->` | Encode a netcapstring for inspection |
 
 <!-- source: internal/component/config/storage/cli/main.go -- subcommandHandlers, removeKeysThroughDaemon, writeKeyThroughDaemon -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyDelete -->
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestoreConfig, restoreConfig, ReadSelectedRestoreSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyDelete, handleDataRestore -->
 <!-- source: internal/component/config/storage/cli/data_rpc_repair.go -- handleDataRepair -->
 <!-- source: internal/component/config/storage/cli/storage_data.go -- dataCheck -->
 <!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore, fullRestoreLifecycleUnavailable -->
@@ -738,11 +739,16 @@ Symptom: peer stays in Connect/Active state
    ze config validate config.conf
    ```
 
-3. **Enable debug logging:**
+3. **Enable debug logging and watch live state transitions:**
    ```bash
    ze cli -c "request log level bgp.fsm debug"
-   ze cli -c "bgp monitor event state"
    ```
+   Then run the live event stream or BGP dashboard inside an interactive `ze cli` session:
+   ```
+   monitor event include state
+   monitor bgp
+   ```
+   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
 
 4. **Common causes:**
    - Firewall blocking TCP 179
@@ -818,10 +824,11 @@ Symptom: session establishes briefly then NOTIFICATION received
    ze cli -c "show bgp rib status"
    ```
 
-2. **Check peer is sending updates:**
-   ```bash
-   ze cli -c "bgp monitor peer transit-a event update direction received"
+2. **Check peer is sending updates** inside an interactive `ze cli` session (or open `monitor bgp`):
    ```
+   monitor event peer transit-a include update direction received
+   ```
+   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
 
 3. **Check RPKI validation:** If bgp-rpki is loaded, routes may be pending validation. Check:
    ```bash

@@ -167,9 +167,10 @@ and called `ze_reference`. Codex 0.167.1 opened with the `2025-06-18`
 `server/discover`, `tools/list`, `resources/list` and `resources/read` return <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 `ttlMs` and `cacheScope`, so a client can hold a result and does not re-fetch it
 every turn. The tool inventory and the discovery result are fresh for 60
-seconds. The embedded UI assets are fresh for one hour. Every one of them is
-scoped `private`, so a shared gateway is not permitted to serve one caller's
-response to another.
+seconds. Embedded `ui://` assets are fresh for one hour. Read-only live-state
+`ze://` resources (such as `ze://triage`) carry `ttlMs: 5000` (5 seconds).
+Every cacheable result carries `cacheScope: "private"`, so a shared gateway is
+not permitted to serve one caller's response to another.
 
 `tools/call` and the `tasks/*` methods return no hints. Their results are not <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 cacheable.
@@ -180,7 +181,7 @@ call to that command returns an error. The protocol names such an error as
 grounds for an early re-fetch, so the stale entry usually clears after one
 failed call.
 
-<!-- source: internal/component/mcp/caching.go -- cacheTTLByMethod, cacheScopePrivate -->
+<!-- source: internal/component/mcp/caching.go -- cacheTTLByMethod, cacheScopePrivate, ttlLiveStateMs, stampCacheHints -->
 
 ### MCP Apps
 
@@ -208,7 +209,15 @@ path must equal the given path, and the depth is capped at 8 segments. A URI tha
 fails validation gets `invalid uri`, and one that resolves to nothing gets
 `resource not found`.
 
-<!-- source: internal/component/mcp/resources.go -- resourcesList, resourcesRead, validateResourceURI -->
+Ze also exposes the read-only live-state resource `ze://triage` through
+`resources/read` when command dispatch is active. Reading `ze://triage` enforces
+caller scope via `checkCommandScope("show system triage")`, runs
+`show system triage` in JSON format, and returns the live JSON triage snapshot
+with `ttlMs: 5000` and `cacheScope: "private"`. Unknown `ze://` URIs return
+`resource not found`.
+
+<!-- source: internal/component/mcp/resources.go -- resourcesList, resourcesRead, readTriageResource, validateResourceURI -->
+<!-- source: internal/component/mcp/caching.go -- ttlLiveStateMs, stampCacheHints -->
 
 ## Testing
 

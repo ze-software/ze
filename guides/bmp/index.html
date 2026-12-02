@@ -264,6 +264,11 @@ established peer requires that BGP peer to reconnect before it can be monitored.
 <td><code>pre-policy</code> (Adj-RIB-In), <code>post-policy</code> (Adj-RIB-Out, RFC 8671), or <code>all</code></td>
 </tr>
 <tr>
+<td><code>adj-rib-out-pre-policy</code></td>
+<td>false</td>
+<td>Stream pre-policy Adj-RIB-Out candidate UPDATEs with flags O=1 and L=0 before outbound policy runs (RFC 8671 Section 5.2)</td>
+</tr>
+<tr>
 <td><code>route-mirroring</code></td>
 <td>false</td>
 <td>Stream verbatim copies of every BGP message as Route Mirroring (RFC 7854 Section 4.7)</td>
@@ -428,6 +433,7 @@ quiet.</p>
 <li>Sends Peer Down on session close or detach only for a peer whose Peer Up was sent (RFC 7854 Section 3.3: "If any BGP peers for which Peer Up messages were sent transition out of the Established state, corresponding Peer Down messages are sent."), with that peer's identity and mapped reason code, even after BGP has cleared the negotiated router ID. A peer with no cached OPENs, such as one on a binding without <code>open</code>, gets neither a Peer Up nor a Peer Down</li>
 <li>Wraps received BGP UPDATEs as Route Monitoring (pre-policy, Adj-RIB-In)</li>
 <li>Wraps sent BGP UPDATEs as Route Monitoring with O+L flags (post-policy, Adj-RIB-Out, RFC 8671)</li>
+<li>With <code>adj-rib-out-pre-policy true</code>, streams pre-policy Adj-RIB-Out candidate UPDATEs with O=1 and L=0 flags before outbound policy runs (RFC 8671 Section 5.2). Unknown mandatory attributes such as next hop encode as zero or empty length</li>
 <li>With <code>route-mirroring true</code>, wraps every BGP message (OPEN, UPDATE, NOTIFICATION,
 KEEPALIVE, ROUTE-REFRESH, both directions) as Route Mirroring (RFC 7854 Section 4.7).
 The O flag follows the direction, as it does for Route Monitoring</li>
@@ -498,7 +504,7 @@ BGP peer reported up gets a Peer Down with reason 5 (configuration reasons)
 followed by a Peer Up and a current route snapshot with per-family End-of-RIB.
 The collector therefore relearns the peer under the new configuration. The TCP
 connection stays open and no Termination is sent.</p>
-<p>Ze acts on a change, not on a commit. Four leaves decide what a collector
+<p>Ze acts on a change, not on a commit. Five leaves decide what a collector
 session carries, and only a move in one of them bounces the peers:</p>
 <table>
 <thead>
@@ -511,6 +517,10 @@ session carries, and only a move in one of them bounces the peers:</p>
 <tr>
 <td><code>route-monitoring-policy</code></td>
 <td>decides which direction is streamed</td>
+</tr>
+<tr>
+<td><code>adj-rib-out-pre-policy</code></td>
+<td>decides whether pre-policy Adj-RIB-Out candidate UPDATEs (O=1, L=0) are streamed</td>
 </tr>
 <tr>
 <td><code>route-mirroring</code></td>
@@ -807,7 +817,7 @@ selected peer, next hop and metrics remain the same.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

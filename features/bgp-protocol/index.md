@@ -376,6 +376,7 @@ rail did not.
 | A reflected link-local-only next hop stays on its own segment | draft-ietf-idr-linklocal-capability Section 4 | A route reflector withholds such a route from a client that shares no connected subnet with the original advertiser, and logs the suppression. A client the operator configured next-hop-self for receives it with this speaker's address instead, which is the other answer Section 4 allows. A link-local prefix is never read as evidence of a shared segment. |
 | No AS_SET or AS_CONFED_SET is advertised | 9774 Section 3 | Asked of the built body on every rail except raw injection, after the export chain: an UPDATE whose AS_PATH or AS4_PATH, in any occurrence, holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning that names the peer and the route count, and counted on `ze_bgp_as_set_withdrawn_total`. Proven against FRR by the interop scenario `bgp-rfc9774-as-set-frr`. |
 | A received AS_SET or AS_CONFED_SET is treat-as-withdraw | 9774 Section 3 | An UPDATE whose AS_PATH or AS4_PATH holds a set segment is handled as a withdrawal of its prefixes (RFC 7606), whatever the AS width, on every session except one whose `session as-set` the operator set to `accept` (default `withdraw`). The log line carries `RFC 9774 Section 3: AS_SET in AS_PATH`. Proven by `test/plugin/rfc9774-as-set-receive-treat-as-withdraw.ci` and by `bgp-rfc9774-as-set-frr`, where Ze's own RIB never holds the injected set route. |
+| Origin Validation State extended community (`0x43/0x00`) eBGP boundary | 8097 Section 2 | Dropped on receipt from an eBGP peer unless `session { accept-origin-validation-state true; }` is set (default `false`), and stripped on send to an eBGP peer unless `session { send-origin-validation-state true; }` is set (default `false`). iBGP sessions always accept and send the community. |
 | A modification that cannot be applied suppresses the route | none | The route is withheld from that destination rather than forwarded unmodified. Counted on `ze_bgp_update_modify_failed_total{reason}`. |
 
 <!-- source: internal/component/bgp/reactor/forward_local_pref.go -- localPrefAllowedTo, applyFactsLocalPref -->
@@ -391,6 +392,47 @@ rail did not.
 <!-- source: internal/component/bgp/reactor/session_rfc9774.go -- transmittedPathHoldsSet, writeUpdateAsWithdrawal -->
 <!-- source: internal/component/bgp/message/rfc9774.go -- ASPathSetSegment, asPathSetVerdict -->
 <!-- source: internal/component/bgp/plugins/filter_modify/filter_modify.go -- medRemoveFor -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- accept-origin-validation-state, send-origin-validation-state -->
+
+### Opt-in pre-policy Adj-RIB-In retention (`pre-policy-rib`)
+
+`bgp { pre-policy-rib { ... } }` retains an independent copy of original routes
+received from listed peers and address families before inbound import policy
+modifies or rejects them. The shared pool bounds total retained paths
+(`maximum-paths`, range 1..262144, default 32768) and wire bytes
+(`maximum-wire-bytes`, range 1024..268435456, default 33554432). Pre-policy
+copies never install routes into Loc-RIB or advertise routes to peers. Inspect
+retained paths with `show bgp adj-rib-in pre-policy`, using `| peer`,
+`| family`, or `| exact` pipes.
+
+<!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- pre-policy-rib -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
+
+### Per-family peer overview and bulk session resets
+
+`show bgp family <afi> <safi>` lists sessions configured for one registered
+address family, including sessions that are down or have not negotiated that
+family.
+
+`request bgp reset` provides explicitly scoped bulk resets and refreshes with
+per-peer results:
+
+- `request bgp reset all`: hard Administrative Reset of every current BGP session.
+- `request bgp reset external <afi> <safi>`: hard reset of eBGP peers configured for that family.
+- `request bgp reset peer-group hard <group> <afi> <safi>`: hard reset of group members configured for that family.
+- `request bgp reset peer-group soft in|out|both <group> <afi> <safi>`: soft Route Refresh or outbound replay for established group members that negotiated that family.
+
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp family -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request bgp reset -->
+
+### Excluded by design: BGP route-flap dampening (RFC 2439)
+
+Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support and
+vendor parity commands that depend on flap-history suppression. See
+[BGP Reactions to Interface Address Changes](https://github.com/ze-software/ze/blob/main/docs/architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening)
+for the design decision and references.
+
+<!-- source: docs/architecture/bgp/interface-event-reactions.md -- BGP route-flap dampening -->
 
 ### Unrecognized NLRI types in a typed family
 

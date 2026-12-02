@@ -72,7 +72,12 @@ hub, the hub tells that client, and the client fetches and applies the change.</
 <li><a href="#see-that-a-client-holds">See That a Client Holds</a></li>
 <li><a href="#end-the-hold">End the Hold</a></li>
 </ol></li>
-<li><a href="#inspect-the-fleet">Inspect the Fleet</a></li>
+<li><a href="#inspect-the-fleet">Inspect the Fleet</a>
+<ol>
+<li><a href="#metric-history-settings">Metric History Settings</a></li>
+<li><a href="#centralized-fleet-audit-log">Centralized Fleet Audit Log</a></li>
+<li><a href="#fleet-alarm-settings">Fleet Alarm Settings</a></li>
+</ol></li>
 <li><a href="#changing-the-hubs-certificate-without-cutting-devices-off">Changing the Hub&#39;s Certificate Without Cutting Devices Off</a></li>
 <li><a href="#troubleshooting">Troubleshooting</a></li>
 <li><a href="#reference">Reference</a>
@@ -84,8 +89,10 @@ hub, the hub tells that client, and the client fetches and applies the change.</
 </ol></li>
 </ol></details></nav><div class="doc-body">
 <blockquote>
-<p><strong>Status:</strong> Implemented. The hub serves each client its configuration, and
-a client fetches, applies, caches and reconnects.</p>
+<p><strong>Status:</strong> Implemented (Experimental / post-release). The first release
+supports BGP and BMP. Fleet Management ships as an Experimental capability.
+The hub serves each client its configuration, and a client fetches, applies,
+caches, and reconnects.</p>
 </blockquote>
 <pre><code>        Hub                                Managed clients
     ┌──────────────┐                    ┌─────────────┐
@@ -113,7 +120,7 @@ a client fetches, applies, caches and reconnects.</p>
 <td>Roll a change out to a group of clients in stages</td>
 </tr>
 <tr>
-<td>Track each device's connection state, labels, version, configuration state, hardware inventory, component health, up to 7 days of bounded metric history, and hub-derived fleet alarms with bounded episode history (<code>show fleet devices</code>, <code>show fleet device name &lt;name&gt;</code>, <code>show fleet device inventory name &lt;name&gt;</code>, <code>show fleet device health name &lt;name&gt;</code>, <code>show fleet health</code>, <code>show fleet sample latest</code>, <code>show fleet sample series</code>, <code>show fleet sample storage</code>, <code>show fleet alarm</code>, <code>show fleet alarm history device &lt;name&gt;</code>)</td>
+<td>Track each device's state, labels, version, inventory, health, 7-day metric history, alarms, and fleet audit log (<code>show fleet devices</code>, <code>device</code>, <code>health</code>, <code>sample</code>, <code>alarm</code>, <code>audit</code>)</td>
 <td>Automatically enroll undeclared devices, acknowledge or silence alarms, or replace Prometheus for arbitrary metrics and long-term retention</td>
 </tr>
 <tr>
@@ -725,11 +732,10 @@ configuration if the hub's copy changed meanwhile.</p>
 not hold. It takes the hub's configuration once, and holds from then on when
 it is changed.</p>
 <h2 id="inspect-the-fleet">Inspect the Fleet</h2>
-<p>On the hub, <code>show fleet devices</code> lists every declared device (plus any removed
-device whose history record still exists) with its connection state,
+<p>On the hub, <code>show fleet devices</code> lists every declared device plus any removed
+device whose history record still exists. Each row shows connection state,
 configuration state (<code>in-sync</code>, <code>pending</code>, <code>rejected</code>, <code>diverged</code>,
-<code>never-fetched</code>), declared labels, hub and device versions, fetch timestamps,
-and remote address. Managed devices also push bounded hardware inventory
+<code>never-fetched</code>), labels, versions, fetch timestamps, and remote address. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching <code>/health</code>), and a fixed set of 15 operational metric figures
@@ -740,8 +746,9 @@ byte caps). The hub continuously derives open fleet alarms and bounded closed
 episode history from those facts (<code>device-offline</code>, <code>component-down</code>,
 <code>component-degraded</code>, <code>config-diverged</code>, <code>config-rejected</code>,
 <code>config-resync-failed</code>, <code>resource-high</code>,
-<code>software-behind</code>, and <code>history-full</code>), tuned under <code>bus { hub { alarms { ... } } }</code>.
-All ten hub commands work on every command surface (CLI, SSH,
+<code>software-behind</code>, and <code>history-full</code>), tuned under <code>bus { hub { alarms { ... } } }</code>,
+and records fleet lifecycle events in a centralized fleet audit log (<code>show fleet audit</code>), tuned under <code>bus { hub { audit { ... } } }</code>.
+All eleven hub commands work on every command surface (CLI, SSH,
 MCP, REST, gRPC, and the web command line), scoped locally to the devices the
 authenticated operator is authorized to read:</p>
 <pre><code>show fleet devices
@@ -762,7 +769,166 @@ show fleet alarm | severity critical | limit 100
 show fleet alarm | kind device-offline | device edge-01
 show fleet alarm history device edge-01
 show fleet alarm history device edge-01 | limit 50
+show fleet audit
+show fleet audit | device edge-01 | type config.fetch
+show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
 </code></pre>
+<h3 id="metric-history-settings">Metric History Settings</h3>
+<p>Configure device sampling and hub-side storage budgets under
+<code>bus { hub { history { ... } } }</code>:</p>
+<pre><code>bus {
+    hub {
+        history {
+            interval 60;
+            retention-days 7;
+            device-budget-bytes 1048576;
+            hub-budget-bytes 2147483648;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Range</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>interval</code></td>
+<td><code>0..3600</code> seconds</td>
+<td><code>60</code></td>
+<td>Seconds between periodic metric sample reports advertised to connected clients. Set <code>0</code> to disable sampling. Configuration sync stays active.</td>
+</tr>
+<tr>
+<td><code>retention-days</code></td>
+<td><code>1..7</code> days</td>
+<td><code>7</code></td>
+<td>Maximum days the hub retains coarse metric history per device before old buckets expire.</td>
+</tr>
+<tr>
+<td><code>device-budget-bytes</code></td>
+<td><code>4096..max</code> bytes</td>
+<td><code>1048576</code> (1 MiB)</td>
+<td>Hard persisted byte cap per managed device, including indices, the retained latest observation, and write headroom. Oldest buckets evict first.</td>
+</tr>
+<tr>
+<td><code>hub-budget-bytes</code></td>
+<td><code>4096..max</code> bytes</td>
+<td><code>2147483648</code> (2 GiB)</td>
+<td>Hard persisted byte cap across all managed devices on the hub. Reserves at least 4,096 bytes per declared device.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="centralized-fleet-audit-log">Centralized Fleet Audit Log</h3>
+<p>The hub records fleet lifecycle events in an append-only, bounded audit log
+persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention under
+<code>bus { hub { audit { ... } } }</code>:</p>
+<pre><code>bus {
+    hub {
+        audit {
+            max-entries 10000;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Range</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max-entries</code></td>
+<td><code>100..100000</code></td>
+<td><code>10000</code></td>
+<td>Maximum fleet audit entries retained in the hub store before oldest entries are pruned on publication.</td>
+</tr>
+</tbody>
+</table>
+<p>Query the log on any command surface with <code>show fleet audit</code>. Four pipe filters
+narrow results, and every query is scoped to devices the caller is authorized to
+read:</p>
+<ul>
+<li><code>| device &lt;name&gt;</code> selects entries for one managed device.</li>
+<li><code>| type &lt;event-type&gt;</code> selects entries by dot-separated event type.</li>
+<li><code>| since &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or after the timestamp.</li>
+<li><code>| until &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or before the timestamp.</li>
+</ul>
+<p>The hub records twelve built-in fleet audit event types:</p>
+<table>
+<thead>
+<tr>
+<th>Event type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device.connect</code></td>
+<td>Managed client authenticated and opened a hub session</td>
+</tr>
+<tr>
+<td><code>device.disconnect</code></td>
+<td>Managed client hub session ended</td>
+</tr>
+<tr>
+<td><code>config.fetch</code></td>
+<td>Hub served a configuration fetch answer to a client</td>
+</tr>
+<tr>
+<td><code>config.push</code></td>
+<td>Hub pushed a <code>config-changed</code> notice to a connected client</td>
+</tr>
+<tr>
+<td><code>config.ack</code></td>
+<td>Client reported a successful configuration apply</td>
+</tr>
+<tr>
+<td><code>config.reject</code></td>
+<td>Client refused to apply a hub-served configuration</td>
+</tr>
+<tr>
+<td><code>config.held</code></td>
+<td>Client reported a local-edit hold or uploaded its held copy</td>
+</tr>
+<tr>
+<td><code>divergence.adopt</code></td>
+<td>Operator adopted a client's held configuration on the hub</td>
+</tr>
+<tr>
+<td><code>divergence.revert</code></td>
+<td>Operator requested reverting a client back to the hub's configuration</td>
+</tr>
+<tr>
+<td><code>fleet.disable</code></td>
+<td>Device left the fleet (<code>request fleet disable</code>), delivered via receipt outbox</td>
+</tr>
+<tr>
+<td><code>fleet.enable</code></td>
+<td>Device rejoined the fleet (<code>request fleet enable</code>), delivered via receipt outbox</td>
+</tr>
+<tr>
+<td><code>fleet.receipt.gap</code></td>
+<td>Device reported an overflow gap in its offline receipt outbox</td>
+</tr>
+</tbody>
+</table>
+<p>Offline <code>request fleet disable</code> and <code>request fleet enable</code> transitions are
+recorded locally in the device's bounded receipt outbox
+(<code>meta/managed/audit-receipts</code>, up to 1,024 unacknowledged entries). When the
+device next authenticates to its hub, it drains retained receipts in batches of
+up to 32 entries until the hub acknowledges them. If more than 1,024
+unacknowledged mode changes occur while offline, the oldest receipts evict and
+the device reports the sequence gap (<code>fleet.receipt.gap</code>) on reconnect.</p>
+<h3 id="fleet-alarm-settings">Fleet Alarm Settings</h3>
 <p>Alarm delays, thresholds, and closed-episode retention caps live under
 <code>bus { hub { alarms { ... } } }</code> and apply live on reload without restarting the
 hub:</p>
@@ -1000,6 +1166,26 @@ and last-seen device names.</li>
 <td>Run <code>ze show data check</code> to inspect the state store; the next confirmed full configuration replay overwrites and heals the key</td>
 </tr>
 <tr>
+<td><code>doctor-managed-audit-write-failed</code> on the hub</td>
+<td>Persisting a batch of fleet audit pages or the audit manifest failed (configuration delivery continues and previously published audit rows remain readable)</td>
+<td>Run <code>ze show data check</code> and repair the daemon state store before the next fleet audit batch writes</td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-dropped</code> on the hub</td>
+<td>The hub fleet audit admission queue dropped events under overload, or a managed device reported an overflow gap in its offline mode-change receipt outbox</td>
+<td>Inspect hub storage latency with <code>ze show data check</code>, review <code>ze show warnings</code>, and check affected devices with <code>ze show fleet devices</code></td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-corrupt</code> on the hub</td>
+<td>One or more persisted fleet audit manifest or page keys under failed validation on startup load and were skipped while healthy pages remained readable. <span class="ev-src"><span class="ev-ref"><code>meta/fleet/audit/</code></span></span></td>
+<td>Run <code>ze show data check</code> to inspect damaged keys under. <span class="ev-src"><span class="ev-ref"><code>meta/fleet/audit/</code></span></span></td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-receipt-gap</code> on the client</td>
+<td>The device's offline fleet mode-change receipt outbox (<code>meta/managed/audit-receipts</code>) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or failed read or decode</td>
+<td>Run <code>ze show data check</code> and <code>ze show fleet status</code> on the device. Reconnect to the hub so the device drains pending receipts and reports any gap</td>
+</tr>
+<tr>
 <td><code>doctor-managed-client-rejected</code> on the hub, the reason starts with <code>holding:</code></td>
 <td>The same: that client holds</td>
 <td>See <a href="#when-a-client-holds">When a Client Holds</a></td>
@@ -1199,6 +1385,11 @@ MIIB...
 <td>Persisted SHA-1 configuration hash chain state (<code>version</code> + 40-hex <code>chain</code>)</td>
 <td>The client: at its first start, after applying a diff or full replay, and when re-anchoring on a <code>current</code> reply</td>
 </tr>
+<tr>
+<td><code>meta/managed/audit-receipts</code></td>
+<td>Bounded offline outbox (up to 1,024 entries) of local <code>fleet.disable</code> and <code>fleet.enable</code> mode-change receipts awaiting hub acknowledgement</td>
+<td><code>request fleet disable</code>, <code>request fleet enable</code>, and the client receipt drain on reconnect</td>
+</tr>
 </tbody>
 </table>
 <p><code>request fleet disable</code> and <code>request fleet enable</code> change
@@ -1255,7 +1446,7 @@ MIIB...
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>
