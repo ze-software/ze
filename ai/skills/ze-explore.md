@@ -55,6 +55,7 @@ phase itself.
    - Current behavior and patterns used
    - How the pieces connect (data flow, imports, callers/callees)
    - Every place a page from step 1 disagrees with the code you read. Name the page, the sentence, and the producing function. That list is a defect list, and the work that acts on this exploration repairs it (`ai/rules/documentation.md`).
+   - Each observed fact (what a unit, a board or an upstream program does) with its source and whether you verified it, ready to be written as a row of the `## Facts` section of its subject's design page (`docs/architecture/README.md`, "Page format").
 5. **Propose a plan:** Based on what exists, suggest what to change and how -- extending existing code, not duplicating
 
 Do NOT edit anything. Summarize and propose only. Wait for user approval before making any changes.
