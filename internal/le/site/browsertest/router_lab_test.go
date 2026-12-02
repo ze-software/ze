@@ -2,13 +2,17 @@
 package browsertest
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -309,3 +313,304 @@ const routerConsoleFixture = `(() => {
     };
     return true;
 })()`
+
+// TestRouterLabPortsPairUnderCOOP verifies that router-lab-ports.js pairs with
+// a cross-origin loopback companion via direct CORS fetch under COOP:
+// same-origin and COEP: require-corp without relying on window.open or
+// window.opener.
+//
+// VALIDATES: direct cross-origin pairing, streaming NDJSON open/data/ack/fin
+// round-trip, custom X-Ze-Https-Port propagation, and disconnect under active
+// cross-origin isolation.
+// PREVENTS: COOP: same-origin severing window.opener and breaking local port
+// pairing on isolated pages.
+func TestRouterLabPortsPairUnderCOOP(t *testing.T) {
+	paths := renderedBrowserSite(t)
+	stageHomeRecordings(t, paths)
+	renderBrowserProducer(t, paths, "home")
+
+	fileServer := http.FileServer(http.Dir(paths.Output))
+	siteServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+		fileServer.ServeHTTP(w, r)
+	}))
+	t.Cleanup(siteServer.Close)
+
+	const (
+		pairToken     = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG" // 43-char base64url token
+		sessionSecret = "session-secret-0123456789abcdef"
+		flowID        = "0123456789abcdef01234567"
+		customHTTPS   = "8445"
+	)
+
+	var (
+		mu             sync.Mutex
+		sawPreflight   bool
+		sawAck         bool
+		sawFin         bool
+		guestPayload   string
+		streamDone     = make(chan struct{})
+		streamSend     = make(chan string, 8)
+		pongDone       = make(chan struct{})
+		disconnectDone = make(chan struct{})
+		closeStream    sync.Once
+		closePong      sync.Once
+		closeDisc      sync.Once
+	)
+	stopStream := func() { closeStream.Do(func() { close(streamDone) }) }
+	enqueueStream := func(line string) {
+		select {
+		case streamSend <- line:
+		case <-streamDone:
+		}
+	}
+
+	writeCORS := func(w http.ResponseWriter, preflight bool, expose string) {
+		w.Header().Set("Access-Control-Allow-Origin", siteServer.URL)
+		w.Header().Set("Vary", "Origin")
+		w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+		if preflight {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Ze1-Port, X-Ze2-Port")
+			w.Header().Set("Access-Control-Allow-Private-Network", "true")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		if expose != "" {
+			w.Header().Set("Access-Control-Expose-Headers", expose)
+		}
+	}
+
+	helperServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != siteServer.URL {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodOptions {
+			mu.Lock()
+			sawPreflight = true
+			mu.Unlock()
+			writeCORS(w, true, "")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/stream":
+			if r.Header.Get("Authorization") != "Bearer "+pairToken {
+				writeCORS(w, false, "")
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if r.Header.Get("X-Ze1-Port") != "2200" || r.Header.Get("X-Ze2-Port") != "2222" {
+				writeCORS(w, false, "")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			writeCORS(w, false, "X-Ze-Session, X-Ze-Https-Port")
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.Header().Set("X-Ze-Session", sessionSecret)
+			w.Header().Set("X-Ze-Https-Port", customHTTPS)
+			w.WriteHeader(http.StatusOK)
+			flusher, ok := w.(http.Flusher)
+			if !ok {
+				return
+			}
+			pingB64 := base64.StdEncoding.EncodeToString([]byte("ping"))
+			// Mirror ze-lab-ports.py backpressure: send open + one data chunk,
+			// then wait for the guest's ack before sending fin.
+			for _, line := range []string{
+				"",
+				`{"type":"open","id":"` + flowID + `","port":2200}`,
+				`{"type":"data","id":"` + flowID + `","data":"` + pingB64 + `"}`,
+			} {
+				if _, err := io.WriteString(w, line+"\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+			for {
+				select {
+				case line := <-streamSend:
+					if _, err := io.WriteString(w, line+"\n"); err != nil {
+						return
+					}
+					flusher.Flush()
+				case <-streamDone:
+					return
+				case <-r.Context().Done():
+					return
+				}
+			}
+		case r.Method == http.MethodPost && r.URL.Path == "/messages":
+			if r.Header.Get("Authorization") != "Bearer "+sessionSecret {
+				writeCORS(w, false, "")
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				writeCORS(w, false, "")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var msg struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+				Data string `json:"data"`
+			}
+			if err := json.Unmarshal(body, &msg); err != nil {
+				writeCORS(w, false, "")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			switch msg.Type {
+			case "ack":
+				if !sawAck {
+					sawAck = true
+					enqueueStream(`{"type":"fin","id":"` + flowID + `"}`)
+				}
+			case "data":
+				if decoded, err := base64.StdEncoding.DecodeString(msg.Data); err == nil {
+					guestPayload += string(decoded)
+				}
+				enqueueStream(`{"type":"ack","id":"` + flowID + `"}`)
+			case "fin":
+				sawFin = true
+			}
+			done := sawAck && sawFin && guestPayload == "pong"
+			mu.Unlock()
+			if done {
+				closePong.Do(func() { close(pongDone) })
+			}
+			writeCORS(w, false, "")
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/disconnect":
+			if r.Header.Get("Authorization") != "Bearer "+sessionSecret {
+				writeCORS(w, false, "")
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			closeDisc.Do(func() { close(disconnectDone) })
+			stopStream()
+			writeCORS(w, false, "")
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			writeCORS(w, false, "")
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(func() {
+		stopStream()
+		helperServer.Close()
+	})
+
+	ctx := newRFCBrowser(t)
+	if _, err := chromedp.Run(ctx, chromedp.Navigate(siteServer.URL)); err != nil {
+		t.Fatal(err)
+	}
+	isolated, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`window.crossOriginIsolated === true`))
+	if err != nil || !isolated {
+		t.Fatalf("expected active COOP/COEP crossOriginIsolated=true, got %v (err=%v)", isolated, err)
+	}
+
+	setupJS := `(() => {
+		const ports = document.querySelector('#router-lab-ports');
+		ports.hidden = false;
+		ports.open = true;
+		const received = [];
+		window.portTest = {received, ready: false, error: ""};
+		const vm = {
+			async connect(port) {
+				if (port !== 2200) throw new Error('unexpected port ' + port);
+				let send;
+				const readable = new ReadableStream({start(controller) { send = controller; }});
+				const writable = new WritableStream({
+					write(chunk) {
+						received.push(new TextDecoder().decode(chunk));
+						send.enqueue(new TextEncoder().encode('pong'));
+						send.close();
+					}
+				});
+				return {readable, writable, closed: new Promise(() => {}), async close() {}};
+			}
+		};
+		const abort = new AbortController();
+		import('./assets/router-lab-ports.js').then(({attachLabPorts}) => {
+			attachLabPorts(vm, ports, abort.signal, ` + "`" + helperServer.URL + "`" + `);
+			ports.querySelector('[data-token]').value = ` + "`" + pairToken + "`" + `;
+			window.portTest.ready = true;
+		}).catch(err => {
+			window.portTest.error = String(err);
+		});
+		return true;
+	})()`
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](setupJS)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`window.portTest && (window.portTest.ready || window.portTest.error !== "")`)); err != nil {
+		t.Fatal(err)
+	}
+	importErr, err := chromedp.Run(ctx, chromedp.Evaluate[string](`window.portTest.error`))
+	if err != nil || importErr != "" {
+		t.Fatalf("import router-lab-ports.js failed: %q (err=%v)", importErr, err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => { document.querySelector('#router-lab-ports [data-pair]').click(); return true; })()`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`(() => {
+		const ports = document.querySelector('#router-lab-ports');
+		const links = ports.querySelector('[data-port-links]');
+		return !links.hidden &&
+			ports.querySelector('[data-ze1-ssh]').textContent === 'ssh -p 2200 lab@127.0.0.1' &&
+			ports.querySelector('[data-ze2-ssh]').textContent === 'ssh -p 2222 lab@127.0.0.1' &&
+			links.querySelector('a').href === 'https://127.0.0.1:`+customHTTPS+`/' &&
+			window.portTest.received.join('') === 'ping';
+	})()`)); err != nil {
+		diag, diagErr := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
+			const ports = document.querySelector('#router-lab-ports');
+			const links = ports.querySelector('[data-port-links]');
+			return JSON.stringify({
+				status: ports.querySelector('[data-port-status]').textContent,
+				linksHidden: links.hidden,
+				ze1SSH: ports.querySelector('[data-ze1-ssh]').textContent,
+				ze2SSH: ports.querySelector('[data-ze2-ssh]').textContent,
+				httpsHref: links.querySelector('a')?.href,
+				received: window.portTest.received,
+				error: window.portTest.error
+			});
+		})()`))
+		t.Fatalf("COOP/COEP pairing did not connect or forward guest bytes: %v (dom=%s, diagErr=%v)", err, diag, diagErr)
+	}
+	select {
+	case <-pongDone:
+	case <-time.After(5 * time.Second):
+		mu.Lock()
+		gotAck, gotFin, gotPayload := sawAck, sawFin, guestPayload
+		mu.Unlock()
+		t.Fatalf("timed out waiting for companion to receive guest ack, pong payload, and fin (ack=%v, fin=%v, payload=%q)", gotAck, gotFin, gotPayload)
+	}
+
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => { document.querySelector('#router-lab-ports [data-pair]').click(); return true; })()`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`(() => {
+		const ports = document.querySelector('#router-lab-ports');
+		return ports.querySelector('[data-port-links]').hidden &&
+			ports.querySelector('[data-port-status]').textContent.includes('disconnected');
+	})()`)); err != nil {
+		t.Fatalf("disconnect did not reset port controls: %v", err)
+	}
+	select {
+	case <-disconnectDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for /disconnect POST on user disconnect")
+	}
+
+	mu.Lock()
+	gotPreflight := sawPreflight
+	mu.Unlock()
+	if !gotPreflight {
+		t.Error("expected CORS OPTIONS preflight from cross-origin isolated page")
+	}
+}

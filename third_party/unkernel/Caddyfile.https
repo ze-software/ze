@@ -3,7 +3,7 @@
 	auto_https disable_redirects
 }
 
-https://{$ZE_PREVIEW_BIND:127.0.0.1}:8443 {
+https://{$ZE_PREVIEW_BIND:127.0.0.1}:{$ZE_PREVIEW_PORT:8444} {
 	bind {$ZE_PREVIEW_BIND:127.0.0.1}
 	tls {$ZE_PREVIEW_TLS_CERT} {$ZE_PREVIEW_TLS_KEY}
 	root * ../gh-pages

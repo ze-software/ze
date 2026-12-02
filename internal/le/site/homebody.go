@@ -99,6 +99,7 @@ const homeTemplate = `        <div class="site-home">
                                             <p id="router-lab-vm">{router_lab_cpus} vCPU · {router_lab_memory_mib} MiB guest RAM</p>
                                         </div>
                                         {router_lab_sizes}
+                                        <p class="router-lab-credit">Thanks to <a href="https://unkernel.dev/" target="_blank" rel="noopener">unkernel.dev</a> for the browser VM that powers this lab.</p>
                                     </div>
                                     <noscript>Enable JavaScript to start the lab.</noscript>
                                 </div>
@@ -163,7 +164,7 @@ const homeTemplate = `        <div class="site-home">
                                         <ol><li>After startup, pair the Python helper below. Choose the two SSH ports it will open on your computer’s loopback interface. The defaults are <code>2200</code> for Ze1 and <code>2222</code> for Ze2.</li>
                                         <li>With the defaults, run <code>ssh -p 2200 lab@127.0.0.1</code> on your computer. Your SSH client connects to Python on the host. Python tells the paired browser tab which port you opened.</li>
                                         <li>The homepage calls <code>vm.connect(2200)</code>. Unkernel opens a second TCP connection inside Linux, to Ze1 on guest port <code>2200</code>. The helper and browser pass bytes both ways. Ze1 handles the SSH login.</li></ol>
-                                        <p>The second SSH port reaches Ze2 the same way. Port <code>8443</code> carries HTTPS to Ze1. The pairing window uses port <code>8921</code>. All four host listeners stay on your computer; the website server only supplies the demo files.</p>
+                                        <p>The second SSH port reaches Ze2 the same way. Port <code>8443</code> carries HTTPS to Ze1. The pairing helper uses port <code>8921</code>. All four host listeners stay on your computer; the website server only supplies the demo files.</p>
                                         <details id="router-lab-ports" hidden>
                                             <summary>Pair the local ports</summary>
                                             <p>On the computer running this browser, <a href="assets/ze-lab-ports.py" download>download the Python 3 helper</a> and run this command in its download directory.</p>
@@ -172,7 +173,7 @@ const homeTemplate = `        <div class="site-home">
                                                 <label>Host SSH port for Ze1 <input data-ze1-port type="number" min="1" max="65535" value="2200" required /></label>
                                                 <label>Host SSH port for Ze2 <input data-ze2-port type="number" min="1" max="65535" value="2222" required /></label>
                                             </div>
-                                            <p>Enter the token the helper prints. Keep the lab and the helper tab open while using the ports.</p>
+                                            <p>Enter the token the helper prints. Keep this tab and the Python helper running while using the ports.</p>
                                             <label>Pairing token <input data-token type="password" autocomplete="off" spellcheck="false" /></label>
                                             <button type="button" data-pair>Connect local ports</button>
                                             <p data-port-status role="status"></p>

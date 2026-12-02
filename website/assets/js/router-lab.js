@@ -586,7 +586,7 @@ async function boot(resuming = false) {
             if (!ports.open) return;
             ports.removeEventListener("toggle", loadPorts);
             try {
-                const {attachLabPorts} = await import("./router-lab-ports.js?v=3");
+                const {attachLabPorts} = await import("./router-lab-ports.js?v=4");
                 if (session !== current) return;
                 pair.disabled = false;
                 attachLabPorts(vm, ports, current.abort.signal);

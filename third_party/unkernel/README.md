@@ -72,7 +72,9 @@ For HTTPS on the LAN, set `ZE_PREVIEW_BIND` to one IP address. Set
 private key paths. The certificate needs that IP in its Subject
 Alternative Name. From the repository root, run
 `caddy run --config third_party/unkernel/Caddyfile.https --adapter caddyfile`
-and open the IP on port 8443. The browser decides whether to trust the
+and open the IP on port 8444 (override with `ZE_PREVIEW_PORT`). Using 8444 keeps
+the preview server off port 8443, which `ze-lab-ports.py` reserves for Ze1's
+HTTPS web interface. The browser decides whether to trust the
 certificate.
 
 For a Safari preview, serve the site over HTTPS or open it through
@@ -108,16 +110,18 @@ lets you select each instance’s host SSH port before pairing. The
 helper uses Python’s standard library. For a local site preview the command
 includes the exact homepage origin.
 
-Keep the homepage, the helper window and the Python process open. With
+Keep the homepage tab and the Python process open. With
 the default host ports, visit
-`https://127.0.0.1:8443/` for Ze’s web interface or run
+`https://127.0.0.1:8443/` for Ze’s web interface (or pass `--https-port` to the
+helper to bind another loopback port) or run
 `ssh -p 2200 lab@127.0.0.1` for Ze1 or
 `ssh -p 2222 lab@127.0.0.1` for Ze2 in a native terminal. Use `lab` for both the
 username and password. Both processes share the same BGP session you can inspect in the
 homepage console. Each fresh guest generates its own TLS certificate and
 SSH host key. The helper binds all four listeners to IPv4 loopback. Port
-8921 pairs the browser tab. The chosen host SSH ports forward to guest
-ports 2200 and 2222, and 8443 carries TLS to Ze1. Disconnect local ports to keep working in the browser alone.
+8921 accepts the browser tab's authenticated pairing and stream requests for the
+configured origin. The chosen host SSH ports forward to guest
+ports 2200 and 2222, and 8443 (or `--https-port`) carries TLS to Ze1. Disconnect local ports to keep working in the browser alone.
 
 ## Build machine
 
