@@ -180,9 +180,10 @@ func (r *readmitter) insert(key heldKey, asn uint32) {
 		if !r.full {
 			r.full = true
 			logger().Warn("irr: too many rejected prefixes held for re-evaluation, holding no more",
+				"code", codeIRRReadmitFull,
 				"limit", heldPrefixMax, "peer", key.peer, "prefix", key.prefix,
 				"effect", "a prefix rejected now is evaluated again only when its peer sends it again",
-				"action", "run `request peer <peer> clear soft` once the IRR lists are complete")
+				"fix", fixShowBGPIRR)
 		}
 		return
 	}
@@ -244,6 +245,14 @@ func (r *readmitter) changed() {
 // heldCount reports how many prefixes are held. It takes no lock.
 func (r *readmitter) heldCount() int {
 	return int(r.count.Load())
+}
+
+// fullState reports whether the cap has been reached without draining below
+// heldPrefixMax, and the current count of held prefixes. Safe for concurrent use.
+func (r *readmitter) fullState() (bool, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.full, len(r.held)
 }
 
 // run is the worker. It returns when stop closes. This loop has no other end
@@ -316,9 +325,10 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 	}
 	if err != nil {
 		r.warnOnce(pf.peer, "session", "irr: a route the IRR list now authorizes stays rejected for now: ze cannot read the peer's session",
+			"code", codeIRRReadmitConfirmFailed,
 			"peer", pf.peer, "family", pf.family, "error", err,
 			"effect", "the filter tries again every minute",
-			"action", "check that `show bgp peer <peer> detail` answers")
+			"fix", "ze show bgp peer "+pf.peer.String()+" detail")
 		return
 	}
 	if !sess.established {
@@ -335,8 +345,9 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 		// Route Refresh only when the config enables it, and the peer must
 		// advertise it too (reactor config_capabilities.go).
 		r.warnOnce(pf.peer, "capability", "irr: a route the IRR list now authorizes stays rejected: Route Refresh is not negotiated with this peer (ze advertises it only with `session { capability { route-refresh enable } }`, and the peer must advertise it too), so ze cannot ask the peer to send the route again",
+			"code", codeIRRNoRefresh,
 			"peer", pf.peer, "family", pf.family, "prefixes", len(keys),
-			"action", "add `session { capability { route-refresh enable } }` to this peer in ze and enable Route Refresh on the peer's side, then reset the session with `request peer <peer> teardown`; the reset alone also makes the peer send its routes again")
+			"fix", "set bgp peer "+pf.peer.String()+" session capability route-refresh enable")
 		r.dropKeys(keys)
 		return
 	}
@@ -351,15 +362,17 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 		if strings.Contains(err.Error(), sendNotPermittedText) {
 			// Asking again cannot work until the operator changes the config.
 			r.warnOnce(pf.peer, "permission", "irr: a route the IRR list now authorizes stays rejected: the peer's config does not let bgp-filter-irr ask it to send the route again",
+				"code", codeIRRNoRefresh,
 				"peer", pf.peer, "family", pf.family, "prefixes", len(keys), "error", err,
-				"action", "allow bgp:refresh from /bus/endpoint/bgp-filter-irr in the peer's bus block, then run `request peer <peer> refresh <family>`")
+				"fix", "set bgp peer "+pf.peer.String()+" bus receive from "+busFilterIRREndpoint)
 			return
 		}
 		r.restore(taken)
 		r.warnOnce(pf.peer, "refresh", "irr: a route the IRR list now authorizes stays rejected for now: ze could not ask the peer to send it again",
+			"code", codeIRRNoRefresh,
 			"peer", pf.peer, "family", pf.family, "prefixes", len(keys), "error", err,
 			"effect", "the filter asks again on the next pass, at most a minute later",
-			"action", "check the session with `show bgp peer <peer> detail`")
+			"fix", "ze show bgp peer "+pf.peer.String()+" detail")
 		return
 	}
 	// The engine answers success for a peer it skipped because the session went

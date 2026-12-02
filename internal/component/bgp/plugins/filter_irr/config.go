@@ -3,6 +3,7 @@
 package filter_irr
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -12,6 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // pluginName is the registered plugin name (register.go). It is also the
@@ -30,6 +33,7 @@ type irrConfig struct {
 
 type peerIRRConfig struct {
 	PeerAddr  string
+	GroupName string
 	RemoteASN uint32
 	ASSet     string
 	Disabled  bool
@@ -43,6 +47,10 @@ type peerIRRConfig struct {
 	// plugin with `send [ refresh ]`, without which the engine refuses the
 	// ROUTE-REFRESH the re-admission worker asks for (readmit.go).
 	RefreshGrant bool
+
+	// RefreshFix is the exact config command that clears a missing RefreshGrant,
+	// empty when RefreshGrant is true.
+	RefreshFix string
 
 	// RouteRefresh reports whether ze advertises the Route Refresh capability
 	// to the peer: its `session > capability > route-refresh`, or its group's, is enable
@@ -77,6 +85,7 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 		if p.RemoteASN == 0 {
 			return
 		}
+		p.GroupName = origin.Group
 		// A chain at any level that applies to this peer opts it in; so does an
 		// explicit as-set, which is a direct request to resolve this peer's
 		// prefixes (and keeps `show bgp irr check` usable as a dry run before
@@ -89,6 +98,9 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 			p.RemoteIP = ip
 		}
 		p.RefreshGrant = grantsRefresh(peerMap, groupMap)
+		if !p.RefreshGrant {
+			p.RefreshFix = refreshGrantFix(peerAddr, origin.Group, peerMap, groupMap)
+		}
 		p.RouteRefresh = advertisesRouteRefresh(peerMap, groupMap)
 		cfg.Peers = append(cfg.Peers, p)
 	})
@@ -115,6 +127,17 @@ const (
 	busNamespaceWildcard  = "bgp:*"
 )
 
+// refreshDenial identifies which clause in a bus > receive block blocked
+// bgp:refresh from /bus/endpoint/bgp-filter-irr.
+type refreshDenial uint8
+
+const (
+	refreshDenialNone refreshDenial = iota
+	refreshDenialAllow
+	refreshDenialFrom
+	refreshDenialMessageFrom
+)
+
 // grantsRefresh reports whether the peer's and group's bus receive blocks
 // permit bgp-filter-irr to send bgp:refresh to this peer. By default, every BGP
 // peer accepts bgp:refresh from every declared sender; a peer's or group's bus
@@ -125,28 +148,32 @@ func grantsRefresh(peerMap, groupMap map[string]any) bool {
 }
 
 func levelAllowsRefresh(m map[string]any) bool {
+	return levelRefreshDenial(m) == refreshDenialNone
+}
+
+func levelRefreshDenial(m map[string]any) refreshDenial {
 	if m == nil {
-		return true
+		return refreshDenialNone
 	}
 	bus, ok := m["bus"].(map[string]any)
 	if !ok {
-		return true
+		return refreshDenialNone
 	}
 	recv, ok := bus["receive"].(map[string]any)
 	// refuse-by-default: guards grantsRefresh -- absent bus > receive block means default-accept on the bus.
 	if !ok {
-		return true
+		return refreshDenialNone
 	}
 	if rawAllow, stated := recv["allow"]; stated {
 		allow := configvalue.LeafList(rawAllow)
 		if !busAllowCoversRefresh(allow) {
-			return false
+			return refreshDenialAllow
 		}
 	}
 	if rawFrom, stated := recv["from"]; stated {
 		from := configvalue.LeafList(rawFrom)
 		if !busPathsCoverFilterIRR(from) {
-			return false
+			return refreshDenialFrom
 		}
 	}
 	if msgs, ok := recv["message"].(map[string]any); ok {
@@ -154,12 +181,175 @@ func levelAllowsRefresh(m map[string]any) bool {
 			if rawFrom, stated := msg["from"]; stated {
 				from := configvalue.LeafList(rawFrom)
 				if !busPathsCoverFilterIRR(from) {
-					return false
+					return refreshDenialMessageFrom
 				}
 			}
 		}
 	}
-	return true
+	return refreshDenialNone
+}
+
+// peerConfigPrefix builds the `set bgp ...` prefix for a standalone or grouped peer.
+func peerConfigPrefix(peerName, groupName string) string {
+	var tb textbuf.Buffer
+	tb.Str("set bgp ")
+	if groupName != "" {
+		tb.Str("group ").Str(groupName).Byte(' ')
+	}
+	return tb.Str("peer ").Str(peerName).String()
+}
+
+// refreshGrantFix returns the exact config command that lets bgp:refresh from
+// /bus/endpoint/bgp-filter-irr through for peerName.
+func refreshGrantFix(peerName, groupName string, peerMap, groupMap map[string]any) string {
+	if denial := levelRefreshDenial(groupMap); denial != refreshDenialNone && groupName != "" {
+		var tb textbuf.Buffer
+		return refreshDenialFix(tb.Str("set bgp group ").Str(groupName).String(), denial)
+	}
+	denial := levelRefreshDenial(peerMap)
+	return refreshDenialFix(peerConfigPrefix(peerName, groupName), denial)
+}
+
+func refreshDenialFix(prefix string, denial refreshDenial) string {
+	var tb textbuf.Buffer
+	tb.Str(prefix)
+	switch denial {
+	case refreshDenialAllow:
+		return tb.Str(" bus receive allow ").Str(busRefreshMessage).String()
+	case refreshDenialMessageFrom:
+		return tb.Str(" bus receive message ").Str(busRefreshMessage).Str(" from ").Str(busFilterIRREndpoint).String()
+	case refreshDenialFrom:
+		return tb.Str(" bus receive from ").Str(busFilterIRREndpoint).String()
+	case refreshDenialNone:
+		return tb.Str(" bus receive from ").Str(busFilterIRREndpoint).String()
+	default:
+		panic("BUG: filter_irr: unhandled refreshDenial")
+	}
+}
+
+// routeRefreshFix returns the exact config command enabling Route Refresh on peerName.
+func routeRefreshFix(peerName, groupName string) string {
+	var tb textbuf.Buffer
+	return tb.Str(peerConfigPrefix(peerName, groupName)).Str(" session capability route-refresh enable").String()
+}
+
+// fixSetPeerIRRASSet returns the config command to set a valid AS-SET on peerName.
+func fixSetPeerIRRASSet(peerName string) string {
+	var tb textbuf.Buffer
+	return tb.Str("set bgp peer ").Str(peerName).Str(" session irr as-set <as-set>").String()
+}
+
+// invalidASSet records one peer or group configuring an invalid session irr as-set.
+type invalidASSet struct {
+	target string
+	value  string
+	fix    string
+	reason string
+}
+
+const validASSetFormDesc = "IRR AS-SET names may contain only letters, digits, hyphens, underscores, colons, and periods (for example AS-EXAMPLE or AS64500:AS-CUSTOMERS)"
+
+// findInvalidASSets inspects standalone peers, groups, and grouped peers in
+// bgpCfg for any session irr as-set that fails irr.ValidateASSetName. Results
+// are sorted deterministically by target.
+func findInvalidASSets(bgpCfg map[string]any) []invalidASSet {
+	if bgpCfg == nil {
+		return nil
+	}
+	var out []invalidASSet
+	if peersMap, ok := bgpCfg["peer"].(map[string]any); ok {
+		for peerName, rawPeer := range peersMap {
+			peerMap, _ := rawPeer.(map[string]any)
+			if inv, bad := checkOwnASSet("peer "+peerName, fixSetPeerIRRASSet(peerName), peerMap); bad {
+				out = append(out, inv)
+			}
+		}
+	}
+	if groupsMap, ok := bgpCfg["group"].(map[string]any); ok {
+		for groupName, rawGroup := range groupsMap {
+			groupMap, ok := rawGroup.(map[string]any)
+			if !ok {
+				continue
+			}
+			var gFix textbuf.Buffer
+			groupFix := gFix.Str("set bgp group ").Str(groupName).Str(" session irr as-set <as-set>").String()
+			if inv, bad := checkOwnASSet("group "+groupName, groupFix, groupMap); bad {
+				out = append(out, inv)
+			}
+			peersMap, ok := groupMap["peer"].(map[string]any)
+			if !ok {
+				continue
+			}
+			for peerName, rawPeer := range peersMap {
+				peerMap, _ := rawPeer.(map[string]any)
+				var pFix textbuf.Buffer
+				peerFix := pFix.Str(peerConfigPrefix(peerName, groupName)).Str(" session irr as-set <as-set>").String()
+				if inv, bad := checkOwnASSet("peer "+peerName, peerFix, peerMap); bad {
+					out = append(out, inv)
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b invalidASSet) int {
+		return strings.Compare(a.target, b.target)
+	})
+	return out
+}
+
+// checkOwnASSet checks one peer or group map's own session > irr > as-set leaf.
+func checkOwnASSet(target, fix string, m map[string]any) (invalidASSet, bool) {
+	if m == nil {
+		return invalidASSet{}, false
+	}
+	session, ok := m["session"].(map[string]any)
+	if !ok {
+		return invalidASSet{}, false
+	}
+	irrBlock, ok := session["irr"].(map[string]any)
+	if !ok {
+		return invalidASSet{}, false
+	}
+	raw, stated := irrBlock["as-set"]
+	if !stated {
+		return invalidASSet{}, false
+	}
+	if raw == nil {
+		return invalidASSet{}, false
+	}
+	if asSet, ok := raw.(string); ok {
+		if asSet == "" {
+			return invalidASSet{}, false
+		}
+		if err := irr.ValidateASSetName(asSet); err != nil {
+			return invalidASSet{
+				target: target,
+				value:  asSet,
+				fix:    fix,
+				reason: err.Error(),
+			}, true
+		}
+		return invalidASSet{}, false
+	}
+	return invalidASSet{
+		target: target,
+		value:  fmt.Sprint(raw),
+		fix:    fix,
+		reason: "as-set must be a string",
+	}, true
+}
+
+// validateIRRASSetConfig refuses any bgp config that declares a peer or group
+// session irr as-set failing irr.ValidateASSetName (exact-or-reject, AC-34).
+func validateIRRASSetConfig(bgpCfg map[string]any) error {
+	invalid := findInvalidASSets(bgpCfg)
+	if len(invalid) == 0 {
+		return nil
+	}
+	first := invalid[0]
+	var what, why textbuf.Buffer
+	what.Str("bgp-filter-irr: ").Str(first.target).Str(" sets invalid session irr as-set ").Quoted(first.value)
+	why.Str(validASSetFormDesc).Str(", so bgp-filter-irr cannot fetch or enforce a prefix list for it (").Str(first.reason).Byte(')')
+	return opererr.New(what.String(), why.String(), first.fix)
 }
 
 func busAllowCoversRefresh(allow []string) bool {
@@ -300,7 +490,11 @@ func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 		if irr.ValidateASSetName(asSet) == nil {
 			p.ASSet = asSet
 		} else {
-			logger().Warn("irr: ignoring invalid as-set in config", "peer", peerAddr, "as-set", asSet)
+			logger().Warn("irr: ignoring invalid as-set in config",
+				"code", codeIRRASSetInvalid,
+				"peer", peerAddr,
+				"as-set", asSet,
+				"fix", fixSetPeerIRRASSet(peerAddr))
 		}
 	}
 	if enable, ok := effectiveSessionLeaf(levels, "irr", "enable").(string); ok && enable == "disable" {

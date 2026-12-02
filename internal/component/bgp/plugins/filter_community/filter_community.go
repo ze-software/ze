@@ -23,10 +23,12 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -51,6 +53,9 @@ var (
 	// is a blackhole container has no filterConfig (hasAnyRule drops it) and
 	// still holds an agreement.
 	agreements *blackholeAgreements
+	// communityIssues carries internal-defect events raised by the community
+	// attribute handlers to the daemon report bus (AC-80).
+	communityIssues atomic.Pointer[issuequeue.Queue]
 )
 
 // communityConfig is everything the filter reads from the bgp subtree: one
@@ -147,6 +152,13 @@ func parseBlackholeAgreements(bgpCfg map[string]any) (*blackholeAgreements, erro
 func runFilterCommunity(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-filter-community", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
+
+	issues := issuequeue.Start(p)
+	communityIssues.Store(issues)
+	defer func() {
+		communityIssues.Store(nil)
+		issues.Stop()
+	}()
 
 	newCommunityConfigTx(p).Register(p)
 	p.OnFilter(evaluateCommunityFilter)
@@ -374,6 +386,7 @@ func egressFilter(_, dest filterapi.PeerFilterInfo, payload []byte, _ map[string
 	// RFC 7999 Section 3.1.
 	if blackholeReadvertiseRefused(agreed, dest, payload) {
 		logger().Debug("blackhole route withheld: destination did not agree to the BLACKHOLE community",
+			"code", codeDoctorBGPBlackholeWithheld,
 			"dest", dest.Address, "dest-name", dest.Name)
 		return false
 	}

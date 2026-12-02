@@ -6,6 +6,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // filterTypeName is the ze:filter list this plugin owns under the policy root.
@@ -42,6 +43,15 @@ func init() {
 		// A Stage 2 config refusal (*rpc.RPCCallError) fails startup rather
 		// than running the daemon silently without the attribute modifier.
 		FatalOnConfigError: true,
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         modifyMEDExportCheckName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2145,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPModifyMEDIgnored},
+			Check:        checkModifyMEDOnExport,
+		}},
 	}
 	// The forked form (`ze plugin <name>`) runs the engine over TLS
 	// connect-back, as every external plugin does.

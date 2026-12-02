@@ -64,12 +64,22 @@ func init() {
 		ConfigRoots: []string{configRootBGP},
 		// The irr plugin fetches and stores the lists this filter enforces, so it
 		// starts whenever the filter runs, and before it.
-		Dependencies: []string{configRootBGP, store.OwnerPlugin},
-		RunEngine:    runFilterIRR,
-		Commands:     commandDecls(),
-		Sends:        filterIRRBusSends(),
-		Receives:     filterIRRBusReceives(),
-		Filters:      filterDecls(), // the Stage 1 declaration: config load knows irr serves filters
+		Dependencies:            []string{configRootBGP, store.OwnerPlugin},
+		RunEngine:               runFilterIRR,
+		InProcessConfigVerifier: verifyIRRConfig,
+		Commands:                commandDecls(),
+		Sends:                   filterIRRBusSends(),
+		Receives:                filterIRRBusReceives(),
+		Filters:                 filterDecls(), // the Stage 1 declaration: config load knows irr serves filters
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         irrConfigCheckName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2140,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeIRRASSetInvalid, codeIRRNoRefresh},
+			Check:        checkIRRConfig,
+		}},
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)

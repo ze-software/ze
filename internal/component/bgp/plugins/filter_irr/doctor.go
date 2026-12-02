@@ -15,11 +15,16 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -57,9 +62,16 @@ const (
 	codeIRRReadmitFull = "doctor-bgp-irr-readmit-full"
 
 	fixShowBGPPeerList  = "ze show bgp peer list"
+	fixShowBGPIRR       = "ze show bgp irr"
+	fixConfigValidate   = "ze config validate"
 	exampleShowErrors   = "ze show errors"
 	exampleShowDiagPref = "ze show diagnostic "
 )
+
+// irrConfigCheckName names the post-config doctor check registered in
+// registry.Registration.DoctorChecks. It differs from storedCopyCheckName so
+// Stage 1 and registry checks never collide.
+const irrConfigCheckName = "bgp-filter-irr-config"
 
 // storedCopyCheckName names the runtime check in the Stage 1 registration and
 // in the doctor callback's dispatch.
@@ -181,6 +193,129 @@ func fixFetchAgain(asSet string) string {
 	return "update irr as-set " + asSet
 }
 
+// checkIRRConfig inspects the pruned BGP config tree for invalid IRR AS-SET
+// names (AC-34) and IRR-enrolled peers missing the bgp:refresh bus grant or
+// Route Refresh capability (AC-36).
+func checkIRRConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
+	if ctx.Tree == nil {
+		return nil
+	}
+	tree, ok := ctx.Tree.(*config.Tree)
+	if !ok {
+		return []rpc.DoctorCheckDiagnostic{{
+			Code:     codeIRRASSetInvalid,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  "bgp-filter-irr: could not inspect IRR peer configuration because the doctor runner passed an unexpected config tree type.",
+			Fix:      fixConfigValidate,
+		}}
+	}
+	if tree == nil {
+		return nil
+	}
+	if tree.GetContainer(configRootBGP) == nil {
+		return nil
+	}
+	bgpSubtree, err := irrBGPSubtreeFromTree(tree)
+	if err != nil {
+		var tb textbuf.Buffer
+		tb.Str("bgp-filter-irr: could not inspect IRR peer configuration because the bgp configuration could not be read: ").Err(err).Byte('.')
+		return []rpc.DoctorCheckDiagnostic{{
+			Code:     codeIRRASSetInvalid,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  tb.String(),
+			Fix:      fixConfigValidate,
+		}}
+	}
+	if bgpSubtree == nil {
+		return nil
+	}
+	return irrConfigFindings(bgpSubtree)
+}
+
+func irrBGPSubtreeFromTree(tree *config.Tree) (map[string]any, error) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, err
+	}
+	clone := tree.Clone()
+	config.PruneInactive(clone, schema)
+
+	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
+	if err != nil {
+		return nil, err
+	}
+	for _, section := range sections {
+		if section.Root != configRootBGP {
+			continue
+		}
+		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
+		if !ok {
+			return nil, errFilterIrrInvalidBgpConfigJson
+		}
+		return bgpSubtree, nil
+	}
+	return map[string]any{}, nil
+}
+
+// irrConfigFindings evaluates AC-34 (invalid session irr as-set) and AC-36
+// (IRR-enrolled peers missing refresh bus grant or Route Refresh capability)
+// against a decoded bgp config subtree.
+func irrConfigFindings(bgpSubtree map[string]any) []rpc.DoctorCheckDiagnostic {
+	invalid := findInvalidASSets(bgpSubtree)
+	cfg := parseIRRConfig(bgpSubtree)
+
+	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(invalid))
+	for _, inv := range invalid {
+		var tb textbuf.Buffer
+		tb.Str("bgp-filter-irr: ").Str(inv.target).Str(" configures invalid session irr as-set ").Quoted(inv.value).
+			Str(" (").Str(inv.reason).Str("); ").Str(validASSetFormDesc).
+			Str(", so bgp-filter-irr cannot fetch or enforce prefix lists for it.")
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeIRRASSetInvalid,
+			Severity: string(diagnostic.SeverityError),
+			Message:  tb.String(),
+			Fix:      inv.fix,
+		})
+	}
+
+	enrolled := make([]peerIRRConfig, 0, len(cfg.Peers))
+	for i := range cfg.Peers {
+		if cfg.Peers[i].enrolled() {
+			enrolled = append(enrolled, cfg.Peers[i])
+		}
+	}
+	slices.SortFunc(enrolled, func(a, b peerIRRConfig) int {
+		return strings.Compare(a.PeerAddr, b.PeerAddr)
+	})
+	for i := range enrolled {
+		peer := &enrolled[i]
+		if !peer.RefreshGrant {
+			var tb textbuf.Buffer
+			tb.Str("bgp-filter-irr: IRR-enrolled peer ").Str(peer.PeerAddr).
+				Str(" does not permit ").Str(busRefreshMessage).Str(" from ").Str(busFilterIRREndpoint).
+				Str(" in its bus receive block, so prefixes rejected before its IRR list loads stay rejected until the peer re-announces them.")
+			findings = append(findings, rpc.DoctorCheckDiagnostic{
+				Code:     codeIRRNoRefresh,
+				Severity: string(diagnostic.SeverityWarning),
+				Message:  tb.String(),
+				Fix:      peer.RefreshFix,
+			})
+		}
+		if !peer.RouteRefresh {
+			var tb textbuf.Buffer
+			tb.Str("bgp-filter-irr: IRR-enrolled peer ").Str(peer.PeerAddr).
+				Str(" does not advertise the Route Refresh capability, so prefixes rejected before its IRR list loads cannot be re-admitted automatically.")
+			findings = append(findings, rpc.DoctorCheckDiagnostic{
+				Code:     codeIRRNoRefresh,
+				Severity: string(diagnostic.SeverityWarning),
+				Message:  tb.String(),
+				Fix:      routeRefreshFix(peer.PeerAddr, peer.GroupName),
+			})
+		}
+	}
+	return findings
+}
+
 // answerDoctorCheck is the plugin's doctor callback. It answers the one
 // runtime check the plugin declares and refuses a name it did not declare.
 func (plug *irrPlugin) answerDoctorCheck(name string) ([]sdk.DoctorCheckDiagnostic, error) {
@@ -200,7 +335,83 @@ func (plug *irrPlugin) answerDoctorCheck(name string) ([]sdk.DoctorCheckDiagnost
 	if behind, ok := plug.behindFinding(); ok {
 		findings = append(findings, behind)
 	}
+	findings = append(findings, plug.listMissingFindings()...)
+	if full, ok := plug.readmitFullFinding(); ok {
+		findings = append(findings, full)
+	}
 	return findings, nil
+}
+
+// listMissingFindings reports each enrolled ASN that has no usable IRR prefix
+// list after its first lookup attempt (AC-42), causing fail-closed rejection.
+// An ASN still within its first lookup attempt is not reported.
+func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
+	interestFailed := plug.interestErr.Load() != nil
+	plug.mu.RLock()
+	defer plug.mu.RUnlock()
+	asns := make([]uint32, 0, len(plug.byASN))
+	for number, st := range plug.byASN {
+		if st.list != nil && len(st.list.entries) > 0 {
+			continue
+		}
+		if st.attempts == 0 && st.readErr == "" {
+			continue
+		}
+		if interestFailed && st.readErr == "" {
+			continue
+		}
+		asns = append(asns, number)
+	}
+	slices.Sort(asns)
+	out := make([]sdk.DoctorCheckDiagnostic, 0, len(asns))
+	for _, number := range asns {
+		st := plug.byASN[number]
+		lastErr := st.readErr
+		if lastErr == "" {
+			lastErr = "no stored IRR prefix list"
+		}
+		lastOK := "never"
+		if !st.lastOK.IsZero() {
+			lastOK = st.lastOK.UTC().Format(time.RFC3339)
+		}
+		var tb textbuf.Buffer
+		tb.Str("bgp-filter-irr: AS").Uint32(number)
+		if st.asSet != "" {
+			tb.Byte(' ').Str(st.asSet)
+		}
+		tb.Str(" has no usable IRR prefix list (last error: ").Str(lastErr).
+			Str("; last success: ").Str(lastOK).
+			Str("); all announced prefixes from this ASN are rejected fail-closed.")
+		out = append(out, sdk.DoctorCheckDiagnostic{
+			Code:     codeIRRListMissing,
+			Severity: string(diagnostic.SeverityError),
+			Message:  tb.String(),
+			Fix:      fixShowBGPIRR,
+		})
+	}
+	return out
+}
+
+// readmitFullFinding reports when the re-admission tracker reached
+// heldPrefixMax and cannot record further rejected prefixes (AC-43).
+func (plug *irrPlugin) readmitFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
+	if plug.readmit == nil {
+		return sdk.DoctorCheckDiagnostic{}, false
+	}
+	full, held := plug.readmit.fullState()
+	if !full {
+		return sdk.DoctorCheckDiagnostic{}, false
+	}
+	var tb textbuf.Buffer
+	tb.Str("bgp-filter-irr: re-admission tracker is full (holding ").Int(int64(held)).
+		Str(" of ").Int(heldPrefixMax).
+		Str(" rejected prefixes), so newly rejected prefixes cannot be tracked for automatic ROUTE-REFRESH re-admission.")
+	return sdk.DoctorCheckDiagnostic{
+		Code:     codeIRRReadmitFull,
+		Severity: string(diagnostic.SeverityWarning),
+		Message:  tb.String(),
+		Fix:      fixShowBGPIRR,
+	}, true
 }
 
 // unreadableFindings is one finding per enrolled ASN whose stored value the

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -151,5 +152,13 @@ func recordStoredList(state *asnState, outcome readOutcome) {
 	state.pointer = outcome.stored.Pointer
 	state.checkedAt, state.refreshedAt = dataset.CheckedAt(), dataset.RefreshedAt()
 	state.readErr = ""
+	state.attempts++
 	state.v4Count, state.v6Count = len(dataset.IPv4()), len(dataset.IPv6())
+	if state.list != nil && len(state.list.entries) > 0 {
+		if state.checkedAt.IsZero() {
+			state.lastOK = time.Now().UTC()
+		} else {
+			state.lastOK = state.checkedAt
+		}
+	}
 }

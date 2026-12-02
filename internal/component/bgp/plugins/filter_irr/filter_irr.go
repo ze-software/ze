@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -64,7 +65,14 @@ type asnState struct {
 	refreshedAt time.Time
 	// readErr is why the last read could not use a stored value: the list,
 	// if any, is the copy read before. Empty when the list is current.
-	readErr   string
+	readErr string
+	// attempts counts completed store read passes for this ASN under its
+	// current configured AS-SET. Zero means the ASN is still within its first
+	// lookup attempt and is not reported by doctor-bgp-irr-list-missing.
+	attempts uint64
+	// lastOK is the last time a usable non-empty IRR prefix list was loaded for
+	// this ASN, preserved across clears and failed reads so doctor can report it.
+	lastOK    time.Time
 	v4Count   int
 	v6Count   int
 	peerAddrs []string
@@ -169,6 +177,12 @@ type irrPlugin struct {
 	invalidPeerCount  atomic.Uint64
 	invalidPeerMu     sync.Mutex
 	invalidPeerWarned map[string]time.Time
+
+	// filterNameDefectRaised and fieldsDefectRaised ensure engine-contract
+	// invariant violations on the hot filter path raise doctor-internal-defect
+	// once rather than per route (AC-80).
+	filterNameDefectRaised atomic.Bool
+	fieldsDefectRaised     atomic.Bool
 }
 
 func runFilterIRR(conn net.Conn) int {
@@ -284,6 +298,8 @@ func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 		newSt.checkedAt = oldSt.checkedAt
 		newSt.refreshedAt = oldSt.refreshedAt
 		newSt.readErr = oldSt.readErr
+		newSt.attempts = oldSt.attempts
+		newSt.lastOK = oldSt.lastOK
 		newSt.v4Count = oldSt.v4Count
 		newSt.v6Count = oldSt.v6Count
 	}
@@ -296,15 +312,23 @@ func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 	// A prefix held for a peer this config no longer filters under that ASN
 	// has no list to be re-evaluated against, and no peer to ask.
 	plug.retainReadmitOwners(cfg)
-	for _, name := range peersMissingRefreshGrant(cfg) {
-		logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: the peer does not let bgp-filter-irr ask it for its routes",
-			"peer", name,
-			"action", "allow bgp:refresh from /bus/endpoint/bgp-filter-irr in this peer's (or group's) bus block")
-	}
-	for _, name := range peersMissingRouteRefresh(cfg) {
-		logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: ze does not advertise Route Refresh to this peer, so the capability is never negotiated and bgp-filter-irr cannot ask the peer for its routes",
-			"peer", name,
-			"action", "add `session { capability { route-refresh enable } }` to this peer, or to its group, and enable Route Refresh on the peer's side too; the capability is negotiated when the session next comes up")
+	for i := range cfg.Peers {
+		peer := &cfg.Peers[i]
+		if !peer.enrolled() {
+			continue
+		}
+		if !peer.RefreshGrant {
+			logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: the peer does not let bgp-filter-irr ask it for its routes",
+				"code", codeIRRNoRefresh,
+				"peer", peer.PeerAddr,
+				"fix", peer.RefreshFix)
+		}
+		if !peer.RouteRefresh {
+			logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: ze does not advertise Route Refresh to this peer, so the capability is never negotiated and bgp-filter-irr cannot ask the peer for its routes",
+				"code", codeIRRNoRefresh,
+				"peer", peer.PeerAddr,
+				"fix", routeRefreshFix(peer.PeerAddr, peer.GroupName))
+		}
 	}
 
 	// A reload reads the stored copies of the sets it newly names and tells
@@ -379,13 +403,19 @@ func (plug *irrPlugin) apply(targets []readTarget, outcomes map[uint32]readOutco
 		if st == nil || st.configured != target.configured {
 			continue
 		}
+		st.attempts++
 		outcome := outcomes[target.asn]
 		switch {
 		case outcome.err != nil:
 			// A stored value exists and cannot be used: keep what is enforced
 			// (AC-22) and say so.
 			st.readErr = outcome.err.Error()
-			failures = append(failures, readFailure{asn: target.asn, asSet: outcome.asSet, err: outcome.err})
+			failures = append(failures, readFailure{
+				asn:     target.asn,
+				asSet:   outcome.asSet,
+				err:     outcome.err,
+				hasList: st.list != nil && len(st.list.entries) > 0,
+			})
 		case outcome.notStored:
 			// Nothing is stored: not fetched yet, or `clear irr` removed it.
 			changed = changed || st.list != nil
@@ -407,18 +437,25 @@ func (plug *irrPlugin) apply(targets []readTarget, outcomes map[uint32]readOutco
 	plug.publishLocked()
 	plug.mu.Unlock()
 	for _, failure := range failures {
-		logger().Warn("irr: a stored IRR list cannot be read, the list read before stays enforced",
-			"asn", failure.asn, "as-set", failure.asSet, "error", failure.err,
-			"code", codeIRRStoredCopyUnreadable, "fix", fixFetchAgain(failure.asSet))
+		if failure.hasList {
+			logger().Warn("irr: a stored IRR list cannot be read, the list read before stays enforced",
+				"asn", failure.asn, "as-set", failure.asSet, "error", failure.err,
+				"code", codeIRRStoredCopyUnreadable, "fix", fixFetchAgain(failure.asSet))
+		} else {
+			logger().Warn("irr: IRR prefix list cannot be read and no previous list is loaded; prefixes from this ASN are rejected fail-closed",
+				"asn", failure.asn, "as-set", failure.asSet, "error", failure.err,
+				"code", codeIRRListMissing, "fix", fixShowBGPIRR)
+		}
 	}
 	return changed
 }
 
 // readFailure is one ASN whose stored value apply could not use.
 type readFailure struct {
-	asn   uint32
-	asSet string
-	err   error
+	asn     uint32
+	asSet   string
+	err     error
+	hasList bool
 }
 
 // readmitAfterPublish wakes the readmitter: a list that arrived or changed may
@@ -475,7 +512,17 @@ func (plug *irrPlugin) evaluate(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput
 func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.FilterUpdateOutput {
 	asn := extractASNFromFilter(in.Filter)
 	if asn == 0 {
-		logger().Warn("irr filter: cannot extract ASN from filter name", "filter", in.Filter, "peer", in.Peer)
+		reportErr, raised := plug.raiseInternalDefect(&plug.filterNameDefectRaised, "filter-name",
+			"irr filter: cannot extract ASN from filter name")
+		if raised {
+			logger().Warn("irr filter: cannot extract ASN from filter name",
+				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+				"filter", in.Filter, "peer", in.Peer, issuequeue.Outcome(reportErr))
+		} else {
+			logger().Warn("irr filter: cannot extract ASN from filter name",
+				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+				"filter", in.Filter, "peer", in.Peer)
+		}
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
 	}
 
@@ -488,7 +535,18 @@ func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.Filter
 	if err != nil {
 		// Fail closed, and hold nothing: nothing in the route can be judged
 		// again.
-		logger().Warn("irr filter reject", "filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err)
+		reportErr, raised := plug.raiseInternalDefect(&plug.fieldsDefectRaised, "filter-fields",
+			"irr filter reject: unreadable route fields")
+		if raised {
+			logger().Warn("irr filter reject",
+				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+				"filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err,
+				issuequeue.Outcome(reportErr))
+		} else {
+			logger().Warn("irr filter reject",
+				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+				"filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err)
+		}
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
 	}
 	var out *sdk.FilterUpdateOutput
@@ -590,6 +648,25 @@ func (plug *irrPlugin) trackVerdict(peerAddr string, asn uint32, enrolled bool, 
 	for i := range judged.families {
 		plug.readmit.track(peer, asn, enrolled, &judged.families[i])
 	}
+}
+
+// raiseInternalDefect enqueues one transient error event under
+// diagnostic.CodeDoctorInternalDefect the first time raised transitions from
+// false to true (AC-80). Safe for concurrent use.
+func (plug *irrPlugin) raiseInternalDefect(raised *atomic.Bool, subject, msg string) (error, bool) {
+	if !raised.CompareAndSwap(false, true) {
+		return nil, false
+	}
+	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
+	boundedMsg := fitReportText(msg, rpc.ReportMessageMax)
+	reportErr := plug.issues.RaiseError(diagnostic.CodeDoctorInternalDefect, boundedSubject, boundedMsg, exampleShowErrors, func(cbErr error) {
+		logger().Warn("irr: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"fix", exampleShowErrors,
+			"subject", boundedSubject,
+			"error", cbErr)
+	})
+	return reportErr, true
 }
 
 // reportInvalidPeer counts an unparseable peer address from a filter UPDATE

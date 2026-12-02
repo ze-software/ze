@@ -33,8 +33,20 @@ func parseIRRSections(sections []sdk.ConfigSection) (irrDelivery, bool, error) {
 	return configjson.BGPSectionParser(pluginName, errFilterIrrInvalidBgpConfigJson, parseIRRDelivery)(sections)
 }
 
-// parseIRRDelivery keeps the bgp root for handleConfigure. It refuses
-// nothing: handleConfigure reads every value with its default.
+// parseIRRDelivery validates the bgp root for handleConfigure and refuses any
+// peer or group session irr as-set that fails irr.ValidateASSetName
+// (exact-or-reject, AC-34).
 func parseIRRDelivery(bgpCfg map[string]any) (irrDelivery, error) {
+	if err := validateIRRASSetConfig(bgpCfg); err != nil {
+		return irrDelivery{}, err
+	}
 	return irrDelivery{bgp: bgpCfg}, nil
+}
+
+// verifyIRRConfig is the plugin's side-effect-free in-process config verifier,
+// run by `ze config validate` and commit without starting the plugin. It
+// executes the same parser as Stage 2 configure and reload verify.
+func verifyIRRConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parseIRRSections(sections)
+	return err
 }

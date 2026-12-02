@@ -6,6 +6,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func init() {
@@ -40,6 +41,15 @@ func init() {
 		FilterInsertions: communityInsertions(),
 		// The counters of the members (metrics.go).
 		ConfigureMetrics: setMetricsRegistry,
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         blackholeWithheldCheckName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2150,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPBlackholeWithheld},
+			Check:        checkBlackholeWithheld,
+		}},
 	}
 	// The forked form (`ze plugin bgp-filter-community`) runs the engine over
 	// TLS connect-back, as every external plugin does. A handler that returns

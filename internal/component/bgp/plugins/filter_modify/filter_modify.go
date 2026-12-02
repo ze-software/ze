@@ -219,7 +219,9 @@ func medRemoveFor(def *modifyDef, route *sdk.FilterRoute) ([]rpc.FilterSet, stri
 		return def.importSets, def.importDelta
 	}
 	logger().Warn("del { med; } is ignored on export",
+		"code", codeDoctorBGPModifyMEDIgnored,
 		"filter", route.Filter(), "direction", route.Direction(),
-		"rfc", "RFC 4271 Section 5.1.4 requires configured removal before decision process phases 1 and 2")
+		"rfc", "RFC 4271 Section 5.1.4 requires configured removal before decision process phases 1 and 2",
+		"fix", fixDeleteModifyMED(route.Filter()))
 	return def.sets, def.delta
 }

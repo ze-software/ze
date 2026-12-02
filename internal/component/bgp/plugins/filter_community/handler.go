@@ -10,10 +10,39 @@ package filter_community
 
 import (
 	"bytes"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
+
+// removeBufDefectRaised and attrValueDefectRaised ensure engine-contract
+// invariant violations in genericCommunityHandler raise doctor-internal-defect
+// once rather than per route (AC-80).
+var (
+	removeBufDefectRaised atomic.Bool
+	attrValueDefectRaised atomic.Bool
+)
+
+func raiseHandlerInternalDefect(raised *atomic.Bool, subject, msg string) (error, bool) {
+	q := communityIssues.Load()
+	if q == nil {
+		return nil, false
+	}
+	if !raised.CompareAndSwap(false, true) {
+		return nil, false
+	}
+	reportErr := q.RaiseError(diagnostic.CodeDoctorInternalDefect, subject, msg, fixShowErrors, func(cbErr error) {
+		logger().Warn("bgp-filter-community: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"fix", fixShowErrors,
+			"subject", subject,
+			"error", cbErr)
+	})
+	return reportErr, true
+}
 
 // communityAttrModHandler handles AttrModAdd/Remove for COMMUNITY (code 8, 4-byte values).
 // Called by the rebuild in reactor/forward_build.go when a route is forwarded.
@@ -145,10 +174,25 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 		if wholeValues(ops[i].Buf, valueSize) {
 			continue
 		}
-		logger().Warn("attribute-modification remove buffer is not a whole number of wire values; operation refused",
-			"attribute-code", int(code),
-			"value-size", valueSize,
-			"buffer-length", len(ops[i].Buf))
+		reportErr, raised := raiseHandlerInternalDefect(&removeBufDefectRaised,
+			"handler/remove-buffer-size",
+			"bgp-filter-community: attribute-modification remove buffer is not a whole number of wire values; operation refused")
+		if raised {
+			logger().Warn("attribute-modification remove buffer is not a whole number of wire values; operation refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors,
+				"attribute-code", int(code),
+				"value-size", valueSize,
+				"buffer-length", len(ops[i].Buf),
+				issuequeue.Outcome(reportErr))
+		} else {
+			logger().Warn("attribute-modification remove buffer is not a whole number of wire values; operation refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors,
+				"attribute-code", int(code),
+				"value-size", valueSize,
+				"buffer-length", len(ops[i].Buf))
+		}
 		// Counted as well as logged: the refusal is silent at the wire (the route
 		// goes out with the attribute unchanged), so without a metric you have to
 		// already suspect the contract is being violated before you would go
@@ -177,10 +221,25 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 	// reactor.writeCommunitiesAttr, which writes 4 bytes per community.
 	val := p.Value()
 	if !wholeValues(val, valueSize) {
-		logger().Warn("attribute value is not a whole number of wire values; modification refused",
-			"attribute-code", int(code),
-			"value-size", valueSize,
-			"value-length", len(val))
+		reportErr, raised := raiseHandlerInternalDefect(&attrValueDefectRaised,
+			"handler/attribute-value-size",
+			"bgp-filter-community: attribute value is not a whole number of wire values; modification refused")
+		if raised {
+			logger().Warn("attribute value is not a whole number of wire values; modification refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors,
+				"attribute-code", int(code),
+				"value-size", valueSize,
+				"value-length", len(val),
+				issuequeue.Outcome(reportErr))
+		} else {
+			logger().Warn("attribute value is not a whole number of wire values; modification refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors,
+				"attribute-code", int(code),
+				"value-size", valueSize,
+				"value-length", len(val))
+		}
 		p.Fail()
 		return
 	}

@@ -166,6 +166,7 @@ func evaluateCommunityFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, e
 		// RFC 7999 Section 3.1
 		if blackholeReadvertiseRefused(agreed, session.peer, route.Raw()) {
 			logger().Debug("blackhole route withheld: destination did not agree to the BLACKHOLE community",
+				"code", codeDoctorBGPBlackholeWithheld,
 				"dest", session.peer.Address, "dest-name", session.peer.Name)
 			return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}, nil
 		}
