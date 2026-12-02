@@ -77,13 +77,13 @@ func TestSourceReadingComesFromClassAndMeta(t *testing.T) {
 	source := "| Authoritative URL | " + contractURL + " |\n| Source revision | Version 2 |\n"
 	tree := t.TempDir()
 	writeFixtureFiles(t, tree, map[string]string{
-		"rfc/short/example-prose.md":    contractMetaHead + source,
-		"rfc/full/example-prose.txt":    contractProseSource,
-		"rfc/short/example-numbered.md": contractMetaHead + source + "| Source sections | numbered |\n",
-		"rfc/full/example-numbered.txt": contractProseSource,
-		"rfc/short/example-wrong.md":    contractMetaHead + source + "| Source sections | yes |\n",
-		"rfc/full/example-wrong.txt":    contractProseSource,
-		"rfc/short/rfc9999.md":          contractMetaHead + "| Source sections | numbered |\n",
+		"standards/rfc/short/example-prose.md":    contractMetaHead + source,
+		"standards/rfc/full/example-prose.txt":    contractProseSource,
+		"standards/rfc/short/example-numbered.md": contractMetaHead + source + "| Source sections | numbered |\n",
+		"standards/rfc/full/example-numbered.txt": contractProseSource,
+		"standards/rfc/short/example-wrong.md":    contractMetaHead + source + "| Source sections | yes |\n",
+		"standards/rfc/full/example-wrong.txt":    contractProseSource,
+		"standards/rfc/short/rfc9999.md":          contractMetaHead + "| Source sections | numbered |\n",
 	})
 	cases := []struct {
 		stem string

@@ -186,9 +186,9 @@ committed").
 - Scope: AFI/SAFI if BGP extension
 - For a contract Ze obeys that is neither an RFC nor an Internet-Draft (ONIE's NOS
   interface, the UEFI boot variables, a file system's on-disk format), keep new
-  contracts under `standards/<publisher>/` (`short/` and `full/`, never under `rfc/`;
-  existing legacy contracts in `rfc/short/` stay there until `rfc/` moves to
-  `standards/rfc/`). Carry four more Meta rows:
+  contracts under `standards/<publisher>/` (`short/` and `full/`, never under `standards/rfc/`;
+  existing legacy non-RFC contracts in `standards/rfc/short/` stay there until
+  moved to their own publisher folders). Carry four more Meta rows:
   `Spec` (the document's name), `Authoritative URL` (where its owner publishes it),
   `Source revision` (the commit or version captured) and `Source capture` (`verbatim`,
   or the command that rendered it to text, such as `pdftotext -layout`). The capture is

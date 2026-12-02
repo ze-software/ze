@@ -424,7 +424,7 @@ options of a serial console on an 8250 port, the driver
 `gokrazy/kernel/kernel.config` builds in with its console
 (`CONFIG_SERIAL_8250`, `CONFIG_SERIAL_8250_CONSOLE`). The form the kernel's
 serial console document gives the `console=` option is a contract, summarized
-in `standards/linux/short/linux-serial-console.md` with its text in `rfc/full/`, and not a
+in `standards/linux/short/linux-serial-console.md` with its text in `standards/rfc/full/`, and not a
 row here.
 The packer is
 `github.com/gokrazy/tools`, which is not checked in under `gokrazy/modcache/`

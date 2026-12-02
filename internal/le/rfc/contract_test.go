@@ -112,7 +112,7 @@ func TestImplementedSectionsCountContractsApartFromRFCs(t *testing.T) {
 // required and with an optional use case.
 func TestContractRefusedAsRequiredUseCase(t *testing.T) {
 	profiles := Profiles{UseCases: map[string]UseCase{"ddos-flowspec": {Name: "ddos-flowspec", Release: true}}}
-	where := "rfc/short/" + contractStem + ".md"
+	where := "standards/rfc/short/" + contractStem + ".md"
 	required := Meta{UseCases: []string{"ddos-flowspec"}}
 	err := checkUseCases(contractStem, &required, profiles, where)
 	if err == nil {
@@ -176,7 +176,7 @@ func TestContractSummaryOwesItsSource(t *testing.T) {
 		name, stem, rows string
 		wants            []string
 	}{
-		{"no source rows", "example-bare", "", []string{"Authoritative URL", "Source revision", "rfc/short/example-bare.md"}},
+		{"no source rows", "example-bare", "", []string{"Authoritative URL", "Source revision", "standards/rfc/short/example-bare.md"}},
 		{"no revision", "example-unrevised", url, []string{"Source revision"}},
 		{"no url", "example-unlocated", revision, []string{"Authoritative URL"}},
 		{"a dash for the url", "example-dashed", "| Authoritative URL | - |\n" + revision, []string{"Authoritative URL"}},
@@ -191,7 +191,7 @@ func TestContractSummaryOwesItsSource(t *testing.T) {
 	files := map[string]string{}
 	stems := map[string]bool{}
 	for _, one := range cases {
-		files["rfc/short/"+one.stem+".md"] = contractMetaHead + one.rows
+		files["standards/rfc/short/"+one.stem+".md"] = contractMetaHead + one.rows
 		stems[one.stem] = true
 	}
 	writeFixtureFiles(t, tree, files)
@@ -234,9 +234,9 @@ func TestContractSummaryOwesItsSource(t *testing.T) {
 // a summary, and no source text for any stem.
 func TestMissingContractTextNamesItsAuthoritativeURL(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/short/" + contractStem + ".md": contractMetaHead +
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/short/" + contractStem + ".md": contractMetaHead +
 		"| Authoritative URL | " + contractURL + " |\n| Source revision | Version 2 |\n"})
-	contractText := "rfc/full/" + contractStem + ".txt"
+	contractText := "standards/rfc/full/" + contractStem + ".txt"
 
 	enrolment := checkEnrolment(tree, map[string]bool{contractStem: true}, map[string]bool{contractStem: true},
 		map[string]bool{contractStem: true}, map[string]bool{contractStem: true})
@@ -254,7 +254,7 @@ func TestMissingContractTextNamesItsAuthoritativeURL(t *testing.T) {
 				t.Errorf("%s refusal omits %q: %q", label, want, message)
 			}
 		}
-		for _, wrong := range []string{"rfc-editor.org", "datatracker", "rfc/drafts/"} {
+		for _, wrong := range []string{"rfc-editor.org", "datatracker", "standards/rfc/drafts/"} {
 			if strings.Contains(message, wrong) {
 				t.Errorf("%s refusal sends a contract's author to %q: %q", label, wrong, message)
 			}

@@ -140,7 +140,7 @@ const (
 	metaDeclinedFeatures = "Declined features"
 	// metaAuthoritativeURL, metaSourceRevision and metaSourceCapture say
 	// where a contract's text comes from (IsContract, checkContractSource):
-	// the publisher's URL, the revision rfc/full/<stem>.txt holds, and how it
+	// the publisher's URL, the revision standards/rfc/full/<stem>.txt holds, and how it
 	// was taken (`verbatim`, or the command that rendered it).
 	metaAuthoritativeURL = "Authoritative URL"
 	metaSourceRevision   = "Source revision"

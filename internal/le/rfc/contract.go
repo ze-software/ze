@@ -18,7 +18,7 @@ import (
 // owed by nothing. An RFC's text is fetched from the RFC Editor and a draft's
 // from the datatracker on the stem alone, so neither owes the rows. A
 // contract's publisher, URL and revision are written nowhere but its summary,
-// and without them nobody can check rfc/full/<stem>.txt against its upstream,
+// and without them nobody can check standards/rfc/full/<stem>.txt against its upstream,
 // or take it again at a new revision. A `Source sections` cell is judged
 // here for every stem (sourceReadingFrom), so a value no reader can cut by is
 // refused where the summary is read.
@@ -161,8 +161,8 @@ func absentCell(value string) bool {
 }
 
 // sourceTextHomes names the paths stem's source text is read from
-// (SourcePath) for a refusal: rfc/full/<stem>.txt or rfc/drafts/<stem>.txt
-// for an RFC or a draft, and rfc/full/<stem>.txt alone for a contract, which
+// (SourcePath) for a refusal: standards/rfc/full/<stem>.txt or standards/rfc/drafts/<stem>.txt
+// for an RFC or a draft, and standards/rfc/full/<stem>.txt alone for a contract, which
 // is never a draft.
 func sourceTextHomes(stem string) string {
 	var tb textbuf.Buffer
