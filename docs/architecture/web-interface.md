@@ -824,12 +824,15 @@ the returned correction in its feedback area. `?` asks the shared explanation
 endpoint for the input a selected candidate would complete, or the completed
 current input; Tab also reveals that explanation after completions are exhausted.
 Explanation queries do not edit or execute the command. Escape dismisses an
-explanation before its underlying menu. Input, path, mode and a request sequence
+explanation before its underlying menu. Ctrl-U deletes text before the cursor
+and closes any open completion menu or explanation in both browser command
+inputs, matching readline and the SSH editor without triggering the browser
+view-source shortcut. Input, path, mode and a request sequence
 prevent a late completion or explanation response from replacing newer state.
 Long help and multiline corrections preserve their line breaks; the help region
 is bounded and scrollable.
 
-<!-- source: internal/component/web/assets/cli.js -- completionResponse, initTerminal -->
+<!-- source: internal/component/web/assets/cli.js -- deleteBeforeCursor, completionResponse, init, initTerminal -->
 <!-- source: internal/component/web/component_cli_terminal.templ -- cliConfirmPanel -->
 
 <!-- source: internal/component/cli/model_mode.go -- ShouldEnterConfigMode, IsConfigureCommand -->

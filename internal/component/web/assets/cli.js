@@ -163,6 +163,17 @@
     return !!box && !box.classList.contains('is-hidden');
   }
 
+  // Delete text before the cursor (Ctrl-U), matching readline and the SSH editor.
+  function deleteBeforeCursor(input) {
+    var cut = typeof input.selectionEnd === 'number' ? input.selectionEnd : input.value.length;
+    if (cut <= 0) return false;
+    input.value = input.value.slice(cut);
+    if (typeof input.setSelectionRange === 'function') {
+      input.setSelectionRange(0, 0);
+    }
+    return true;
+  }
+
   // Read CLI context path from the hidden element (updated via OOB swaps).
   function getContextPath() {
     var el = document.getElementById('cli-context-path');
@@ -254,6 +265,16 @@
           if (!val.endsWith(' ')) val += ' ';
         }
         doComplete(input, box, val);
+        return;
+      }
+
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        recall.edited();
+        deleteBeforeCursor(input);
+        hideBox(box);
+        cachedItems = null;
+        selectedIndex = -1;
         return;
       }
 
@@ -1432,6 +1453,19 @@
 
       if (e.ctrlKey && e.key.toLowerCase() === 'c' && activeRequest) {
         e.preventDefault(); stopRequest(); return;
+      }
+
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        recall.edited();
+        termQuerySequence++;
+        termExplanation = false;
+        setHint('');
+        deleteBeforeCursor(input);
+        hideBox(completionsBox);
+        termCachedItems = null;
+        termSelectedIndex = -1;
+        return;
       }
 
       if (e.key === 'ArrowUp') {
