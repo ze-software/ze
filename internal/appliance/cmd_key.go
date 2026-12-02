@@ -28,7 +28,7 @@ func runKey(args []string) int {
 		return runKeyGenerate(rest)
 	case "show":
 		return runKeyShow(rest)
-	case "help", "-h", flagHelpLong:
+	case verbHelp, "-h", flagHelpLong:
 		keyUsage()
 		return exitOK
 	default:

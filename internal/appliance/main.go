@@ -22,7 +22,17 @@ const (
 	exitOK       = 0
 	exitError    = 1
 	flagHelpLong = "--help"
+	verbHelp     = "help"
 )
+
+func isHelpArg(arg string) bool {
+	switch arg {
+	case verbHelp, "-h", flagHelpLong:
+		return true
+	default:
+		return false
+	}
+}
 
 // exampleApplianceName is the appliance name the usage examples of the
 // subcommands print.
@@ -115,7 +125,7 @@ func Run(args []string) int {
 	subArgs := args[1:]
 
 	switch subcmd {
-	case "help", "-h", flagHelpLong:
+	case verbHelp, "-h", flagHelpLong:
 		usage()
 		return exitOK
 	}

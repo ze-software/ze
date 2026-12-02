@@ -34,7 +34,7 @@ func runSign(args []string) int {
 		return runSignBinary(rest)
 	case "image":
 		return runSignImage(rest)
-	case "help", "-h", flagHelpLong:
+	case verbHelp, "-h", flagHelpLong:
 		signUsage()
 		return exitOK
 	default:

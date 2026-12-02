@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
@@ -172,16 +174,39 @@ func TestApplianceOTAHealthConfiguredProtocolsCannotBeDormant(t *testing.T) {
 	}
 }
 
-// registerOTAHealthSchema supplies only the fixture seed's syntax. The real
-// launcher links the owning components' schemas; this leaf package does not.
+// registerOTAHealthSchema supplies only the fixture seed containers that are
+// absent from the compiled schema. Untagged test builds lack the owning
+// components' schemas; full feature-tag builds already compile them in.
 func registerOTAHealthSchema(t *testing.T) {
 	t.Helper()
-	t.Cleanup(yangtest.UseModule(t, "ze-ota-health-fixture-conf.yang", `module ze-ota-health-fixture-conf {
- namespace "urn:ze:ota-health-fixture";
- prefix ota;
- container environment { container ssh { leaf enabled { type boolean; } } }
- container system { leaf host { type string; } }
- container l2tp { leaf enabled { type boolean; } }
- container vpn { container ipsec { leaf interface { type string; } } }
-}`))
+	registered := make(map[string]bool)
+	for _, mod := range yang.RegisteredCompiledModules() {
+		registered[mod.Name] = true
+	}
+	containers := []struct {
+		module string
+		decl   string
+	}{
+		{"ze-hub-conf", " container environment { container ssh { leaf enabled { type boolean; } } }\n"},
+		{"ze-system-conf", " container system { leaf host { type string; } }\n"},
+		{"ze-l2tp-conf", " container l2tp { leaf enabled { type boolean; } }\n"},
+		{"ze-ipsec-conf", " container vpn { container ipsec { leaf interface { type string; } } }\n"},
+	}
+	var tb textbuf.Buffer
+	missing := 0
+	for _, entry := range containers {
+		if registered[entry.module] {
+			continue
+		}
+		if missing == 0 {
+			tb.Str("module ze-ota-health-fixture-conf {\n namespace \"urn:ze:ota-health-fixture\";\n prefix ota;\n")
+		}
+		tb.Str(entry.decl)
+		missing++
+	}
+	if missing == 0 {
+		return
+	}
+	tb.Byte('}')
+	t.Cleanup(yangtest.UseModule(t, "ze-ota-health-fixture-conf.yang", tb.String()))
 }
