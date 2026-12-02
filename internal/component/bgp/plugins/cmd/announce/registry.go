@@ -7,12 +7,27 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	// reportSourceBGPAnnounce identifies timed-announcement report bus events.
+	// cmd/announce runs strictly in-daemon as RPC handlers on pluginserver.Server
+	// (never as a forked SDK plugin), so it raises directly on the daemon report bus.
+	reportSourceBGPAnnounce = "bgp-announce"
+
+	// timedWithdrawFallbackFix keeps the report Fix within report.FixMax when
+	// the selector or NLRI string would exceed the bus bound.
+	timedWithdrawFallbackFix = "ze show errors"
 )
 
 // announceLogger reports what a caller cannot be told: a timer-driven withdraw
@@ -257,13 +272,103 @@ func (r *Registry) withdrawEntryByTimer(id uint64) {
 		return
 	}
 	if err := r.withdraw(e.Selector, e.Batch, e.Sender); err != nil {
+		sel := selectorLabel(e.Selector)
+		fix := timedWithdrawFix(e)
+		subject := timedWithdrawSubject(id, e)
+		var msg textbuf.Buffer
+		msg.Str("Timed BGP announcement ").Uint(id).Str(" (").Str(e.Family).
+			Str(" on ").Str(sel).Str(") expired, but its automatic withdrawal was refused: ").
+			Err(err).Str(". The route may still be advertised on the peer and is no longer tracked.")
+		report.RaiseErrorFix(reportSourceBGPAnnounce, codeDoctorBGPTimedWithdrawRefused,
+			subject, report.FitMessage(msg.String()), fix)
 		announceLogger().Error("timed announcement expired but its withdraw was refused",
+			"code", codeDoctorBGPTimedWithdrawRefused,
 			"id", id, "tag", e.TagKey, "value", e.TagValue,
-			"selector", e.Selector.String(), "family", e.Family,
+			"selector", sel, "family", e.Family,
 			"process", e.Sender.String(), "err", err,
 			"effect", "the route may still be on the peer, and this announcement is no longer tracked",
-			"action", "check the peer's bus filter still allows bgp:update from this endpoint, then withdraw the prefix by hand")
+			"action", "check the peer's bus filter still allows bgp:update from this endpoint, then withdraw the prefix by hand",
+			"fix", fix)
 	}
+}
+
+// selectorLabel returns the selector's textual form or "*" when nil or empty.
+func selectorLabel(sel *selector.Selector) string {
+	if sel == nil {
+		return "*"
+	}
+	s := sel.String()
+	if s == "" {
+		return "*"
+	}
+	return s
+}
+
+// timedWithdrawFix builds the operator command to manually withdraw e's route
+// after its timed entry has already been dropped from the tag registry.
+func timedWithdrawFix(e *tagEntry) string {
+	sel := selectorLabel(e.Selector)
+	nlris := make([]string, 0, len(e.Batch.NLRIs))
+	for _, n := range e.Batch.NLRIs {
+		if n != nil {
+			nlris = append(nlris, n.String())
+		}
+	}
+	if len(nlris) > 0 {
+		cmd := buildWithdrawUpdateCmd(sel, e.Batch.Family, nlris)
+		if len(cmd) <= report.FixMax {
+			return cmd
+		}
+		cmd = buildWithdrawUpdateCmd(sel, e.Batch.Family, nlris[:1])
+		if len(cmd) <= report.FixMax {
+			return cmd
+		}
+		return timedWithdrawFallbackFix
+	}
+	var tb textbuf.Buffer
+	cmd := tb.Str("ze send bgp ").Str(sel).Str(" withdraw all").String()
+	if len(cmd) <= report.FixMax {
+		return cmd
+	}
+	return timedWithdrawFallbackFix
+}
+
+// buildWithdrawUpdateCmd formats a manual `ze send bgp ... update text ... del` command.
+func buildWithdrawUpdateCmd(sel string, fam family.Family, nlris []string) string {
+	var tb textbuf.Buffer
+	tb.Str("ze send bgp ").Str(sel).Str(" update text ")
+	if fam == family.IPv4Unicast {
+		tb.Str("nlri del ")
+	} else {
+		tb.Str("mp ").Str(fam.String()).Str(" del ")
+	}
+	tb.Str(textbuf.Join(nlris, " "))
+	return tb.String()
+}
+
+// timedWithdrawSubject builds a bounded report subject for a refused timed withdrawal.
+func timedWithdrawSubject(id uint64, e *tagEntry) string {
+	sel := selectorLabel(e.Selector)
+	var tb textbuf.Buffer
+	tb.Str(sel)
+	if len(e.Batch.NLRIs) > 0 && e.Batch.NLRIs[0] != nil {
+		tb.Byte(' ').Str(e.Batch.NLRIs[0].String())
+	} else {
+		tb.Str(" announcement ").Uint(id)
+	}
+	return fitReportSubject(tb.String())
+}
+
+// fitReportSubject truncates s to report.SubjectMax on a UTF-8 rune boundary.
+func fitReportSubject(s string) string {
+	if len(s) <= report.SubjectMax {
+		return s
+	}
+	cut := report.SubjectMax
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func (r *Registry) withdrawEntries(entries []*tagEntry) (int, error) {
@@ -278,7 +383,7 @@ func (r *Registry) withdrawEntries(entries []*tagEntry) (int, error) {
 			// route and none was written (RFC 4271 Section 4.3). The entry is
 			// retracted either way, so the command SUCCEEDED. The reason is
 			// named here because this answer carries no warning field.
-			announceLogger().Warn("withdraw withheld", "error", err)
+			announceLogger().Info("withdraw withheld", "error", err)
 			continue
 		}
 		lastErr = err

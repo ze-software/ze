@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/linkstateevents"
@@ -30,7 +31,8 @@ func runTopologyExporter(conn net.Conn) int {
 	defer func() { _ = p.Close() }()
 	bus := registry.GetEventBus()
 	if bus == nil {
-		exportLogger.Error("native BGP-LS exporter requires the engine event bus; configure it as an internal plugin")
+		exportLogger.Error("native BGP-LS exporter requires the engine event bus; configure it as an internal plugin",
+			"code", diagnostic.CodeDoctorPluginExternalUnsupported)
 		return 1
 	}
 	exporter := newTopologyExporter(p)
@@ -50,7 +52,9 @@ func runTopologyExporter(conn net.Conn) int {
 		handle := events.Register[*linkstateevents.Snapshot](namespace, linkstateevents.EventType)
 		unsubscribe := handle.Subscribe(bus, func(snapshot *linkstateevents.Snapshot) {
 			if err := exporter.replace(namespace, snapshot); err != nil {
-				exportLogger.Error("native BGP-LS snapshot refused", "source", namespace, "error", err)
+				exportLogger.Error("native BGP-LS snapshot refused",
+					"code", codeDoctorBGPLSExportStale,
+					"source", namespace, "error", err)
 			}
 		})
 		unsubscribes = append(unsubscribes, unsubscribe)

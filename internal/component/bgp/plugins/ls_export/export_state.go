@@ -45,22 +45,31 @@ type exportDispatcher interface {
 // advertisement set per attached peer. The wake channel coalesces changes; it
 // never drops the latest desired database. Worker and cleanup sends are serialized.
 type topologyExporter struct {
-	mu         sync.Mutex
-	domains    map[exportDomainKey]exportDomain
-	peers      map[string]*exportPeer
-	config     exportConfig
-	ready      bool
-	request    bool
-	wake       chan struct{}
-	dispatch   exportDispatcher
-	workerMu   sync.Mutex
-	workerStop context.CancelFunc
-	workerDone <-chan struct{}
+	mu                 sync.Mutex
+	domains            map[exportDomainKey]exportDomain
+	peers              map[string]*exportPeer
+	sourceErrors       map[string]string // Last snapshot refusal per topology source.
+	peerErrors         map[string]string // Last advertisement error per active peer.
+	snapshotRequestErr string            // Last topology snapshot request failure.
+	config             exportConfig
+	ready              bool
+	request            bool
+	wake               chan struct{}
+	dispatch           exportDispatcher
+	workerMu           sync.Mutex
+	workerStop         context.CancelFunc
+	workerDone         <-chan struct{}
 }
 
 func newTopologyExporter(dispatch exportDispatcher) *topologyExporter {
-	return &topologyExporter{domains: make(map[exportDomainKey]exportDomain), peers: make(map[string]*exportPeer),
-		wake: make(chan struct{}, 1), dispatch: dispatch}
+	return &topologyExporter{
+		domains:      make(map[exportDomainKey]exportDomain),
+		peers:        make(map[string]*exportPeer),
+		sourceErrors: make(map[string]string),
+		peerErrors:   make(map[string]string),
+		wake:         make(chan struct{}, 1),
+		dispatch:     dispatch,
+	}
 }
 
 func (e *topologyExporter) signal() {
@@ -72,10 +81,14 @@ func (e *topologyExporter) signal() {
 
 func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snapshot) error {
 	if snapshot == nil {
-		return errors.New("nil native topology snapshot")
+		err := errors.New("nil native topology snapshot")
+		e.recordSourceErrorIfEnabled(source, err)
+		return err
 	}
 	if len(snapshot.Nodes)+len(snapshot.Links)+len(snapshot.Prefixes)+len(snapshot.SIDs) > linkstateevents.RouteMax {
-		return errors.New("native topology snapshot exceeds route limit")
+		err := errors.New("native topology snapshot exceeds route limit")
+		e.recordSourceErrorIfEnabled(source, err)
+		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -94,6 +107,7 @@ func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snap
 	}
 	routes, err := encodeTopology(&view)
 	if err != nil {
+		e.sourceErrors[source] = err.Error()
 		return err
 	}
 	total := len(routes)
@@ -105,25 +119,67 @@ func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snap
 		for identity, route := range routes {
 			if previous, exists := state.routes[identity]; exists {
 				if !bytes.Equal(previous.attributes, route.attributes) {
-					return fmt.Errorf("native domains disagree on BGP-LS NLRI %x", route.nlri)
+					conflictErr := fmt.Errorf("native domains disagree on BGP-LS NLRI %x", route.nlri)
+					e.sourceErrors[source] = conflictErr.Error()
+					return conflictErr
 				}
 			}
 		}
 	}
 	if total > linkstateevents.RouteMax {
-		return errors.New("native topology export exceeds route limit")
+		limitErr := errors.New("native topology export exceeds route limit")
+		e.sourceErrors[source] = limitErr.Error()
+		return limitErr
 	}
 	// Keep an empty generation tombstone until disable so a late snapshot cannot
 	// resurrect a removed domain. Producers serialize generation across teardown.
 	e.domains[key] = exportDomain{generation: snapshot.Generation, routes: routes}
+	delete(e.sourceErrors, source)
 	e.signal()
 	return nil
+}
+
+func (e *topologyExporter) recordSourceErrorIfEnabled(source string, err error) {
+	e.mu.Lock()
+	if e.config.enabled {
+		e.sourceErrors[source] = err.Error()
+	}
+	e.mu.Unlock()
+}
+
+func (e *topologyExporter) setSnapshotRequestErr(err error) {
+	e.mu.Lock()
+	if err != nil {
+		e.snapshotRequestErr = err.Error()
+	} else {
+		e.snapshotRequestErr = ""
+	}
+	e.mu.Unlock()
+}
+
+func (e *topologyExporter) setPeerError(peer string, session *exportPeer, err error) {
+	e.mu.Lock()
+	if e.peers[peer] == session {
+		e.peerErrors[peer] = err.Error()
+	}
+	e.mu.Unlock()
+}
+
+func (e *topologyExporter) clearPeerError(peer string, session *exportPeer) {
+	e.mu.Lock()
+	if e.peers[peer] == session {
+		delete(e.peerErrors, peer)
+	}
+	e.mu.Unlock()
 }
 
 func (e *topologyExporter) configure(config exportConfig) {
 	e.mu.Lock()
 	e.config = config
 	clear(e.domains)
+	clear(e.sourceErrors)
+	clear(e.peerErrors)
+	e.snapshotRequestErr = ""
 	e.request = config.enabled
 	e.mu.Unlock()
 	e.signal()
@@ -131,6 +187,7 @@ func (e *topologyExporter) configure(config exportConfig) {
 
 func (e *topologyExporter) peerState(peer string, up bool) {
 	e.mu.Lock()
+	delete(e.peerErrors, peer)
 	if up {
 		// Each up event starts a new session, which has no advertisements yet.
 		e.peers[peer] = &exportPeer{sent: make(map[string]exportedRoute)}
@@ -156,8 +213,10 @@ func (e *topologyExporter) start(request func() error) error {
 	e.request = false
 	e.mu.Unlock()
 	if err := request(); err != nil {
+		e.setSnapshotRequestErr(err)
 		return err
 	}
+	e.setSnapshotRequestErr(nil)
 	e.signal()
 	return nil
 }
@@ -224,11 +283,16 @@ func (e *topologyExporter) run(ctx context.Context, request func() error) {
 			}
 			if replay {
 				if err := request(); err != nil {
-					exportLogger.Error("native topology snapshot request failed", "error", err)
+					e.setSnapshotRequestErr(err)
+					exportLogger.Error("native topology snapshot request failed",
+						"code", codeDoctorBGPLSExportStale, "error", err)
+				} else {
+					e.setSnapshotRequestErr(nil)
 				}
 			}
 			if err := e.reconcile(ctx); err != nil {
-				exportLogger.Error("native topology advertisement failed", "error", err)
+				exportLogger.Error("native topology advertisement failed",
+					"code", codeDoctorBGPLSExportStale, "error", err)
 			}
 		}
 	}
@@ -269,9 +333,11 @@ func (e *topologyExporter) reconcile(ctx context.Context) error {
 			cancel()
 		}
 		if err != nil {
+			e.setPeerError(peer, session, err)
 			failures = append(failures, fmt.Errorf("BGP-LS peer %s: %w", peer, err))
 			continue
 		}
+		e.clearPeerError(peer, session)
 		session.replayed = refreshes[peer]
 	}
 	return errors.Join(failures...)

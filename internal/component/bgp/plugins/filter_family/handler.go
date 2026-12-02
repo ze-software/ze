@@ -10,15 +10,127 @@ package filter_family
 import (
 	"encoding/json"
 	"strconv"
+	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// dirImport is the route direction (rpc.FilterRoute.Direction) of a received UPDATE.
-const dirImport = "import"
+// Direction values on rpc.FilterRoute.Direction and BGP filter chain blocks.
+const (
+	dirImport = "import"
+	dirExport = "export"
+)
+
+const (
+	// maxTrackedMissingFilters bounds the per-filter rate-limiter map so
+	// arbitrary unknown filter names cannot grow memory without limit.
+	maxTrackedMissingFilters = 1024
+
+	fixShowFamilyFilter = "ze show config policy family-filter"
+)
+
+// missingFilterLimiter rate-limits transient report-issue raises for missing
+// family-filter instances to one event per filter per rpc.ReportRaiseWindow.
+// Safe for concurrent use.
+type missingFilterLimiter struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+	now  func() time.Time
+}
+
+var missingFilterReports = &missingFilterLimiter{
+	last: make(map[string]time.Time),
+	now:  time.Now,
+}
+
+func (l *missingFilterLimiter) shouldRaise(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if prev, ok := l.last[key]; ok {
+		if now.Sub(prev) < rpc.ReportRaiseWindow {
+			return false
+		}
+	}
+	if len(l.last) >= maxTrackedMissingFilters {
+		for k, ts := range l.last {
+			if now.Sub(ts) >= rpc.ReportRaiseWindow {
+				delete(l.last, k)
+			}
+		}
+		if len(l.last) >= maxTrackedMissingFilters {
+			if _, exists := l.last[key]; !exists {
+				return false
+			}
+		}
+	}
+	l.last[key] = now
+	return true
+}
+
+func (l *missingFilterLimiter) reset() {
+	l.mu.Lock()
+	clear(l.last)
+	l.mu.Unlock()
+}
+
+// reportMissingFamilyFilter logs and enqueues a bounded transient error event
+// under doctor-bgp-filter-family-no-instance (AC-41). Safe for hot-path calls:
+// never performs synchronous SDK I/O.
+func reportMissingFamilyFilter(filter, peer, reason string) {
+	subject := filter
+	if subject == "" {
+		subject = pluginName
+	}
+	if !missingFilterReports.shouldRaise(subject) {
+		logger().Warn(reason,
+			"code", codeDoctorBGPFilterFamilyNoInstance,
+			"filter", filter, "peer", peer,
+			"fix", fixShowFamilyFilter,
+			"report", "rate-limited")
+		return
+	}
+	var msg textbuf.Buffer
+	msg.Str("bgp-filter-family has no loaded instance for filter ").Quoted(filter).
+		Str(" (").Str(reason).Str(") while evaluating peer ").Str(peer).
+		Str("; every route through that filter is rejected fail-closed.")
+	queued := filterIssues.Load().RaiseError(
+		codeDoctorBGPFilterFamilyNoInstance,
+		fitFilterReportText(subject, rpc.ReportSubjectMax),
+		fitFilterReportText(msg.String(), rpc.ReportMessageMax),
+		fixShowFamilyFilter,
+		func(cbErr error) {
+			logger().Warn("bgp-filter-family failed to report missing filter to daemon",
+				"code", codeDoctorBGPFilterFamilyNoInstance,
+				"filter", filter, "peer", peer,
+				"fix", fixShowFamilyFilter,
+				"error", cbErr)
+		},
+	)
+	logger().Warn(reason,
+		"code", codeDoctorBGPFilterFamilyNoInstance,
+		"filter", filter, "peer", peer,
+		"fix", fixShowFamilyFilter,
+		issuequeue.Outcome(queued))
+}
+
+func fitFilterReportText(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
 
 // evaluateFamilyFilter judges one route against the named instance, on
 // either transport, from the raw body it declared. It reads only the
@@ -43,12 +155,12 @@ func evaluateFamilyFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, erro
 func judgeFamily(in *sdk.FilterRoute) *sdk.FilterUpdateOutput {
 	instP := instancesByName.Load()
 	if instP == nil {
-		logger().Warn("filter-update before configure", "filter", in.Filter(), "peer", in.Peer())
+		reportMissingFamilyFilter(in.Filter(), in.Peer(), "filter-update before configure")
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
 	}
 	inst, ok := (*instP)[in.Filter()]
 	if !ok {
-		logger().Warn("unknown family-filter", "filter", in.Filter(), "peer", in.Peer())
+		reportMissingFamilyFilter(in.Filter(), in.Peer(), "unknown family-filter")
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
 	}
 

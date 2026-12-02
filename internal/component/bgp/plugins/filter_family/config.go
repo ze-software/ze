@@ -4,7 +4,9 @@
 package filter_family
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -23,6 +25,33 @@ type familyFilter struct {
 	name   string
 	family family.Family
 	action string // actionRemove | actionTearDown
+}
+
+// chainFilterRef records one explicit family-filter reference found in a BGP
+// import or export filter chain, used by the runtime missing-instance check.
+type chainFilterRef struct {
+	filter string
+	scope  string
+}
+
+// familyConfigState holds the parsed family-filter instances and the explicit
+// family-filter chain references for one config version.
+type familyConfigState struct {
+	instances map[string]*familyFilter
+	chainRefs []chainFilterRef
+}
+
+// parseFamilyConfigState parses policy/family-filter instances, enforces the
+// import-only tear-down rule, and collects explicit family-filter chain refs.
+func parseFamilyConfigState(policyCfg, bgpCfg map[string]any) (familyConfigState, error) {
+	instances, err := parseFamilyFilters(policyCfg, bgpCfg)
+	if err != nil {
+		return familyConfigState{}, err
+	}
+	return familyConfigState{
+		instances: instances,
+		chainRefs: collectFamilyChainRefs(bgpCfg),
+	}, nil
 }
 
 // parseFamilyFilters reads policy/family-filter instances and enforces the
@@ -117,15 +146,29 @@ func validateNoTearDownInExport(bgpCfg map[string]any, instances map[string]*fam
 // exportChain returns the export filter chain leaf-list from a config level
 // (bgp / group / peer), or nil if absent.
 func exportChain(m map[string]any) []string {
+	refs, ok := directionChain(m, dirExport)
+	// refuse-by-default: guards validateNoTearDownInExport -- a config level without an export filter block has no export refs to check
+	if !ok {
+		return nil
+	}
+	return refs
+}
+
+// directionChain returns the import or export filter chain leaf-list from a
+// config level (bgp / group / peer) and whether such a block is present.
+func directionChain(m map[string]any, dir string) ([]string, bool) {
+	if m == nil {
+		return nil, false
+	}
 	filterBlock, ok := m["filter"].(map[string]any)
 	if !ok {
-		return nil
+		return nil, false
 	}
-	policy, ok := filterBlock["export"].(map[string]any)
+	policy, ok := filterBlock[dir].(map[string]any)
 	if !ok {
-		return nil
+		return nil, false
 	}
-	return configvalue.LeafList(policy["filters"])
+	return configvalue.LeafList(policy["filters"]), true
 }
 
 // exportRefInstanceName returns the family-filter instance name a chain ref points
@@ -133,11 +176,89 @@ func exportChain(m map[string]any) []string {
 // family-filter:NAME, and a bare NAME. Refs arrive clean via ToMap (per-member
 // deactivation is out-of-band), so there is no inactive: prefix to strip.
 func exportRefInstanceName(ref string) string {
-	if before, after, found := strings.Cut(ref, ":"); found {
-		if before == "bgp-filter-family" || before == "family-filter" {
-			return after
-		}
+	before, after, found := strings.Cut(ref, ":")
+	if !found {
+		return ref // bare name; the caller checks it against our instance set
+	}
+	switch before {
+	case pluginName, filterTypeName:
+		return after
+	default:
 		return "" // a different plugin's filter
 	}
-	return ref // bare name; the caller checks it against our instance set
+}
+
+// explicitFamilyRefName returns the instance name when ref explicitly targets
+// bgp-filter-family (bgp-filter-family:NAME or family-filter:NAME).
+// Bare names are rejected because they may target other filter types.
+func explicitFamilyRefName(ref string) (string, bool) {
+	before, after, found := strings.Cut(ref, ":")
+	if !found {
+		return "", false
+	}
+	if after == "" {
+		return "", false
+	}
+	switch before {
+	case pluginName, filterTypeName:
+		return after, true
+	default:
+		return "", false
+	}
+}
+
+// collectFamilyChainRefs walks global, group, and peer import/export chains in
+// bgpCfg and returns sorted, deduplicated explicit family-filter references.
+func collectFamilyChainRefs(bgpCfg map[string]any) []chainFilterRef {
+	if len(bgpCfg) == 0 {
+		return nil
+	}
+	seen := make(map[chainFilterRef]struct{})
+	addFrom := func(m map[string]any, level string) {
+		for _, dir := range []string{dirImport, dirExport} {
+			chain, ok := directionChain(m, dir)
+			if !ok {
+				continue
+			}
+			for _, ref := range chain {
+				name, matched := explicitFamilyRefName(ref)
+				if !matched {
+					continue
+				}
+				seen[chainFilterRef{
+					filter: name,
+					scope:  level + " (" + dir + ")",
+				}] = struct{}{}
+			}
+		}
+	}
+
+	addFrom(bgpCfg, "bgp")
+	configjson.ForEachPeer(bgpCfg, func(peerName string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
+		if groupMap != nil {
+			groupLabel := "group"
+			if origin.Group != "" {
+				groupLabel = "group " + origin.Group
+			}
+			addFrom(groupMap, groupLabel)
+		}
+		if peerMap != nil {
+			addFrom(peerMap, "peer "+peerName)
+		}
+	})
+
+	if len(seen) == 0 {
+		return nil
+	}
+	refs := make([]chainFilterRef, 0, len(seen))
+	for r := range seen {
+		refs = append(refs, r)
+	}
+	slices.SortFunc(refs, func(a, b chainFilterRef) int {
+		if c := cmp.Compare(a.filter, b.filter); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.scope, b.scope)
+	})
+	return refs
 }

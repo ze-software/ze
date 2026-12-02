@@ -42,10 +42,15 @@ type Transaction struct {
 
 // NewTransaction creates a new named transaction.
 func NewTransaction(name, peerSelector string) *Transaction {
+	return newTransactionAt(name, peerSelector, time.Now())
+}
+
+// newTransactionAt creates a named transaction stamped with createdAt.
+func newTransactionAt(name, peerSelector string, createdAt time.Time) *Transaction {
 	return &Transaction{
 		name:         name,
 		peerSelector: peerSelector,
-		createdAt:    time.Now(),
+		createdAt:    createdAt,
 		announces:    make(map[string]*rib.Route),
 		withdrawals:  make(map[string]nlri.NLRI),
 	}
@@ -173,18 +178,45 @@ func (t *Transaction) Families() []family.Family {
 	return families
 }
 
+// OpenCommit is a point-in-time snapshot of an open named commit transaction.
+type OpenCommit struct {
+	Name         string
+	PeerSelector string
+	CreatedAt    time.Time
+	Age          time.Duration
+	Queued       int
+}
+
 // CommitManager tracks multiple concurrent named commits.
-// Thread-safe for concurrent access from multiple API handlers.
+// Safe for concurrent use from multiple API handlers.
 type CommitManager struct {
 	mu      sync.RWMutex
 	commits map[string]*Transaction
+	now     func() time.Time
 }
 
-// NewCommitManager creates a new commit manager.
+// NewCommitManager creates a new commit manager using time.Now.
 func NewCommitManager() *CommitManager {
+	return NewCommitManagerWithClock(nil)
+}
+
+// NewCommitManagerWithClock creates a commit manager using now for transaction
+// timestamps and age calculations. A nil now defaults to time.Now.
+func NewCommitManagerWithClock(now func() time.Time) *CommitManager {
+	if now == nil {
+		now = time.Now
+	}
 	return &CommitManager{
 		commits: make(map[string]*Transaction),
+		now:     now,
 	}
+}
+
+func (m *CommitManager) clockNow() time.Time {
+	if m.now == nil {
+		return time.Now()
+	}
+	return m.now()
 }
 
 // Start begins a new named commit.
@@ -201,7 +233,7 @@ func (m *CommitManager) Start(name, peerSelector string) error {
 		return fmt.Errorf("%w: %q", ErrCommitExists, name)
 	}
 
-	m.commits[name] = NewTransaction(name, peerSelector)
+	m.commits[name] = newTransactionAt(name, peerSelector, m.clockNow())
 	return nil
 }
 
@@ -258,4 +290,32 @@ func (m *CommitManager) List() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// OpenCommits returns a deterministic snapshot of all open named commits with
+// their name, age, and queued operation count. Safe for concurrent use.
+func (m *CommitManager) OpenCommits() []OpenCommit {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	now := m.clockNow()
+	names := make([]string, 0, len(m.commits))
+	for name := range m.commits {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+
+	out := make([]OpenCommit, 0, len(names))
+	for _, name := range names {
+		tx := m.commits[name]
+		age := max(now.Sub(tx.createdAt), 0)
+		out = append(out, OpenCommit{
+			Name:         tx.name,
+			PeerSelector: tx.peerSelector,
+			CreatedAt:    tx.createdAt,
+			Age:          age,
+			Queued:       tx.TotalCount(),
+		})
+	}
+	return out
 }

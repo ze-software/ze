@@ -27,7 +27,7 @@ func familyInstanceSection(family string) []sdk.ConfigSection {
 }
 
 // applyFamily verifies and applies sections, failing the test on a refusal.
-func applyFamily(t *testing.T, tx *sdk.ConfigTx[map[string]*familyFilter], sections []sdk.ConfigSection) {
+func applyFamily(t *testing.T, tx *sdk.ConfigTx[familyConfigState], sections []sdk.ConfigSection) {
 	t.Helper()
 	if err := tx.Verify(sections); err != nil {
 		t.Fatalf("verify: %v", err)

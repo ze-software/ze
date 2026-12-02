@@ -70,6 +70,7 @@ func init() {
 		ConfigRoots: []string{exporterConfigRoot}, Dependencies: []string{"bgp-nlri-ls"},
 		OptionalDependencies: []string{isisSource, ospfSource},
 		ConfigNeeds:          sourceNeeds,
+		RunsInProcessOnly:    true,
 		Sends:                lsExportBusSends(),
 		Receives:             lsExportBusReceives(),
 		RunEngine:            runTopologyExporter, InProcessConfigVerifier: verifyExporterConfig,

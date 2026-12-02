@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -48,15 +49,31 @@ const configRootBGP = "bgp"
 var fieldFamily = policy.FieldFamily.String()
 
 // instancesByName is the runtime-loaded set of family-filter instances, keyed by
-// the YANG list name. Stored whole by installFamilyFilters (Stage 2 and each
+// the YANG list name. Stored whole by publishFamilyState (Stage 2 and each
 // reload's apply and rollback) so the hot path reads without a lock.
 var instancesByName atomic.Pointer[map[string]*familyFilter]
+
+// referencedFilters holds the explicit family-filter chain references from the
+// active BGP configuration, stored whole by publishFamilyState for the runtime
+// doctor check to compare against instancesByName without a lock.
+var referencedFilters atomic.Pointer[[]chainFilterRef]
+
+// filterIssues carries transient missing-filter error events from the hot path
+// to the daemon's report bus without blocking UPDATE evaluation.
+var filterIssues atomic.Pointer[issuequeue.Queue]
 
 // runFilterFamily runs the family filter plugin using the SDK RPC protocol.
 // This is the in-process entry point called via InternalPluginRunner.
 func runFilterFamily(conn net.Conn) int {
-	p := sdk.NewWithConn("bgp-filter-family", conn)
+	p := sdk.NewWithConn(pluginName, conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
+
+	issues := issuequeue.Start(p)
+	filterIssues.Store(issues)
+	defer func() {
+		filterIssues.Store(nil)
+		issues.Stop()
+	}()
 
 	newFamilyConfigTx(p).Register(p)
 

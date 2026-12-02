@@ -3,6 +3,7 @@ package transaction
 import (
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -431,5 +432,46 @@ func TestTransaction_Families(t *testing.T) {
 	families := tx.Families()
 	if len(families) != 1 {
 		t.Errorf("expected 1 family, got %d", len(families))
+	}
+}
+
+// TestCommitManager_OpenCommits verifies OpenCommits reports sorted open
+// transactions with injectable-clock age and queued operation count.
+//
+// VALIDATES: AC-37 CommitManager snapshot API (name, age, queued count).
+// PREVENTS: nondeterministic ordering or stale queued counts in open-commit doctor checks.
+func TestCommitManager_OpenCommits(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	cm := NewCommitManagerWithClock(func() time.Time { return now })
+
+	if got := cm.OpenCommits(); len(got) != 0 {
+		t.Fatalf("empty manager OpenCommits = %v, want empty", got)
+	}
+
+	if err := cm.Start("zeta", "192.0.2.1"); err != nil {
+		t.Fatalf("start zeta: %v", err)
+	}
+	txZeta, err := cm.Get("zeta")
+	if err != nil {
+		t.Fatalf("get zeta: %v", err)
+	}
+	txZeta.QueueAnnounce(testRoute("10.0.0.0/24"))
+	txZeta.QueueWithdraw(testNLRI("10.0.1.0/24"))
+
+	now = now.Add(90 * time.Second)
+	if err := cm.Start("alpha", "*"); err != nil {
+		t.Fatalf("start alpha: %v", err)
+	}
+	now = now.Add(30 * time.Second)
+
+	open := cm.OpenCommits()
+	if len(open) != 2 {
+		t.Fatalf("len(OpenCommits) = %d, want 2", len(open))
+	}
+	if open[0].Name != "alpha" || open[0].Age != 30*time.Second || open[0].Queued != 0 {
+		t.Errorf("open[0] = %+v, want alpha age 30s queued 0", open[0])
+	}
+	if open[1].Name != "zeta" || open[1].Age != 2*time.Minute || open[1].Queued != 2 || open[1].PeerSelector != "192.0.2.1" {
+		t.Errorf("open[1] = %+v, want zeta age 2m queued 2 peer 192.0.2.1", open[1])
 	}
 }
