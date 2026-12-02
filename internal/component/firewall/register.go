@@ -85,6 +85,10 @@ func init() { //nolint:gochecknoinits // plugin registration
 			Roots:              []string{ConfigRoot, configRootConntrack},
 			RegisteredBackends: RegisteredBackends,
 		},
+		// The firewall is an essential service: a router that comes up
+		// without its filter is exposed, so ze never starts with the firewall
+		// left out (plan/records/ruling-essential-services-hold-boot.md).
+		HoldsBoot:               true,
 		InProcessConfigVerifier: VerifyConfig,
 		Sends:                   firewallSends(),
 		RunEngine:               runEngine,

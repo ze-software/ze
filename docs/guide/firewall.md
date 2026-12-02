@@ -685,10 +685,11 @@ before apply:
 <!-- source: internal/component/firewall/model.go -- Set.Validate, validateFlags, validateElements, validateCIDRElement, validateNoOverlappingIntervals -->
 
 If a startup configuration file holds an invalid firewall set, `ze start`
-leaves the firewall unstarted rather than exiting. It logs an `ERROR` line
-under `config-plugin-verify` with the fix, and `ze doctor` reports the same
-code and fix. A reload with an invalid set is refused as a whole so active
-rules stay in force.
+refuses to start and exits 1, naming the set, the element and the fix: the
+firewall is an essential service, and a router that came up without it would
+be unfiltered. `ze config validate` refuses the same file with the same fix,
+and `ze doctor` reports it under `config-plugin-verify`. A reload with an
+invalid set is refused as a whole so active rules stay in force.
 <!-- source: internal/component/firewall/engine.go -- configureAtStart, VerifyConfig -->
 
 ## Control-plane protection (CoPP)

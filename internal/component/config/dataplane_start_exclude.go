@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
 // ExcludedDataPlane records one data-plane-mismatched feature that
@@ -22,7 +23,9 @@ type ExcludedDataPlane struct {
 
 // excludeDataPlaneMismatches evaluates data-plane compatibility for daemon
 // startup (LoadConfigForStart). Hard refusals — unreadable or unknown/retired
-// backend selectors, fib dummy conflicts, and empty-backend host verdicts —
+// backend selectors, fib dummy conflicts, empty-backend host verdicts, and any
+// mismatch whose exclusion would leave out a plugin that holds the boot
+// (registry.Registration.HoldsBoot) or prune a node under its config roots —
 // still return the exact strict refusal error. Every excludable mismatch
 // disables the mismatched feature in memory (pruning its tree roots/nodes,
 // applying declarative disable paths/leaves, and stripping its bus endpoint
@@ -46,8 +49,12 @@ func excludeDataPlaneMismatches(
 	}
 
 	originalErr := findingsToError(verdictFindings(entries))
+	holders := bootHolders()
 	for i := range entries {
 		if entries[i].hardRefusal {
+			return nil, nil, nil, originalErr
+		}
+		if leavesOutBootHolder(&entries[i], holders) {
 			return nil, nil, nil, originalErr
 		}
 	}
@@ -72,6 +79,92 @@ func excludeDataPlaneMismatches(
 		return nil, nil, nil, originalErr
 	}
 	return filteredCLI, selection, excluded, nil
+}
+
+// bootHolder is a registration that declares HoldsBoot: the plugin name a
+// start-time exclusion may not strip, and the config roots under which it may
+// not prune, disable or rewrite a node.
+type bootHolder struct {
+	name  string
+	roots []string
+}
+
+// bootHolders answers every registration that declares HoldsBoot, read from
+// the registry so no list here names a plugin.
+func bootHolders() []bootHolder {
+	var holders []bootHolder
+	for _, reg := range registry.All() {
+		if !reg.HoldsBoot {
+			continue
+		}
+		holders = append(holders, bootHolder{name: reg.Name, roots: reg.ConfigRoots})
+	}
+	return holders
+}
+
+// leavesOutBootHolder answers whether applying entry at start would strip a
+// plugin that holds the boot, or remove, disable or rewrite a node under one
+// of its config roots: ze would then start without all of that plugin's
+// configuration, which an essential service never does
+// (plan/records/ruling-essential-services-hold-boot.md).
+func leavesOutBootHolder(entry *dataPlaneVerdictEntry, holders []bootHolder) bool {
+	for _, holder := range holders {
+		if entry.stripPlugin == holder.name {
+			return true
+		}
+		for _, root := range holder.roots {
+			if entryTouchesRoot(entry, root) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// entryTouchesRoot answers whether any path entry would remove, disable or
+// rewrite lies at or under root.
+func entryTouchesRoot(entry *dataPlaneVerdictEntry, root string) bool {
+	for _, path := range entry.removeRoots {
+		if pathUnderRoot(path, root) {
+			return true
+		}
+	}
+	if entry.removePath != "" {
+		if pathUnderRoot(entry.removePath, root) {
+			return true
+		}
+	}
+	for _, path := range entry.disablePaths {
+		if pathUnderRoot(path, root) {
+			return true
+		}
+	}
+	for path := range entry.disableLeaves {
+		if pathUnderRoot(path, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathUnderRoot answers whether the slash-separated config path names root
+// itself or a node inside it: a child (`root/...`) or a list entry
+// (`root[key]...`). A leading separator on either side is ignored, since
+// selector leaf paths carry one and config roots do not.
+func pathUnderRoot(path, root string) bool {
+	path = strings.TrimPrefix(path, PathSep)
+	root = strings.TrimPrefix(root, PathSep)
+	rest, found := strings.CutPrefix(path, root)
+	if !found {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	if strings.HasPrefix(rest, PathSep) {
+		return true
+	}
+	return strings.HasPrefix(rest, "[")
 }
 
 // applyDataPlaneExclusion mutates tree and the start-time CLI plugin slices to

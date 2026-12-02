@@ -357,6 +357,9 @@ func registerTestSelectors(t *testing.T, ifaceBackends, fwBackends, trafficBacke
 			Name:        "firewall",
 			Description: "test firewall selector",
 			ConfigRoots: []string{"firewall", "system/conntrack"},
+			// Mirrors internal/component/firewall/register.go: the firewall
+			// is an essential service and holds the boot.
+			HoldsBoot: true,
 			DataPlaneSelector: &registry.DataPlaneSelector{
 				LeafPath:           "/firewall/backend",
 				Roots:              []string{"firewall", "system/conntrack"},

@@ -187,7 +187,7 @@ A reload that carries the same configuration is refused as a whole.
 <!-- test: cmd/ze/hub/main_evolve_start_test.go TestApplyEvolutionsSkipsWriteBackWhenSaveToStoreFalse -->
 <!-- test: cmd/ze/hub/mgmt_guard_test.go TestFilterMgmtListener -->
 <!-- test: cmd/ze/hub/mgmt_guard_test.go TestFilterAPIConfig -->
-<!-- test: internal/component/config/dataplane_start_exclude_test.go TestLoadConfigForStartExcludesKernelFirewallOnVPP -->
+<!-- test: internal/component/config/dataplane_start_exclude_test.go TestLoadConfigForStartRefusesKernelFirewallOnVPP -->
 
 The BGP RIB's `bgp-rib-selected-output` callback reads a failed selected-route
 capture where that RIB runs. It declares `doctor-bgp-selected-output`, retains

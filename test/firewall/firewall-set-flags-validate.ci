@@ -1,16 +1,21 @@
-# Test: Does `ze config validate` refuse invalid firewall set flag/element
-# combinations while `ze start` stays up and logs `config-plugin-verify` with
-# the fix under `Ze always starts`?
+# Test: Do `ze config validate` and `ze start` both refuse invalid firewall set
+# flag/element combinations, naming the fault and its fix?
 # QUESTION: does the installed `ze config validate` CLI refuse CIDR without
 # `flags-interval`, element `timeout` without `flags-timeout`, and
 # `flags-constant` combined with `flags-dynamic` or `flags-timeout` with exit 1
 # and an actionable fix, and does `ze -` booting an invalid firewall set config
-# keep running without exiting 1 while logging `code=config-plugin-verify`? A
-# unit test calls `VerifyConfig` and `configureAtStart` directly; only the real
-# `ze` binary proves CLI exit codes and boot-time service isolation end to end.
-# VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-2, AC-3.
+# refuse to start with exit 1, naming the element, the missing flag and the
+# fix, and without applying any firewall table? A unit test calls
+# `VerifyConfig` and `configureAtStart` directly; only the real `ze` binary
+# proves the CLI exit codes and that the boot refuses end to end.
+# VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-2, and the
+#            2026-11-29 ruling (plan/records/ruling-essential-services-hold-boot.md):
+#            the firewall is an essential service, so its failure at boot
+#            stops ze from starting in service. That ruling supersedes the
+#            `Ze always starts` reading of AC-3 this test used to assert,
+#            where ze ran on with no firewall.
 # PREVENTS: invalid firewall set flags/elements slipping past offline
-# validation or crashing `ze start` on boot.
+# validation, or ze starting in service with no firewall.
 
 stdin=cidr-no-interval:refused=config-plugin-verify:terminator=EOF_CIDR
 firewall {
@@ -89,9 +94,12 @@ expect=stdout:contains=flags-timeout
 option=env:var=ze.log.firewall:value=info
 
 cmd=foreground:seq=5:exec=ze -:stdin=timeout-no-flag:timeout=20s
-expect=exit:code=0
-await=stderr:contains=config-plugin-verify
-expect=stderr:contains=code=config-plugin-verify
-expect=stderr:contains=flags-timeout
+expect=exit:code=1
+expect=stderr:contains=config-path plugin startup failed: plugin firewall failed during startup at stage Config
+expect=stderr:contains=10.0.0.1
+expect=stderr:contains=sets timeout 3600s without flags-timeout
+expect=stderr:contains=fix:
 reject=stderr:contains=firewall config applied
-reject=stderr:contains=refusing to start
+reject=stderr:contains=leaving firewall unstarted
+reject=stdout:pattern=Ze running\.
+reject=stderr:pattern=panic

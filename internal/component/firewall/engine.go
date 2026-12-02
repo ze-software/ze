@@ -19,7 +19,6 @@ import (
 
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -336,19 +335,15 @@ func emitGlobalOptionsSysctlDefaults(eb ze.EventBus, data string, reload bool, l
 }
 
 // configureAtStart applies the initial firewall configuration delivered by
-// OnConfigure at daemon boot and records activeCfg. Under `Ze always starts`,
-// a parse or validation refusal leaves the firewall unstarted (idle activeCfg,
-// no partial or approximated tables applied), logs an ERROR under
-// diagnostic.CodeConfigPluginVerify with the operator fix, and returns nil so
-// Ze starts with its other services while `ze doctor` (`config-semantics`)
-// reports the same fault.
+// OnConfigure at daemon boot and records activeCfg. A parse or validation
+// refusal is returned, with its operator fix, before any table is applied:
+// the firewall is an essential service that holds the boot, so ze never
+// starts without it (plan/records/ruling-essential-services-hold-boot.md),
+// and the refusal fails the start as it fails a commit or a reload.
 func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[firewallConfig], eb ze.EventBus, log *slog.Logger) error {
 	cfg, err := parseConfigSections(sections, nil)
-	// refuse-by-default: guards runEngine -- Ze always starts leaves an invalid firewall unstarted, logs ERROR under config-plugin-verify, and returns nil so OnConfigure lets other services start
 	if err != nil {
-		logStartConfigFailure(log, err)
-		activeCfg.Store(idleFirewallConfig())
-		return nil
+		return err
 	}
 	if !cfg.Configured && len(cfg.HelperTables) == 0 {
 		log.Debug("firewall: no configuration, plugin idle")
@@ -368,11 +363,8 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 		return errFirewallNoBackendConfiguredAndNo
 	}
 
-	// refuse-by-default: guards runEngine -- Ze always starts leaves an invalid firewall unstarted, logs ERROR under config-plugin-verify, and returns nil so OnConfigure lets other services start
 	if err := validateConfiguredFirewallTables(cfg); err != nil {
-		logStartConfigFailure(log, err)
-		activeCfg.Store(idleFirewallConfig())
-		return nil
+		return err
 	}
 	setFlushOnShutdown(cfg.FlushOnShutdown)
 
@@ -396,23 +388,6 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 
 	emitGlobalOptionsSysctlDefaults(eb, cfg.RawData, false, log)
 	return nil
-}
-
-func idleFirewallConfig() *firewallConfig {
-	return &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true}
-}
-
-func logStartConfigFailure(log *slog.Logger, err error) {
-	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
-		log.LogAttrs(context.Background(), slog.LevelError,
-			"firewall: configuration invalid, leaving firewall unstarted: "+opErr.Problem(),
-			opErr.LogAttrs(slog.String("code", diagnostic.CodeConfigPluginVerify))...)
-		return
-	}
-	log.Error("firewall: configuration invalid, leaving firewall unstarted",
-		"code", diagnostic.CodeConfigPluginVerify,
-		"error", err,
-		"fix", "run `ze config validate` and fix the reported firewall configuration error, then reload")
 }
 
 // runEngine is the engine-mode entry point for the firewall plugin.

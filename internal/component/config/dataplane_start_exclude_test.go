@@ -36,6 +36,10 @@ const startExcludeTestSchemaYANG = `module ze-test-dataplane-start-exclude-conf 
             key "name";
             leaf name { type string; }
         }
+        container flowtable {
+            ze:backend "kernel";
+            leaf name { type string; }
+        }
     }
 
     container traffic {
@@ -195,12 +199,12 @@ func TestRemoveWildcardPathAndSetLeafPath(t *testing.T) {
 	require.Equal(t, "false", val)
 }
 
-func TestLoadConfigForStartExcludesKernelFirewallOnVPP(t *testing.T) {
-	// VALIDATES: LoadConfigForStart leaves a kernel firewall off under
-	// interface backend vpp, removes firewall from result.Tree and
-	// result.Plugins, and records the mismatch with `set firewall backend vpp`
-	// while LoadConfig and ReadConfig stay strictly refusing.
-	// PREVENTS: a kernel firewall blocking VPP daemon start or silently
+func TestLoadConfigForStartRefusesKernelFirewallOnVPP(t *testing.T) {
+	// VALIDATES: LoadConfigForStart refuses a kernel firewall under
+	// interface backend vpp with the strict `set firewall backend vpp` error,
+	// matching LoadConfig and ReadConfig, because the firewall registration
+	// declares HoldsBoot (plan/records/ruling-essential-services-hold-boot.md).
+	// PREVENTS: ze starting in service with no firewall, or silently
 	// starting on Linux nftables beside VPP interfaces.
 	setupStartExcludeTest(t)
 
@@ -214,13 +218,10 @@ firewall {
 }
 `
 	result, err := LoadConfigForStart(cfg, "test.conf", nil)
-	require.NoError(t, err)
-	require.Nil(t, result.Tree.GetContainer("firewall"), "firewall subtree must be pruned from start tree")
-	require.False(t, hasPluginNamed(result.Plugins, "firewall"), "firewall plugin must not start")
-	require.False(t, hasPluginNamed(result.CandidateSelection, "firewall"))
-	require.Len(t, result.ExcludedDataPlane, 1)
-	require.Contains(t, result.ExcludedDataPlane[0].Problem, "firewall")
-	require.Contains(t, result.ExcludedDataPlane[0].Fix, "set firewall backend vpp")
+	require.Error(t, err, "LoadConfigForStart must refuse when firewall holds boot")
+	require.Nil(t, result)
+	require.Contains(t, err.Error(), "firewall")
+	require.Contains(t, err.Error(), "set firewall backend vpp")
 
 	_, loadErr := LoadConfig(cfg, "test.conf", nil)
 	require.Error(t, loadErr, "LoadConfig must remain strict")
@@ -229,6 +230,62 @@ firewall {
 	_, readErr := ReadConfig(cfg, "test.conf", nil)
 	require.Error(t, readErr, "ReadConfig must remain strict")
 	require.Contains(t, readErr.Error(), "set firewall backend vpp")
+}
+
+func TestLoadConfigForStartRefusesKernelOnlyFirewallNodeOnVPP(t *testing.T) {
+	// VALIDATES: a ze:backend "kernel" node under the firewall root, under
+	// firewall backend vpp, refuses LoadConfigForStart instead of being pruned
+	// from the start tree, because the node lies under a config root of a
+	// registration that holds the boot (registry.Registration.HoldsBoot,
+	// plan/records/ruling-essential-services-hold-boot.md).
+	// PREVENTS: ze starting with part of the firewall's rules silently removed,
+	// which leaves the router filtered by less than the config writes.
+	setupStartExcludeTest(t)
+
+	const cfg = `
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	flowtable {
+		name ft0;
+	}
+}
+`
+	result, err := LoadConfigForStart(cfg, "test.conf", nil)
+	require.Error(t, err, "LoadConfigForStart must refuse a start that would prune a firewall node")
+	require.Nil(t, result)
+	require.Contains(t, err.Error(), "flowtable")
+
+	_, loadErr := LoadConfig(cfg, "test.conf", nil)
+	require.Error(t, loadErr, "LoadConfig must remain strict")
+	require.Equal(t, loadErr.Error(), err.Error(), "start refuses with the commit door's own refusal")
+}
+
+func TestPathUnderRoot(t *testing.T) {
+	// VALIDATES: pathUnderRoot matches a root itself, a child and a list entry
+	// of it, with or without a leading separator, and nothing that only shares
+	// a name prefix.
+	// PREVENTS: a boot-holding root such as `firewall` matching an unrelated
+	// root that starts with the same letters, or missing a selector leaf path.
+	cases := []struct {
+		path, root string
+		want       bool
+	}{
+		{"firewall", "firewall", true},
+		{"/firewall/backend", "firewall", true},
+		{"firewall/table[wan]/chain[input]", "firewall", true},
+		{"firewall[x]", "firewall", true},
+		{"system/conntrack", "system/conntrack", true},
+		{"firewallx", "firewall", false},
+		{"firewall-extra/table", "firewall", false},
+		{"system", "system/conntrack", false},
+		{"vpn/ipsec", "firewall", false},
+	}
+	for _, c := range cases {
+		require.Equal(t, c.want, pathUnderRoot(c.path, c.root), "pathUnderRoot(%q, %q)", c.path, c.root)
+	}
 }
 
 func TestLoadConfigForStartExcludesVPNIPsecOnVPP(t *testing.T) {

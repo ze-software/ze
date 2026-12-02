@@ -172,8 +172,10 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 	// hashing credentials, using the candidate plugin selection (declared
 	// plugin blocks merged with process-wide recorded and caller CLI plugins).
 	// At daemon start (startMode == true), excludable data-plane mismatches
-	// are left off in memory and reported under doctor-dataplane-mismatch;
-	// LoadConfig and ReadConfig stay strictly refusing.
+	// are left off in memory and reported under doctor-dataplane-mismatch,
+	// except one that would leave out a plugin that holds the boot (the
+	// firewall), which refuses the start; LoadConfig and ReadConfig stay
+	// strictly refusing.
 	var selection []plugin.PluginConfig
 	var excludedDataPlane []ExcludedDataPlane
 	effectiveCLI := cliPlugins

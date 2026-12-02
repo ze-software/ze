@@ -1,18 +1,20 @@
-# Test: daemon start leaves a kernel firewall off under interface backend vpp and reports doctor-dataplane-mismatch.
+# Test: daemon start refuses a kernel firewall under interface backend vpp, as validate does.
 # Question: does `ze start` on a file with `interface backend vpp` and a
-#           `firewall` block on the default `kernel` backend reach "Ze running",
-#           leave `firewall` off and reported under `doctor-dataplane-mismatch`
-#           with `set firewall backend vpp`, and keep the config file untouched,
-#           while `ze config validate` still refuses the same file?
-# VALIDATES: 2026-11-26 owner ruling, Answer 2a
-#            (plan/records/ruling-ze-always-starts.md) and
-#            spec-dataplane-compatibility-guard AC-3 -- at daemon start a
-#            data-plane-mismatched firewall is left off and reported under
-#            `doctor-dataplane-mismatch` with `set firewall backend vpp`, while
-#            `ze config validate` stays strict.
-# PREVENTS: a kernel firewall blocking a VPP daemon from starting and bringing
-#           up networking, or silently programming Linux nftables rules where
-#           VPP-forwarded packets never pass, or rewriting the config on disk.
+#           `firewall` block on the default `kernel` backend exit 1 with the
+#           mismatch and its fix `set firewall backend vpp`, never reaching
+#           "Ze running", and keep the config file untouched, while
+#           `ze config validate` refuses the same file the same way?
+# VALIDATES: the 2026-11-29 owner ruling
+#            (plan/records/ruling-essential-services-hold-boot.md): the
+#            firewall is an essential service, so ze does not start in service
+#            without it. The firewall registration declares HoldsBoot, and the
+#            start-time data-plane exclusion refuses rather than leaving it off.
+#            That ruling supersedes, for the firewall, Answer 2a of
+#            plan/records/ruling-ze-always-starts.md, which this test used to
+#            assert (ze started with the firewall left off).
+# PREVENTS: ze starting in service with no firewall, or silently programming
+#           Linux nftables rules where VPP-forwarded packets never pass, or
+#           rewriting the config on disk.
 
 option=needs-build-tag:value=ze_vpp:state=present
 
@@ -48,19 +50,20 @@ expect=exit:code=1
 expect=stdout:contains=firewall
 expect=stdout:contains=set firewall backend vpp
 
-# Daemon start succeeds, leaves firewall off, and reports doctor-dataplane-mismatch.
-cmd=background:seq=2:name=daemon:exec=ze start vpp-kernel-firewall.conf:ready=Ze running
-expect=stderr:contains=that feature is left off; ze and its other services keep running
-expect=stderr:contains=code=doctor-dataplane-mismatch
+# Daemon start refuses with the same verdict and fix: the firewall holds the
+# boot, so ze never starts with it left off.
+cmd=foreground:seq=2:exec=ze start vpp-kernel-firewall.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=error: load config:
 expect=stderr:contains=firewall
 expect=stderr:contains=set firewall backend vpp
-reject=stderr:contains=error: load config:
+reject=stderr:contains=that feature is left off; ze and its other services keep running
 reject=stderr:contains=firewall backend loaded
+reject=stdout:pattern=Ze running
+reject=stderr:pattern=Ze running
 reject=stderr:pattern=panic
 
-cmd=stop:seq=3:name=daemon:signal=term
-
 # Stored config file on disk stays untouched: validate still sees the mismatch.
-cmd=foreground:seq=4:exec=ze config validate vpp-kernel-firewall.conf:timeout=20s
+cmd=foreground:seq=3:exec=ze config validate vpp-kernel-firewall.conf:timeout=20s
 expect=exit:code=1
 expect=stdout:contains=set firewall backend vpp
