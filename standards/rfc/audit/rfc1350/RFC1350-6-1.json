@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-10-31 by an independent auditor after the TFTP windowsize/timeout change: the tagged handler_test units changed only in their claim comments (producer references moved from handler.go line numbers to serveFile, windowSender.sendWindow, readBlock and awaitACK in window_send.go); every assertion is byte-identical. A request with no option is now served by the window sender at windowsize 1, which sends one block and waits in awaitACK, so the unchanged assertions still bind the same producer behaviour. TestRFC1350LastDATARetransmittedUntilAcknowledged and TestTFTPRetransmitOnTimeout: the unacked last DATA is resent byte for byte after the timeout (serveFile resends the window from first on errNoACK), and after its ACK silence follows.",
   "requirement_sha": "1e3573f72b4f1ee9",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPRetransmitOnTimeout": "beded9cdecae651c",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPRetransmitOnTimeout": "82545cd2dca9b489",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LastDATARetransmittedUntilAcknowledged": "d286e01d267db4e3",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LastDATARetransmittedUntilAcknowledged#2": "d286e01d267db4e3"
   },

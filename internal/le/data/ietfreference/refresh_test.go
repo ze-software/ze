@@ -203,8 +203,8 @@ const wantIndex = "# Snapshot of the IETF datatracker taken 2026-10-08: every pu
 	"# Non-normative. See reference/README.md before citing any of these as a requirement.\n" +
 	"# columns: wg\tkind\tstem\tcategory (drafts: intended status)\trevision\tlocation\tobsoleted-by\ttitle\n" +
 	"alpha\tdraft\tdraft-ietf-alpha-one\tProposed Standard\t03\treference/ietf/alpha\t\tAlpha One\n" +
-	"alpha\tdraft\tdraft-ietf-alpha-two\tunset\t07\trfc/drafts\t\tHeld In standards/rfc/drafts\n" +
-	"alpha\trfc\trfc9001\tBCP\t\trfc/full\t\tHeld In standards/rfc/full\n" +
+	"alpha\tdraft\tdraft-ietf-alpha-two\tunset\t07\tstandards/rfc/drafts\t\tHeld In standards/rfc/drafts\n" +
+	"alpha\trfc\trfc9001\tBCP\t\tstandards/rfc/full\t\tHeld In standards/rfc/full\n" +
 	"alpha\trfc\trfc9002\tInformational\t\treference/ietf/alpha\t\tTitle Over Two Lines\n" +
 	"beta\trfc\trfc8001\tInformational\t\treference/ietf/beta\t\tBeta First Page\n" +
 	"beta\trfc\trfc8002\tBCP\t\treference/ietf/beta\trfc9998,rfc9999\tBeta Second Page\n"

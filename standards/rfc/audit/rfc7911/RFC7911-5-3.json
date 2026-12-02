@@ -6,7 +6,7 @@
     "internal/component/bgp/reactor/rfc7911_family_generation_test.go::TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily#2": "4c8abb89d4dab163",
     "internal/component/bgp/reactor/rfc7911_forward_body_test.go::TestForwardSplitConvertsAddPathContext": "3276650527c5bb88",
     "internal/component/bgp/reactor/rfc7911_forward_body_test.go::TestForwardSplitSameContextKeepsRawSplit": "3276650527c5bb88",
-    "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDLeavesNonAddPathDestinationAlone": "9c628fa32e71c3f5"
+    "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDLeavesNonAddPathDestinationAlone": "480468968a73eca9"
   },
   "units": {
     "internal/component/bgp/reactor/rfc7911_family_generation_test.go::TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily": "1987071ab8df0a37",

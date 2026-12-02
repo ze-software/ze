@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments; assertions identical: 1500 bytes end on the short block with no extra empty one, 512 bytes end with a zero-length block 2 (readBlock gives an empty block past EOF). Sender-only row. TestRFC2348ZeroLengthBlockEndsAnExactMultiple at 1024: 2048 is [1024,1024,0], 1500 [1024,476], 512 [512], each followed by silence.",
   "requirement_sha": "d886c63462d6f09f",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "beded9cdecae651c",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "beded9cdecae651c",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "82545cd2dca9b489",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "82545cd2dca9b489",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple": "308de1d07109d478",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple#2": "308de1d07109d478"
   },

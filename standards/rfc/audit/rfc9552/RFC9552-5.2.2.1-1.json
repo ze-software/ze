@@ -3,7 +3,7 @@
   "requirement_sha": "477054ca97395af9",
   "tests": {
     "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeISISTopologyReservedBits": "05dcfb17b1b1748c",
-    "internal/component/bgp/plugins/nlri/ls/rfc9552_test.go::TestRFC9552ISISMTIDReservedBitsIgnoredOnReceipt": "95d3f4009a2f8c6d"
+    "internal/component/bgp/plugins/nlri/ls/rfc9552_test.go::TestRFC9552ISISMTIDReservedBitsIgnoredOnReceipt": "5263d3acd10b8279"
   },
   "units": {
     "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeISISTopologyReservedBits": "3f3e4711e5140e4f",

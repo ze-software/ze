@@ -8,8 +8,8 @@
     "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeReachesAnAgreedPeer": "357c04a5e31b3577",
     "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate": "357c04a5e31b3577",
     "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers": "357c04a5e31b3577",
-    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations": "9a5e615956be8eea",
-    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseWithheldWithoutAgreement": "9a5e615956be8eea"
+    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations": "4e857458a7f7c86b",
+    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseWithheldWithoutAgreement": "4e857458a7f7c86b"
   },
   "units": {
     "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeIsWithheldFromAPeerThatDidNotAgree": "3aa332b197213e4d",

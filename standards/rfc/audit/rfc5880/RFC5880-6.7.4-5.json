@@ -2,8 +2,8 @@
   "note": "Judge 2026-09-30. Same units as 6.7.3-7 over keyed-sha1 and meticulous-keyed-sha1 (keys up to 20 bytes, the sweep chunked at 20); judge's trailing-space-strip break reds both SHA1 negative subtests. Revert records observed red. Incomplete-block negative untagged (D-15).",
   "requirement_sha": "b3794c8fae5a9e84",
   "tests": {
-    "internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings": "ba2adf6f782f3d31",
-    "internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter": "ba2adf6f782f3d31",
+    "internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings": "f9624ddfa9536316",
+    "internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter": "f9624ddfa9536316",
     "internal/component/bfd/rfc5880_test.go::TestRFC5880KeyManagementAcceptsASCIIStrings": "79f92760f00616a6"
   },
   "units": {

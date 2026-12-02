@@ -216,7 +216,7 @@ func TestLinuxLimitCreateRefusesSelectedSymlinkSummary(t *testing.T) {
 			}
 			const target = "docs/summary.txt"
 			writeCommitFixture(t, root, target, linuxLimitRow+linuxLimitAnnotation+"\n")
-			writeLinuxLimitSymlink(t, root, "../../"+target)
+			writeLinuxLimitSymlink(t, root, "../../../"+target)
 			_, err := Create(root, &Options{Subject: "linked summary", DryRun: true,
 				Files: []string{linuxLimitSummary, target}})
 			assertLinuxLimitSymlinkRefusal(t, err)
@@ -245,7 +245,7 @@ func TestLinuxLimitCreateRefusesExistingSymlinkTargetChanges(t *testing.T) {
 					after = strings.ReplaceAll(before, "LL-EXAMPLE", "LL-OTHER")
 				}
 				writeCommitFixture(t, root, target, before)
-				writeLinuxLimitSymlink(t, root, "../../"+target)
+				writeLinuxLimitSymlink(t, root, "../../../"+target)
 				runCommitGit(t, root, "add", "--", linuxLimitSummary)
 				commitOwed(t, root, "legacy linked summary", map[string]string{target: before}, nil)
 				if err := os.Remove(filepath.Join(root, linuxLimitSummary)); err != nil {
@@ -279,7 +279,7 @@ func TestLinuxLimitCreateRepairsLegacySymlinkSummary(t *testing.T) {
 			const target = "docs/summary.txt"
 			body := linuxLimitRow + linuxLimitAnnotation + "\n"
 			writeCommitFixture(t, root, target, body)
-			writeLinuxLimitSymlink(t, root, "../../"+target)
+			writeLinuxLimitSymlink(t, root, "../../../"+target)
 			runCommitGit(t, root, "add", "--", linuxLimitSummary)
 			commitOwed(t, root, "legacy linked summary", map[string]string{target: body}, nil)
 			options := &Options{Subject: "repair linked summary", DryRun: true}
@@ -350,7 +350,7 @@ func TestLinuxLimitCreateIgnoresUnselectedSymlinkMode(t *testing.T) {
 			}
 			const target = "docs/summary.txt"
 			writeCommitFixture(t, root, target, linuxLimitRow+linuxLimitAnnotation+"\n")
-			writeLinuxLimitSymlink(t, root, "../../"+target)
+			writeLinuxLimitSymlink(t, root, "../../../"+target)
 			runCommitGit(t, root, "add", "--", linuxLimitSummary)
 			options := &Options{Subject: "regular prospective summary", DryRun: true}
 			want := ""
@@ -405,7 +405,7 @@ func TestLinuxLimitCreateRefusesLinkedAncestorTargetChanges(t *testing.T) {
 				t.Run(ancestor+"/"+selection+"/"+change, func(t *testing.T) {
 					root := newOwedRepository(t)
 					t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-ancestor-target")
-					const target = "docs/short/rfc9999.md"
+					const target = "docs/rfc/short/rfc9999.md"
 					before := linuxLimitRow + linuxLimitAnnotation + "\n"
 					after := before
 					switch change {
@@ -450,8 +450,8 @@ func TestLinuxLimitCreateRefusesSelectedAncestorSymlink(t *testing.T) {
 			root := newOwedRepository(t)
 			t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-ancestor-hunks")
 			commitOwed(t, root, "regular ancestor file", map[string]string{
-				ancestor:                "regular ancestor file\n",
-				"docs/short/rfc9999.md": linuxLimitRow + linuxLimitAnnotation + "\n",
+				ancestor:                    "regular ancestor file\n",
+				"docs/rfc/short/rfc9999.md": linuxLimitRow + linuxLimitAnnotation + "\n",
 			}, nil)
 			if err := os.Remove(filepath.Join(root, ancestor)); err != nil {
 				t.Fatal(err)
@@ -476,7 +476,7 @@ func TestLinuxLimitCreateRemovesLinkedAncestor(t *testing.T) {
 		t.Run(ancestor, func(t *testing.T) {
 			root := newOwedRepository(t)
 			t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-ancestor-removal")
-			const target = "docs/short/rfc9999.md"
+			const target = "docs/rfc/short/rfc9999.md"
 			body := linuxLimitRow + linuxLimitAnnotation + "\n"
 			writeCommitFixture(t, root, target, body)
 			writeLinuxLimitAncestorSymlink(t, root, ancestor)
@@ -501,7 +501,7 @@ func TestLinuxLimitApprovalMaterializesAncestorTrees(t *testing.T) {
 	for _, ancestor := range []string{"standards", "standards/rfc", "standards/rfc/short"} {
 		t.Run(ancestor, func(t *testing.T) {
 			root := newOwedRepository(t)
-			const target = "docs/short/rfc9999.md"
+			const target = "docs/rfc/short/rfc9999.md"
 			body := linuxLimitRow + linuxLimitAnnotation + "\n"
 			writeCommitFixture(t, root, target, body)
 			writeLinuxLimitAncestorSymlink(t, root, ancestor)
@@ -539,7 +539,7 @@ func TestLinuxLimitCreateIgnoresUnselectedAncestorLinks(t *testing.T) {
 			t.Run(ancestor+"/"+selection, func(t *testing.T) {
 				root := newOwedRepository(t)
 				t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-unselected-ancestor")
-				const target = "docs/short/rfc9999.md"
+				const target = "docs/rfc/short/rfc9999.md"
 				before := linuxLimitRow + " {gap: work remains}\n"
 				after := linuxLimitRow + linuxLimitAnnotation + "\n"
 				commitOwed(t, root, "real summary directories", map[string]string{
@@ -577,9 +577,9 @@ func writeLinuxLimitAncestorSymlink(t *testing.T, root, ancestor string) {
 	target := "docs"
 	switch ancestor {
 	case "standards/rfc":
-		target = "../docs"
+		target = "../docs/rfc"
 	case "standards/rfc/short":
-		target = "../../docs/short"
+		target = "../../docs/rfc/short"
 	}
 	name := filepath.Join(root, ancestor)
 	if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {

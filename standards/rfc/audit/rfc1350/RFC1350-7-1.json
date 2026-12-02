@@ -4,7 +4,7 @@
   "tests": {
     "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientTimeouts": "f99149d1d6e6ec30",
     "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientTimeouts#2": "f99149d1d6e6ec30",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPRetransmitOnTimeout": "beded9cdecae651c",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPRetransmitOnTimeout": "82545cd2dca9b489",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350TimeoutEndsTheTransferOfAGonePeer": "d286e01d267db4e3",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350TimeoutThenACKContinuesTheTransfer": "d286e01d267db4e3"
   },

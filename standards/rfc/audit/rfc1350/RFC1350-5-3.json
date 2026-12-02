@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientDataLengthEndsTheTransfer": "f99149d1d6e6ec30",
     "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientDataLengthEndsTheTransfer#2": "f99149d1d6e6ec30",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadEmptyFile": "beded9cdecae651c",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "beded9cdecae651c",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadEmptyFile": "82545cd2dca9b489",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "82545cd2dca9b489",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350DataFieldLengthEndsTheTransfer": "d286e01d267db4e3"
   },
   "units": {

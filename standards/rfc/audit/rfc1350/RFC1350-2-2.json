@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-10-31 by an independent auditor after the TFTP windowsize/timeout change: the tagged handler_test units changed only in their claim comments (producer references moved from handler.go line numbers to serveFile, windowSender.sendWindow, readBlock and awaitACK in window_send.go); every assertion is byte-identical. A request with no option is now served by the window sender at windowsize 1, which sends one block and waits in awaitACK, so the unchanged assertions still bind the same producer behaviour. The operative MUST is the sender waiting for the ACK: TestRFC1350LockstepWaitsForTheACK requires silence for 1 s with block 1 unacked, then block 2 after ACK 1; TestTFTPConcurrentLimit holds an unacked transfer in awaitACK so the second request is refused.",
   "requirement_sha": "6e51c71ee33b5d30",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPConcurrentLimit": "beded9cdecae651c",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "beded9cdecae651c",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPConcurrentLimit": "82545cd2dca9b489",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "82545cd2dca9b489",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LockstepWaitsForTheACK": "d286e01d267db4e3",
     "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LockstepWaitsForTheACK#2": "d286e01d267db4e3"
   },

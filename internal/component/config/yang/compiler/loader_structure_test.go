@@ -16,7 +16,7 @@ import (
 // header and footer lines the text format interleaves.
 func rfc7950GrammarText(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile("../../../../../rfc/full/rfc7950.txt")
+	raw, err := os.ReadFile("../../../../../standards/rfc/full/rfc7950.txt")
 	require.NoError(t, err)
 	text := string(raw)
 	begin := strings.Index(text, `<CODE BEGINS> file "yang.abnf"`)

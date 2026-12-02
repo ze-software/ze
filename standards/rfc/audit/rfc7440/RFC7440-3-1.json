@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientRequestFieldsAreNULTerminatedASCII": "ba0487920fe3a0de",
     "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientRequestFieldsAreNULTerminatedASCII#2": "ba0487920fe3a0de",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQ": "beded9cdecae651c",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQInvalid": "beded9cdecae651c",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQ": "82545cd2dca9b489",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQInvalid": "82545cd2dca9b489",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC7440FieldsAreNULTerminatedASCIIStrings": "308de1d07109d478",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC7440FieldsAreNULTerminatedASCIIStrings#2": "308de1d07109d478"
   },
