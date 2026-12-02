@@ -1,4 +1,5 @@
 // Design: docs/contributing/spec-workflow.md -- immutable roadmap contract.
+// Related: namespaces_test.go -- links the namespaces Dispatch requires.
 // Tests drive registered commands over isolated Git object stores, without staging
 // or committing anything in the developer checkout.
 package roadmap
@@ -19,9 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/le/derived"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
-
-	// The spec namespace's summary: Dispatch refuses a namespace without one.
-	_ "github.com/ze-software/ze/internal/le/spec"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 	specstatus "github.com/ze-software/ze/internal/le/spec/status"
 )
