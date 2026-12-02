@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 1 | of 26 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 26 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 26 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 29 | 29 of 37 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 33 | 33 of 37 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 37 |
 | Tests linked to requirements | 37 |
 | Recorded audit verdicts | 11 |
-| Fault test records | 29 |
+| Fault test records | 33 |
 | Summary | `rfc/short/rfc9728.md` |
 | Requirement table | `rfc/requirements/rfc9728.md` |
 | RFC text | `rfc/full/rfc9728.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: Ze publishes protected-resource metadata for its M
 
 **Area:** OAuth 2.0 Protected Resource Metadata (MCP resource server)
 
-**Test verification:** 9 of 26 MUST proven
+**Test verification:** 13 of 26 MUST proven
 
-**Evidence:** unit 9
+**Evidence:** unit 13
 
 **Unmet:** RFC9728-2-6, RFC9728-2-7, RFC9728-2-8, RFC9728-2.2-1, RFC9728-2.2-2, RFC9728-3.3-4
 
@@ -120,8 +120,8 @@ Included in automatic checks: Ze publishes protected-resource metadata for its M
 
 ## Figures
 
-- **MUST bar**: Ze verified 9, Tests awaiting verification 4, Exclusion unchecked 7, Not built 6
-- **Overview bar**: Ze MUST verified 9, SHOULD verified 2, Tests awaiting verification 4, Exclusion unchecked 7, Not assessed 4, Not built 6
+- **MUST bar**: Ze verified 13, Exclusion unchecked 7, Not built 6
+- **Overview bar**: Ze MUST verified 13, SHOULD verified 2, Exclusion unchecked 7, Not assessed 4, Not built 6
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: Ze publishes protected-resource metadata for its M
 | Mandatory requirements complete | not complete |
 | MUST rows | 26 |
 | MUST rows kept (the MUST bar) | 26 |
-| Ze verified | 9 |
+| Ze verified | 13 |
 | OS verified | 0 |
-| Tests awaiting verification | 4 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 7 |
 | Not assessed | 0 |
@@ -183,8 +183,8 @@ Source: [data/rfc/rfc9728.json](../../../data/rfc/rfc9728.json).
 | `RFC9728-6-1` | Unicode Normalization [USA15] MUST NOT be applied at any point to either the JSON string or the string it is to be compared against. (§6) | MUST NOT | 6 | **positive:** `unit/verify` [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L233). **negative:** `unit/verify` [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L234) |
 | `RFC9728-6-2` | Comparisons between the two strings MUST be performed as a Unicode code-point-to-code-point equality comparison. (§6) | MUST | 6 | **positive:** `unit/verify` [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L235). **negative:** `unit/verify` [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L236) |
 | `RFC9728-6-3` | Therefore, comparisons between JSON strings and other Unicode strings MUST be performed as specified below: 1. Remove any JSON-applied escaping to produce an array of Unicode code points. (§6, step 1) | MUST | 6 | **positive:** `unit/verify` [`TestRFC9728EscapedAudienceMatchesResource`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_jwt_test.go#L48). **negative:** `unit/verify` [`TestRFC9728EscapeTextIsNotUnescapedTwice`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_jwt_test.go#L69) |
-| `RFC9728-7.1-1` | Implementations MUST support TLS (§7.1) | MUST | 7.1 | **positive:** `unit/verify` [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L124). **negative:** `unit/verify` [`TestRFC9728MCPListenerSupportsTLS`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L74) |
-| `RFC9728-7.1-2` | They MUST follow the guidance in [BCP195], which provides recommendations and requirements for improving the security of deployed services that use TLS. (§7.1) | MUST | 7.1 | **positive:** `unit/verify` [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L28). **positive:** `unit/verify` [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L125). **negative:** `unit/verify` [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L29). **negative:** `unit/verify` [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L126) |
+| `RFC9728-7.1-1` | Implementations MUST support TLS (§7.1) | MUST | 7.1 | **positive:** `unit/verify` [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L127). **negative:** `unit/verify` [`TestRFC9728MCPListenerSupportsTLS`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L77) |
+| `RFC9728-7.1-2` | They MUST follow the guidance in [BCP195], which provides recommendations and requirements for improving the security of deployed services that use TLS. (§7.1) | MUST | 7.1 | **positive:** `unit/verify` [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L28). **positive:** `unit/verify` [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L128). **negative:** `unit/verify` [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L29). **negative:** `unit/verify` [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L129) |
 | `RFC9728-7.3-1` | TLS certificate checking MUST be performed by the client as described in [RFC9525] when making a protected resource metadata request. (§7.3) | MUST | 7.3 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** §7.3 specifies "by the client" and "when making a protected resource metadata request." Thomas excluded that client role on 2026-09-21. internal/component/mcp/oauth.go::writeResourceMetadata is the publisher; internal/component/mcp/as_metadata.go::fetchASMetadata requests AS metadata only, whose certificate checks remain required by RFC8414-6.1-3 |
 | `RFC9728-7.3-2` | To prevent this, the client MUST ensure that the resource identifier URL it is using as the prefix for the metadata request exactly matches the value of the resource metadata parameter in the protected resource metadata document received by the client, as described in Section 3.3. (§7.3) | MUST | 7.3 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** §7.3 explicitly addresses "the client" and its protected-resource "metadata document received". Thomas excluded that client role on 2026-09-21. internal/component/mcp/streamable_auth.go::buildAuthForMode requests AS metadata only; internal/component/mcp/oauth.go::writeResourceMetadata publishes the local resource identity rather than accepting a remote resource identity |
 | `RFC9728-2-2` | authorization_servers OPTIONAL. JSON array containing a list of OAuth authorization server issuer identifiers, as defined in [RFC8414], for authorization servers that can be used with this protected resource. (§2; the RFC marks the parameter OPTIONAL: "authorization_servers OPTIONAL. JSON array containing a list of OAuth authorization server issuer identifiers") | MAY | 2 | **positive:** `unit/verify` [`TestNewStreamable_OAuth_MetadataEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L325). **positive:** `unit/verify` [`TestRFC9728AuthorizationServersAreIssuerIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L376). **positive:** `unit/verify` [`TestResourceMetadata_Document`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L216). **negative:** `unit/verify` [`TestRFC9728AuthorizationServersAreIssuerIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L377) |
@@ -225,7 +225,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestNewStreamable_OAuth_MetadataEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L321) | unit/verify | not verified |
+| positive | [`TestNewStreamable_OAuth_MetadataEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L321) | unit/verify | mutant, verified |
 | positive | [`TestResourceMetadata_Document`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L212) | unit/verify | not verified |
 
 ### [`RFC9728-2-6`](#rfc9728-2-6)
@@ -396,7 +396,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L234) | unit/verify | not verified |
-| positive | [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L233) | unit/verify | not verified |
+| positive | [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L233) | unit/verify | mutant, verified |
 
 ### [`RFC9728-6-2`](#rfc9728-6-2)
 
@@ -406,7 +406,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L236) | unit/verify | not verified |
+| negative | [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L236) | unit/verify | mutant, verified |
 | positive | [`TestRFC9728ResourceIdentityPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L235) | unit/verify | not verified |
 
 ### [`RFC9728-6-3`](#rfc9728-6-3)
@@ -428,8 +428,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728MCPListenerSupportsTLS`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L74) | unit/verify | not verified |
-| positive | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L124) | unit/verify | not verified |
+| negative | [`TestRFC9728MCPListenerSupportsTLS`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L77) | unit/verify | not verified |
+| positive | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L127) | unit/verify | mutant, verified |
 
 ### [`RFC9728-7.1-2`](#rfc9728-7.1-2)
 
@@ -439,9 +439,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L129) | unit/verify | revert, verified |
 | negative | [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L125) | unit/verify | revert, verified |
+| positive | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L128) | unit/verify | revert, verified |
 | positive | [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L28) | unit/verify | revert, verified |
 
 ### [`RFC9728-7.3-1`](#rfc9728-7.3-1)

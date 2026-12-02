@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-vpn-evpn.json](..
 
 ## Figures
 
-- **MUST bar**: Ze verified 31, Tests awaiting verification 6, Not built 164
-- **Overview bar**: Ze MUST verified 31, SHOULD verified 1, Not owed 1, Tests awaiting verification 6, Not assessed 53, Not built 164
+- **MUST bar**: Ze verified 37, Not built 164
+- **Overview bar**: Ze MUST verified 37, SHOULD verified 1, Not owed 1, Not assessed 53, Not built 164
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-vpn-evpn.json](..
 | Mandatory requirements complete | not complete |
 | MUST rows | 202 |
 | MUST rows kept (the MUST bar) | 201 |
-| Ze verified | 31 |
+| Ze verified | 37 |
 | OS verified | 0 |
-| Tests awaiting verification | 6 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -53,7 +53,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 4364](../../rfc4364/) (cycle with rfc4659, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP/MPLS IP Virtual Private Networks (VPNs) | Not built 8 | Not assessed 5, Not built 8 |
-| [RFC 4659](../../rfc4659/) (cycle with rfc4364, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN | Ze verified 4, Tests awaiting verification 1, Not built 13 | Ze MUST verified 4, Tests awaiting verification 1, Not assessed 6, Not built 13 |
+| [RFC 4659](../../rfc4659/) (cycle with rfc4364, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN | Ze verified 5, Not built 13 | Ze MUST verified 5, Not assessed 6, Not built 13 |
 | [RFC 8277](../../rfc8277/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc7606, rfc8950) | Using BGP to Bind MPLS Labels to Address Prefixes | Ze verified 11, Not built 24 | Ze MUST verified 11, SHOULD verified 1, Not assessed 6, Not built 24 |
 
 ### Level 8
@@ -68,13 +68,13 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 7432](../../rfc7432/) | BGP MPLS-Based Ethernet VPN | Ze verified 11, Tests awaiting verification 2, Not built 89 | Ze MUST verified 11, Not owed 1, Tests awaiting verification 2, Not assessed 17, Not built 89 |
+| [RFC 7432](../../rfc7432/) | BGP MPLS-Based Ethernet VPN | Ze verified 13, Not built 89 | Ze MUST verified 13, Not owed 1, Not assessed 17, Not built 89 |
 
 ### Level 10
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9136](../../rfc9136/) | IP Prefix Advertisement in Ethernet VPN (EVPN) | Ze verified 3, Tests awaiting verification 3, Not built 8 | Ze MUST verified 3, Tests awaiting verification 3, Not assessed 6, Not built 8 |
+| [RFC 9136](../../rfc9136/) | IP Prefix Advertisement in Ethernet VPN (EVPN) | Ze verified 6, Not built 8 | Ze MUST verified 6, Not assessed 6, Not built 8 |
 
 ### No level: the repository has no copy of this RFC's text
 

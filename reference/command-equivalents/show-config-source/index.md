@@ -18,7 +18,7 @@ Display a file\'s masked source tree at an optional path\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `implied`: Include registered defaults and implied configuration beside written config
 - Pipe aliases: none
 
 Read a confined configuration file and display its unexpanded source tree with parsed secret leaves masked\, optionally at a selected path\.

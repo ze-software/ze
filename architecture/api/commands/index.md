@@ -10,8 +10,18 @@
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included | Rewriting the command line to carry a pipe as an argument; refusing a pipe a command declares; a subcommand for scope or presentation | plan/records/audit-command-pipe-vs-subcommand.md, plan/records/audit-presentation-pipes.md | 2026-08-21 |
-| A command may override any generic pipe operation that acts on its data, as long as the answer keeps the generic's data format: every data operator of the catalog is overridable, each held to its generic's answer shape; a format, paging, `save` and `log` are the data format or its display, and stay the generic's. In Thomas's words: "I believe it should be possible to overwrite more command as long as their data format is not changed." | Limiting overrides to a fixed list of names (`count`, `first`, `last`, `match`); an override that answers another shape than its generic; a command declaring a format's, paging's, `save`'s or `log`'s name | plan/release/fixes/spec-pipe-chain-honored-on-every-command-surface.md, 69944ce197 | 2026-11-20 |
-| A pipe operation works on the answer of the command before it. It may narrow the answer, extend it, transform it, or deliver it somewhere, such as saving it to a file. It never changes what the command does | Describing or restricting a pipe as a filter only; refusing a pipe operation because it adds to an answer or sends it elsewhere | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
+| A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's. The output format, paging, `save` and `log` only shape or deliver the answer, so a command never replaces them | Describing a pipe as only a filter; a pipe operation that changes what the command does; refusing a pipe operation because it adds to the answer or sends it elsewhere; limiting the operations a command may replace to a fixed list of names; a replacement whose answer has another data format than the generic's; a command replacing the output format, paging, `save` or `log` | 69944ce197, a3e50d5b37, 938a56772d, 2e8d9c853b | 2026-11-30 |
+| When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist the marker, restart, reboot and full-store restore report the error and keep the running daemon and peers. A rejected restore discards its unaccepted snapshot. | A successful acknowledgement or a teardown after marker publication failed | plan/records/ruling-bgp-graceful-restart-marker.md | 2026-12-01 |
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| A daemon with an installed host reboot action accepts `request reboot` even when the plugin server has no BGP reactor. The transport releases that action after delivering the successful response. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/main.go runYANGConfig | verified: handleDaemonReboot checks the installed callback. TestRebootWithoutBGP reproduced the former reactor requirement. | 2026-12-01 |
+| `request reboot` answers "reboot not available" unless the plugin server's reboot function is set. Two places set it: `infraSetup`, inside the post-start callback it registers on the BGP reactor, which the BGP config loader reaches through `infra.Run`, and `runYANGConfig`, beside the restart function, for a daemon whose config holds no `bgp` block. On such a daemon the function records the host reboot request and the drain cause `reboot` and stops no session, and `runYANGConfig` calls the host reboot (`rebootHost`) after teardown. A daemon with a `bgp` block refuses `request reboot` until its reactor has started. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/infra_setup.go infraSetup, internal/component/bgp/config/loader_create.go, cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/drain.go requestRebootStop, cmd/ze/hub/daemon_reboot_reactorless_test.go TestReactorlessDaemonRebootReachesHostReboot | verified: the functions read on 2026-11-29 after the fix to `runYANGConfig`, and a search of the Go under `cmd` and `internal`, tests left out, for `SetRebootFunc(` finds the two calls, in `infraSetup` and `runYANGConfig`; the behaviour through the real boot is what `TestReactorlessDaemonRebootReachesHostReboot` checks, written that day and not yet run when this row was written; no daemon was run | 2026-11-29 |
+| Full-store restore captures the daemon's restart action before staging the backup. Once the private snapshot is verified, the storage owner passes its identity to restart preparation. A preparation failure rejects the restore and preserves the running store. | internal/component/config/storage/cli/data_rpc_full_restore.go acceptFullRestore, internal/component/plugin/server/daemon_restart.go CaptureRestoreRestart, internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter | verified: TestFullRestoreGRMarkerAdmission exercises a refused restore followed by a successful retry | 2026-12-01 |
+| Restart and reboot prepare a local BGP marker before returning success when graceful restart is enabled. If durable publication fails, the operator receives the storage error and the current daemon keeps serving. An accepted response releases teardown after the transport writes it. | internal/component/plugin/server/daemon_restart.go Server.acceptStop, internal/component/bgp/config/register.go prepareGRMarker, cmd/ze/hub/infra_setup.go infraSetup | verified: TestRestartGRMarkerAdmission covers preparation failure, retry and response delivery on both requests | 2026-12-01 |
+| Before accepting a full-store restore, the admission lock covers construction of its on-disk snapshot and ownership record. Only then is the snapshot assigned to the accepted recovery state. | internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter, internal/component/config/storage/daemon_recovery_snapshot.go buildRecoverySnapshot | verified: StageWriter assigns recoveryAccepted after buildRecoverySnapshot returns | 2026-12-01 |
 
 ---
 
@@ -84,12 +94,13 @@ produce continuously-updating output.
 |----------|----------|
 | Daemon | shutdown, reload, restart, status |
 | Session | ack, sync, reset, ping, bye |
-| System | help, version, api version |
+| System | help, version, api version, show system triage (single-call bounded live triage snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), show system reload status (reload fence), show system reload history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers) |
 | Peer | list, detail, capabilities, statistics, set (add/save), delete, teardown, notify, flush |
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
 | RIB | routes, best, status, clear |
 | System RIB | show rib, show rib candidates, show nexthop-table, show ecmp-groups |
+| FIB Dummy | show fib dummy (table: table, prefix, protocol, route-type, next-hop, interface, paths, programmed=no), show fib dummy counters (document: forwarding=none, routes-held, installs, replaces, removals, invalid-changes, label-entries-refused, since) |
 | Log | levels, set (runtime log levels) |
 | Metrics | values, list (Prometheus metrics) |
 | Group | start, end (batching) |
@@ -98,7 +109,14 @@ produce continuously-updating output.
 | OSPF | show ospf neighbor, interface, database, route, border-routers, spf; for OSPFv3, show ospf ipv6 neighbor, interface, database, route, spf, graceful-restart, segment-routing, each answering every running address family and taking `address-family <af>` to narrow |
 | Reports | show warnings, show errors (cross-subsystem operational report bus) |
 <!-- source: internal/component/plugin/server/command.go -- AllBuiltinRPCs -->
+<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+<!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
+<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
+<!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls, routeViewCommandHandler -->
+<!-- source: internal/plugins/fib/dummy/register.go -- commandDecls -->
+<!-- source: internal/plugins/fib/dummy/show.go -- routeRow, countersSnapshot -->
 <!-- source: internal/plugins/ospf/register.go -- sdk.CommandDecl show ospf commands -->
 
 ### Dispatch keys are YANG paths
@@ -130,14 +148,14 @@ Private artifact imports and selected-configuration restores are declared in
 the artifact YANG model and registered with ordinary mutation audit metadata.
 Import consumes an account-owned completed byte transfer and delegates to the
 standalone data import producer inside complete artifact staging. Selected
-restore finishes the native checked source read before entering the installed
-runtime owner's shared restore publication. Source selection and live reload
-therefore do not hold the artifact owner lock together. Transport adapters use
-the same modeled command paths and authenticated account; they do not implement
-another import, selection or publication algorithm.
+restore validates the selected configuration and reads its required saved
+filter inputs during the native source read. It releases the artifact owner
+lock before entering the runtime owner's shared restore publication. Every
+transport uses the same modeled command paths and authenticated account to
+invoke the shared import, selection and publication logic.
 <!-- source: internal/component/config/cli/register_artifact_import_restore.go -- init -->
 <!-- source: internal/component/config/storage/cli/main.go -- ImportConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource -->
 
 A native artifact refusal retains its complete operator error and HTTP category
 through the command answer, including a singleton join created when cleanup
@@ -153,15 +171,20 @@ rest to that handler as arguments. A parent registered at a short path would
 therefore own the whole subtree below it, children another owner registered
 included. `show bgp` is a builtin key; `show bgp rpki status` is a PLUGIN name that
 `Dispatch` reaches only after the builtin match fails, so an unguarded match sends
-the rpki subtree to the summary handler, which reads its first argument as an
-address family.
+the rpki subtree to the parent overview handler.
 
 `matchBuiltinTokens` refuses its match when a LONGER prefix of the input is itself a
 registered command. It asks all three registries the dispatcher resolves from: the
 builtin keys, the plugin registry, and the subsystem handlers. The test is a
 registered PATH, never the presence of leftover tokens, because leftovers are how
-every argument-taking command works: `show bgp ipv4` still reaches its
-handler with the family.
+every argument-taking command works. `show bgp family ipv4 unicast` reaches
+the registered family command with the two values after its path.
+
+A command whose required leaves carry `ze:positional-only` consumes them
+in command-model order after the last path keyword. The CLI takes bare values
+in those positions. REST, gRPC, MCP and web forms write their named fields
+into the same positions through `WriteInvocation`.
+<!-- source: internal/component/command/arguments.go -- WriteInvocation; internal/component/command/argbind.go -- bindOrderedArgs -->
 
 The client-side lookup carries the same rule, and the two are separate because they
 read different registries. Neither is derived from the other.
@@ -186,6 +209,50 @@ after it has joined all cleanup work.
 <!-- source: internal/component/plugin/server/stop_hooks.go -- Server.OnStop, stopHooks.run -->
 <!-- source: internal/component/plugin/server/server.go -- Server.Stop, Server.StopFailure -->
 <!-- source: internal/plugins/update-cmd/cmd/serve_daemon.go -- updateServeOwner.start, updateServeOwner.endWithDaemon -->
+
+### Bounded operator handler timeouts and `| operation <id>`
+
+`Dispatcher.Dispatch` ensures a process-scoped correlation ID (`op-<N>`,
+`internal/core/opid`) on `CommandContext.RequestContext` at dispatch entry and
+passes it into audit logging and downstream handlers. Following "the pipe wins",
+`show log recent` (registered alongside `| plugin <name>` in one
+`command.RegisterPipeFilters` call so both compose), `show event recent`,
+`show errors`, `show audit`, and `show system reload history` register a
+command-owned `| operation <id>` pipe filter to narrow results to a single
+`operation-id`. Over MCP, REST, and gRPC, the structured pipe list carries it as
+`pipe: [{"name": "operation", "args": ["<id>"]}]`. Duplicate or blank
+`| operation` filters return a structured operator error (`opererr`). Following
+the same pattern, `show system drift` registers `| subsystem <name>` and
+`show system bad-packets` registers `| protocol <name>`.
+
+For operator/external builtin dispatches (`ctx == nil || ctx.Process == nil`),
+`Dispatcher` bounds handler execution to a `60s` default timeout (configurable
+via `setHandlerTimeout` for tests), tightened if `ctx.RequestContext` already
+carries an earlier deadline. Command owners whose work legitimately runs longer
+declare a generic `HandlerTimeout func(command.ValidatedArgs) time.Duration`
+hook on `RPCRegistration` / `RegisterOptions` — `show system profile` declares
+`duration + 15s` — so generic dispatch holds no command-specific names.
+Plugin-originated internal RPC dispatches (`ctx.Process != nil`, such as RS/RR
+source-DOWN departures) are exempt from the `60s` default and stay governed
+solely by their plugin lifecycle `RequestContext`.
+
+If a timed handler ignores context cancellation past its deadline and a `100ms`
+grace window, `Dispatcher` returns a structured operator error naming the
+command, elapsed bound, `operation-id`, and `ze show system goroutines mode blocked`,
+records a `HungHandlerRecord` in `Server`'s 16-slot leaf-locked ring, raises
+`doctor-command-handler-hung` on the report bus, and invokes
+`flightrec.CaptureAuto("hung-command", cmdName)`. Cooperative caller
+cancellation before the handler timeout returns the cancellation error without
+raising `doctor-command-handler-hung`.
+
+<!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers -->
+<!-- source: internal/component/cmd/show/profile.go -- profileHandlerTimeout -->
+<!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
+<!-- source: internal/component/cmd/show/drift.go -- subsystemPipeFilter, handleShowSystemDrift -->
+<!-- source: internal/component/cmd/show/bad_packets.go -- protocolPipeFilter, handleShowSystemBadPackets -->
+<!-- source: internal/plugins/log/cmd/register.go -- RegisterPipeFilters for show log recent -->
 
 ### Offline fallback (read-only commands without a daemon)
 
@@ -896,8 +963,11 @@ chain the live session runs.
 An unresolved remote AS returns `action: "undetermined"` with a `reason` telling
 the operator to wait for establishment and repeat `show policy test`. No filter
 executes, including a single-filter override. Trace, input and resulting text
-are empty, and no changed attributes or wire changes are returned. Known-session
-results omit `reason` unless an explicit role's absent-policy default applies.
+are empty, and no changed attributes or wire changes are returned. Once the
+remote AS is known, `reason` appears when an explicit role's absent-policy
+default applies or the displayed UPDATE has a decoding or rendering limitation.
+For example, if a malformed `AS4_PATH` is discarded, `reason` identifies the
+discard and says that the display shows the encoded `AS_PATH`.
 An absent EBGP direction uses the RFC 8212 rejecting final.
 Every result carries `policy`, the simulated class's effective policy in the shape
 `show policy chain` uses for one direction (canonical filter strings, `final`,
@@ -925,8 +995,8 @@ address; neither zero nor an address lookup substitutes a different peer.
 |------------|---------|----------------|
 | `ze-cmd:show-warnings` | `handleShowWarnings` in `internal/component/cmd/show/show.go` | `{"warnings": [Issue, ...], "count": N}` |
 | `ze-cmd:show-errors` | `handleShowErrors` in `internal/component/cmd/show/show.go` | `{"errors": [Issue, ...], "count": N}` |
-| `ze-traffic:show-traffic` | `handleShowTraffic` in `internal/component/traffic/cmd/traffic.go` | `{"interfaces": [...], "count": N}` or single interface detail |
-| `ze-mtu:show-mtu` | `handleShowMTU` in `internal/component/mtu/cmd/mtu.go` | one document: `status`, `measurements` (rows of `target`, `label`, `outcome`, `path-mtu`, `method`, `probes`, `lossy`, `prober`, `exchanges`, `ike-confirmed`, `ike-declined`, `caveats`, `cached-path-mtu`), `tunnels` (rows of `peer`, `remote`, `interface`, `mode`, `encapsulation`, `transform`, `path-mtu`, `assumed`, `current-mtu`, `ceiling`, `recommended`, `mss`, `verdict`, `octets`, `sized`, `reason`), `commands`, `notes`, `caveats`; `inventory`, `verdict`, `reference` on a run over the peers; `underlay` once read; `tcp-mtu-probing` once read. Keys and presence rules: `docs/architecture/diagnostics/path-mtu.md` |
+| `ze-traffic:show-traffic` | `handleShowTraffic` in `internal/component/traffic/cmd/traffic.go` | Summary `{"interfaces": [{"interface", "qdisc", "handle", "rate-bps", "class-count", "filter-count", optional flat "bytes"/"packets"/"qlen"/"backlog"/"drops"/"overlimits"/"requeues"}, ...], "count": N}` or single interface detail `{"interface", "qdisc", "handle", "rate-bps", "class-count", "default-class", optional "stats": {...}, "classes": [{"name", "handle", "rate-bps", "ceil-bps", "priority", optional "stats": {...}}, ...]}`. Stats omitted on backends without queue telemetry (VPP). Works on Linux even without `traffic { control { } }` via the read-only `kernel` `QdiscReader` <!-- source: internal/component/traffic/cmd/traffic.go -- handleShowTraffic, buildTrafficDetail, buildTrafficSummaryRow --> |
+| `ze-mtu:show-mtu` | `handleShowMTU` in `internal/component/mtu/cmd/mtu.go` | one document: `status`, `measurements` (rows of `target`, `label`, `outcome`, `path-mtu`, `method`, `probes`, `lossy`, `prober`, `peer` (the confirming IKE peer), `exchanges`, `ike-confirmed`, `ike-declined`, `caveats`, `cached-path-mtu`), `tunnels` (IPsec, GRE, GRETap, IP6GRE, IP6GRETap, VXLAN, WireGuard, IPIP, SIT, IP6Tnl, and IPIP6 rows of `kind`, `peer`, `remote`, `interface`, `overhead`, `mode`, `encapsulation`, `outbound-encapsulation`, `transform`, `path-mtu`, `assumed`, `current-mtu`, `ceiling`, `recommended`, `mss`, `verdict`, `octets`, `sized`, `reason`), `commands`, `notes`, `caveats`. Includes `inventory`, `verdict`, `reference` on a default run, `underlay` once read, and `tcp-mtu-probing` once read. Keys and presence rules: `docs/architecture/diagnostics/path-mtu.md` |
 | `ze-static:show-static` | `forwardShowStatic` in `internal/plugins/static/cmd_show.go` | JSON array of configured static routes (proxy to static plugin) |
 | `ze-policyroute:show-policy-routes` | `forwardShowPolicyRoutes` in `internal/plugins/policyroute/cmd_show.go` | JSON array of PBR policy routes (proxy to policyroute plugin) |
 | `ze-bgp:show-policy-chain` | `handleShowPolicyChain` in `internal/component/bgp/plugins/cmd/policy/handler.go` | `{"chains": [{"peer": "...", "name": "...", "import": {"filters": [{"name": "...", "canonical": "..."}], "final": "accept"}, "export": {"filters": null, "final": "reject"}}]}` shows effective policies with the direction's effective `final`: the configured final; `reject` with `"final-source": "rfc8212"` for an EBGP direction with no policy (RFC 8212 Section 3); `undetermined` for an absent direction on a dynamic peer not yet established. An IBGP direction with no policy has no `final`, and is omitted when it has no automatic filters. <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- policyChain, handleShowPolicyChain --> <!-- source: internal/component/bgp/reactor/reactor_api.go -- policyInfo --> |
@@ -960,6 +1030,9 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-resolve:show-rir` (args: `<asn>`) | `handleRIRASN` in `internal/component/resolve/cmd/rir.go` | `{"asn": N, "registry": "ARIN", "whois": "whois.arin.net", "range-start": N, "range-end": N}`. Two distinct errors: `AS<n> is in no delegated range` for a table that was read, `RIR delegation table unreadable: ...` for one that was not |
 | `ze-resolve:update-rir` (no args) | `handleRIRRefresh` in `internal/component/resolve/cmd/rir.go` | `{"key": "meta/rir/delegation", "ranges": N, "generated": "YYYY-MM-DD"}`. `ranges` is how many ranges the stored table holds and `generated` is the date it stored. All or nothing: a fetch that failed, a parse that refused, a run that read no ASN record, and a write that stored nothing each answer an error and change no stored table |
 | `ze-cmd:show-system-profile` | `handleShowSystemProfile` in `profile.go` | `{"type": "...", "format": "pprof-base64", "data": "..."}` |
+| `ze-cmd:show-system-drift` | `handleShowSystemDrift` in `internal/component/cmd/show/drift.go` | `{"status": "clean\|drifted\|error", "subsystems": [Report, ...], "count": N, "drifted-count": M}`; supports command-owned pipe filter `\| subsystem <name>` (`subsystemPipeFilter`, MCP `pipe: [{"name": "subsystem", "args": ["<name>"]}]`) <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemPipeFilter --> |
+| `ze-cmd:show-system-bad-packets` | `handleShowSystemBadPackets` in `internal/component/cmd/show/bad_packets.go` | `{"packets": [PacketRecord, ...], "count": N, "total-recorded": N, "capacity": 16}` (newest-first, optional `count <1..16>`); supports command-owned pipe filter `\| protocol <name>` (`protocolPipeFilter`, MCP `pipe: [{"name": "protocol", "args": ["<name>"]}]`) <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolPipeFilter --> |
+| `ze-firewall:show-trace` | `handleShowFirewallTrace` in `internal/component/firewall/cmd_trace.go` | `{"table": "...", "family": "...", "chain": "...", "verdict": "...", "steps": [TraceStep, ...], "matched-chain"?: "...", "matched-term"?: "...", "default-policy"?: true, "incomplete"?: true}` (read-only offline trace over `firewall.LastApplied()`, backend-independent across kernel and VPP) <!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace, parseTraceQuery --> |
 | `ze-cmd:show-system-memory-map` | `handleShowSystemMemoryMap` in `memory_map_linux.go` | `{"vm-rss-kb": N, "vm-size-kb": N, ...}` (Linux only) |
 | `ze-update:show-system-update` | `handleShowSystemUpdate` in `internal/plugins/update-cmd/cmd/show.go` | `{"backend": "ze-self-update"\|"gokrazy-ab", "running-version": "...", "remote-version": "...", "update-available": bool, "status": "...", "download-status": "...", "staged-version": "...", "gokrazy-reachable": bool, "gokrazy-features": [...]}` |
 | `ze-update:show-system-update-history` | `handleShowSystemUpdateHistory` in `internal/plugins/update-cmd/cmd/show.go` | `{"history": [{"timestamp": "...", "from": "...", "to": "...", "result": "..."}], "count": N}` |
@@ -986,10 +1059,14 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-anomaly:show-shape` (no args) | `handleShowAnomalyShape` in `internal/plugins/anomaly/shape/show.go` | Shadow-first responder status: `{"enabled": bool, "mode": "shadow"\|"armed", "action": "limit"\|"drop", "kill-switch": bool, "armed-count": N, "armed": [source, ...]}`. `enabled` is false before configuration. In shadow mode (default) nothing is installed; armed sources carry a live per-source firewall action with a timed auto-revert. |
 | `ze-trafficusage:show-traffic-usage` (args: `[name <interface>]`) | `handleShowTrafficUsage` in `internal/plugins/trafficusage/show.go` | No arg: JSON array of per-interface objects. `name <interface>`: single interface object. Per-interface fields: `ingress-ports`, `egress-ports`, `map-entries`, and (only when `track-ip` is enabled) `ingress-ips`, `egress-ips`. Bad args: error `usage: show traffic usage [name <interface>]`. When unconfigured: `{"status": "not-configured"}`. |
 | `ze-pki:show-certificates` | `handleShowPKICertificates` in `internal/component/pki/show.go` | `{"certificates": [CertSummary, ...], "count": N}` |
-| `ze-pki:show-certificate` (args: `<name> [pem \| bundle pem \| fingerprint [algo]]`) | `handleShowPKICertificate` in `internal/component/pki/show.go` | No sub-command: full detail map. `pem`: `{"pem": "..."}`. `bundle pem`: `{"pem": "cert+key"}`. `fingerprint`: `{"name": "...", "algorithm": "sha256", "fingerprint": "aa:bb:..."}`. |
+| `ze-pki:show-certificate` (args: `<name>`) | `handleShowPKICertificate` in `internal/component/pki/show.go` | Full detail map for the named certificate. |
+| `ze-pki:show-certificate-pem` (args: `<name>`) | `handleShowPKICertificatePEM` in `internal/component/pki/show.go` | Certificate and intermediates only (`{"pem": "..."}`). No private key and no explicit RBAC guard. |
+| `ze-pki:show-certificate-bundle-pem` (args: `<name> confirm`) | `handleShowPKICertificateBundlePEM` in `internal/component/pki/show.go` | `{"pem": "cert+key"}` for device certificates. Requires an explicit RBAC `edit` grant (`RequireExplicitAuthz`), mandatory `confirm`, and records redacted `pki-private-key-export` audit entries. |
+| `ze-pki:show-certificate-fingerprint` (args: `<name> [sha256\|sha384\|sha512]`) | `handleShowPKICertificateFingerprint` in `internal/component/pki/show.go` | `{"name": "...", "algorithm": "sha256", "fingerprint": "aa:bb:..."}`. |
 
 Both warnings/errors handlers accept optional `source <name>` filter and
-errors accepts `count <N>` limit. Return a non-nil empty slice when empty.
+errors accepts `count <N>` limit and the command-owned `| operation <id>` pipe
+filter. Return a non-nil empty slice when empty.
 
 <!-- source: internal/component/cmd/show/show.go -- handleShowWarnings, handleShowErrors -->
 <!-- source: internal/plugins/static/cmd_show.go -- ForwardToPlugin proxy -->
@@ -1003,12 +1080,13 @@ errors accepts `count <N>` limit. Return a non-nil empty slice when empty.
 | Field | JSON type | Notes |
 |-------|-----------|-------|
 | `source` | string | Subsystem name (lowercase, short: `bgp`, `config`, `iface`, ...) |
-| `code` | string | Kebab-case identifier (`prefix-threshold`, `notification-sent`, ...) |
+| `code` | string | Kebab-case identifier (`doctor-bgp-prefix-threshold`, `doctor-bgp-notification-sent`, ...) |
 | `severity` | string | `"warning"` or `"error"` (MarshalJSON converts the internal uint8 enum to the label) |
 | `subject` | string | What the issue is about (peer address, transaction id, file path) |
 | `message` | string | Human-readable one-liner |
 | `detail` | object | Optional. Omitted via `omitempty` when nil or empty. Keys and values are producer-defined. |
 | `fix` | string | Optional. The command that fixes the subject, set by `RaiseWarningFix` / `RaiseErrorFix`. Omitted via `omitempty` when empty. |
+| `operation-id` | string | Optional. Operation correlation ID attached via `RaiseErrorContext` / `RaiseWarningContext` or promoted from `detail["operation-id"]`. Omitted via `omitempty` when empty. |
 | `raised` | RFC 3339 time | First appearance |
 | `updated` | RFC 3339 time | Most recent raise (warnings advance; errors equal raised) |
 
@@ -1018,15 +1096,15 @@ errors accepts `count <N>` limit. Return a non-nil empty slice when empty.
 
 | Severity | Code | Subject | Detail keys | Source function |
 |----------|------|---------|-------------|-----------------|
-| warning | `prefix-threshold` | `<peerAddr>/<afi>/<safi>` | `family`, `count`, `warning`, `maximum` | `raisePrefixThreshold` in `reactor/session_prefix.go`, called from `applyPrefixCheck` |
-| warning | `prefix-stale` | peer address | `updated` | `RaisePrefixStale` in `reactor/session_prefix.go`, called from `reactor_peers.go` at peer add (and clear at remove) |
-| error | `notification-sent` | peer address | `code`, `subcode`, `direction=sent` | `raiseNotificationError("sent", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationSent` |
-| error | `notification-received` | peer address | `code`, `subcode`, `direction=received` | `raiseNotificationError("received", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationReceived` |
-| error | `session-dropped` | peer address | `reason` | `raiseSessionDropped` in `reactor/session_prefix.go`, called from `peer_run.go` FSM Established->Idle branch when no notification was exchanged |
+| warning | `doctor-bgp-prefix-threshold` | `<peerAddr>/<afi>/<safi>` | `family`, `count`, `warning`, `maximum` | `raisePrefixThreshold` in `reactor/session_prefix.go`, called from `applyPrefixCheck` |
+| warning | `doctor-bgp-prefix-stale` | peer address | `updated` | `RaisePrefixStale` in `reactor/session_prefix.go`, called from `reactor_peers.go` at peer add (and clear at remove) |
+| error | `doctor-bgp-notification-sent` | peer address | `code`, `subcode`, `direction=sent` | `raiseNotificationError("sent", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationSent` |
+| error | `doctor-bgp-notification-received` | peer address | `code`, `subcode`, `direction=received` | `raiseNotificationError("received", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationReceived` |
+| error | `doctor-bgp-session-dropped` | peer address | `reason` | `raiseSessionDropped` in `reactor/session_prefix.go`, called from `peer_run.go` FSM Established->Idle branch when no notification was exchanged |
 | error | `doctor-bgp-peer-not-reading` | peer address | `budget` | `Session.reportWriteBudgetExpiry` in `reactor/session_write_budget.go`, called from `retireWrite` when a write waited out its budget and that expiry is the session's close reason. Raised with a fix (`report.RaiseErrorFix`) |
 | error | `doctor-bgp-write-path-held` | peer address | `notification` or `waited` | `Session.reportWritePathHeld` in `reactor/session_connection.go`, called from the close routine (`closeConnWithin`) when the write path stayed held for the close's wait, or when the NOTIFICATION before it found the path held. Raised with a fix (`report.RaiseErrorFix`) |
 
-The `session-dropped` producer is suppressed when a NOTIFICATION was sent
+The `doctor-bgp-session-dropped` producer is suppressed when a NOTIFICATION was sent
 or received during the same session lifecycle: the operator already sees
 that event in `show errors` so a duplicate session-dropped would be noise.
 Tracking is via `Peer.notificationExchanged atomic.Bool`, reset at the
@@ -1087,6 +1165,10 @@ An already supplied raw invocation retains its text and selector values while
 extra parameters follow as keywords, written before the first pipe of a line
 that holds a chain. Malformed flag values refuse before a
 handler runs and name the command's help.
+
+A mandatory `type empty` flag leaf renders as an unbracketed keyword (such as
+`confirm`) in generated usage lines. Optional flags keep square brackets
+(`[flag]`).
 <!-- source: internal/component/api/invocation.go -- prepareCommand, buildInvocation -->
 <!-- source: internal/component/command/invocation_match.go -- MatchInvocationPath -->
 <!-- source: internal/component/command/invocation_flags.go -- NormalizeInvocationFlags -->
@@ -1109,21 +1191,32 @@ show status              # Get process status
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request lifecycle commands -->
 
 `request restart` uses the shared dispatcher, authorization and accounting on
-every command surface. It answers `restart initiated` before the transport
-releases the daemon's restart action. With BGP, the action writes the existing
-graceful-restart marker and stops sessions without a shutdown notification.
+every command surface. When BGP graceful restart is enabled, Ze first saves
+the restart marker on this router. If that write fails, the command reports
+the storage error and the peers stay up. On success, the transport writes
+`restart initiated` and then releases the action that stops the sessions
+without sending a shutdown notification.
 After teardown the daemon exits 75. The generated systemd unit classifies this
 as successful and forces a new start; gokrazy's normal supervision loop also
 retries this exit. A foreground invocation exits 75 and its caller must start
 the next process. A daemon without BGP uses the same stop notification, with no
 BGP marker. The host stays running.
+`request reboot` uses the same marker preparation and answers `reboot
+initiated` before teardown. A daemon configured with BGP accepts it once its
+reactor has started. A daemon without BGP has no session to stop. After
+teardown the daemon reboots the host, which
+needs root on Linux and is refused on every other system; a refused reboot is
+printed as a warning, and the daemon exits as an ordinary stop does, never 75.
 Bare interactive `stop` and `restart` require confirmation and dispatch the
 canonical `request shutdown` or `request restart` through the session executor.
 SSH exec also maps its bare `reboot` to `request reboot`. A missing authenticated
 SSH policy refuses the command rather than using a daemon fallback policy.
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart, SetRestartFunc -->
+<!-- source: internal/component/plugin/server/system.go -- handleDaemonReboot, SetRebootFunc -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/drain.go -- requestRebootStop -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, rebootHost -->
+<!-- source: internal/core/reboot/reboot_linux.go -- Reboot -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: cmd/ze/hub/service_ssh.go -- sshWireImpl -->
 <!-- source: internal/component/cli/model_keys.go -- handleKeyMsg -->
@@ -1178,7 +1271,7 @@ always retains the original token.
 bgp plugin encoding json     # Set event encoding to JSON (default)
 bgp plugin encoding text     # Set event encoding to human-readable text
 bgp plugin format hex        # Wire bytes as hex string
-bgp plugin format base64     # Wire bytes as base64
+bgp plugin format base64     # Positional counted base64 UPDATE lines; JSON for control events
 bgp plugin format parsed     # Decoded fields only (default)
 bgp plugin format full       # Both parsed AND wire bytes
 bgp plugin ack sync          # Wait for wire transmission
@@ -1188,11 +1281,10 @@ bgp plugin ack async         # Return immediately (default)
 
 ### Event Subscription Commands
 
-A plugin declares what it CAN handle. The peer's configuration decides what it
-GETS. A peer-scoped event is delivered to a process when both halves name it:
-the process subscribed to the event, and the peer's `attach process <name>`
-block grants that type in that direction. A peer that attaches no block for a
-process feeds it nothing.
+Every participant registers the messages it sends and receives at compile time
+or Stage 1; with nothing written, those registered defaults run. A peer-scoped
+event is delivered when the sender's and receiver's compiled bus filters
+(`DeliveryGraph`) admit the message, direction, peers, and any tag filters.
 
 ```
 request subscribe <namespace> event <type> [direction received|sent|both]
@@ -1201,15 +1293,15 @@ request subscribe plugin <name> <namespace> event <type> [direction ...]
 request unsubscribe <namespace> event <type> [direction received|sent|both]
 ```
 
-**Precedence.** The configuration is durable receive authorization and is
+**Precedence.** The compiled bus filter is durable receive authorization and is
 rebuilt on every config apply. A `request subscribe` typed at a running daemon
-is a live capability override: it can add a type the process did not declare at
-startup only where the peer's block grants that type. It cannot widen the
-configured grant, and the next config apply discards it.
+is a live capability override bounded by the participant's registered
+receptions and compiled receive filter: it cannot widen the configured receive
+filter, and the next config apply discards it.
 <!-- source: internal/component/plugin/server/delivery_graph.go -- (*Server).PeerScopedProcs, (*Server).DiscardRuntimeSubscriptions -->
 
-At plugin ready, and again after every apply, ze reports each peer, process and
-event type the two halves disagree about. Two lines an operator sees:
+At plugin ready, and again after every apply, ze reports dormant receptions and
+filter mismatches. Two lines an operator sees:
 
 ```
 event delivery: the config grants an event the plugin never declared  peer=... process=... granted=update-received
@@ -1234,8 +1326,8 @@ event delivery: the plugin declared an event the peer does not grant it  peer=..
 | `rpki` | ❌ | RPKI validation result (from bgp-rpki plugin) |
 | `update-rpki` | ✅ | UPDATE merged with RPKI validation (from bgp-rpki-decorator) |
 
-Plugins may register additional event types via `Registration.EventTypes`. These are validated at runtime against the dynamic registry.
-<!-- source: internal/component/plugin/registry/registry.go -- Registration.EventTypes -->
+A plugin declares each outgoing message and its tags in `Registration.Sends`. Stage 1 registers new event types and checks tag declarations against existing types.
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerDeclaredBusSends, checkDeclaredSendTagsCompatible -->
 
 **RIB event types:**
 
@@ -1790,14 +1882,25 @@ request reload           # Reload the configuration
 request plugin restart <name>   # Restart a configured plugin, stopping it first if it runs (lifts a respawn-limit disable)
 request data backup path <file> [spare <n>] [force]   # Back up the store to a file on the daemon host
 request config artifact system snapshot             # Create a private full-store download transfer
-request data restore path <file> config [name <n>]    # Restore the config from a backup through the reload
+request data restore path <file> config [name <n>] [client <c>]  # Restore one configuration from a backup
 request data restore path <file> full                # Accept full recovery after clean shutdown and store close
 delete data key <key>    # Remove one runtime-state key (meta/ outside meta/config/) through the daemon's store
 update data key <key> content <base64>   # Write one runtime-state key from base64 bytes (at most 195,840 bytes) through the daemon's store
 update data config name <name> content <base64>   # Import one config as a new version (at most 195,840 bytes), through the reload for the daemon's own config
-show reload-status       # Show how many config reloads have been processed
-show config running      # Show the configuration the daemon applied
+show system reload status   # Show how many config reloads have been processed
+show system reload history  # Show the bounded reload transaction journal (last 32)
+show system watchdog        # Show daemon liveness watchdog status, hung handlers, and stalls
+show config running         # Show the configuration the daemon applied
 ```
+
+Selected restore returns the source name, destination name and active version,
+with the path or artifact token identifying the source. For local restores,
+the runtime owner applies the selected configuration together with its
+validated saved filter inputs. Missing or invalid required records refuse
+before staging. The optional `client` target accepts only configurations that
+require no saved filter inputs because the managed protocol carries only text.
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataRestore, restoreSelectedConfigFromSource -->
+<!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
 
 Standalone web mode binds the same store and full-recovery lifecycle without a
 configuration reload owner. Full-store restore can be accepted there, but
@@ -1822,12 +1925,12 @@ this command and downloads the resulting bytes directly.
 <!-- source: internal/component/config/cli/artifact_system.go -- artifactSystemSnapshot -->
 <!-- source: internal/plugins/config-cli/yang/ze-config-artifact-cmd.yang -- system, snapshot -->
 
-#### show reload-status (the reload fence)
+#### show system reload status (the reload fence)
 
 Returns the reload generation counter as JSON:
 
 ```json
-{"generation": 3, "last-outcome": "applied", "last-reload-at": "2026-07-16T09:12:44Z"}
+{"generation": 3, "last-outcome": "applied", "last-reload-at": "2026-07-16T09:12:44Z", "last-operation-id": "op-17"}
 ```
 
 | Field | Meaning |
@@ -1835,6 +1938,7 @@ Returns the reload generation counter as JSON:
 | `generation` | Reloads PROCESSED since daemon start. Starts at 0. |
 | `last-outcome` | `applied`, `failed`, or `none` before the first reload. |
 | `last-reload-at` | RFC3339 UTC completion time; empty string before the first reload. |
+| `last-operation-id` | Optional correlation ID (`op-<N>`) of the most recent processed reload; omitted before the first reload. |
 
 `generation` advances on **every** processed reload, including one that rejected
 a change or changed nothing. That is what makes it a fence rather than a
@@ -1849,11 +1953,44 @@ A reload refused with `ErrReloadInProgress` does not advance the counter: it was
 queued, not processed, and the replay advances it.
 
 The counter is observational only; nothing reads it to make a decision, so it
-cannot change what a reload accepts or rejects.
+cannot change what a reload accepts or rejects. It reads under the leaf mutex
+`reloadGen.mu` and never acquires `Server.txLock`.
 
-<!-- source: internal/component/plugin/server/reload_generation.go -- counter state, outcome vocabulary -->
+<!-- source: internal/component/plugin/server/reload_generation.go -- counter state, outcome vocabulary, ReloadStatusWithOp -->
 <!-- source: cmd/ze/hub/main_reload.go -- doReloadContext, the increment site, after engine.Reload -->
-<!-- source: internal/component/cmd/show/reload_status.go -- ze-cmd:show-reload-status handler + JSON shape -->
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
+
+#### show system reload history
+
+Returns the newest-first bounded reload transaction journal (up to 32 entries,
+optional `count <N>` limit, and command-owned `| operation <id>` pipe filter)
+under `reloadGen.mu` without ever acquiring `Server.txLock`:
+
+| Field | Meaning |
+|-------|---------|
+| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. |
+| `count` | Number of entries returned. |
+
+<!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace -->
+<!-- source: internal/component/plugin/server/reload_generation.go -- ReloadHistory -->
+<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
+
+#### show system watchdog
+
+Returns live status from the always-on daemon liveness watchdog
+(`internal/core/watchdog`) and active/recent hung command handlers under leaf
+locks without acquiring `Server.txLock`:
+
+| Field | Meaning |
+|-------|---------|
+| `running`, `interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at` | Watchdog loop state (`2s` default tick, `5s` scheduler-drift stall threshold). |
+| `probes` | Registered subsystem probes (including `config-tx-lock` flagging `txLock` held > `45s` and `command-handlers` flagging active hung handlers). |
+| `hung-handlers` | Bounded 16-slot ring of `HungHandlerRecord` entries (`command`, `operation-id`, `started-at`, `timed-out-at`, `elapsed-ms`, `surface`, `actor`). |
+| `recent-stalls` | Bounded 8-slot ring of `StallRecord` captures (`id`, `captured-at`, `probe`, `detail`, `stall-ms`, `trace-snapshot-id`, `goroutine-count`, `stacks-truncated`, `stacks` capped at `256 KiB`). |
+
+<!-- source: internal/core/watchdog/watchdog.go -- Start, Stop, RegisterProbe, Status, StallRecord -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers -->
+<!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 
 #### show config running (the applied configuration)
 
@@ -1915,6 +2052,12 @@ object of a BGP event has `group` and no `description`.
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerSettings -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
+
+`show bgp peer <selector> detail` reports the peer's effective `import-policy`
+and `export-policy` chains — including built-in `next-hop:auto`, `next-hop:self`,
+or `next-hop:unchanged` in `export-policy` — rather than a separate session
+`next-hop` field (`session { next-hop }` is removed).
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail -->
 
 `show bgp peer <selector> history` reads the peer's retained FSM transitions
 through the registered BGP adapter. Each row carries the source and destination
@@ -2117,10 +2260,13 @@ every later withdrawal is written, whether or not the peer holds the route named
 An announcement can name an explicit next hop, `next-hop self`, or
 `next-hop default <gateway>`. The default form selects the address per peer;
 the [UPDATE syntax](https://github.com/ze-software/ze/blob/main/docs/architecture/api/update-syntax.md#path-attributes) defines its internal and
-external defaults and configured overrides. Cursor mode retains that policy
+external defaults and export-chain overrides. Cursor mode retains that policy
 alongside the candidate gateway until it is replaced or cleared. The candidate
 can be an IGP IPv6 link-local gateway; default selection then uses the session's
-local address unless a configured next-hop setting overrides it.
+local address unless the peer's export chain sets `next-hop:unchanged` to
+preserve the gateway candidate, while explicit export-chain actions
+(`next-hop:self` or `policy { modify { set { next-hop ... } } }`) apply at
+`egressGate`.
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- parseNhopFlat -->
 <!-- source: internal/component/bgp/plugins/cmd/update/cursor.go -- clearAttr -->
 <!-- source: internal/component/bgp/reactor/peer.go -- defaultOriginationNextHop -->
@@ -2365,11 +2511,8 @@ version
 ### Attribute Filtering
 
 `ContentConfig.Attributes` limits which path attributes are parsed for API
-output. It is set by the engine, not by a peer's attach block: the
-`content { encoding format attribute }` container inside `attach process`
-parses and reaches no field of `ProcessBinding`, so a peer cannot ask for one
-rendering while another peer asks for a different one.
-<!-- source: internal/component/bgp/reactor/peer_settings.go -- ProcessBinding -->
+output. It is set by the engine per endpoint (`bus { endpoint <name> { encoding ...; } }`),
+not per peer, so one endpoint uses one rendering across the peers it serves.
 
 Available attribute names:
 | Name | Code | Description |
@@ -3401,15 +3544,14 @@ definition, so its own length and patterns apply to it.
 
 A pattern is translated by `compilePattern` (`config/yang/pattern.go`), the
 same XSD translation the config validator uses, and anchored to the whole
-value: `up|down` matches `up` and `down` only. `Loader.Resolve` and
-`DefaultLoader` refuse a module holding a pattern that translation cannot
-compile, wrapping `ErrUncompilablePattern`, so no argument is ever built with
-its pattern missing. The error names the module, the leaf, leaf-list,
-typedef or deviation the pattern restricts, the source location, and the reason, which
-quotes the pattern.
-<!-- source: internal/component/config/yang/command.go -- yangTypeToArgDef, compiledPatterns.compiled -->
+value: `up|down` matches `up` and `down` only. The YANG compiler refuses a
+pattern it cannot compile, wrapping `ErrUncompilablePattern`. It checks built-ins
+during generation and external modules during admission. The error names the
+module, the leaf, leaf-list, typedef or deviation the pattern restricts,
+the source location, and the reason, which quotes the pattern.
+<!-- source: internal/component/config/yang/command.go -- yangTypeToArgDef -->
 <!-- source: internal/component/command/argvalidate.go -- validateString -->
-<!-- source: internal/component/config/yang/loader.go -- checkPatterns, modulePatternErrors -->
+<!-- source: internal/component/config/yang/compiler/loader.go -- checkPatterns, modulePatternErrors -->
 
 A container that names an object declares the value the operator types after
 its keyword, once, and every command under it takes that value:
@@ -4000,6 +4142,14 @@ built, from the command string the wrapper already holds, and it reaches
 alphabetical keys, because a program reads those three and key order carries no
 meaning for a program.
 
+A command can also declare the child value to display for an object-valued
+column. BGP route tables display each path attribute's value in one cell.
+Structured formats continue to include the attribute flags. A column keeps
+its original field name, and selection and matching still run on the original
+answer.
+<!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+
 A command declares one order per record shape. `show bgp` renders an
 outer record and a list of peer rows. Both carry an `uptime` key in a different
 position. So the renderer applies the declaration that names the most of the
@@ -4146,14 +4296,14 @@ the chain it stands for. The chain is expanded in the process that PARSES it,
 and for a plugin's alias that process MUST be the daemon. Read "Where an alias
 resolves, and where it does not" below.
 
-`show bgp` registers the two in-tree aliases that exist. Both are a selection
-among sibling keys, because that answer carries its aggregates and its `peers`
-array at the same level:
+`show bgp` and `show bgp family` register two aliases. Their answers carry
+aggregate fields beside the `peers` array, so an alias can select fields from
+either level.
 
-| Alias | Expands to |
+| Alias | Fields selected |
 |-------|-----------|
-| `summary` | `display router-id local-as uptime peers-configured peers-established` |
-| `peers` | `display peers` |
+| `summary` | Router and family aggregates and a peer table with session state, establishment time, wire counters, queue depths and prefix counts. |
+| `peers` | The complete peer rows under `peers`. |
 
 The BGP RPKI plugin declares a third, `summary` on `show bgp rpki`, over the
 Stage 1 channel the next section describes.
@@ -4634,21 +4784,92 @@ unreadable chain never reads as an empty answer.
 
 ## Managed Config RPCs
 
-RPCs for hub-client managed configuration. These operate over MuxConn after auth,
-separate from the plugin 5-stage protocol.
+The hub's device registry, fleet reporting, metric history, and alarm surface
+expose ten builtin RPCs on every command surface: `ze-managed:fleet-devices` serves
+`show fleet devices` as a table; `ze-managed:fleet-device` serves
+`show fleet device name <name>` as a document;
+`ze-managed:fleet-device-inventory` serves
+`show fleet device inventory name <name>` as a document;
+`ze-managed:fleet-device-health` serves `show fleet device health name <name>`
+as a document; `ze-managed:fleet-health` serves `show fleet health` as a
+document; `ze-managed:show-fleet-sample-latest` serves `show fleet sample latest` as
+a table; `ze-managed:show-fleet-sample-series` serves `show fleet sample series` as a
+table; `ze-managed:show-fleet-sample-storage` serves `show fleet sample storage`
+as a document; `ze-managed:show-fleet-alarm` serves `show fleet alarm` as a
+tabulated envelope; and `ze-managed:show-fleet-alarm-history` serves
+`show fleet alarm history device <name>` as a tabulated envelope.
+`ze-managed:show-fleet-audit` serves `show fleet audit` as a table
+(`ShapeTab`). Name
+completion reads the hub's registry in memory for all four per-device commands. The device table declares the `label` pipe operation with a
+`key=value` argument; multiple label operations select rows matching every pair.
+The per-device inventory and health commands return explicit `reported`,
+`status` (`reported` or `not-reported`, or the device's health status),
+`connected`, and `received-at` fields, preserving the last accepted snapshot
+after disconnect. `show fleet health` aggregates declared devices into `total`,
+`healthy`, `degraded`, `down`, and `unreported` counts alongside the degraded or
+down `devices` list. The published column orders supply table headings and field
+completion for generic pipe operations. All registry and report commands report
+a read error when the registry or required device data is unavailable, and the
+per-device commands refuse unknown device names with `show fleet devices` as the
+fix.
+
+The three fleet metric history subjects (`show fleet sample latest`,
+`show fleet sample series`, and `show fleet sample storage`) take no positional
+arguments or YANG input leaves; narrowing, time bounds, reduction, point
+budgeting, and ranking are registered as command-specific pipe operations via
+`RegisterPipeFilters`:
+
+| Command | Shape | Command-specific pipes | Notes |
+|---------|-------|------------------------|-------|
+| `show fleet sample latest` | table | `device <name>`, `label <key=value>`, `figure <name>`, `reduce`, `rank <figure>` | Authorized device scope is projected locally before filtering, ranking, or reducing. `rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). `device`/`label` after `reduce` is refused. |
+| `show fleet sample series` | table | `device <name>`, `label <key=value>`, `figure <name>`, `from <RFC3339>`, `until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned coarse set maxima. Bounded to 4,096 rows and 4 MiB serialized output per answer. |
+| `show fleet sample storage` | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
+| `show fleet alarm` | tab (`ShapeTab`) | `severity <level>`, `kind <kind>`, `device <name>`, `hidden <true\|false>`, `cursor <token>`, `limit <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `hidden true` selects hidden rows, `hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
+| `show fleet alarm history device <name>` | tab (`ShapeTab`) | `cursor <token>`, `limit <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
+| `show fleet audit` | tab (`ShapeTab`) | `device <name>`, `type <event-type>`, `since <RFC3339>`, `until <RFC3339>` | Scans one pinned published hub audit generation newest-first (`seq` descending). Authorizes each device through the caller's per-device scope (`show fleet device name <device>`) first, then applies exact `device`/`type` and inclusive `since`/`until` selectors. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit --> |
+
+On managed devices, each feature that contributes metric readings registers a
+hidden read-only command under `show fleet source <owner>` (`host`, `iface`,
+`bgp-peer`, `bgp-rib`, `l2tp`, `pppoe`) with `ze:hidden true` in YANG and, for
+forkable plugins (`iface`, `bgp-rib`), `Hidden: true` in its Stage 1
+`CommandDecl`. Hidden omits these source commands from operator discovery and
+completion across all surfaces while allowing the managed session's
+`FleetSampleCollector` to enumerate live owners from the full command registry
+and dispatch each read-only snapshot across either an in-process handler or a
+forked plugin's `PluginConn`.
+<!-- source: internal/component/managed/register.go -- init -->
+<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, completeFleetDevices -->
+<!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
+<!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
+<!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
+<!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
+<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
+<!-- source: internal/component/plugin/server/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->
+
+RPCs for hub-client managed configuration and device reporting. These operate
+over MuxConn after auth, separate from the plugin 5-stage protocol.
 
 | Verb | Direction | Payload | Response |
 |------|-----------|---------|----------|
-| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>"}` | `{"version":"<hash>","config":"<base64>"}` or `{"status":"current"}` |
+| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>"}` | `{"version":"<hash>","config":"<base64>","sample-interval-seconds":<N>}` or `{"status":"current","sample-interval-seconds":<N>}` (`sample-interval-seconds` omitted when disabled) |
 | `config-changed` | Hub to client | `{"version":"<hash>"}` | `{}` |
 | `config-ack` | Client to hub | `{"version":"<hash>","ok":true}` or `{"version":"<hash>","ok":false,"error":"..."}` | `{}` |
+| `config-held` | Client to hub | `{"version":"<hash>","config":"<base64>","edited-at":"<RFC 3339 time>"}` | `{}` |
+| `inventory-report` | Client to hub | Compact JSON `InventoryReport` (max 64 KiB, no SMART or drive serials) | `{}` |
+| `health-report` | Client to hub | Compact JSON `HealthReport` (max 64 KiB, matching `/health` JSON shape) | `{}` |
+| `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, up to 16 registered finite readings) | `{}` |
 | `ping` | Either direction | `{}` | `{}` |
 
 Version hash is truncated SHA-256 (16 hex characters) of config bytes.
 
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
+<!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->
+<!-- source: pkg/fleet/sample.go -- SampleReport, SampleReportBodyMax, SourceSnapshot -->
 <!-- source: internal/component/plugin/server/managed.go -- hub-side handlers -->
+<!-- source: internal/component/plugin/server/fleet_report.go -- handleReport, ManagedFleetHealth -->
 <!-- source: internal/component/managed/client.go -- client-side handlers -->
+<!-- source: internal/component/managed/report.go -- startSessionReporter -->
+<!-- source: internal/component/managed/sample.go -- sessionSampler -->
 
 ---
 

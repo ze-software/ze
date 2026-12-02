@@ -11,7 +11,7 @@ Figures as of the last build, read from [data/rfc/profiles/route-server.json](..
 ## Figures
 
 - **MUST bar**: Ze verified 348, Not built 26
-- **Overview bar**: Ze MUST verified 348, SHOULD verified 21, Not owed 7, Not assessed 192, Not built 28
+- **Overview bar**: Ze MUST verified 348, SHOULD verified 22, Not owed 7, Not assessed 191, Not built 28
 
 | Figure | Rows |
 |---|---|
@@ -32,7 +32,7 @@ Figures as of the last build, read from [data/rfc/profiles/route-server.json](..
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 7 |
 | SHOULD / MAY rows | 215 |
-| SHOULD verified | 21 |
+| SHOULD verified | 22 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -41,7 +41,7 @@ Figures as of the last build, read from [data/rfc/profiles/route-server.json](..
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 192 |
+| SHOULD not assessed | 191 |
 | SHOULD not built | 2 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -54,7 +54,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 4, Not assessed 30, Not built 2 | route-server: required by rfc/short/rfc4271.md |
+| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | route-server: required by rfc/short/rfc4271.md |
 
 ### Level 4
 

@@ -129,7 +129,7 @@ ospf {
 <h2 id="ze-configuration-vrrpv3-with-uplink-tracking">Ze configuration: VRRPv3 with uplink tracking</h2>
 <p>VRRPv3 runs on the access-facing interface and decrements priority by <code>150</code> if uplink <code>eth1</code> goes down, triggering deterministic failover to the standby router (based on <code>test/interop/scenarios/vrrp-mastership-keepalived/ze.conf</code> and <code>docs/guide/vrrp.md</code>):</p>
 <pre><code class="language-text">interface {
-    backend netlink;
+    backend kernel;
     ethernet eth0 {
         unit 0 {
             ipv4 {
@@ -231,7 +231,7 @@ show vrrp statistics
 <ul>
 <li><strong>BFD is not wired to IS-IS yet:</strong> Ze wires BFD session notifications to BGP, OSPF, and static routes; IS-IS does not yet consume BFD events.</li>
 <li><strong>Experimental status:</strong> OSPF and VRRP are currently marked Experimental.</li>
-<li><strong>VRRP interoperability details:</strong> VRRP requires Linux <code>backend netlink</code> (not VPP), <code>CAP_NET_RAW</code>, <code>CAP_NET_ADMIN</code>, and <code>net.ipv4.ip_forward=1</code>. Against keepalived on IPv4 VRRPv3, set <code>checksum rfc5798-compatible</code> in Ze and <code>version 3</code> in keepalived. <code>accept-mode</code> defaults to <code>false</code> (RFC 9568), so non-owner Active routers drop pings to the VIP unless <code>accept-mode true</code> is configured. <code>track</code> monitors interface operational state only (route and script tracking are not implemented).</li>
+<li><strong>VRRP interoperability details:</strong> VRRP requires Linux <code>backend kernel</code> (not VPP), <code>CAP_NET_RAW</code>, <code>CAP_NET_ADMIN</code>, and <code>net.ipv4.ip_forward=1</code>. Against keepalived on IPv4 VRRPv3, set <code>checksum rfc5798-compatible</code> in Ze and <code>version 3</code> in keepalived. <code>accept-mode</code> defaults to <code>false</code> (RFC 9568), so non-owner Active routers drop pings to the VIP unless <code>accept-mode true</code> is configured. <code>track</code> monitors interface operational state only (route and script tracking are not implemented).</li>
 </ul>
 <h2 id="related-guides">Related guides</h2>
 <ul>
@@ -277,7 +277,7 @@ show vrrp statistics
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

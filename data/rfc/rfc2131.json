@@ -8,10 +8,10 @@
   "must": {
     "total": 71,
     "kept": 71,
-    "ze-proven": 21,
+    "ze-proven": 34,
     "os-verified": 0,
     "os-gap": 9,
-    "proof-pending": 13,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 28,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 21
+    "unit": 34
   },
   "unmet": [
     "RFC2131-2-1",

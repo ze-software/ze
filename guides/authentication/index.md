@@ -333,6 +333,63 @@ only test. A connection already open outlives the removal until it closes.
 <!-- source: internal/component/web/auth.go -- SessionStore.validateToken -->
 <!-- source: internal/component/ssh/pubkey.go -- authenticatePublicKeyResult -->
 
+## Login-service authorization
+
+A `login-service` set under `system authorization` limits which doors an account can authenticate through. Ze checks this set at authentication, before command authorization runs. When a set excludes the door, authentication fails with the same response as a wrong credential.
+
+| Surface | Service name | Applies to |
+|---------|--------------|------------|
+| SSH password and public key | `ssh` | Local users, TACACS+, and RADIUS |
+| `ze cli` | `ssh` | Loopback SSH login (`ze cli` is an SSH login, so excluding `ssh` closes `ze cli`) |
+| Web login form, HTTP Basic Auth, and session cookie | `web` | Local users, TACACS+, and RADIUS |
+| REST per-user credentials | `rest` | Local users (shared-token and loopback no-auth modes carry no account) |
+| gRPC per-user credentials | `grpc` | Local users (shared-token and loopback no-auth modes carry no account) |
+| MCP named principals (`bearer-list`, `oauth`) | `mcp` | Principals matching a `system authentication user` record (`none` and single `bearer` stay anonymous) |
+
+Each surface registers its own name at startup. A build that compiles out a surface drops that name from config validation and editor completion.
+<!-- source: internal/component/config/loginservice/registry.go -- MustRegister, Names, Registered -->
+<!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService, CheckLoginSet -->
+
+Omitting `login-service` on a user, `tacacs-profile`, or `radius` block admits that account on every door. Referencing a `login-service` set with no `service` entries denies every checked door.
+
+```
+system {
+    authorization {
+        login-service api-only {
+            service [ rest grpc ]
+        }
+        login-service disabled {
+        }
+    }
+    authentication {
+        user monitor {
+            password "$2a$10$..."
+            profile [ read-only ]
+            login-service api-only
+        }
+    }
+}
+```
+<!-- source: internal/component/authz/yang/ze-authz-conf.yang -- system.authorization.login-service, system.authentication.user.login-service -->
+<!-- source: internal/component/config/infra/authz.go -- ExtractAuthUsers, ExtractLoginServices -->
+
+Remote accounts follow the same check without local shadow users. Set `login-service` on `system authentication tacacs-profile <level>` for TACACS+ or on `system authentication radius` for RADIUS. A refusal is terminal (`ErrAuthRejected`) and never falls through to the next backend or the web fallback.
+<!-- source: internal/component/tacacs/authenticator.go -- tacacsAuthenticator.handlePass -->
+<!-- source: internal/component/radius/authenticator.go -- radiusAuthenticator.result -->
+<!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveAAABundleAuthenticator.Authenticate -->
+
+The stored recovery account stays exempt from `login-service` checks while no config user takes its name. If a config user uses the recovery username, Ze treats it as an ordinary account and enforces its `login-service` set. The appliance serial console reads no config and stays open for recovery.
+<!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService -->
+<!-- source: cmd/ze/hub/main_servers.go -- mergeAuthUsers, usersFromStore -->
+
+Editing a `login-service` set or changing an account's `login-service` reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes. A web `ze-session` cookie is refused on the next request, and the next MCP POST is refused at once.
+<!-- source: internal/component/web/auth.go -- SessionStore.validateToken -->
+<!-- source: internal/component/mcp/streamable.go -- Streamable.authenticate -->
+
+`ze doctor` reports `doctor-aaa-all-accounts-excluded` when every configured account is excluded from every registered door. Each refused attempt logs the account, service, and reason and increments `ze_aaa_login_service_refused_total{service}`.
+<!-- source: internal/component/aaa/doctor.go -- checkAAAAllAccountsExcluded -->
+<!-- source: internal/component/aaa/login_profiles.go -- refuseLoginService, bindAAAMetrics -->
+
 ## Logging in as a YANG user
 
 Any `ze` CLI tool accepts a `--user`/`-u` flag to override the zefs
@@ -372,12 +429,23 @@ interactive prompt); plaintext works from anywhere.
 <!-- source: internal/component/ssh/passwordauth.go -- isLocalTransport, authenticatePasswordResult -->
 <!-- source: internal/component/authz/auth.go -- CheckPassword allowHashToken gate -->
 
-The stored bcrypt hash is also **masked** in every config display: `show config`,
-the web config views, `ze config dump`, and CLI search show `ze:bcrypt` leaves as
-`/* SECRET-DATA */`, never the hash and never `$9$`-encoded. The edit-authorized
-raw download (`GET /config/download`, gated behind edit permission) keeps the real
-hash so a download → edit → upload round-trip is byte-exact; a masked value pasted
-back into a commit or upload is rejected with a clear error.
+### Copy or compare a login password in configuration mode
+
+In a session with permission to commit the configuration, enter
+`configure` and run `show system authentication user lab`. The `password`
+line contains the full stored verifier, including its algorithm, cost and salt.
+Ze generates bcrypt for a new login password and preserves an imported
+SHA-crypt verifier verbatim.
+
+To restore the login, copy the entire `password` line into the user's
+configuration on the destination and commit it. The original password then
+works there. You can compare that line across the source and the restored
+configuration byte for byte. Independently setting the same plaintext password
+on two machines can produce different hashes because each uses a fresh salt.
+
+Read-only displays mask the verifier as `/* SECRET-DATA */`. Ze rejects this
+marker if pasted into a configuration. The edit-authorized raw configuration
+download is also available at `GET /config/download`.
 
 <!-- source: internal/component/config/mask.go -- MaskBcrypt, RejectMaskedSecretLeaves -->
 <!-- source: cmd/ze/hub/service_web.go -- GET /config/download editWrap gate -->
@@ -421,20 +489,23 @@ published only in the daemon's environment is caught at startup.
 <!-- source: internal/component/config/loader_extract.go -- GNMIListenConfig.Refusals, GNMIExposure, ResolveGNMIListener, MCPListenConfig.Refusals, MCPExposure -->
 <!-- source: internal/component/gnmi/doctor.go -- gnmiExposureFindings -->
 
-<!-- source: cmd/ze/hub/mgmt_guard.go -- checkMgmtListeners, mcpMgmtListener --> <!-- source: internal/core/network/exposure.go -- ListenAddrIsLoopback, Exposure.Refusals -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig, mcpMgmtListener --> <!-- source: internal/core/network/exposure.go -- ListenAddrIsLoopback, Exposure.Plan, Exposure.Refusals -->
 <!-- source: cmd/ze/hub/main.go -- management listener declarations and remedies -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- reload refusal -->
 
 #### Upgrading from a release without the guard
 
-The guard is a boot refusal, so a config that started a daemon yesterday can
-stop one today. Four changes break an upgrade. Read them before you upgrade.
+The guard leaves exposed management listeners down at start while ze keeps
+running, so a listener that served unauthenticated yesterday will not bind
+today. Four changes affect an upgrade. Read them before you upgrade.
 
-**A remote unauthenticated management listener now refuses to boot.** ze exits
-with status 1 and prints one block of three lines for each refusal: the
-problem with the service and the address, the reason, and the fix. Nothing
-binds, so the daemon does not half-start. A gNMI listener on the
-`0.0.0.0:9339` default with neither a token nor TLS gets two blocks:
+**A remote unauthenticated management listener is not started.** ze starts
+normally so networking stays reachable, leaves only the exposed listener down,
+and logs and prints one block of three lines per breach under
+`doctor-service-not-started`: the problem with the service and the address, the
+reason, and the fix. Safe loopback listeners and other services keep running. A
+gNMI listener on the `0.0.0.0:9339` default with neither a token nor TLS gets
+two blocks:
 
 ```
 refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
@@ -447,13 +518,13 @@ fix: set environment gnmi tls cert <cert.pem> and set environment gnmi tls key <
 
 Apply the fix, or bind the service to `127.0.0.1`.
 
-**A remote MCP listener without TLS now refuses to boot.** A non-loopback MCP
-listener with a bearer token, a `bearer-list` or `oauth`, and no TLS used to
-start the daemon with MCP disabled and a warning. It now refuses like gNMI,
+**A remote MCP listener without TLS is not started.** A non-loopback MCP
+listener with a bearer token, a `bearer-list` or `oauth`, and no TLS stays down
+at start while ze keeps running, reported under `doctor-service-not-started`
 with the same block (`refusing to start MCP on non-loopback listener ...
 without TLS`) and the fix `set environment mcp tls cert <cert.pem> and set
 environment mcp tls key <key.pem>`. `ze config validate` and `ze doctor` print
-the same block for the same config.
+the same block for the same config, and a live reload refuses the migration.
 
 **The looking glass serves TLS by default.** A `looking-glass` server entry
 with no `tls` leaf now serves `https://`, so a plaintext client fails the
@@ -482,7 +553,7 @@ Run `ze config validate` or `ze doctor --json` over the config first. Both
 report the same exposure offline. Neither reads the daemon's environment, so
 check `ze.gnmi.listen`, `ze.mcp.listen`, and `ze.web.insecure` by hand.
 
-<!-- source: cmd/ze/hub/mgmt_guard.go -- checkMgmtListeners refusal message -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener refusal message -->
 <!-- source: cmd/ze/hub/api_infra.go -- resolveAPIListeners settings/listener split -->
 <!-- source: cmd/ze/hub/service_lg.go -- buildLGService TLS default, explicit-vs-inherited fallback -->
 <!-- source: cmd/ze/hub/main.go -- ExtractWebSettings branch, insecure exclusion and its WARN -->
@@ -704,5 +775,7 @@ and continues.
 | Validator | `internal/component/cli/validator.go` |
 | SSH server password handler | `internal/component/ssh/ssh.go` |
 | Local authenticator | `internal/component/authz/auth.go` |
+| Login-service registry | `internal/component/config/loginservice/registry.go` |
+| Login-service gate and refusal counter | `internal/component/aaa/login_profiles.go` |
 | Client credential resolver | `internal/component/cli/sshclient/client.go` |
 | `ze passwd` | `internal/plugins/passwd/main.go` |

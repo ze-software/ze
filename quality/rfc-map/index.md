@@ -6,10 +6,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `20d642984c508c69eeeaf0fd9ba2e173780af47e`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `1397a19a4cc1b950a951e4ecbae31c2dac933331`. These inputs do not certify one release candidate.
 
-- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `63a32917037b84c495701c9566de54ffbba610d561f5f7a1770e053500897b02`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `f9d54eed1f9e157bd94d310dbb3016ba465771b8679d90d0ff8779f6d750f60b`, revision `20d642984c508c69eeeaf0fd9ba2e173780af47e`
+- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `e4909abcfbc1dc608bc1846e1ffcddf5a5336e956c94f3ea645777edbffb7cf7`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `27bbe5916ceab9e2b876edeb673008b7c9610690dc829c7c9b2a9b7d259db09a`, revision `1397a19a4cc1b950a951e4ecbae31c2dac933331`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers
@@ -127,7 +127,7 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - rfc8032 (no recorded summary)
 - rfc8439 (no recorded summary)
 - draft-mangin-netcapstring-00 (no recorded summary)
-- iso-iec-10589 (no recorded summary)
+- [openconfig-gnmi-authentication](../rfc-compliance/openconfig-gnmi-authentication/) — gNMI Authentication and Encryption
 - rfc952 (no recorded summary)
 - [rfc1570](../rfc-compliance/rfc1570/) — PPP LCP Extensions
 - rfc1662 (no recorded summary)
@@ -164,7 +164,6 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - [rfc2966](../rfc-compliance/rfc2966/) — Domain-wide Prefix Distribution with Two-Level IS-IS
 - [rfc3031](../rfc-compliance/rfc3031/) — Multiprotocol Label Switching Architecture
 - [rfc3032](../rfc-compliance/rfc3032/) — MPLS Label Stack Encoding
-- rfc3617 (no recorded summary)
 - [rfc3786](../rfc-compliance/rfc3786/) — Extending the Number of Intermediate System to Intermediate System (IS-IS) Link State PDU (LSP) Fragments Beyond the 256 Limit
 - [rfc3787](../rfc-compliance/rfc3787/) — Recommendations for Interoperable IP Networks using Intermediate System to Intermediate System (IS-IS)
 - rfc4007 (no recorded summary)
@@ -180,6 +179,8 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - rfc7761 (no recorded summary)
 - rfc8899 (no recorded summary)
 - rfc8945 (no recorded summary)
+- rfc9110 (no recorded summary)
+- rfc9111 (no recorded summary)
 - [rfc9582](../rfc-compliance/rfc9582/) — A Profile for Route Origin Authorizations (ROAs)
 - [sflow-v5](../rfc-compliance/sflow-v5/) — sFlow: A Method for Monitoring Traffic in Switched and Routed Networks
 - [rfc2328](../rfc-compliance/rfc2328/) — OSPF Version 2
@@ -187,6 +188,7 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - [rfc3101](../rfc-compliance/rfc3101/) — The OSPF Not-So-Stubby Area (NSSA) Option
 - [rfc3209](../rfc-compliance/rfc3209/) — RSVP-TE: Extensions to RSVP for LSP Tunnels
 - rfc3602 (no recorded summary)
+- rfc3617 (no recorded summary)
 - rfc4182 (no recorded summary)
 - [rfc4302](../rfc-compliance/rfc4302/) — IP Authentication Header
 - rfc4309 (no recorded summary)
@@ -197,8 +199,11 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - rfc5508 (no recorded summary)
 - rfc5543 (no recorded summary)
 - [rfc6482](../rfc-compliance/rfc6482/) — A Profile for Route Origin Authorizations (ROAs)
+- [rfc6585](../rfc-compliance/rfc6585/) — Additional HTTP Status Codes
 - [rfc6911](../rfc-compliance/rfc6911/) — RADIUS Attributes for IPv6 Access Networks
+- [rfc7235](../rfc-compliance/rfc7235/) — Hypertext Transfer Protocol (HTTP/1.1): Authentication
 - [rfc7440](../rfc-compliance/rfc7440/) — TFTP Windowsize Option
+- [rfc7617](../rfc-compliance/rfc7617/) — The 'Basic' HTTP Authentication Scheme
 - rfc7794 (no recorded summary)
 - [rfc8106](../rfc-compliance/rfc8106/) — IPv6 Router Advertisement Options for DNS Configuration
 - rfc8410 (no recorded summary)

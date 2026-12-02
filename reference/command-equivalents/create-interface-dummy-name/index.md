@@ -8,7 +8,7 @@ Create a dummy \(loopback\-style\) interface\.
 - Usage: `create interface dummy name <name>`
 - Mode: Daemon
 - Wire method: `ze-iface:interface-create-dummy`
-- Backends: `netlink`
+- Backends: `kernel`
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `address`, `unit`
 - Answer shape: not declared

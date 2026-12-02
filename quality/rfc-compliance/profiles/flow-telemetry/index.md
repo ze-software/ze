@@ -8,19 +8,19 @@ Figures as of the last build, read from [data/rfc/profiles/flow-telemetry.json](
 
 ## Figures
 
-- **MUST bar**: Ze verified 22, Tests awaiting verification 1, Not built 41
-- **Overview bar**: Ze MUST verified 22, Not owed 6, Tests awaiting verification 1, Not assessed 19, Not built 41
+- **MUST bar**: Ze verified 24, Not built 41
+- **Overview bar**: Ze MUST verified 24, Not owed 6, Not assessed 19, Not built 41
 
 | Figure | Rows |
 |---|---|
 | RFCs | 3 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 70 |
-| MUST rows kept (the MUST bar) | 64 |
-| Ze verified | 22 |
+| MUST rows | 71 |
+| MUST rows kept (the MUST bar) | 65 |
+| Ze verified | 24 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -52,11 +52,11 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 3954](../../rfc3954/) | Cisco Systems NetFlow Services Export Version 9 | Ze verified 4, Not built 5 | Ze MUST verified 4, Not owed 5, Not assessed 12, Not built 5 |
+| [RFC 3954](../../rfc3954/) | Cisco Systems NetFlow Services Export Version 9 | Ze verified 5, Not built 5 | Ze MUST verified 5, Not owed 5, Not assessed 12, Not built 5 |
 
 ### Level 5
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 7011](../../rfc7011/) (cycle with rfc7012) | Specification of the IP Flow Information Export (IPFIX) Protocol for the Exchange of Flow Information | Ze verified 17, Tests awaiting verification 1, Not built 32 | Ze MUST verified 17, Tests awaiting verification 1, Not assessed 7, Not built 32 |
+| [RFC 7011](../../rfc7011/) (cycle with rfc7012) | Specification of the IP Flow Information Export (IPFIX) Protocol for the Exchange of Flow Information | Ze verified 18, Not built 32 | Ze MUST verified 18, Not assessed 7, Not built 32 |
 | [RFC 7012](../../rfc7012/) (cycle with rfc7011) | Information Model for IP Flow Information Export (IPFIX) | Ze verified 1, Not built 4 | Ze MUST verified 1, Not owed 1, Not built 4 |

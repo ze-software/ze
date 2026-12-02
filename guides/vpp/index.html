@@ -47,17 +47,19 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Guide</span>
     <h1 id="vpp-data-plane">VPP Data Plane</h1>
-    <p><strong>Status:</strong> the VPP component manages the VPP process lifecycle (startup,
-crash recovery, DPDK NIC binding, GoVPP connection), the <code>fib-vpp</code> plugin
-programs routes from ze's system RIB directly into VPP's FIB via the
-GoVPP binary API, and the stats segment is polled for per-interface,
-per-node and system-wide Prometheus metrics.</p>
+    <p><strong>Release:</strong> VPP works, but it is not supported in the first release, which
+supports only the Linux kernel data plane. The VPP code this page describes is in the tree and is built
+only with the <code>ze_vpp</code> tag, so you can try it, but it is not ready for
+production use.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#why-vpp-is-in-ze">Why VPP is in Ze</a></li>
 <li><a href="#how-the-two-halves-fit-together">How the two halves fit together</a></li>
-<li><a href="#what-ze-does-for-you">What ze does for you</a></li>
+<li><a href="#what-ze-does-for-you">What ze does for you</a>
+<ol>
+<li><a href="#where-the-vpp-program-comes-from">Where the VPP program comes from</a></li>
+</ol></li>
 <li><a href="#running-against-an-externally-supervised-vpp">Running against an externally supervised VPP</a></li>
 <li><a href="#configuring-vpp">Configuring VPP</a>
 <ol>
@@ -70,6 +72,11 @@ per-node and system-wide Prometheus metrics.</p>
 <li><a href="#implementation-status">Implementation status</a></li>
 <li><a href="#references-and-further-reading">References and further reading</a></li>
 </ol></details></nav><div class="doc-body">
+<p><strong>Status:</strong> the VPP component manages the VPP process lifecycle (startup,
+crash recovery, DPDK NIC binding, GoVPP connection), the <code>fib-vpp</code> plugin
+programs routes from ze's system RIB directly into VPP's FIB via the
+GoVPP binary API, and the stats segment is polled for per-interface,
+per-node and system-wide Prometheus metrics.</p>
 <p>The FIB plugin also programs MPLS label stacks on IP routes. The VPP-native
 interface backend is registered as <code>vpp</code>. The
 <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/fib/fib-depth-4-srv6.md#vpp-backend" target="_blank" rel="noopener">SRv6 path</a> creates a
@@ -119,12 +126,18 @@ interface (GoVPP over a Unix socket).</p>
 no <code>fib</code> block, Ze loads the one writer for the data plane that
 <code>interface backend</code> selects: <code>fib-vpp</code> on a VPP deployment, and
 <code>fib-kernel</code> is then not loaded. To run both, write both <code>fib kernel</code>
-and <code>fib vpp</code> blocks. <code>fib-kernel</code> then programs the Linux route table
-for local services (SSH, the web UI, BGP TCP sessions), and <code>fib-vpp</code>
-pushes the same best routes into VPP's FIB via the GoVPP binary API, so
-transit packets are forwarded by VPP at DPDK speed. Each loaded writer
-subscribes to the <code>(system-rib, best-change)</code> event on the EventBus and
-reacts independently.</p>
+and <code>fib vpp</code> blocks. A <code>fib kernel</code> block with no <code>fib vpp</code> block is
+refused under <code>interface backend vpp</code>, with <code>set fib vpp</code> as the fix,
+because VPP's FIB would otherwise receive no routes. <code>fib-kernel</code> then
+programs the Linux route table for local services (SSH, the web UI, BGP
+TCP sessions), and <code>fib-vpp</code> pushes the same best routes into VPP's FIB
+via the GoVPP binary API, so transit packets are forwarded by VPP at
+DPDK speed. Each loaded writer subscribes to the
+<code>(system-rib, best-change)</code> event on the EventBus and reacts
+independently. A <code>sysctl</code> block is accepted under <code>interface backend vpp</code> as well and its keys are applied to the Linux kernel whatever the
+data plane, so a setting about kernel behavior works the same on a VPP
+box, while a key about packet forwarding, such as <code>rp_filter</code>, acts
+only on the packets that reach Linux, not on the packets VPP forwards.</p>
 <p>BGP sessions themselves still use Linux sockets. VPP's Linux Control
 Plane (LCP) plugin mirrors every VPP interface as a TAP device, so ze's
 BGP reactor <code>bind()</code>s and <code>connect()</code>s exactly as it does on a kernel
@@ -253,6 +266,18 @@ Ze does the following, in order, every time it starts or VPP crashes:</p>
 NIC unbind, original driver and override restoration) are part of ze's job, not
 the operator's. This matters on a gokrazy appliance where there is no
 systemd and ze is PID 1 for the data plane.</p>
+<h3 id="where-the-vpp-program-comes-from">Where the VPP program comes from</h3>
+<p>Today Ze starts the program at <code>/usr/bin/vpp</code> and does not install it. On a
+Linux host you install VPP yourself, from your distribution or from FD.io. A
+PPPoE configuration on VPP needs Ze's patched build, which
+<code>third_party/vpp-patches/README.md</code> describes. The appliance image holds no VPP
+program, so a managed VPP cannot start there yet.</p>
+<p>The owner decided on 2026-11-28 that Ze's own VPP build is always installed
+with Ze: the appliance image build places it in the image, the Ze
+package installs it in a Ze folder beside <code>ze</code>, and Ze finds it by scanning
+that folder
+(<code>docs/research/vpp-deployment-reference.md</code>, "Design decisions"). That is not
+built yet; <code>plan/post-release/features/spec-vpp-embedded-runtime.md</code> owns it.</p>
 <p>Binding changes only the configured PCI device. Ze uses its <code>driver_override</code>
 and the driver's exact-address <code>bind</code> file, without adding a vendor/device-wide
 VFIO registration or rescanning the bus. Cleanup keeps the original state until
@@ -349,8 +374,6 @@ bind. Ze owns the API socket conversation and the FIB programming.</p>
 <ul>
 <li><strong>Systemd deployments:</strong> the system VPP unit starts before ze, ze
 connects to its API socket on startup.</li>
-<li><strong>Gokrazy containers:</strong> a sidecar image bundles <code>vpp</code> and <code>ze</code>; the
-supervisor starts VPP first, then ze with <code>external true</code>.</li>
 <li><strong>Functional tests:</strong> <code>./le test functional vpp</code> drives the compiled Go VPP
 stub instead of a real VPP. See <code>docs/functional-tests.md</code> for the harness.</li>
 </ul>
@@ -679,7 +702,7 @@ a hugepage reservation still needs the actual booted kernel's
 <td>Appliance: <code>image.isolated-cpus</code> in <code>appliance.json</code>, which writes <code>isolcpus</code>, <code>nohz_full</code> and <code>rcu_nocbs</code> for those cores. Non-appliance host: the same three kernel cmdline arguments. Ze then draws its worker cores from that set, and <code>ze doctor</code> reports <code>doctor-vpp-cpu-isolation</code> when it cannot.</td>
 </tr>
 <tr>
-<td>Netlink buffer for route injection</td>
+<td>Netlink socket buffer for route injection</td>
 <td><code>sysctl net.core.rmem_default=67108864</code></td>
 </tr>
 <tr>
@@ -748,7 +771,7 @@ interface name.</p>
 </table>
 <p>The three-strategy framing in
 <a href="https://github.com/ze-software/ze/blob/main/docs/research/ze-vpp-analysis.md" target="_blank" rel="noopener"><code>docs/research/ze-vpp-analysis.md</code></a>
-explains the bigger picture: strategy 1 (IPng / VyOS style, netlink
+explains the bigger picture: strategy 1 (IPng / VyOS style, netlink route
 intermediary) is the safe default, strategy 3 (direct FIB programming,
 what ze does) is where ze differentiates by skipping the kernel entirely
 and converging sub-second on a full table.</p>
@@ -852,7 +875,7 @@ and converging sub-second on a full table.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

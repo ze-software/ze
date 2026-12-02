@@ -18,7 +18,7 @@ Show recent errors across all subsystems\, newest first\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `operation <value>`: Filter entries by operation correlation ID
 - Pipe aliases: none
 
 This is the first place to look when something goes wrong\. Filter with source \<name\> to narrow to one subsystem\, count \<N\> to limit output\.

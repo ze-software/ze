@@ -15,8 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 15 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 15 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 15 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 14 | 14 of 46 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
-| Audit verdicts | 17 | of 15 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+| Tests shown to detect a fault | 24 | 24 of 46 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -55,7 +54,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,7 +73,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 46 |
 | Tests linked to requirements | 46 |
 | Recorded audit verdicts | 17 |
-| Fault test records | 14 |
+| Fault test records | 24 |
 | Summary | `rfc/short/rfc5709.md` |
 | Requirement table | `rfc/requirements/rfc5709.md` |
 | RFC text | `rfc/full/rfc5709.txt` |
@@ -87,9 +86,9 @@ Included in automatic checks: OSPFv2 HMAC-SHA Cryptographic Authentication (AuTy
 
 **Area:** OSPFv2 HMAC-SHA authentication
 
-**Test verification:** 5 of 15 MUST proven
+**Test verification:** 15 of 15 MUST proven
 
-**Evidence:** unit 5
+**Evidence:** unit 15
 
 **Unmet:** -
 
@@ -113,19 +112,19 @@ Included in automatic checks: OSPFv2 HMAC-SHA Cryptographic Authentication (AuTy
 
 ## Figures
 
-- **MUST bar**: Ze verified 5, Tests awaiting verification 10
-- **Overview bar**: Ze MUST verified 5, SHOULD verified 2, Tests awaiting verification 10, Not assessed 5
+- **MUST bar**: Ze verified 15
+- **Overview bar**: Ze MUST verified 15, SHOULD verified 2, Not assessed 5
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 15 |
 | MUST rows kept (the MUST bar) | 15 |
-| Ze verified | 5 |
+| Ze verified | 15 |
 | OS verified | 0 |
-| Tests awaiting verification | 10 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -175,7 +174,7 @@ Source: [data/rfc/rfc5709.json](../../../data/rfc/rfc5709.json).
 | `RFC5709-3.2-2` | In the event that the last key associated with an interface expires, it is unacceptable to revert to an unauthenticated condition (§3.2) | MUST NOT | 3.2 | **positive:** `unit/verify` [`TestRFC5709LastKeyExpiredStillSigns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L48). **positive:** `unit/verify` [`TestSignKeyNoRevertWhenAllExpired`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L378). **negative:** `unit/verify` [`TestRFC5709LastKeyExpiredRefusesUnauthenticated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L70) |
 | `RFC5709-3.2-5` | Therefore, the router should send a "last Authentication Key expiration" notification to the network manager and treat the key as having an infinite lifetime until the lifetime is extended, the key is deleted by network management, or a new key is configured. (§3.2) | SHOULD | 3.2 | **positive:** `unit/verify` [`TestRFC5709LastKeyExpiredKeepsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L103). **negative:** `unit/verify` [`TestRFC5709ExpiredKeyRefusedOnceNotLast`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L150) |
 | `RFC5709-3.2-3` | In order to achieve smooth key transition, KeyStartAccept SHOULD be less than KeyStartGenerate and KeyStopGenerate SHOULD be less than KeyStopAccept. (§3.2) | SHOULD | 3.2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC5709-3.2-6` | Key storage SHOULD persist across a system restart, warm or cold, to avoid operational issues. (§3.2) | SHOULD | 3.2 | **positive:** `unit/verify` [`TestRFC5709KeysSurviveRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_key_persistence_test.go#L156). **negative:** no negative test. **{single-polarity}:** ze keeps the keys in the committed configuration and reloads them from the config store on every start, and persistence is a property of storage that no received input can violate, so only the positive direction is meaningful (internal/component/config/storage/pointer.go::PromoteCandidate) |
+| `RFC5709-3.2-6` | Key storage SHOULD persist across a system restart, warm or cold, to avoid operational issues. (§3.2) | SHOULD | 3.2 | **positive:** `unit/verify` [`TestRFC5709KeysSurviveRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_key_persistence_test.go#L155). **negative:** no negative test. **{single-polarity}:** ze keeps the keys in the committed configuration and reloads them from the config store on every start, and persistence is a property of storage that no received input can violate, so only the positive direction is meaningful (internal/component/config/storage/pointer.go::PromoteCandidate) |
 | `RFC5709-3.2-4` | This information SHOULD never be sent over the wire in cleartext form. At present, valid values are Keyed-MD5, HMAC-SHA-1, HMAC-SHA-256, HMAC-SHA- 384, and HMAC-SHA-512. Authentication Key This is the cryptographic key used for cryptographic authentication with this OSPFv2 SA. This value SHOULD never be sent over the wire in cleartext form. (§3.2) | SHOULD | 3.2 | **positive:** no positive test. **negative:** no negative test |
 
 ## Gaps and untested MUSTs
@@ -195,7 +194,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L87) | unit/verify | not verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L78) | unit/verify | not verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3-5`](#rfc5709-3-5)
 
@@ -216,7 +215,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFAuthStoreSignVerify`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L73) | unit/verify | not verified |
-| positive | [`TestEngineSignPacketCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_auth_wiring_test.go#L56) | unit/verify | not verified |
+| positive | [`TestEngineSignPacketCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_auth_wiring_test.go#L56) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.1-2`](#rfc5709-3.1-2)
 
@@ -250,7 +249,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFAuthCryptoRejectsExtraTrailerBytes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L235) | unit/verify | not verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L67) | unit/verify | not verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.3-1`](#rfc5709-3.3-1)
 
@@ -262,7 +261,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 |---|---|---|---|
 | negative | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L96) | unit/verify | not verified |
 | negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L436) | unit/verify | not verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L79) | unit/verify | not verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L79) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.3-5`](#rfc5709-3.3-5)
 
@@ -285,7 +284,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 |---|---|---|---|
 | negative | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L88) | unit/verify | not verified |
 | negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L437) | unit/verify | not verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L80) | unit/verify | not verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L80) | unit/verify | mutant, verified |
 | positive | [`TestRFC5709ReceiveIndependentDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L403) | unit/verify | not verified |
 
 ### [`RFC5709-3.3-3`](#rfc5709-3.3-3)
@@ -298,7 +297,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 |---|---|---|---|
 | negative | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L89) | unit/verify | not verified |
 | negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L438) | unit/verify | not verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L81) | unit/verify | not verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L81) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.3-4`](#rfc5709-3.3-4)
 
@@ -310,7 +309,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 |---|---|---|---|
 | negative | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L97) | unit/verify | not verified |
 | negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L439) | unit/verify | not verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L69) | unit/verify | not verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L69) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.4-1`](#rfc5709-3.4-1)
 
@@ -325,7 +324,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L440) | unit/verify | not verified |
 | negative | [`TestEngineReceiveSelectsSecurityAssociation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_auth_wiring_test.go#L138) | unit/verify | not verified |
 | positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L82) | unit/verify | not verified |
-| positive | [`TestRFC5709ReceiveIndependentDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L404) | unit/verify | not verified |
+| positive | [`TestRFC5709ReceiveIndependentDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L404) | unit/verify | mutant, verified |
 | positive | [`TestEngineReceiveSelectsSecurityAssociation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_auth_wiring_test.go#L137) | unit/verify | not verified |
 
 ### [`RFC5709-3.4-2`](#rfc5709-3.4-2)
@@ -338,7 +337,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestOSPFAuthCryptoRejectsKeyIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L252) | unit/verify | not verified |
 | negative | [`TestEngineReceiveSelectsSecurityAssociation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_auth_wiring_test.go#L136) | unit/verify | not verified |
-| positive | [`TestOSPFAuthCryptoRejectsKeyIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L255) | unit/verify | not verified |
+| positive | [`TestOSPFAuthCryptoRejectsKeyIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L255) | unit/verify | mutant, verified |
 | positive | [`TestEngineReceiveSelectsSecurityAssociation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_auth_wiring_test.go#L135) | unit/verify | not verified |
 
 ### [`RFC5709-3.2-1`](#rfc5709-3.2-1)
@@ -349,7 +348,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestKeyRolloverGapRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_config_test.go#L574) | unit/verify | not verified |
+| negative | [`TestKeyRolloverGapRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_config_test.go#L574) | unit/verify | mutant, verified |
 | positive | [`TestKeyRolloverOverlapAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_config_test.go#L561) | unit/verify | not verified |
 
 ### [`RFC5709-3.2-2`](#rfc5709-3.2-2)
@@ -379,11 +378,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. New 
 
 Key storage SHOULD persist across a system restart, warm or cold, to avoid operational issues. (§3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 5709 Section 3.2: 'Key storage SHOULD persist across a system restart, warm or cold'. The positive commits the key chain through config.LoadConfig, SerializeSet, storage.WriteCandidateVersion and PromoteCandidate into an on-disk store and closes it. It then reopens the store with storage.Open and ReadActiveConfig (the cmd/ze/hub/config_source.go read) and requires Key ID 1 to sign, with a neighbour holding the plaintext key accepting the Hello. A serializer, store or reader that lost or altered the key turns it red, and the untagged TestRFC5709AlteredStoredKeyRefused control shows the neighbour checks the key itself. The {single-polarity: positive} annotation is sound. The SHOULD constrains the implementation's storage, not a received input, so no input exists that Ze could accept or refuse in violation, and a negative could only be fault injection into the store. The annotation names PromoteCandidate, the producer the positive's discrimination record breaks.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc5709_key_persistence_test.go::TestRFC5709KeysSurviveRestart moved. RFC 5709 Section 3.2: 'Key storage SHOULD persist across a system restart, warm or cold'. The positive commits the key chain through config.LoadConfig, SerializeSet, storage.WriteCandidateVersion and PromoteCandidate into an on-disk store and closes it. It then reopens the store with storage.Open and ReadActiveConfig (the cmd/ze/hub/config_source.go read) and requires Key ID 1 to sign, with a neighbour holding the plaintext key accepting the Hello. A serializer, store or reader that lost or altered the key turns it red, and the untagged TestRFC5709AlteredStoredKeyRefused control shows the neighbour checks the key itself. The {single-polarity: positive} annotation is sound. The SHOULD constrains the implementation's storage, not a received input, so no input exists that Ze could accept or refuse in violation, and a negative could only be fault injection into the store. The annotation names PromoteCandidate, the producer the positive's discrimination record breaks.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5709KeysSurviveRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_key_persistence_test.go#L156) | unit/verify | revert, verified |
+| positive | [`TestRFC5709KeysSurviveRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_key_persistence_test.go#L155) | unit/verify | revert, verified |
 
 ## Requirement list review
 

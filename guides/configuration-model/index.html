@@ -86,7 +86,7 @@
 </ol></li>
 <li><a href="#hardware-tuning">Hardware Tuning</a></li>
 <li><a href="#kernel-crash-capture">Kernel Crash Capture</a></li>
-<li><a href="#process-bindings">Process Bindings</a></li>
+<li><a href="#message-bus-delivery">Message Bus Delivery</a></li>
 <li><a href="#route-filters">Route Filters</a></li>
 <li><a href="#cross-protocol-redistribute">Cross-Protocol Redistribute</a>
 <ol>
@@ -97,7 +97,10 @@
 <li><a href="#community-match-filter">Community Match Filter</a></li>
 <li><a href="#route-attribute-modifier">Route Attribute Modifier</a></li>
 </ol></li>
-<li><a href="#fib-programming">FIB Programming</a></li>
+<li><a href="#fib-programming">FIB Programming</a>
+<ol>
+<li><a href="#dummy-fib-backend-fib-dummy">Dummy FIB Backend (fib dummy)</a></li>
+</ol></li>
 <li><a href="#static-routes">Static Routes</a></li>
 <li><a href="#mpls">MPLS</a>
 <ol>
@@ -133,6 +136,7 @@
 <li><a href="#authentication-users">Authentication Users</a>
 <ol>
 <li><a href="#authorization-and-webapi-effects">Authorization and web/API effects</a></li>
+<li><a href="#login-service-authorization">Login-service authorization</a></li>
 <li><a href="#tacacs-aaa">TACACS+ AAA</a></li>
 </ol></li>
 <li><a href="#sysctl-configuration">Sysctl Configuration</a>
@@ -300,10 +304,6 @@ bgp {
             export {
                 final accept;
             }
-        }
-        attach process bgp-rib {
-            receive [ update-received state refresh ];
-            send [ update ];
         }
 
         peer transit-a {
@@ -829,6 +829,11 @@ delivered to a new peer.</p>
 <td class="cell-no">✕</td>
 </tr>
 <tr>
+<td><code>srv6-sid-resolvability { ignore; family &lt;name&gt; { ignore; } }</code></td>
+<td>Local policy for RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability before BGP best-path selection. When omitted everywhere, Ze enforces strict resolvability and excludes any path whose reconstructed Service SID has no covering route in the Loc-RIB (retaining it in Adj-RIB-In for automatic recovery when locator reachability changes). Setting <code>ignore true</code> (or <code>family &lt;name&gt; { ignore true; }</code> for a registered address family such as <code>ipv4/mpls-vpn</code>, <code>ipv6/mpls-vpn</code>, <code>ipv4/unicast</code>, <code>ipv6/unicast</code>, or <code>l2vpn/evpn</code>) bypasses the BGP pre-selection reachability check at that scope so paths can win best-path and be propagated (for example on a route reflector or when an alternate steering mechanism reaches the egress PE); <code>sysrib</code> keeps its single-SID FIB guard as defense-in-depth, and neither RFC 9252 Section 7 SID validity nor RFC 4271 <code>NEXT_HOP</code> resolvability is bypassed. Settable at <code>bgp</code>, <code>group</code>, <code>peer</code>, and <code>group/peer</code> scopes; most-specific wins (<code>peer family</code> &gt; <code>peer</code> &gt; <code>group family</code> &gt; <code>group</code> &gt; <code>bgp family</code> &gt; <code>bgp</code> &gt; strict default <code>false</code>). Reload and rollback re-evaluate retained routes immediately</td>
+<td class="cell-no">✕</td>
+</tr>
+<tr>
 <td><code>session { flowspec-redirect-next-hop; }</code></td>
 <td>Enable the draft-simpson-idr-flowspec-redirect-02 Section 3 extension on this peer or group: carry a 4- or 16-octet MP_REACH_NLRI next hop when advertising or forwarding a FlowSpec route that carries the 0x0800 redirect/copy-to-IP-next-hop community. When <code>false</code> (the default), Ze enforces RFC 8955 Section 4 unconditionally and emits a zero-length next hop on every FlowSpec route. <code>ze exabgp migrate</code> enables this leaf automatically for migrated neighbors with Simpson redirect routes or an API process on a FlowSpec family</td>
 <td class="cell-no">✕</td>
@@ -910,9 +915,15 @@ next restart.</strong> A reload validates the new values and Ze keeps running wi
 hold it already armed, or with none. Ze never re-arms a hold on a speaker that is
 already advertising, because that would withhold routes a neighbor has.</p>
 <p>A long hold has a cost. While Ze holds, a route a plugin pushes toward a peer is
-queued rather than sent, and that queue is bounded (<code>bgp peer behavior op-queue-size</code>, 10000 entries by default). Past the cap Ze DROPS the operation
-and raises the <code>op-queue-full</code> warning naming the peer. Raise the queue, or lower
-<code>max-delay</code>, on a speaker that takes a full table from a plugin during the hold.</p>
+queued rather than sent, and that queue is bounded (<code>bgp peer behavior op-queue-size</code>). Without an explicit limit, Ze uses the greater of 10000 and the
+largest configured family prefix maximum, up to 2000000 operations. An explicit
+limit can be between 1 and 2000000. Changing it takes effect on the running
+peer. Lowering it preserves queued work. Ze refuses new operations until the
+backlog falls below the new limit.</p>
+<p>When the queue is full, <code>doctor-bgp-op-queue-full</code> names the peer, the backlog,
+the cap and the dropped operation. Raise the limit with the suggested <code>set</code>
+command and commit, then retry the operation. At the maximum limit, reduce the
+operation rate and retry after the queue drains.</p>
 <p>While Ze holds, sessions negotiate, reach Established and receive UPDATE
 messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold
 ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that has
@@ -1036,7 +1047,7 @@ question.</p>
 <tr>
 <td class="cell-no">✕</td>
 <td>inbound, from this peer</td>
-<td>The legacy AS is not added to a route received from this peer. Ze never adds an AS to a received AS_PATH, so this is already what Ze does, and the option states it. It does not change what this peer receives</td>
+<td>The legacy AS is not added to a route received from this peer. Ze never adds an AS to a received AS_PATH, so this is already what Ze does, and the option states it. It does not change what this peer receives. Pairing <code>no-prepend</code> with an active import <code>policy { modify }</code> carrying <code>as-path-prepend</code> is refused at config load (export <code>as-path-prepend</code> remains allowed)</td>
 </tr>
 </tbody>
 </table>
@@ -1501,6 +1512,11 @@ so it must name IPv4 unicast too when the peer carries it:</p>
 </code></pre>
 <h3 id="prefix-limits">Prefix Limits</h3>
 <p>Every family must have a prefix maximum. Ze refuses to start without one.</p>
+<p>A peer keeps its configured prefix limits when the plugin that registered a
+family restarts. Ze remembers the family's numeric AFI and SAFI when it accepts
+the configuration, so a new session can enforce its maximum while the plugin's
+family name is unavailable.</p>
+<!-- test: internal/component/bgp/reactor/config_test.go TestPrefixLimitUnknownFamilyRefusedAtParse -->
 <pre><code>family {
     ipv4/unicast {
         prefix {
@@ -1635,6 +1651,13 @@ same UPDATE whole, and both send the same NOTIFICATION under <code>teardown true
 <p><code>installed</code> keeps one entry per prefix for that family, so it costs memory in
 proportion to what the peer sends, bounded by <code>maximum</code> when one is configured.
 <code>offered</code> keeps a number.</p>
+<p>The configured <code>count</code> mode (<code>offered</code> or <code>installed</code>) is exported as the <code>mode</code>
+label on the four count-derived Prometheus metrics (<code>ze_bgp_prefix_count</code>,
+<code>ze_bgp_prefix_ratio</code>, <code>ze_bgp_prefix_warning_exceeded</code>, and
+<code>ze_bgp_prefix_maximum_exceeded_total</code>). Changing <code>count</code> across a reload
+restarts the peer and retires the obsolete <code>(peer, family, mode)</code> series so
+scrapes never mix modes. See the <a href="../monitoring/#prefix-limits-rfc-4486">Monitoring Guide</a>
+for the full metric table and PromQL notes.</p>
 <p>An UPDATE refused by any family's maximum leaves every <code>installed</code> set
 unchanged, including withdrawals in that message. Its announcements and
 withdrawals never reach consumers, so neither may change the installed count.</p>
@@ -1900,38 +1923,45 @@ because the image is written by a kexec-staged capture kernel that Ze stages
 nowhere else. Where the architecture allows it, the readiness block reports it
 as unarmed with the shortfall in bytes until the crash directory has room for an
 image sized to the target's RAM.</p>
-<h2 id="process-bindings">Process Bindings</h2>
-<p>A peer attaches a program in an <code>attach process</code> block. The block names a
-plugin and states the relationship in two directions: <code>receive</code> is what the
-program is fed for this peer, and <code>send</code> is what it may originate toward it.</p>
+<h2 id="message-bus-delivery">Message Bus Delivery</h2>
+<p>Every participant on Ze's message bus — BGP peers and groups, bus endpoints
+(<code>bus { endpoint &lt;name&gt; { ... } }</code>), and plugins with their own configuration
+section — declares which messages it sends and receives. With nothing written
+by the operator, every configured participant sends and receives what it
+registered for, and <code>show configuration | implied</code> displays those defaults
+beside what you wrote.</p>
+<p>Write a <code>bus { ... }</code> block on a peer, a group, a plugin's configuration
+section, or centrally under <code>bus { participant &lt;path&gt; { ... } }</code> only when you
+need to narrow allowed messages, restrict destinations (<code>to</code>) or senders
+(<code>from</code>), or filter by message tags:</p>
 <pre><code>peer transit-a {
     ...
-    attach process adj-rib-in {
-        receive [ update-received state ];
-    }
-    attach process rpki {
-        receive [ update-received state ];
+    bus {
+        receive {
+            allow [ bgp:update ];
+            from  [ /bus/endpoint/bgp-rib ];
+        }
+        send {
+            allow [ bgp:update-received bgp:state ];
+            to    [ /bus/endpoint/bgp-rib /bus/endpoint/rpki ];
+        }
     }
 }
 </code></pre>
-<p><strong>A peer that attaches nothing feeds nothing.</strong> These blocks decide delivery.
-A running plugin that a peer does not attach receives no event from that peer,
-whatever the plugin asked for when it started, and it may send that peer
-nothing. Loading a plugin and attaching it to a peer are two separate acts.</p>
-<p>Base event types for <code>receive</code>: <code>update</code>, <code>update-filtered</code>, <code>open</code>, <code>notification</code>, <code>keepalive</code>,
-<code>refresh</code>, <code>state</code>, <code>negotiated</code>, <code>eor</code>, <code>rpki</code>. <code>update-filtered</code> carries
-ingress-denied UPDATEs for route-server clients (<code>rs-client true</code>) so
-<code>bgp-adj-rib-in</code> retains the pre-policy population (RFC 7947 Section 2.1). Plugins may register more (for
-example <code>update-rpki</code> from bgp-rpki-decorator). A plain type is fed in both
-directions; <code>update-received</code> and <code>update-sent</code> name one. <code>*</code> names every
-registered type. Values are validated at config parse time.</p>
-<p>Base message types for <code>send</code>: <code>update</code> to originate routes, <code>refresh</code> to ask
-the peer to re-advertise, <code>raw</code> to write a whole BGP message the program built
-itself. <code>*</code> grants all three, and every send type registered later. A send a
-peer's block does not grant is refused and reported.</p>
-<p>Write the block on a group and every peer of that group carries it, dynamic
-members included. A member that restates the block replaces the group's list
-for itself alone. <code>show event delivery</code> prints the edges the running config
+<p><code>send &gt; to</code> replaces the registered destination set whole (there is no add
+form); writing <code>none</code> sends to nobody. <code>receive &gt; from</code> defaults to everybody;
+writing <code>none</code> accepts from nobody. Per-message <code>message &lt;name&gt; { to|from ...; tag &lt;t&gt; [ ... ]; }</code> entries override the block-level list for that message.</p>
+<p>Base BGP messages include <code>bgp:update</code> (<code>bgp:update-received</code>,
+<code>bgp:update-sent</code>), <code>bgp:update-filtered</code>, <code>bgp:open</code>, <code>bgp:notification</code>,
+<code>bgp:keepalive</code>, <code>bgp:refresh</code>, <code>bgp:state</code>, <code>bgp:negotiated</code>, <code>bgp:eor</code>,
+<code>bgp:raw</code>, and <code>bgp:rpki</code>. <code>bgp:update-filtered</code> carries ingress-denied UPDATEs
+for route-server clients (<code>rs-client true</code>) so <code>bgp-adj-rib-in</code> retains the
+pre-policy population (RFC 7947 Section 2.1). Plugins may register more (for
+example <code>rpki:update-rpki</code> from <code>bgp-rpki-decorator</code>). Command messages use the
+<code>cli:&lt;command path&gt;</code> namespace.</p>
+<p>Write a <code>bus</code> block on a group and every peer of that group inherits it item by
+item, dynamic members included. A member that writes a field replaces only that
+field from its group. <code>show event delivery</code> prints the edges the running config
 produces, peer by peer.</p>
 <h2 id="route-filters">Route Filters</h2>
 <p>Route filtering is configured via <code>filter</code> blocks at bgp, group, or peer level.
@@ -1973,13 +2003,18 @@ all filters receives the final decision. An empty policy such as
 <code>export { final reject; }</code> rejects without calling a filter.</p>
 <p>Without a configured policy at any level, EBGP rejects announcements in that
 direction under RFC 8212. The session can still establish. IBGP keeps its
-existing behavior when policy is absent. Automatic loop-detection filters and
-inactive references do not establish operator policy.</p>
+existing behavior when policy is absent. Automatic <code>loop-detection</code> import
+filters, auto-appended trailing <code>next-hop:auto</code> export steps, and inactive
+references do not establish operator policy.</p>
 <p>An inherited global or group policy supplies explicit operator intent.
 Configure <code>final accept</code> only where route exchange is intended, with any filters
-that the routing agreement requires. Loop-detection entries are prepended unless
-the chain already names them. <code>inactive: filters NAME;</code> retains a reference but
-disables its execution without changing an explicitly configured final.
+that the routing agreement requires. Loop-detection entries are prepended on
+import unless the chain already names them, and built-in <code>next-hop:auto</code> is
+appended at the export tail unless an unconditional <code>next-hop:self</code>,
+<code>next-hop:unchanged</code>, or <code>next-hop:auto</code> is already present (<code>inactive:next-hop:auto</code>
+is refused; write <code>next-hop:unchanged</code> explicitly to preserve received next hops
+on eBGP). <code>inactive: filters NAME;</code> retains a reference but disables its
+execution without changing an explicitly configured final.
 A plugin can also insert a member of its own on the peers whose config asks
 for it, ahead of yours; an inserted member does not establish operator policy
 either (<a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">Route Policy</a>, "Members a plugin inserts for you").</p>
@@ -2034,7 +2069,7 @@ config block governs both behaviors. The producer side (per-protocol route-
 change events) lives in each protocol component; the orchestrator
 (<code>redistribute-orchestrator</code>) enumerates non-consumer producers at startup and subscribes.</p>
 <p>The orchestrator auto-loads when <code>redistribute {}</code> is present in the
-config (it claims <code>ConfigRoots: ["redistribute"]</code>). No <code>plugin { external redistribute-orchestrator { ... } }</code> block is required. No ingress filter reads
+config (it claims <code>ConfigRoots: ["redistribute"]</code>). No <code>bus { endpoint redistribute-orchestrator { ... } }</code> block is required. No ingress filter reads
 the <code>redistribute</code> block: a rule states which routes move BETWEEN protocols, and
 gating BGP's own Adj-RIB-In on one dropped every received route, so the
 <code>bgp-redistribute</code> ingress plugin was removed.</p>
@@ -2163,7 +2198,9 @@ registered for the ASN, it falls back to querying IRR directly using
 prefix-list is preserved and <code>show irr</code> reports the set as <code>failing</code>; with
 nothing stored yet, <code>show bgp irr</code> reports the ASN <code>pending</code> and its
 announcements are rejected.
-Set <code>irr { enable disable; }</code> to opt a peer out of IRR filtering entirely.</p>
+Set <code>irr { enable disable; }</code> to opt a peer out of IRR filtering entirely.
+Static peers inherit their group's remote ASN and IRR settings for leaves
+they omit.</p>
 <p>For a complete configuration, verification workflow, troubleshooting table,
 and local recording, see <a href="../irr-filtering/">Filter BGP Imports with IRR</a>.</p>
 <p>The <code>irr</code> plugin fetches the prefix-lists, refreshes each when
@@ -2204,9 +2241,7 @@ survive restarts and the filter enforces the stored lists with no query at start
 </tr>
 </tbody>
 </table>
-<p>A route that the filter rejected before its list arrived, or that the old list did not hold, is evaluated again when a new list authorizes it. The filter asks the peer for the route with a ROUTE-REFRESH, so each IRR-filtered peer needs this line in its block:</p>
-<pre><code class="language-text">attach process bgp-filter-irr { send [ refresh ] }
-</code></pre>
+<p>A route that the filter rejected before its list arrived, or that the old list did not hold, is evaluated again when a new list authorizes it. The filter asks the peer for the route with a ROUTE-REFRESH, which <code>bgp-filter-irr</code> registers on the message bus by default — no per-peer attachment is required (if you narrow a peer's <code>bus</code> block, keep <code>bgp:refresh</code> admitted from <code>/bus/endpoint/bgp-filter-irr</code>).</p>
 <p>The page <a href="../irr-filtering/">IRR filtering</a> describes how this works.</p>
 <h3 id="as-path-filter">AS-Path Filter</h3>
 <p>Named AS-path regex filters live under <code>policy { as-path-list NAME { ... } }</code>.
@@ -2451,15 +2486,15 @@ bgp {
 </tr>
 <tr>
 <td><code>next-hop</code></td>
-<td>IP address</td>
-<td>IPv4</td>
-<td>Set NEXT_HOP</td>
+<td>union (<code>self</code>, <code>unchanged</code>, <code>auto</code>, IPv4, or global IPv6)</td>
+<td>IPv4, global IPv6, or egress-only mode</td>
+<td>Set NEXT_HOP (attr 3) or MP_REACH_NLRI next hop; <code>self</code>, <code>unchanged</code>, and <code>auto</code> are allowed on export chains only (refused on import at config load)</td>
 </tr>
 <tr>
 <td><code>as-path-prepend</code></td>
 <td>uint8</td>
 <td>1-32</td>
-<td>Prepend local AS N times. In an export filter it is not applied toward an internal peer (peer AS equals local AS, or the configured migration AS, RFC 7705 Section 4.2): RFC 4271 Section 5.1.2 forbids modifying the AS_PATH of a route advertised to one, so the route leaves with its AS_PATH unchanged and the rest of the filter's answer still applies</td>
+<td>Prepend local AS N times. On an import filter chain, attaching a modifier with <code>as-path-prepend</code> to a route-server client (<code>session { rs-client true; }</code>, RFC 7947 Section 2.2.2.1) or to a peer with <code>session { asn { local-options [ no-prepend ]; } }</code> is refused at config load (export chains remain allowed). In an export filter it is not applied toward an internal peer (peer AS equals local AS, or the configured migration AS, RFC 7705 Section 4.2): RFC 4271 Section 5.1.2 forbids modifying the AS_PATH of a route advertised to one, so the route leaves with its AS_PATH unchanged and the rest of the filter's answer still applies</td>
 </tr>
 </tbody>
 </table>
@@ -2511,7 +2546,9 @@ NOT write:</p>
     fib-withhold [ bgp isis ];
 }
 </code></pre>
-<p>The list is empty by default, so a config that omits it programs every protocol.
+<p>The list is empty by default, so it withholds no protocol. When the operating
+system already installs the winning route, as it does for a directly connected
+prefix, Ze leaves that entry to the operating system.
 It takes protocol names, and it accepts a name only when a protocol registered
 it. A commit that names anything else is refused, and the message lists the
 names ze accepts. A protocol that registers later needs no schema edit: it is
@@ -2547,6 +2584,49 @@ next-hop decides what the install RECORDS rather than whether it happens, so a
 route whose next-hop the resolver cannot reach is still programmed: the
 Loc-RIB is not the router's whole picture of reachability, and an IGP next-hop
 on a link whose connected route no plugin inserted is on-link all the same.</p>
+<h3 id="dummy-fib-backend-fib-dummy">Dummy FIB Backend (<code>fib dummy</code>)</h3>
+<p>Use <code>fib dummy</code> when Ze must select routes in the system RIB and write none of
+them to any forwarding table:</p>
+<pre><code>fib {
+    dummy { }
+}
+</code></pre>
+<p>The <code>fib-dummy</code> plugin subscribes to <code>system-rib/best-change</code> and holds each selected route in memory.
+It counts installs, replaces, removals, and invalid changes, and writes nowhere.
+Because <code>fib dummy</code> is the operator's FIB choice, Ze adds no data-plane writer beside it.
+Ze commits it under <code>interface backend kernel</code> or <code>interface backend vpp</code>, and keeps the BGP Graceful Restart Forwarding State bit clear.
+The container carries no leaf.</p>
+<p>Choose between <code>fib dummy</code> and <code>rib { fib-withhold [ ... ] }</code> by whether any
+protocol needs a forwarding table on the box:</p>
+<ul>
+<li>Use <code>fib dummy</code> on a control-plane-only node (such as a route reflector or route server) where no selected route belongs in the kernel or VPP.
+Use it also to test and benchmark the route path (BGP, protocol RIB, system RIB, and best-change consumer) without kernel programming cost.</li>
+<li>Use <code>rib { fib-withhold [ bgp ] }</code> when the box needs some protocols (such as IGP routes) in the forwarding table and you want to keep BGP routes out.</li>
+</ul>
+<p>Ze refuses <code>fib dummy</code> at commit, reload, startup, and <code>ze config validate</code> beside any other FIB plugin.
+That check covers config blocks (<code>fib kernel</code>, <code>fib vpp</code>, <code>fib p4</code>), <code>bus { endpoint ... { internal ...; } }</code> declarations, and <code>--plugin</code>.
+The refusal and <code>ze doctor</code> report <code>doctor-dataplane-mismatch</code> with the line that fixes the conflict.</p>
+<p><strong>Scope of <code>fib dummy</code>.</strong> <code>fib dummy</code> covers routes selected by the system RIB only.
+Features that write forwarding state by their own paths stay untouched: named-table static routes, policy routing, the IPsec tunnel-source guard, and interface addresses with their connected routes.
+<code>fib-dummy</code> refuses MPLS label entries from LDP, RSVP-TE, OSPF Segment Routing, and BGP EPE so those protocols never advertise unforwarded labels (<code>doctor-fib-mpls-no-writer</code>).
+<code>ze doctor</code> reports <code>doctor-fib-dummy-holds-routes</code> as a warning when any <code>NeedsDataPlane</code> producer is selected, and as info otherwise.</p>
+<p><strong>Converting a running box from <code>fib kernel</code>.</strong> <code>fib-kernel</code> leaves its
+installed routes in the Linux kernel when it stops if <code>flush-on-stop</code> is <code>false</code>
+(the default). To switch a running router to <code>fib dummy</code> and clear its
+Ze-installed kernel routes without a restart:</p>
+<ol>
+<li>Set <code>fib kernel flush-on-stop true</code> and commit so the running <code>fib-kernel</code>
+removes its owned routes when stopped.</li>
+<li>Replace <code>fib kernel</code> with <code>fib dummy</code> (or add <code>fib dummy</code> when the engine
+added <code>fib-kernel</code> automatically) and commit.</li>
+</ol>
+<p>If routes from an earlier <code>fib-kernel</code> run stay in the kernel because
+<code>flush-on-stop</code> was <code>false</code>, flush them with
+<code>ip route flush proto 250 table all</code> and
+<code>ip -6 route flush proto 250 table all</code>.</p>
+<p>Inspect held routes with <code>show fib dummy</code> (every row carries <code>programmed</code> set to
+<code>no</code>) and cumulative totals with <code>show fib dummy counters</code> (<code>forwarding</code> is
+always <code>none</code>).</p>
 <h2 id="static-routes">Static Routes</h2>
 <p>Routes can be configured directly per peer:</p>
 <pre><code>peer transit-a {
@@ -2728,6 +2808,8 @@ handles runtime negotiation.</p>
 
         esp-group ESP-RW {
             lifetime 86400
+            life-bytes 1073741824
+            life-packets 1000000
             pfs disable
             proposal 10 {
                 encryption aes128gcm
@@ -2778,6 +2860,14 @@ handles runtime negotiation.</p>
 <code>aes128ccm8</code>, <code>aes256ccm8</code>, <code>aes128ccm12</code>, <code>aes256ccm12</code>, <code>aes128ccm16</code> and <code>aes256ccm16</code>.
 The number after <code>ccm</code> is the ICV size in octets, which RFC 5282 Section 7.2 gives its own
 Transform ID. Section 7.2 recommends the 16 octet ICV for IKE.</p>
+<p>ESP group lifetimes support simultaneous time and volume limits (RFC 4301 Section 4.4.2.1):
+<code>lifetime</code> (0..86400 seconds, default <code>3600</code>), <code>life-bytes</code> (<code>0</code> or
+<code>65536..18446744073709551615</code> bytes, default <code>0</code>), and <code>life-packets</code> (<code>0</code> or
+<code>100..18446744073709551615</code> packets, default <code>0</code>). Setting a leaf to <code>0</code> disables that
+limit. When multiple limits are active, whichever soft threshold hits first triggers a
+<code>CREATE_CHILD_SA</code> rekey with a randomized 5% to 10% volume lead. Whichever hard ceiling
+hits first stops the Child SA unconditionally. Commit refuses non-zero <code>life-bytes</code> or
+<code>life-packets</code> on dataplane backends without SA counter readback (such as VPP).</p>
 <p>The AES CCM set is for an <code>ike-group</code> only. An <code>esp-group</code> proposal that names one is
 refused at commit, because no dataplane backend installs an AES CCM Security Association.</p>
 <p><code>null</code> is the reverse: it is for an <code>esp-group</code> only. It selects integrity-only ESP, the
@@ -3126,16 +3216,16 @@ config selects a backend that does not implement a used feature, commit and
 <code>ze config validate</code> reject the config before any Apply call runs.</p>
 <p>For <code>traffic/control</code> today the gate enforces only the "no backend configured"
 case (non-Linux startup, or an explicit empty <code>backend</code> leaf); per-feature
-annotations for tc-specific qdiscs and filter types land with
+annotations for kernel-specific qdiscs and filter types land with
 <code>spec-fw-7-traffic-vpp</code> when a second backend exists to reject against.</p>
 <p>Example: the <code>bridge</code>, <code>tunnel</code>, <code>wireguard</code>, <code>veth</code>, and <code>mirror</code> nodes are
-annotated <code>ze:backend "netlink"</code>. Selecting <code>backend vpp</code> while using any of
+annotated <code>ze:backend "kernel"</code>. Selecting <code>backend vpp</code> while using any of
 them produces a diagnostic naming the YANG path, the active backend, and the
 list of backends that DO implement the feature:</p>
-<pre><code>/interface/bridge: feature not supported by backend "vpp" (supported: netlink)
-/interface/tunnel: feature not supported by backend "vpp" (supported: netlink)
+<pre><code>/interface/bridge: feature not supported by backend "vpp" (supported: kernel)
+/interface/tunnel: feature not supported by backend "vpp" (supported: kernel)
 </code></pre>
-<p>Fix: change <code>backend</code> back to <code>netlink</code> (the default on Linux), or remove the
+<p>Fix: change <code>backend</code> back to <code>kernel</code> (the default on Linux), or remove the
 unsupported entries. The same gate runs at daemon reload (<code>SIGHUP</code>) and on
 first-apply at startup, so the daemon cannot boot into an unworkable state.</p>
 <h3 id="pppoe-client">PPPoE Client</h3>
@@ -3388,7 +3478,7 @@ verbatim into internal QoS bits, so ingress maps must be identity
 (pcp == priority for every entry, e.g. <code>pcp 6 { priority 6; }</code>). Non-identity
 ingress maps (e.g. <code>pcp 6 { priority 3; }</code>) are rejected at config validation.
 Egress maps are fully supported via VPP's <code>qos egress-map</code> + <code>qos mark</code>
-pipeline. Use the netlink backend if remapped ingress is required.</p>
+pipeline. Use the kernel backend if remapped ingress is required.</p>
 <h3 id="class-of-service-profiles">Class-of-Service Profiles</h3>
 <p>Named 802.1p profiles define PCP-to-priority mappings that can be referenced
 from interfaces instead of repeating inline <code>ingress-qos-map</code> / <code>egress-qos-map</code>
@@ -3516,7 +3606,7 @@ route counts). Removing the leaf or the interface turns the check off. Packets
 to a multicast address or to 255.255.255.255 always pass, so DHCP works.
 <code>vppctl show interface features &lt;vpp-name&gt;</code> lists <code>ip4-rx-urpf-strict</code> or
 <code>ip4-rx-urpf-loose</code>, and <code>vppctl show errors</code> counts the drops as <code>uRPF Drop</code>.</p>
-<p>IPv6 <code>rpf-check</code> is implemented on the netlink backend only. With <code>backend vpp</code>
+<p>IPv6 <code>rpf-check</code> is implemented on the kernel backend only. With <code>backend vpp</code>
 a commit that sets it is refused, naming the leaf, because VPP's uRPF drops
 every unicast packet from a link-local source, which would break neighbor
 discovery.</p>
@@ -3527,10 +3617,10 @@ compatibility but emits a deprecation warning. Use <code>rpf-check</code> in new
 IPv6 Router Advertisements on that unit (RFC 4861). Hosts on the link build
 addresses by stateless address autoconfiguration (SLAAC), learn a default
 router, and learn DNS resolvers. This is the job radvd does on other systems.</p>
-<p>The container is Linux only and netlink only. A tree with <code>backend vpp</code> rejects
+<p>The container is Linux only and kernel backend only. A tree with <code>backend vpp</code> rejects
 it at config verify with <code>feature not supported by backend "vpp"</code>.</p>
 <pre><code>interface {
-    backend netlink;
+    backend kernel;
     ethernet eth0 {
         unit 0 {
             ipv6 {
@@ -3938,6 +4028,24 @@ write commands and config sessions return 403. Configure
 write access.</p>
 <p>Config commits, discards, daemon reloads, and failed logins are recorded in
 the local audit log. See <a href="../audit/">audit.md</a> for storage and query details.</p>
+<h3 id="login-service-authorization">Login-service authorization</h3>
+<p>Named <code>login-service</code> sets under <code>system authorization</code> restrict which doors (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>) an account can log in through. Local users (<code>system authentication user</code>), TACACS+ privilege mappings (<code>system authentication tacacs-profile</code>), and RADIUS admin config (<code>system authentication radius</code>) each take an optional <code>login-service</code> leafref pointing at a declared set.</p>
+<pre><code>system {
+    authorization {
+        login-service api-only {
+            service [ rest grpc ]
+        }
+    }
+    authentication {
+        user monitor {
+            password "$2a$10$..."
+            profile [ read-only ]
+            login-service api-only
+        }
+    }
+}
+</code></pre>
+<p>Omitting <code>login-service</code> admits all doors. A set with no <code>service</code> entries denies all checked doors. Each service name validates against the surfaces registered in this build. Refer to <a href="../authorization/#login-service-sets">Authorization</a> and <a href="../authentication/#login-service-authorization">Authentication</a> for full rules.</p>
 <h3 id="tacacs-aaa">TACACS+ AAA</h3>
 <p><code>system.authentication.tacacs</code> adds RFC 8907 TACACS+ as the first backend
 in the AAA chain; local bcrypt remains the fallback. Servers are tried in
@@ -4014,6 +4122,12 @@ flow and operational notes.</p>
 <td>leaf-list</td>
 <td>required</td>
 <td>Map priv-lvl 0-15 to local authz profile name(s)</td>
+</tr>
+<tr>
+<td><code>tacacs-profile &lt;N&gt;.login-service</code></td>
+<td>leafref</td>
+<td>none</td>
+<td>Optional <code>system authorization login-service</code> set for this privilege level</td>
 </tr>
 </tbody>
 </table>
@@ -4139,7 +4253,7 @@ Multiple profiles per unit are composable; last wins on key overlap.</p>
 }
 </code></pre>
 <p><strong>Helper modules:</strong> Each <code>module</code> names a conntrack helper (an ALG) that Ze assigns to new connections. Valid modules: amanda, ftp, h323, irc, netbios-ns, pptp, sane, sip, snmp, tftp. <code>nfs</code> and <code>sqlnet</code> are not accepted: they need user-space helpers that no kernel module provides. The list is empty by default, so no helper runs unless you list it (RFC 4787 Section 7 REQ-10).</p>
-<p>Since Linux 6.0 the kernel never assigns a helper on its own, so loading a module is not enough. For each listed helper Ze installs a ze-owned nft table with one <code>ct helper</code> object per kernel helper and transport, and one rule per port that assigns it, in the <code>prerouting</code> and <code>output</code> hooks at priority -5 (before your own filter chains at priority 0). A helper the kernel registers for both IPv4 and IPv6 is assigned from the <code>inet</code> table <code>ze_conntrack_helpers</code>; one the kernel registers for IPv4 only is assigned from the <code>ip</code> table <code>ze_conntrack_helpers_ip</code>, so no IPv6 connection is ever given it. Removing a module removes its assignment on the next commit, and deleting the whole <code>system conntrack</code> block does the same.</p>
+<p>Since Linux 6.0 the kernel never assigns a helper on its own, so loading a module is not enough. Ze groups the listed helpers into shared nftables tables by address family. Each table holds one <code>ct helper</code> object per kernel helper and transport, and one rule per port that assigns it, in the <code>prerouting</code> and <code>output</code> hooks at priority -5 (before your own filter chains at priority 0). A helper the kernel registers for both IPv4 and IPv6 is assigned from the <code>inet</code> table <code>ze_conntrack_helpers</code>; one the kernel registers for IPv4 only is assigned from the <code>ip</code> table <code>ze_conntrack_helpers_ip</code>, so no IPv6 connection is ever given it. Removing a module removes its assignment on the next commit, and deleting the whole <code>system conntrack</code> block does the same.</p>
 <p>The helper tables belong to the firewall's config transaction, with or without a <code>firewall {}</code> block. <code>ze config validate</code> and the commit refuse a helper the firewall backend cannot hold, a failed commit or a rollback puts the previous helpers back, and a clean daemon stop removes them unless <code>firewall { flush-on-shutdown false; }</code> is set. When the kernel refuses a helper, the commit error names the <code>modprobe</code> command that loads it and the <code>delete system conntrack module</code> command that stops assigning it.</p>
 <p>The <code>lan-services</code> topology scenario proves the <code>ftp</code> helper through NAT: an active-mode FTP transfer from a LAN host through the masquerading CPE completes its data connection.</p>
 <table>
@@ -4291,7 +4405,7 @@ that long, bounding <code>/metrics</code> cardinality. <code>track-ip</code>, <c
 <p><strong>Operational:</strong> <code>show traffic usage [name &lt;interface&gt;]</code> reports per-interface
 ingress/egress port totals (and per-IP totals when <code>track-ip</code> is on) plus map
 fill levels. Prometheus metrics use the <code>ze_traffic_usage_*</code> prefix.</p>
-<p><strong>Note:</strong> accounting is IPv4 only and monitoring only (never drops or modifies
+<p><strong>Note:</strong> accounting covers IPv4 and IPv6 and is monitoring only (never drops or modifies
 traffic). TCX requires Linux &gt;= 6.6 with <code>CAP_BPF</code> and <code>CAP_NET_ADMIN</code>; <code>show doctor</code> reports each configured interface the daemon could not attach
 (<code>doctor-traffic-usage-attach-refused</code>, <code>doctor-traffic-usage-tcx-absent</code>).</p>
 <h2 id="environment-block">Environment Block</h2>
@@ -4338,7 +4452,7 @@ client, for <code>ze cli -c &lt;command&gt;</code> and for a loose-file <code>ze
 username, and remote host. A locally served <code>ze cli -c</code> command also records its
 command with its pipe operators and the rendered answer, without loading SSH
 credentials or contacting a daemon. Its transcript host is <code>local</code>.</p>
-<p>Transcript writes are best-effort and never block CLI operation. Default is
+<p>A transcript write error does not fail the command. The default is
 <code>disabled</code>.</p>
 <p>A credential typed at the prompt is not written. The command line goes through
 the same redaction the SSH command log uses, so a bcrypt-shaped token, the
@@ -4412,7 +4526,7 @@ no intermediate serves the leaf alone.</p>
 </tr>
 <tr>
 <td>Fail closed</td>
-<td>A <code>certificate</code> that names no store entry, or names one with no <code>private { key }</code>, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web and looking glass: the daemon refuses to start, and a reload naming a bad certificate is rejected. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected.</td>
+<td>A <code>certificate</code> that names no store entry, or names one with no <code>private { key }</code>, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web: ze starts without the web server, reports it in the log and in <code>ze doctor</code> under <code>doctor-tls-reference</code> with the fix, and keeps its other services running. Looking glass: ze starts, each <code>server</code> entry that asks for TLS stays down and is reported, and the <code>tls false</code> entries serve. A reload naming a bad certificate is rejected, and the running listeners keep what they serve. A name that no <code>pki certificate</code> entry defines is refused earlier, when the configuration is validated. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected.</td>
 </tr>
 <tr>
 <td>Plain HTTP</td>
@@ -4571,47 +4685,45 @@ family; cross-family entries (<code>0.0.0.0</code> vs <code>::1</code>) never co
 covers <code>web</code>, <code>ssh</code>, <code>mcp</code>, <code>looking-glass</code>, <code>prometheus</code>, <code>plugin.hub</code>,
 <code>api-server.rest</code>, and <code>api-server.grpc</code>.</p>
 <h4 id="environment-variable-override">Environment Variable Override</h4>
-<p>Each service exposes a <code>ze.&lt;svc&gt;.listen</code> variable that accepts one or more
-comma-separated <code>ip:port</code> pairs. IPv6 entries use bracket notation:</p>
+<p>Web, looking glass and MCP accept a comma-separated address list in their
+listen variables. REST and gRPC each accept one address. Use brackets around
+an IPv6 address.</p>
 <table>
 <thead>
 <tr>
 <th>Variable</th>
 <th>Example</th>
-<th>Notes</th>
+<th>Effect</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>ze.web.listen</code></td>
 <td><span class="ev-src"><span class="ev-ref"><code>0.0.0.0:3443,[::1]:3443</code></span></span></td>
-<td>Overrides web <code>server</code> list entirely</td>
+<td>Replaces the web server list unless the command line specifies the address</td>
 </tr>
 <tr>
 <td><code>ze.looking-glass.listen</code></td>
 <td><span class="ev-src"><span class="ev-ref"><code>0.0.0.0:8443</code></span></span></td>
-<td>Overrides LG <code>server</code> list</td>
+<td>Replaces the looking-glass server list</td>
 </tr>
 <tr>
 <td><code>ze.mcp.listen</code></td>
 <td><span class="ev-src"><span class="ev-ref"><code>127.0.0.1:8080,127.0.0.1:18080</code></span></span></td>
-<td>MCP enforces 127.0.0.1 on every entry</td>
+<td>Replaces the MCP server list unless the command line specifies the address. A non-loopback listener requires authentication and TLS</td>
 </tr>
 <tr>
 <td><code>ze.api-server.rest.listen</code></td>
-<td><span class="ev-src"><span class="ev-ref"><code>0.0.0.0:8081</code></span></span></td>
-<td>Overrides REST <code>server</code> list</td>
+<td><span class="ev-src"><span class="ev-ref"><code>127.0.0.1:8081</code></span></span></td>
+<td>Replaces the enabled REST transport’s server list with one loopback endpoint</td>
 </tr>
 <tr>
 <td><code>ze.api-server.grpc.listen</code></td>
 <td><span class="ev-src"><span class="ev-ref"><code>0.0.0.0:50051</code></span></span></td>
-<td>Overrides gRPC <code>server</code> list</td>
+<td>Replaces the enabled gRPC transport’s server list with one endpoint. Off loopback it requires authentication and TLS</td>
 </tr>
 </tbody>
 </table>
-<p>Env vars replace the config-file list when set; partial merging is not
-supported so the precedence is predictable. Precedence per service is:
-env var &gt; CLI flag &gt; config file &gt; YANG default.</p>
 <h4 id="beside-an-ipv4-address"><code>::</code> beside an IPv4 address</h4>
 <p>On most services <code>::</code> is dual-stack: one socket accepts IPv6 clients and IPv4
 clients, so <code>::</code> alone serves both families. Because that socket also holds the
@@ -4652,8 +4764,8 @@ and the rule. A <code>$ENV_VAR</code> that is not set when the config is validat
 for the daemon, which keeps the literal value as Ze's identity.</p>
 <p>On the appliance build, Ze also sets the kernel host name (what <code>uname -n</code>,
 syslog and the shell prompt show) from <code>system host</code> at start and on every
-reload that changes it. With <code>system host</code> unset, the kernel keeps the image's
-name. If setting it fails (ze lacks <code>CAP_SYS_ADMIN</code>), the kernel keeps its name,
+reload that changes it. If you remove <code>system host</code>, Ze leaves the current
+kernel name in place. If setting it fails (ze lacks <code>CAP_SYS_ADMIN</code>), the kernel keeps its name,
 one warn line names the value, the error and the fix, and <code>ze doctor</code> reports
 <code>doctor-system-host-not-applied</code>; the commit is not refused.</p>
 <p>On a distro install (any build without the appliance tag), the operating system
@@ -5815,10 +5927,10 @@ pool blocks cannot overlap another pool's block. Startup and reload verification
 refuse these configurations before building allocation bitmaps. A DNS leaf set
 on an IPv4 pool must contain an IPv4 address.</p>
 <h2 id="hub-configuration">Hub Configuration</h2>
-<p>The plugin hub provides TLS transport for plugin communication and fleet management.
+<p>The bus hub provides TLS transport for plugin communication and fleet management.
 Named <code>server</code> blocks declare listeners; hub-level <code>client</code> blocks declare outbound
 connections to a remote hub (managed mode).</p>
-<pre><code>plugin {
+<pre><code>bus {
     hub {
         server local {
             ip 127.0.0.1;
@@ -5900,7 +6012,7 @@ local interface or the connection fails with <code>cannot assign requested addre
 </tr>
 <tr>
 <td>Managed hub</td>
-<td><code>plugin hub client &lt;name&gt;</code></td>
+<td><code>bus hub client &lt;name&gt;</code></td>
 <td><code>source-address</code></td>
 <td>TLS</td>
 </tr>
@@ -6213,7 +6325,7 @@ match criteria, actions, reserved ranges, and CLI usage.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

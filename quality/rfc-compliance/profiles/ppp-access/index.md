@@ -8,28 +8,28 @@ Figures as of the last build, read from [data/rfc/profiles/ppp-access.json](../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 208, Tests awaiting verification 28, OS testing gap 4, Not assessed 30, Not built 27
-- **Overview bar**: Ze MUST verified 208, SHOULD verified 11, Tests awaiting verification 29, OS testing gap 4, Not assessed 115, Not built 27
+- **MUST bar**: Ze verified 239, OS testing gap 4, Not assessed 30, Not built 26
+- **Overview bar**: Ze MUST verified 239, SHOULD verified 11, Tests awaiting verification 1, OS testing gap 4, Not assessed 116, Not built 26
 
 | Figure | Rows |
 |---|---|
 | RFCs | 11 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 297 |
-| MUST rows kept (the MUST bar) | 297 |
-| Ze verified | 208 |
+| MUST rows | 299 |
+| MUST rows kept (the MUST bar) | 299 |
+| Ze verified | 239 |
 | OS verified | 0 |
-| Tests awaiting verification | 28 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 4 |
 | Exclusion unchecked | 0 |
 | Not assessed | 30 |
-| Not built | 27 |
+| Not built | 26 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 97 |
+| SHOULD / MAY rows | 98 |
 | SHOULD verified | 11 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
@@ -39,7 +39,7 @@ Figures as of the last build, read from [data/rfc/profiles/ppp-access.json](../.
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 1 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 85 |
+| SHOULD not assessed | 86 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -52,22 +52,22 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 1661](../../rfc1661/) | The Point-to-Point Protocol (PPP) | Ze verified 50, Tests awaiting verification 13, OS testing gap 2, Not built 11 | Ze MUST verified 50, SHOULD verified 3, Tests awaiting verification 14, OS testing gap 2, Not assessed 21, Not built 11 |
+| [RFC 1661](../../rfc1661/) | The Point-to-Point Protocol (PPP) | Ze verified 65, OS testing gap 2, Not built 10 | Ze MUST verified 65, SHOULD verified 3, Tests awaiting verification 1, OS testing gap 2, Not assessed 21, Not built 10 |
 
 ### Level 1
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 1570](../../rfc1570/) (cycle with rfc1662) | PPP LCP Extensions | Not assessed 22 | Not assessed 38 |
-| [RFC 1994](../../rfc1994/) | PPP Challenge Handshake Authentication Protocol (CHAP) | Ze verified 11, Tests awaiting verification 3, Not built 2 | Ze MUST verified 11, SHOULD verified 2, Tests awaiting verification 3, Not assessed 9, Not built 2 |
-| [RFC 2516](../../rfc2516/) | A Method for Transmitting PPP Over Ethernet (PPPoE) | Ze verified 25, Tests awaiting verification 7, OS testing gap 1, Not built 4 | Ze MUST verified 25, Tests awaiting verification 7, OS testing gap 1, Not assessed 3, Not built 4 |
+| [RFC 1994](../../rfc1994/) | PPP Challenge Handshake Authentication Protocol (CHAP) | Ze verified 14, Not built 2 | Ze MUST verified 14, SHOULD verified 2, Not assessed 10, Not built 2 |
+| [RFC 2516](../../rfc2516/) | A Method for Transmitting PPP Over Ethernet (PPPoE) | Ze verified 32, OS testing gap 1, Not built 4 | Ze MUST verified 32, OS testing gap 1, Not assessed 3, Not built 4 |
 
 ### Level 2
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 1332](../../rfc1332/) (cycle with rfc1034, rfc1035, rfc1122, rfc1123, rfc1191, rfc1195, rfc1350, rfc1812, rfc2131, rfc2132, rfc4291, rfc4443, rfc4861, rfc5905, rfc8200, rfc8201, rfc9293) | The PPP Internet Protocol Control Protocol (IPCP) | Ze verified 8 | Ze MUST verified 8, Not assessed 6 |
-| [RFC 1334](../../rfc1334/) | PPP Authentication Protocols | Ze verified 13 | Ze MUST verified 13, SHOULD verified 3 |
+| [RFC 1334](../../rfc1334/) | PPP Authentication Protocols | Ze verified 14 | Ze MUST verified 14, SHOULD verified 3 |
 | [RFC 4638](../../rfc4638/) | Accommodating a Maximum Transit Unit/Maximum Receive Unit (MTU/MRU) Greater Than 1492 in the Point-to-Point Protocol over Ethernet (PPPoE) | Not built 6 | Not assessed 3, Not built 6 |
 
 ### Level 3
@@ -80,13 +80,13 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5072](../../rfc5072/) | IP Version 6 over PPP | Ze verified 12, Tests awaiting verification 2, Not built 2 | Ze MUST verified 12, Tests awaiting verification 2, Not assessed 12, Not built 2 |
+| [RFC 5072](../../rfc5072/) | IP Version 6 over PPP | Ze verified 14, Not built 2 | Ze MUST verified 14, Not assessed 12, Not built 2 |
 
 ### Level 5
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 2661](../../rfc2661/) | Layer Two Tunneling Protocol "L2TP" | Ze verified 89, Tests awaiting verification 3, OS testing gap 1, Not built 2 | Ze MUST verified 89, SHOULD verified 3, Tests awaiting verification 3, OS testing gap 1, Not assessed 5, Not built 2 |
+| [RFC 2661](../../rfc2661/) | Layer Two Tunneling Protocol "L2TP" | Ze verified 92, OS testing gap 1, Not built 2 | Ze MUST verified 92, SHOULD verified 3, OS testing gap 1, Not assessed 5, Not built 2 |
 
 ### Level 6
 

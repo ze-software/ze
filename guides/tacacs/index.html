@@ -60,6 +60,7 @@ device.</p>
 <li><a href="#privilege-level-mapping">Privilege level mapping</a>
 <ol>
 <li><a href="#what-the-mapped-profiles-govern">What the mapped profiles govern</a></li>
+<li><a href="#restricting-login-doors-per-privilege-level">Restricting login doors per privilege level</a></li>
 </ol></li>
 <li><a href="#accounting">Accounting</a></li>
 <li><a href="#verification">Verification</a></li>
@@ -67,29 +68,26 @@ device.</p>
 <li><a href="#rfc-reference">RFC reference</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="what-it-does">What it does</h2>
+<p>TACACS+ AAA is experimental.</p>
 <table>
 <thead>
 <tr>
 <th>Function</th>
-<th>Status</th>
-<th>Notes</th>
+<th>Behaviour</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Authentication</td>
-<td>Production</td>
-<td>PAP login followed by shell-session authorization for profile assignment. RFC 8907 sections 5 and 9.</td>
+<td>PAP login followed by shell-session authorization for profile assignment (RFC 8907 sections 5 and 9).</td>
 </tr>
 <tr>
 <td>Accounting</td>
-<td>Production</td>
-<td>START and STOP records for every entered command, including denied and unknown commands.</td>
+<td><code>accounting true</code> enables START and STOP records for every entered command, including denied and unknown commands.</td>
 </tr>
 <tr>
 <td>Authorization</td>
-<td>Production</td>
-<td><code>authorization true</code> enables per-command authorization. ERROR tries configured backups before local fallback; <code>strict-fallback true</code> denies when all servers are unavailable.</td>
+<td><code>authorization true</code> enables per-command authorization. ERROR tries configured backups before local fallback. With <code>strict-fallback true</code>, Ze denies authorization when all servers are unavailable.</td>
 </tr>
 </tbody>
 </table>
@@ -174,6 +172,12 @@ device.</p>
 <td>required</td>
 <td>Maps priv-lvl <code>N</code> (0-15) to one or more local authz profiles</td>
 </tr>
+<tr>
+<td><code>tacacs-profile &lt;N&gt;.login-service</code></td>
+<td>leafref</td>
+<td>none</td>
+<td>Optional <code>system authorization login-service</code> set restricting which doors this privilege level can use</td>
+</tr>
 </tbody>
 </table>
 <p>Enabling authorization or accounting requires at least one server. A selected
@@ -225,27 +229,43 @@ rendering redact the extracted shared key. <code>ze doctor</code> warns when a k
 than sixteen characters; keys of thirty-two characters or longer are supported.</p>
 <h2 id="authentication-flow">Authentication flow</h2>
 <ol>
-<li>An SSH client, or a web login (form or HTTP Basic auth), supplies a
-username and password.</li>
-<li>Daemon's AAA chain calls <code>TacacsAuthenticator</code> first (priority 100; local
-bcrypt is priority 200).</li>
-<li>The client opens TCP to the first configured server and sends a PAP
+<li>
+<p>An SSH client, or a web login (form or HTTP Basic auth), supplies a
+username and password.</p>
+</li>
+<li>
+<p>Daemon's AAA chain calls <code>TacacsAuthenticator</code> first (priority 100; local
+bcrypt is priority 200).</p>
+</li>
+<li>
+<p>The client opens TCP to the first configured server and sends a PAP
 AUTHEN START. The MD5 pseudo-pad obfuscates the body using the shared secret.
-Its <code>port</code> field names the access channel the login arrived on: <code>ssh</code> for an
-SSH login, <code>web</code> for a web login (the login form and HTTP Basic auth). A
-login whose caller names no channel reports <code>ssh</code>. The session
-authorization of step 4 carries the same port.</li>
-<li><strong>PASS</strong> -- Ze requests shell-session authorization with <code>service=shell</code> and
+Its <code>port</code> field carries the registered login-service name (RFC 8907
+Section 5.1). It sends <code>ssh</code> for SSH or <code>ze cli</code> logins and <code>web</code> for web
+logins (login form and HTTP Basic Auth). A login whose caller names no
+channel reports <code>ssh</code>, and step 4 sends the same <code>port</code> value.</p>
+</li>
+<li>
+<p><strong>PASS</strong> -- Ze requests shell-session authorization with <code>service=shell</code> and
 an empty <code>cmd</code>. The server returns a decimal <code>priv-lvl</code> argument, which maps
 through <code>tacacs-profile &lt;priv-lvl&gt;.profile</code>. Missing privilege uses level one.
 Unmapped levels and mandatory policy that Ze cannot enforce reject the login.
-Authentication reply data never supplies a privilege level.</li>
-<li><strong>FAIL</strong> -- explicit rejection. The chain stops here. Local bcrypt is
+Authentication reply data never supplies a privilege level.</p>
+<p>If the matched <code>tacacs-profile</code> names a <code>login-service</code> set, Ze checks the
+door locally after the reply and changes no TACACS+ wire packet. An excluded
+door fails terminally with <code>ErrAuthRejected</code> and never falls through to local
+accounts.</p>
+</li>
+<li>
+<p><strong>FAIL</strong> -- explicit rejection. The chain stops here. Local bcrypt is
 NOT tried. This prevents a wrong password against TACACS+ from
-succeeding via a stale local hash.</li>
-<li><strong>Connection error / ERROR status</strong> -- the next server in the list is
+succeeding via a stale local hash.</p>
+</li>
+<li>
+<p><strong>Connection error / ERROR status</strong> -- the next server in the list is
 tried. When every server is unreachable (or all return ERROR) the
-chain falls through to the local bcrypt authenticator.</li>
+chain falls through to the local bcrypt authenticator.</p>
+</li>
 </ol>
 <p>RESTART, FOLLOW and a reply whose unencrypted flag disagrees with the configured
 shared secret are terminal denials. A backup server or local password cannot
@@ -395,6 +415,27 @@ A server cannot approve one command while replacing its arguments with another.
 Unknown mandatory attributes, session ACLs or timers Ze cannot enforce, and
 per-command privilege changes deny authorization. Unsupported optional attributes
 may be ignored.</p>
+<h3 id="restricting-login-doors-per-privilege-level">Restricting login doors per privilege level</h3>
+<p>Each <code>tacacs-profile</code> entry accepts an optional <code>login-service</code> leafref pointing
+at a <code>system authorization login-service</code> set. This lets you restrict remote
+TACACS+ sessions by door without local shadow accounts:</p>
+<pre><code>system {
+    authorization {
+        login-service ssh-only {
+            service [ ssh ]
+        }
+    }
+    authentication {
+        tacacs-profile 15 {
+            profile [ admin ]
+            login-service ssh-only
+        }
+    }
+}
+</code></pre>
+<p>Omitting <code>login-service</code> admits all doors. Referencing a set with no <code>service</code>
+entries denies every checked door. The check runs locally after the TACACS+
+reply arrives and adds no fields to TACACS+ packets.</p>
 <h2 id="accounting">Accounting</h2>
 <p>When <code>accounting true</code> is set, each command entering dispatch or the API/SSH
 streaming path emits a paired record set:</p>
@@ -484,6 +525,10 @@ shutdown. Delivery failures at the network or server are logged separately.</p>
 <tr>
 <td><code>tacacs-show.ci</code></td>
 <td><code>ze tacacs show</code> reachability probe, in its table and `</td>
+</tr>
+<tr>
+<td><code>login-service-tacacs.ci</code></td>
+<td><code>tacacs-profile &lt;N&gt; login-service</code> admits included doors and refuses excluded doors terminally with <code>ErrAuthRejected</code></td>
 </tr>
 </tbody>
 </table>
@@ -575,7 +620,7 @@ Local summary: <code>rfc/short/rfc8907.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

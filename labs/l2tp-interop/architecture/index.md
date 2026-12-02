@@ -33,6 +33,8 @@ test/interop-l2tp/
     l2tp-unknown-mandatory-avp-xl2tpd/   unknown AVP, M=0 then M=1, through the relay
     ppp-code-reject-xl2tpd/   unknown LCP and IPCP Codes injected through the relay
     lcp-restart-timer-pppd/   configured retry interval and request budget after live LCP restart
+    l2tp-renegotiation-xl2tpd/   injected LCP renegotiation keeps the session: no re-auth, one Start
+    l2tp-renegotiation-reauth-xl2tpd/   the same under reauth-interval: one CHAP round, accounting kept
     l2tp-lns-pppd-ipv6cp-rejected-by-lns/   stock pppd's IPv6CP and an injected CCP Protocol-Rejected, IPv4 kept
     l2tp-lns-pppd-noip-rejects-ipcp/   pppd noip rejects IPCP, Ze stops IPCP and ends at the no-NCP bound
     l2tp-lns-pppd-ipcp-terminate-redistribute/   relay and FRR: IPCP Terminate withdraws and reinstalls the /32
@@ -51,6 +53,7 @@ internal/le/interoplab/l2tp/
   ppp_code_reject.go   The ppp-code-reject-xl2tpd assertions
   ppp_ipcp_reopen.go   Its IPCP withdrawal and reopen after the Terminate-Request
   ncp_lifetime.go      The three NCP lifetime scenarios' assertions
+  lcp_renegotiation.go The two LCP renegotiation scenarios' assertions
   lns_policy.go        MRU and CHAP-only typed assertions and daemon queries
   scale_overlay.go    guarded allocator candidate substitution for scale only
   scale.go            ordered launch, full-population proof and exact teardown
@@ -249,6 +252,8 @@ The `l2tp-lns-*` plans also start the independent RADIUS backend on
 `172.29.0.5` before Ze and the LAC. The positive plan requires a credential
 request there; the refusal plan requires none. Both disable xl2tpd redial and
 pppd persistence, so the evidence belongs to one attempt.
+The two `l2tp-renegotiation-*` plans start that RADIUS backend first, then Ze,
+the relay on `172.29.0.4` and the LAC.
 <!-- source: internal/le/interoplab/l2tp/l2tp.go -- prepareScenario -->
 
 ## Prerequisites
@@ -324,6 +329,44 @@ reply before discarding it; it does not substitute for pppd's negotiation.
 Run `ZE_L2TP_INTEROP_SCENARIO=lcp-restart-timer-pppd ./le --name session test deployment docker-l2tp-ppp`.
 A successful run requires both the answering-peer control and the silent-peer
 wire assertions.
+
+### l2tp-renegotiation-xl2tpd and l2tp-renegotiation-reauth-xl2tpd
+
+Ze authenticates the real xl2tpd/pppd peer with CHAP-MD5 over the lab's RADIUS
+backend. Once IPCP is Opened and a ping crosses the session, the checker arms
+the relay, which injects one empty LCP Configure-Request (Identifier `0x62`)
+on the live session and forwards every frame of both peers. Ze, in Opened,
+renegotiates LCP. Its Configure-Request makes pppd renegotiate as well:
+`fsm_rconfreq` (case OPENED) signals pppd's upper layers down, and
+`upper_layers_down` closes IPCP and CHAP. When LCP reopens, pppd authenticates
+only if Ze's request named an Authentication-Protocol (`link_established`),
+and otherwise enters the network phase at once (`network_phase`). pppd tosses
+Ze's answer to the injected request (`fsm_rconfack` drops an Identifier other
+than its own).
+
+Both checkers read the relay's whole capture. It must hold the one injection,
+Ze's answer to it, Ze's own Configure-Request, and an LCP and an IPCP
+Configure-Ack from each side after the injection. Ze must then hold its
+`10.100.0.1` with peer `10.100.0.2` again on the same `pppN`, and a ping must
+cross the session. Last, the checker clears the session over REST and waits
+for the Admin Reset Accounting-Stop. By then the RADIUS backend must have seen
+one Accounting-Start and one Accounting-Stop, and the Stop must carry the
+Start's `Acct-Session-Id`.
+
+With `reauth-interval` at 0, Ze's renegotiated Configure-Request names no
+Authentication-Protocol, no PAP or CHAP packet crosses after the injection,
+and the backend sees one Access-Request. With `reauth-interval 86400` on
+CHAP-MD5, the request names CHAP with MD5. Ze sends a Challenge whose
+Identifier and Value differ from the session's first Challenge. pppd answers
+it, because `chap_lowerdown`, `chap_lowerup` and `chap_auth_with_peer` re-arm
+its client and `chap_respond` answers. Ze reports Success before it sends any
+IPCP packet, and the backend sees two Access-Requests for the same User-Name.
+The interval keeps the periodic ticker's own rounds out of the run.
+<!-- source: internal/le/interoplab/l2tp/lcp_renegotiation.go -- runLCPRenegotiation, lcpRenegotiated, renegotiatedAuthentication, renegotiationAccounting -->
+<!-- source: internal/le/interoplab/l2tp/avprelay/pppinject.go -- injectRenegotiate, lcpRenegotiateFrame -->
+
+Run `ZE_L2TP_INTEROP_SCENARIO=l2tp-renegotiation-xl2tpd ./le --name session test deployment docker-l2tp-ppp`,
+and the same with `l2tp-renegotiation-reauth-xl2tpd`.
 
 ### 01-ppp-ipv4
 

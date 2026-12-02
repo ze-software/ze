@@ -18,10 +18,10 @@ Show recent events\, newest first\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `operation <value>`: Filter entries by operation correlation ID
 - Pipe aliases: none
 
-Each event includes timestamp\, namespace\, and type\. Filter with namespace \<name\> to focus on one area\, count \<N\> to limit output\. Useful for reconstructing what happened before an incident\.
+Each event includes timestamp\, namespace\, and event\-type\, plus source\, subject\, and direction when present\. Filter with namespace \<name\> to focus on one area\, count \<N\> to limit output\. Useful for reconstructing what happened before an incident\.
 
 ## Arguments
 

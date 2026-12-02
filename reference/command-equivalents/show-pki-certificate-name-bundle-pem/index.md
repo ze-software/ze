@@ -5,7 +5,7 @@ Export the certificate\, its intermediates and its private key as one PEM stream
 ## Ze command
 
 - Registry path: `show pki certificate name bundle pem`
-- Usage: `show pki certificate name <name> bundle pem`
+- Usage: `show pki certificate name <name> bundle pem confirm`
 - Mode: Read\-only
 - Wire method: `ze-pki:show-certificate-bundle-pem`
 - Backends: any backend
@@ -28,6 +28,7 @@ Device certificates only\: a CA certificate in the store holds no private key\.
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
 | `name` | string | yes | any value of this type | Certificate name | The name of a device certificate in the store\. A CA name and a device certificate with no private key are each refused\. |
+| `confirm` | flag | yes | any value of this type | Confirm cleartext private\-key export\. | Confirm exporting the private key in cleartext\; also requires an explicit RBAC grant\. |
 
 ## Mapping intents
 

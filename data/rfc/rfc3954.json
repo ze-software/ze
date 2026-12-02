@@ -2,13 +2,13 @@
   "stem": "rfc3954",
   "title": "Cisco Systems NetFlow Services Export Version 9",
   "walked": true,
-  "requirements": 26,
+  "requirements": 27,
   "implementer": "ze",
   "implemented": true,
   "must": {
-    "total": 14,
-    "kept": 9,
-    "ze-proven": 4,
+    "total": 15,
+    "kept": 10,
+    "ze-proven": 5,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
@@ -33,7 +33,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 4
+    "unit": 5
   },
   "unmet": [
     "RFC3954-x-2",

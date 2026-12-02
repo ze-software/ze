@@ -148,6 +148,24 @@ are the list the <code>test-only-imports</code> tier check reads
 (<code>docs/architecture/module-tiers.md</code>, "Test-only helpers"). The tier check
 restricts these helpers to tests and tooling under <code>internal/le</code>, so the wiring
 check exempts their exports without requiring a non-test reference.</p>
+<p>Beside it, whenever the change selects the added-symbol check, the
+emit-without-subscribe check judges the whole production tree: every non-test
+Go file under <code>internal/</code>, <code>cmd/</code> and <code>pkg/</code>, except <code>internal/le</code> and
+<code>internal/test</code>. It refuses a typed EventBus topic that production code emits
+and nothing subscribes, and names the file, line and variable of the handle
+that declares it. The topics judged are the ones a package-level variable
+binds through <code>events.Register</code> or <code>events.RegisterSignal</code>, so a topic
+declared before its producer lands is no finding. A subscription is a
+<code>Subscribe</code> call on any handle of the same topic, a three-argument
+<code>Subscribe</code>, <code>SubscribeEvent</code> or <code>SubscribeEngineEvent</code> call that names the
+topic, or a <code>MessageReceiveDecl</code> whose <code>Message</code> names it. A namespace or event
+type a subscriber computes at run time matches any value, and a subscription
+that computes both names no topic. A package-level handle whose topic does not
+resolve from constants is a finding too, because the check cannot answer for
+it. The check is static because <code>EventBus.Emit</code> counts only plugin-process
+subscribers. A topic only external plugin processes receive is exempted in the
+same reviewed allowlist, keyed by the handle's file and variable, with the
+reason beside it.</p>
 <h3 id="native-catalog-lifetime">Native catalog lifetime</h3>
 <p>The <code>doc-drift</code> action builds a native daemon before reading its command catalog.
 SIGINT or SIGTERM cancels that invocation's build or catalog command. The caller's
@@ -745,7 +763,7 @@ command validation, and changed-file wiring</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

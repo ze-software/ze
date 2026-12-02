@@ -70,6 +70,11 @@
 </ol></li>
 <li><a href="#certificate-chain-length">Certificate chain length</a></li>
 <li><a href="#hash-and-url-certificates">Hash and URL certificates</a></li>
+<li><a href="#eap-tls-certificate-identity-authorization">EAP-TLS certificate identity authorization</a>
+<ol>
+<li><a href="#authenticator-allowed-identities-connection-type-respond">Authenticator allowed-identities (connection-type respond)</a></li>
+<li><a href="#peer-server-identity-connection-type-initiate">Peer server-identity (connection-type initiate)</a></li>
+</ol></li>
 <li><a href="#a-second-authentication-round-rfc-4739">A second authentication round (RFC 4739)</a></li>
 <li><a href="#eap-method-negotiation">EAP method negotiation</a></li>
 <li><a href="#eap-md5-challenge">EAP MD5-Challenge</a></li>
@@ -301,6 +306,7 @@ https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/
 </table>
 <h2 id="configuration">Configuration</h2>
 <p>IPsec is configured under <code>vpn { ipsec { } }</code>. Named <code>ike-group</code> and <code>esp-group</code> blocks hold the IKE and ESP proposals and lifetimes. Each <code>site-to-site</code> peer references a group pair, sets its authentication, and binds to an XFRM interface for route-based forwarding. A peer's and <code>remote-access</code>'s <code>ike-group</code> and <code>esp-group</code> are leafrefs: commit, a SIGHUP reload and <code>ze config validate</code> refuse a name no group declares, naming the groups that exist, and the editor completes the names.</p>
+<p>IPsec programs Linux kernel XFRM states and policies only. Under <code>interface backend vpp</code>, any configuration holding <code>vpn ipsec</code> is refused at <code>ze config validate</code>, commit, reload, and daemon start (and reported by <code>ze doctor</code> under <code>doctor-dataplane-mismatch</code>), naming <code>vpn ipsec</code> with the fix <code>set interface backend kernel</code>. See <a href="../dataplane-features/">Features by Data Plane</a>.</p>
 <pre><code class="language-text">pki {
     ca my-ca {
         certificate "-----BEGIN CERTIFICATE-----...";
@@ -329,8 +335,10 @@ vpn {
         }
 
         esp-group site-b-esp {
-            lifetime 3600;
-            pfs      enable;
+            lifetime     3600;
+            life-bytes   1073741824;
+            life-packets 1000000;
+            pfs          enable;
             proposal 1 { encryption aes256gcm; }
         }
 
@@ -576,7 +584,7 @@ with INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the
 pool when the IKE SA ends, and the same peer gets it back on reconnect while it is
 free. <code>show vpn ipsec sa</code> lists it under <code>virtual-ip</code>. Admission of clients from
 unconfigured sources and the <code>eap-user</code> list are not served yet, so an <code>eap-user</code>
-authenticates nobody; <code>plan/release/fixes/spec-ipsec-remote-access.md</code> owns that.</p>
+authenticates nobody; <code>plan/post-release/features/spec-ipsec-remote-access.md</code> owns that.</p>
 <p>A peer bound to no pool keeps the inner source it proposes when its
 configuration names no remote traffic selector. Ze still never gives two peers
 tunnels that one packet could be sent into (RFC 3948 Section 5.1). When a peer
@@ -772,11 +780,15 @@ names for a server that cannot retrieve them.</p>
     ca corp-root { certificate "&lt;pem&gt;"; crl "&lt;pem&gt;"; }
     ca corp-sub  { certificate "&lt;pem&gt;"; crl "&lt;pem&gt;"; }
 }
-vpn ipsec site-to-site peer branch authentication {
-    mode eap-tls
-    certificate ze-server
-    ca-certificate corp-root
-    intermediate-certificate corp-sub
+vpn ipsec site-to-site peer branch {
+    connection-type respond
+    authentication {
+        mode eap-tls
+        certificate ze-server
+        ca-certificate corp-root
+        intermediate-certificate corp-sub
+        allowed-identities "*.branch.example.com"
+    }
 }
 </code></pre>
 <p>Commit and reload refuse a name that is not a PKI <code>ca</code> entry (as does
@@ -979,9 +991,83 @@ sends no such payload, and Ze drops one from a peer that sends it anyway.</p>
 </table>
 <p>Use <code>certificate-url-allow</code> to permit a destination the deny list refuses. Run
 <code>ze doctor</code> to check a configured <code>certificate-url</code>.</p>
-<p>The EAP peer validates the authenticator's certificate chain against that trust
-anchor. EAP-TLS has no server hostname, so the check validates the chain without
-DNS-name matching.</p>
+<h2 id="eap-tls-certificate-identity-authorization">EAP-TLS certificate identity authorization</h2>
+<p>Both EAP-TLS roles verify the remote certificate chain and authorize the certificate identity.
+RFC 5216 Section 5.2 sets Peer-Id and Server-Id from the <code>subjectAltName</code> extension when present.
+Ze checks Subject Common Name only when the certificate has no <code>subjectAltName</code> extension.</p>
+<p><code>ze config validate</code>, commit, and reload fail closed when an <code>eap-tls</code> peer has no identity constraint.
+Both <code>allowed-identities</code> and <code>server-identity</code> are refused on non-<code>eap-tls</code> peers and on the wrong <code>connection-type</code>.</p>
+<h3 id="authenticator-allowed-identities-connection-type-respond">Authenticator <code>allowed-identities</code> (<code>connection-type respond</code>)</h3>
+<p>An EAP-TLS responder peer MUST set <code>allowed-identities</code> to authorize client certificates (RFC 5216 Section 5.3).
+A client certificate passes when any configured entry matches any extracted SAN entry.</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Example</th>
+<th>Match rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Exact DNS name</td>
+<td><code>swan-eap-client</code></td>
+<td>Case-insensitive ASCII exact match on <code>dNSName</code> SAN</td>
+</tr>
+<tr>
+<td>Single-label DNS wildcard</td>
+<td><code>*.branch.example.com</code></td>
+<td>One DNS label before <code>.branch.example.com</code> (RFC 2818 Section 3.1)</td>
+</tr>
+<tr>
+<td>Exact NAI</td>
+<td><code>alice@example.com</code></td>
+<td>Case-insensitive ASCII exact match on <code>rfc822Name</code> or UPN SAN</td>
+</tr>
+<tr>
+<td>NAI realm</td>
+<td><code>@example.com</code></td>
+<td>Any non-empty username in realm <code>example.com</code></td>
+</tr>
+<tr>
+<td>Exact IP address</td>
+<td><code>192.0.2.10</code></td>
+<td>Exact match on <code>iPAddress</code> SAN alone</td>
+</tr>
+<tr>
+<td>Exact URI</td>
+<td><span class="ev-src"><span class="ev-ref"><code>spiffe://corp.example/node/1</code></span></span></td>
+<td>Exact octet match on URI SAN alone</td>
+</tr>
+<tr>
+<td>Explicit allow-any</td>
+<td><code>*</code></td>
+<td>Accepts any valid CA-signed client with a non-empty identity</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>*</code> alone when you opt in to all certificates from <code>ca-certificate</code>.
+Commit refuses <code>*</code> beside any other entry so no rule becomes dead configuration.</p>
+<h3 id="peer-server-identity-connection-type-initiate">Peer <code>server-identity</code> (<code>connection-type initiate</code>)</h3>
+<p>An EAP-TLS initiator peer verifies the authenticator certificate under RFC 2818 Section 3.1.
+Set <code>server-identity</code> to an exact IP address, DNS hostname, or <code>user@realm</code> NAI without wildcards.</p>
+<pre><code>vpn ipsec site-to-site peer hq {
+    connection-type initiate
+    remote-address 198.51.100.1
+    authentication {
+        mode eap-tls
+        certificate ze-client
+        ca-certificate corp-root
+        server-identity "vpn.example.com"
+    }
+}
+</code></pre>
+<p>When <code>server-identity</code> is unset, Ze uses <code>remote-address</code> only if it is an unambiguous multi-label FQDN such as <code>vpn.example.com</code>.
+An IP literal, single-label name, or empty <code>remote-address</code> requires an explicit <code>server-identity</code>.</p>
+<p>On a mismatch, either role sends a fatal TLS <code>bad_certificate</code> alert and closes the handshake.
+Resumed TLS 1.3 sessions re-check certificate identity against the cached leaf, and policy edits invalidate cached tickets.
+Each completed EAP-TLS exchange logs <code>peer-id</code> on the responder or <code>server-id</code> on the initiator.
+Run <code>ze doctor</code> to detect an unvalidated startup config that lacks an EAP-TLS identity constraint (<code>doctor-ipsec-eap-tls-identity</code>).</p>
 <h2 id="a-second-authentication-round-rfc-4739">A second authentication round (RFC 4739)</h2>
 <p>A site-to-site peer can authenticate twice in each direction: for example a
 device certificate first, then a pre-shared key that belongs to a user or to a
@@ -1473,7 +1559,7 @@ of three per connection attempt, so two peers can never oscillate between them.<
 </tr>
 <tr>
 <td>Lifetime</td>
-<td>Time-based rekeying, from the ESP group's <code>lifetime</code> in seconds. Ze carries no byte lifetime, so RFC 4301 Section 4.4.2.1's simultaneous use of both is not met</td>
+<td>Simultaneous time and volume rekeying from the ESP group's <code>lifetime</code> (seconds, default <code>3600</code>, <code>0</code> disables), <code>life-bytes</code> (<code>0</code> or <code>65536..18446744073709551615</code>, default <code>0</code>), and <code>life-packets</code> (<code>0</code> or <code>100..18446744073709551615</code>, default <code>0</code>). Whichever soft limit hits first triggers a make-before-break <code>CREATE_CHILD_SA</code> rekey with a 5% to 10% randomized volume lead on <code>max(out, in)</code> XFRM counters. Whichever hard ceiling hits first stops the Child SA unconditionally (RFC 4301 Section 4.4.2.1, RFC 7296 Section 2.8). Commit refuses non-zero volume lifetimes on dataplane backends that do not expose SA counters (such as VPP)</td>
 </tr>
 <tr>
 <td>Policy order</td>
@@ -2126,7 +2212,7 @@ tunnel's traffic selectors cover still goes through the tunnel. These entries
 carry ICMP errors in clear, so commit refuses them beside a site-to-site peer
 whose <code>icmp-error-check</code> is true and that has no <code>vti bind</code> (see ICMP error
 messages above): set <code>icmp-error-check false</code> on each such peer, and the
-entries then decide where an error goes. The refusal and the start-up log below print the same ICMP
+entries then decide where an error goes. The refusal and the startup log below print the same ICMP
 example.</p>
 <p>Or write <code>set vpn ipsec unmatched bypass</code> to pass all of that traffic, with
 the same <code>icmp-error-check false</code> on each site-to-site peer that has no
@@ -2340,7 +2426,7 @@ also needs the commit again.</p>
 <td>under ze.service <code>sudo systemctl stop ze &amp;&amp; sudo ze install systemd --force --start</code>; otherwise restart ze as root or holding <code>CAP_NET_ADMIN</code></td>
 </tr>
 <tr>
-<td><code>EPROTONOSUPPORT</code> (XFRM, nft), <code>EOPNOTSUPP</code> (nft), <code>EAFNOSUPPORT</code> (IPv6 rule)</td>
+<td><code>EPROTONOSUPPORT</code> (XFRM, nftables), <code>EOPNOTSUPP</code> (nftables), <code>EAFNOSUPPORT</code> (IPv6 rule)</td>
 <td>the kernel is built without <code>CONFIG_XFRM_USER</code>, <code>CONFIG_NF_TABLES</code> or <code>CONFIG_IPV6_MULTIPLE_TABLES</code></td>
 <td>boot a kernel built with it (Ze's own kernel carries all three), then restart Ze</td>
 </tr>
@@ -2490,7 +2576,7 @@ detaches the program after the catch-all leaves.</p>
 </tr>
 <tr>
 <td>A <code>CAP_NET_ADMIN</code> holder can still write the SPD itself over netlink</td>
-<td>cgroup BPF has no hook on a netlink send, and Linux treats that holder as an administrator</td>
+<td>cgroup BPF has no hook on a netlink write, and Linux treats that holder as an administrator</td>
 <td><code>doctor-ipsec-spd-writer</code>, a warning naming each such process and its command; <code>doctor-ipsec-spd-writer-unknown</code> when <code>/proc</code> hides processes from Ze (not mounted, <code>hidepid</code>, no ptrace access), so it cannot tell</td>
 </tr>
 <tr>
@@ -3621,8 +3707,8 @@ and also when the interface does not exist yet at boot.</p>
 address: its peers stop and wait exactly as when the address leaves, and start
 again when the interface returns with an address. Ze logs one warning when the
 interface goes missing, not one for every address change while it stays
-missing. A read of the interface that fails for another reason (a netlink
-error) is not taken as absence: the running peers are kept, and Ze logs a
+missing. A read of the interface that fails for another reason (a
+netlink error) is not taken as absence: the running peers are kept, and Ze logs a
 warning.</p>
 <p>A reload whose interface has no IPv4 address is still refused: an address that
 arrives later is followed without a commit.</p>
@@ -3638,7 +3724,7 @@ incoming packet never causes a DNS query.</p>
 <p>On a host with several addresses, the route-chosen source is also the address
 replies to an initiating peer leave from, which is not always the address the
 request reached (RFC 7296 Section 2.11; tracked by
-<code>plan/release/fixes/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md</code>).</p>
+<code>plan/post-release/features/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md</code>).</p>
 </div>
 </div>
             </section>
@@ -3688,7 +3774,7 @@ request reached (RFC 7296 Section 2.11; tracked by
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 15:02 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

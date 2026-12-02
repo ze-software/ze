@@ -999,7 +999,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7854-x-5"><code>RFC7854-x-5</code></a></h3>
 <p>It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field. (§4.2, Per-Peer Header)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/event_test.go::TestParseIPIntoIPv6 moved. IPv4 lands in octets 12..15 with 0..11 zero; the IPv6 negative keeps its full address</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 4.2 (&#39;It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field.&#39;) at HEAD. parseIPInto (bmp_events.go) clears out[:12] and writes IPv4 into out[12:16], or writes full 16-byte IPv6 via As16(); writePeerHeader copies Address verbatim. Positive TestParseIPIntoIPv4 asserts all 12 leading bytes are zero and bytes 12..15 equal 192.168.1.1. Negative TestParseIPIntoIPv6 compares all 16 octets of 2001:db8::1 exactly against the full IPv6 representation rather than 12-byte zero padding.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1204,7 +1204,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7854-x-15"><code>RFC7854-x-15</code></a></h3>
 <p>It MAY periodically send Stats Reports or even new Initiation messages, according to configuration. (§3.3, Lifecycle of a BMP Session)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports, internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport moved. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1339,7 +1339,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7854-3.3-1"><code>RFC7854-3.3-1</code></a></h3>
 <p>Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily moved. after reconnect Peer Up precedes the surviving route and each family gets EOR after its routes; an incremental UPDATE and another collector&#39;s reconnect produce no EOR, and an incomplete snapshot never emits EOR</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 3.3 (&#39;Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer&#39;) and Section 5 at HEAD. primeSender -&gt; replayPeerLocked (bmp_events.go, bmp_replay.go) emits Peer Up, replays surviving routes, then writes per-family EOR markers via buildEndOfRIBBody; any replayErr aborts without EOR and closes the collector. Positive TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message wire stream: PeerUp, surviving route only (withdrawn route excluded), IPv4 EOR, IPv6 EOR. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves a second collector&#39;s snapshot leaves a settled collector untouched and an incremental UPDATE emits no EOR; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2228,7 +2228,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

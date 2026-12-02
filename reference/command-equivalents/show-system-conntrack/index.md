@@ -8,7 +8,7 @@ Show the kernel connection tracking table\.
 - Usage: `show system conntrack`
 - Mode: Read\-only
 - Wire method: `ze-firewall:show-system-conntrack`
-- Backends: `nft`
+- Backends: `kernel`
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
@@ -21,7 +21,7 @@ Show the kernel connection tracking table\.
 - Command pipes: none
 - Pipe aliases: none
 
-Returns conntrack entry count\, table size\, timeouts\, and loaded modules\. Requires the nft backend\. Check this when you suspect conntrack table exhaustion is dropping traffic\.
+Returns conntrack entry count\, table size\, timeouts\, and loaded modules\. Requires the kernel backend\. Check this when you suspect conntrack table exhaustion is dropping traffic\.
 
 ## Arguments
 

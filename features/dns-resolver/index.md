@@ -353,7 +353,7 @@ names a `transport` is not plain DNS on port 53, so `received` skips it. The
 JSON form of a record is in `docs/architecture/api/process-protocol.md`,
 "The `system-dns` namespace".
 
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- dns-source-class, dns-source -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- dns-source-class, dns-source -->
 <!-- source: internal/core/dnssource/select.go -- Class, ParseClass, ParseMode, NewList, NewWrittenList, Refusal, EmptyListError, RepeatedSourceError -->
 <!-- source: internal/core/dnssource/written.go -- ParseContainer -->
 <!-- source: internal/core/dnssource/record.go -- Record, CompareRecords, liveAddresses -->

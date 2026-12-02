@@ -18,7 +18,7 @@ Route Information Base storage
 ## Dependencies
 
 - Required: None
-- Optional: None
+- Optional: [`connected`](../connected/index.md)
 
 ## Used by
 

@@ -54,9 +54,10 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#backends">Backends</a></li>
-<li><a href="#tc-backend-tbf-root-rate">tc Backend: TBF Root Rate</a></li>
-<li><a href="#tc-backend-original-qdisc-snapshot">tc Backend: Original Qdisc Snapshot</a></li>
-<li><a href="#tc-backend-filter-priorities">tc Backend: Filter Priorities</a></li>
+<li><a href="#kernel-backend-tbf-root-rate">Kernel Backend: TBF Root Rate</a></li>
+<li><a href="#kernel-backend-original-qdisc-snapshot">Kernel Backend: Original Qdisc Snapshot</a></li>
+<li><a href="#kernel-backend-filter-priorities">Kernel Backend: Filter Priorities</a></li>
+<li><a href="#live-qdisc-and-class-statistics">Live Qdisc and Class Statistics</a></li>
 <li><a href="#vpp-backend-compatibility-matrix">VPP Backend: Compatibility Matrix</a></li>
 <li><a href="#vpp-backend-operational-notes">VPP Backend: Operational Notes</a></li>
 <li><a href="#failure-modes">Failure Modes</a></li>
@@ -73,10 +74,10 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>tc</code></td>
+<td><code>kernel</code></td>
 <td>Linux</td>
 <td class="cell-yes">✓</td>
-<td>vishvananda/netlink tc calls (HTB, HFSC, FQ, TBF, netem, ...)</td>
+<td>vishvananda/netlink traffic-control calls (HTB, HFSC, FQ, TBF, netem, ...)</td>
 </tr>
 <tr>
 <td><code>vpp</code></td>
@@ -86,25 +87,53 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 </tr>
 </tbody>
 </table>
-<p>Selection:</p>
+<p>Selection (matching the default <code>interface backend kernel</code>):</p>
 <pre><code>traffic {
     control {
-        backend tc       // or: vpp
+        backend kernel;
         interface eth0 {
             qdisc {
-                type htb
+                type htb;
                 class fast {
-                    rate 10mbit
-                    ceil 20mbit
+                    rate 10mbit;
+                    ceil 20mbit;
                 }
             }
         }
     }
 }
 </code></pre>
+<p>With VPP, pair <code>traffic control backend vpp</code> with <code>interface backend vpp</code>:</p>
+<pre><code>interface {
+    backend vpp;
+}
+traffic {
+    control {
+        backend vpp;
+        interface eth0 {
+            qdisc {
+                type htb;
+                class fast {
+                    rate 10mbit;
+                    ceil 20mbit;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p><code>traffic control backend</code> must match <code>interface backend</code> whenever a
+<code>traffic control</code> block is configured or <code>backend</code> is set explicitly. Under
+<code>interface backend vpp</code>, leaving <code>traffic control backend</code> at <code>kernel</code> is
+refused at <code>ze config validate</code>, commit, reload, and daemon start with
+<code>set traffic control backend vpp</code> as the fix. Under <code>interface backend kernel</code>,
+setting <code>traffic control backend vpp</code> is refused with
+<code>set traffic control backend kernel</code> or <code>set interface backend vpp</code> as the fix.
+<code>ze doctor</code> reports these mismatches under <code>doctor-dataplane-mismatch</code>. See
+<a href="../dataplane-features/">Features by Data Plane</a> for the full generated matrix.</p>
 <p><code>backend vpp</code> needs the VPP component, which only a build with the <code>ze_vpp</code>
 tag carries. Selecting it starts that component with the traffic plugin and
-orders traffic after it; <code>backend tc</code> does not start it. In a build without
+orders traffic after it; <code>backend kernel</code> does not start it. In a build without
 <code>ze_vpp</code>, <code>ze config validate</code>, a commit and daemon boot all refuse the config
 before anything is applied:</p>
 <pre><code>config: "traffic control backend vpp" needs plugin vpp, and this build does not include it
@@ -121,13 +150,13 @@ must name a class of the same qdisc: the leaf is a YANG leafref to
 <code>../class/name</code>, so a config naming a class that is not configured is refused
 when it is validated or committed, with a message naming the missing class and
 the classes that exist. A <code>default-class</code> naming no class used to be accepted,
-and the netlink backend then ignored it in silence.</p>
-<h2 id="tc-backend-tbf-root-rate">tc Backend: TBF Root Rate</h2>
+and the kernel backend then ignored it in silence.</p>
+<h2 id="kernel-backend-tbf-root-rate">Kernel Backend: TBF Root Rate</h2>
 <p>TBF is classless on Linux. Its rate belongs to the root qdisc, not to an
 invented class:</p>
 <pre><code>traffic {
     control {
-        backend tc
+        backend kernel
         interface eth0 {
             qdisc {
                 type tbf
@@ -137,10 +166,10 @@ invented class:</p>
     }
 }
 </code></pre>
-<p>For <code>backend tc</code>, a TBF root requires <code>rate</code> and refuses <code>class</code> and
+<p>For <code>backend kernel</code>, a TBF root requires <code>rate</code> and refuses <code>class</code> and
 <code>default-class</code>. There is no fallback rate. A root <code>rate</code> on another qdisc type
 is refused. HTB retains its class <code>rate</code> and <code>ceil</code>.</p>
-<p>Rates in the model and readback are bits per second. Linux tc takes bytes per
+<p>Rates in the model and readback are bits per second. Linux traffic control takes bytes per
 second, so the backend divides by eight on installation and multiplies by eight
 on TBF readback. Both TBF and HTB, and the ingress policer, refuse zero and
 fractional-byte rates rather than truncate them. <code>show traffic control</code> reports the
@@ -155,15 +184,30 @@ again before dynamic subscriber apply changes the kernel.</p>
 <p>The VPP class-policer syntax below is unchanged. VPP refuses the root <code>rate</code>
 leaf at verification and apply; it never ignores it or combines it with a
 class rate.</p>
-<h2 id="tc-backend-original-qdisc-snapshot">tc Backend: Original Qdisc Snapshot</h2>
-<p>Before installing its own root qdisc, the tc backend snapshots the interface's existing one so the interface can be restored exactly. A qdisc whose parameters this backend cannot reproduce is refused rather than approximated, and the apply fails naming it (<code>protocol.md</code>).</p>
+<h2 id="kernel-backend-original-qdisc-snapshot">Kernel Backend: Original Qdisc Snapshot</h2>
+<p>Before installing its own root qdisc, the kernel backend snapshots the interface's existing one so the interface can be restored exactly. A qdisc whose parameters this backend cannot reproduce is refused rather than approximated, and the apply fails naming it (<code>protocol.md</code>).</p>
 <p><code>noqueue</code> is snapshotted and restored. It is the default root on every virtual interface (veth, dummy, bridge, and anything else the kernel gives no real queue), so it is the state a QoS config is most often applied <em>from</em>. It carries no reconstructable parameters, but it is the <em>absence</em> of a discipline, so it is exactly restorable: the restore deletes whatever root Ze installed rather than replacing it, which returns the interface to <code>noqueue</code>. Adding a qdisc named <code>noqueue</code> is not the inverse operation, and a snapshot restored by deletion fails closed if a caller routes it down the replace path.</p>
 <p>Other <code>GenericQdisc</code> types (<code>mq</code>, <code>clsact</code>, ...) stay rejected: those carry state this backend cannot reproduce.</p>
 <p><code>clsact</code> and <code>ingress</code> are not configurable on any backend. Neither is a root discipline: they attach at the ingress hook, they carry no classes, and that hook belongs to port mirroring and to flow sampling, which install <code>clsact</code> at <code>ffff:0</code> themselves. The <code>qdisc-type</code> enumeration offers neither, so a config naming one is refused when it is validated. Ze still names both when it reads an interface that already carries one.</p>
-<h2 id="tc-backend-filter-priorities">tc Backend: Filter Priorities</h2>
+<h2 id="kernel-backend-filter-priorities">Kernel Backend: Filter Priorities</h2>
 <p>The kernel keeps exactly one <code>tcf_proto</code> per (parent, priority), and that instance carries a single link-layer protocol (<code>tcf_chain_tp_find</code>, <code>net/sched/cls_api.c</code>). A second filter at the same priority with a different protocol is rejected with <code>EINVAL</code>.</p>
 <p>Ze therefore allocates one priority per link-layer protocol: the IPv4 (<code>ETH_P_IP</code>) and IPv6 (<code>ETH_P_IPV6</code>) halves of a DSCP or protocol match get distinct priorities, as does a mark filter (<code>ETH_P_ALL</code>). With a shared priority the qdisc and class were created, the IPv4 filter was accepted, and the IPv6 filter at the same priority was refused.</p>
+<h2 id="live-qdisc-and-class-statistics">Live Qdisc and Class Statistics</h2>
+<p>Ze reads live queueing discipline and per-class runtime statistics (<code>bytes</code>, <code>packets</code>, <code>qlen</code>, <code>backlog</code>, <code>drops</code>, <code>overlimits</code>, and <code>requeues</code>) from the Linux kernel via netlink (<code>RTM_GETQDISC</code> and <code>RTM_GETTCLASS</code>):</p>
+<pre><code>ze show traffic control                      # Summary across all interfaces
+ze show traffic control eth0 | json          # Root stats and per-class stats for eth0
+ze traffic control show interface eth0       # Offline human-readable QoS + stats view
+</code></pre>
+<ul>
+<li><strong>Works without <code>traffic { control { } }</code> on Linux.</strong> The <code>kernel</code> backend registers a stateless read-only <code>QdiscReader</code> at startup. Even without <code>traffic { control { } }</code> or <code>interface { }</code>, <code>show traffic control</code> reports every Linux interface with its real kernel qdisc kind and live counters.</li>
+<li><strong>Configured class names on HTB/HFSC.</strong> When <code>traffic { control { } }</code> programs classes, readback labels each kernel class with its configured Ze class name. Unmanaged classes fall back to their kernel class handle (such as <code>1:1</code>). HTB class rates convert from bytes/s to bits/s (<code>rate-bps</code>, <code>ceil-bps</code>).</li>
+<li><strong>Prometheus <code>/metrics</code> export.</strong> When <code>telemetry { prometheus { enabled true; } }</code> is active, a 1-second push collector runs independently of <code>netdata.enabled</code> and <code>traffic { control { } }</code>. It exports 7 <code>ze_traffic_qdisc_*</code> <code>GaugeVec</code> series (<code>interface</code>, <code>qdisc</code>, <code>handle</code>) and 7 <code>ze_traffic_class_*</code> <code>GaugeVec</code> series (<code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code>). Stale label tuples are removed when interfaces or classes disappear.</li>
+<li><strong>VPP omits queue stats.</strong> VPP has no Linux egress qdisc queue (<code>qlen</code>/<code>backlog</code>/<code>requeues</code>). Under <code>backend vpp</code>, <code>show traffic control</code> keeps configured qdisc types and class names, and omits <code>stats</code>. Prometheus emits no <code>ze_traffic_qdisc_*</code> or <code>ze_traffic_class_*</code> series rather than fake zeros.</li>
+</ul>
 <h2 id="vpp-backend-compatibility-matrix">VPP Backend: Compatibility Matrix</h2>
+<p>VPP works, but it is not supported in the first release, which supports only
+the <code>kernel</code> backend. This section and the next describe the VPP backend for
+those who try it.</p>
 <p>The VPP backend rejects qdisc and filter types that cannot be represented
 faithfully in VPP. Rejection fires at <code>ze config commit</code> (daemon config-verify)
 with a message of the form <code>&lt;type&gt;: not supported by backend vpp</code>, so operators
@@ -334,7 +378,7 @@ default and range.</p>
 <tr>
 <td>Commit fails with <code>&lt;type&gt;: not supported by backend vpp</code></td>
 <td>Config uses a qdisc/filter rejected by the vpp backend</td>
-<td>Change the qdisc/filter to one from the accepted list, or switch to <code>backend tc</code></td>
+<td>Change the qdisc/filter to one from the accepted list, or switch to <code>backend kernel</code></td>
 </tr>
 <tr>
 <td>Commit fails with <code>vpp not connected after 5s</code></td>
@@ -402,7 +446,7 @@ default and range.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

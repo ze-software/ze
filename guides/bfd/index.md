@@ -300,6 +300,13 @@ block to define and the `connection { bfd { profile <name>; } }` line that
 names it. An IBGP peer, a profile with an
 `auth` block, and a static next-hop's `bfd-profile` draw no warning, because
 the recommendation covers the BFD session of an EBGP peer only.
+The saved-configuration check in `ze doctor` shows the profile edits together.
+Enter the type, key ID and hexadecimal key agreed with the neighbor in one candidate.
+Changing a shared profile changes every session that uses it. A peer with no
+profile also needs `set bgp peer <name> connection bfd profile <profile>`. If
+an existing profile matches the neighbor's credentials and session mode, that
+single command attaches it.
+<!-- source: internal/component/bgp/reactor/doctor_config_findings.go -- BFDEBGPNoAuthFinding, bfdProfileAuthFix -->
 <!-- source: internal/component/bgp/reactor/peer_bfd.go — verifyPeerBFDProfiles warns for an EBGP peer's unauthenticated or absent profile -->
 <!-- source: internal/component/bfd/config.go — checkClientProfile answers whether the resolved profile authenticates -->
 <!-- source: internal/component/bgp/reactor/peer_bfd.go — startBFDClient, runBFDSubscriber -->

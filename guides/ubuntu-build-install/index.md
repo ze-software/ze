@@ -74,10 +74,9 @@ The `check` action lists anything missing as `[missing] <tool>` and exits non-ze
 
 ## 2. Build Ze
 
-From the cloned repository, run the daemon launcher. Its first run builds
-`bin/ze` with the feature gates and patched standard library this checkout
-requires. Run from the directory where you cloned Ze, rather than assuming it
-is under your home directory.
+From the cloned repository, run the daemon launcher. Its first run generates
+the local built-in YANG cache and builds `bin/ze` with the feature gates
+and patched standard library this checkout requires.
 <!-- source: ze -- toolchain pin, feature gates and bootstrap build -->
 
 ```bash
@@ -93,6 +92,7 @@ For a deliberately smaller custom binary, name its feature tags explicitly:
 ```bash
 GOROOT="$(./le go stdpatch goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
+CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
 CGO_ENABLED=0 go build -tags 'ze_core ze_distro ze_ssh ze_lg ze_web' -o ze-custom ./cmd/ze
 ```
 <!-- source: internal/le/go/stdpatch/gen/stdpatch.go -- patched standard library -->
@@ -297,7 +297,7 @@ There are two kinds of feature work.
 | Feature type | What you change | Example |
 | --- | --- | --- |
 | Compiled service | Explicit Go build tags | `ze_lg` compiles the looking glass server |
-| Runtime feature | Config lines and plugin declarations | `environment looking-glass`, `plugin internal bgp-rr`, `firewall backend nft` |
+| Runtime feature | Config lines and plugin declarations | `environment looking-glass`, `plugin internal bgp-rr`, `firewall backend kernel` |
 
 For normal installs, keep the default binary and add runtime features to the
 stored config. The example below exports the current entry, renders and validates
@@ -316,7 +316,7 @@ trap 'rm -f "$CONFIG_SET" "$CONFIG_IMPORT"' EXIT
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze /usr/local/bin/ze config cat edge-01.conf | /usr/local/bin/ze config migrate -o "$CONFIG_SET" -
 
 cat >>"$CONFIG_SET" <<'EOF'
-set plugin internal bgp-rr use bgp-rr
+set bus endpoint bgp-rr internal bgp-rr
 EOF
 
 /usr/local/bin/ze config migrate -o "$CONFIG_IMPORT" format hierarchical "$CONFIG_SET"
@@ -332,7 +332,7 @@ Use the pages below as feature-specific starting points:
 | --- | --- |
 | [Operator access with SSH and RBAC](../operator-access-rbac/index.md) | Local users, profiles, public keys, TACACS+ pointers |
 | [FlowSpec route reflector](../flowspec-route-reflector/index.md) | `bgp-rr`, iBGP FlowSpec clients, route-reflector-client flags |
-| [FlowSpec protected router](../flowspec-protected-router/index.md) | nft firewall backend, control-plane policing, FlowSpec firewall bridge |
+| [FlowSpec protected router](../flowspec-protected-router/index.md) | kernel firewall backend, control-plane policing, FlowSpec firewall bridge |
 | [Looking glass](../public-looking-glass/index.md) | public read-only HTTP looking glass and birdwatcher-compatible API |
 
 ## 9. Stop or roll back

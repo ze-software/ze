@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 13 | of 31 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 8 | of 31 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
-| One polarity, unexcused | 0 | of 31 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
-| Partial test coverage | 0 | of 31 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 63 | 63 of 63 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tested both ways | 14 | of 32 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 8 | of 32 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity, unexcused | 0 | of 32 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
+| Partial test coverage | 0 | of 32 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
+| Tests shown to detect a fault | 66 | 66 of 66 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -22,8 +22,8 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 9 | of 31 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 25 | of 31 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+| Declared gap or no test | 9 | of 32 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Audit verdicts | 25 | of 32 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -31,11 +31,11 @@ measures that are neither good news nor bad
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Out of scope | 0 | of 31 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
-| Not applicable | 0 | of 31 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 1 | of 31 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
-| Optional feature declined | 0 | of 31 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Linux cannot do this | 0 | of 31 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
+| Out of scope | 0 | of 32 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
+| Not applicable | 0 | of 32 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
+| Met below Ze | 1 | of 32 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
+| Optional feature declined | 0 | of 32 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
+| Linux cannot do this | 0 | of 32 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
 ### Totals
 
@@ -43,9 +43,9 @@ what the cards above are counted against
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Mandatory requirements (MUST level) | 31 | of 42 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
+| Mandatory requirements (MUST level) | 32 | of 43 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
 
-The 9 counts marked as a part above are the whole of the 31 mandatory requirements: they add up to 31. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
+The 9 counts marked as a part above are the whole of the 32 mandatory requirements: they add up to 32. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
 
 A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.
 
@@ -71,17 +71,17 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 |---|---|
 | Public row | sFlow export |
 | Automatic checks | Included |
-| Requirements | 42 |
-| Mandatory requirements (MUST level) | 31 |
+| Requirements | 43 |
+| Mandatory requirements (MUST level) | 32 |
 | Not applicable, so out of scope | 0 |
 | Declared gaps | 9 |
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 63 |
-| Tests linked to requirements | 63 |
+| Test tags | 66 |
+| Tests linked to requirements | 66 |
 | Recorded audit verdicts | 25 |
-| Fault test records | 63 |
+| Fault test records | 66 |
 | Summary | `rfc/short/sflow-v5.md` |
 | Requirement table | `rfc/requirements/sflow-v5.md` |
 | RFC text | `rfc/full/sflow-v5.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: sFlow Version 5 exporter/agent. The checklist incl
 
 **Area:** sFlow export
 
-**Test verification:** 21 of 31 MUST proven
+**Test verification:** 22 of 32 MUST proven
 
-**Evidence:** unit 21
+**Evidence:** unit 22
 
 **Unmet:** SFLOW-V5-4.3-1, SFLOW-V5-x-13, SFLOW-V5-x-36, SFLOW-V5-x-37, SFLOW-V5-x-38, SFLOW-V5-x-39, SFLOW-V5-x-40, SFLOW-V5-x-41, SFLOW-V5-x-42
 
@@ -105,32 +105,32 @@ Included in automatic checks: sFlow Version 5 exporter/agent. The checklist incl
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 13 | one part of the mandatory requirements |
+| Positive and negative tests | 14 | one part of the mandatory requirements |
 | Annotated (including scoped evidence) | 18 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
-| **Mandatory requirements (MUST level)** | **31** | every mandatory requirement appears in exactly one group above |
+| **Mandatory requirements (MUST level)** | **32** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (13):** [`SFLOW-V5-x-9`](#sflow-v5-x-9), [`SFLOW-V5-x-12`](#sflow-v5-x-12), [`SFLOW-V5-x-14`](#sflow-v5-x-14), [`SFLOW-V5-x-25`](#sflow-v5-x-25), [`SFLOW-V5-x-26`](#sflow-v5-x-26), [`SFLOW-V5-x-27`](#sflow-v5-x-27), [`SFLOW-V5-x-28`](#sflow-v5-x-28), [`SFLOW-V5-x-29`](#sflow-v5-x-29), [`SFLOW-V5-x-30`](#sflow-v5-x-30), [`SFLOW-V5-x-31`](#sflow-v5-x-31), [`SFLOW-V5-x-32`](#sflow-v5-x-32), [`SFLOW-V5-x-33`](#sflow-v5-x-33), [`SFLOW-V5-x-34`](#sflow-v5-x-34)
+**Positive and negative tests (14):** [`SFLOW-V5-5-1`](#sflow-v5-5-1), [`SFLOW-V5-x-9`](#sflow-v5-x-9), [`SFLOW-V5-x-12`](#sflow-v5-x-12), [`SFLOW-V5-x-14`](#sflow-v5-x-14), [`SFLOW-V5-x-25`](#sflow-v5-x-25), [`SFLOW-V5-x-26`](#sflow-v5-x-26), [`SFLOW-V5-x-27`](#sflow-v5-x-27), [`SFLOW-V5-x-28`](#sflow-v5-x-28), [`SFLOW-V5-x-29`](#sflow-v5-x-29), [`SFLOW-V5-x-30`](#sflow-v5-x-30), [`SFLOW-V5-x-31`](#sflow-v5-x-31), [`SFLOW-V5-x-32`](#sflow-v5-x-32), [`SFLOW-V5-x-33`](#sflow-v5-x-33), [`SFLOW-V5-x-34`](#sflow-v5-x-34)
 
 **Annotated (including scoped evidence) (18):** [`SFLOW-V5-x-1`](#sflow-v5-x-1), [`SFLOW-V5-x-3`](#sflow-v5-x-3), [`SFLOW-V5-x-4`](#sflow-v5-x-4), [`SFLOW-V5-x-5`](#sflow-v5-x-5), [`SFLOW-V5-x-6`](#sflow-v5-x-6), [`SFLOW-V5-x-7`](#sflow-v5-x-7), [`SFLOW-V5-x-10`](#sflow-v5-x-10), [`SFLOW-V5-x-11`](#sflow-v5-x-11), [`SFLOW-V5-x-13`](#sflow-v5-x-13), [`SFLOW-V5-x-35`](#sflow-v5-x-35), [`SFLOW-V5-x-36`](#sflow-v5-x-36), [`SFLOW-V5-x-37`](#sflow-v5-x-37), [`SFLOW-V5-x-38`](#sflow-v5-x-38), [`SFLOW-V5-x-39`](#sflow-v5-x-39), [`SFLOW-V5-x-40`](#sflow-v5-x-40), [`SFLOW-V5-x-41`](#sflow-v5-x-41), [`SFLOW-V5-x-42`](#sflow-v5-x-42), [`SFLOW-V5-4.3-1`](#sflow-v5-4.3-1)
 
 ## Figures
 
-- **MUST bar**: Ze verified 21, OS testing gap 1, Not built 9
-- **Overview bar**: Ze MUST verified 21, SHOULD verified 3, OS testing gap 1, Not assessed 8, Not built 9
+- **MUST bar**: Ze verified 22, OS testing gap 1, Not built 9
+- **Overview bar**: Ze MUST verified 22, SHOULD verified 3, OS testing gap 1, Not assessed 8, Not built 9
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 31 |
-| MUST rows kept (the MUST bar) | 31 |
-| Ze verified | 21 |
+| MUST rows | 32 |
+| MUST rows kept (the MUST bar) | 32 |
+| Ze verified | 22 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 1 |
@@ -167,12 +167,13 @@ Source: [data/rfc/sflow-v5.json](../../../data/rfc/sflow-v5.json).
 | `SFLOW-V5-4.3-2` | In the case of a multi-homed agent, this should be the loopback address of the agent. (§4.3) | SHOULD | 4.3 - Definitions | **positive:** `unit/verify` [`TestSFlowV5AgentAddressMultiHomedEngineWarns`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_agent_advice_test.go#L249). **positive:** `unit/verify` [`TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L42). **negative:** `unit/verify` [`TestSFlowV5AgentAddressOnLoopbackEngineSilent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_agent_advice_test.go#L283). **negative:** `unit/verify` [`TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L43). **negative:** `unit/verify` [`TestSFlowV5AgentAddressSingleHomedNoAdvice`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L90) |
 | `SFLOW-V5-x-3` | address agent_address /* IP address of sampling agent, sFlowAgentAddress. */ unsigned int sub_agent_id; /* Used to distinguishing between datagram streams from separate agent sub entities within an device. */ (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowDatagramHeaderIPv6`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L53). **negative:** no negative test. **{single-polarity}:** both agent_address and sub_agent_id are emitted in every datagram header by construction, and tuple uniqueness is an operator-config obligation (internal/plugins/flowexport/sflow/encoder.go:59, :43-57) |
 | `SFLOW-V5-x-4` | Incremented with each sample datagram generated by a sub-agent within an agent. (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L93). **negative:** no negative test. **{single-polarity}:** each collector owns its UDP Sender sequence shared by counter and flow encoders, while per-source sample sequences belong to its encoders (internal/plugins/flowexport/sender.go Sender.Sequence, internal/plugins/flowexport/sflow/adapter.go CounterEncoder, internal/plugins/flowexport/sflow/flow_adapter.go FlowEncoder) |
+| `SFLOW-V5-5-1` | Current time (in milliseconds since device last booted). (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowUptimeCountsFromHostBoot`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L221). **negative:** `unit/verify` [`TestSFlowReloadPreservesUptime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L249) |
 | `SFLOW-V5-x-5` | The maximum number of data bytes that can be sent in a single sample datagram. The manager should set this value to avoid fragmentation of the sFlow datagrams. (§4.3) | MUST | 4.3 - Definitions | **positive:** `unit/verify` [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L94). **positive:** `unit/verify` [`TestSFlowV5ConfiguredMaxDatagramBoundsEveryDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_datagram_test.go#L43). **negative:** no negative test. **{single-polarity}:** encoders bound the payload, including padding, to the collector's max-datagram-size and Sender.Send refuses larger payloads; the operator must configure the bound for the path MTU (internal/plugins/flowexport/sender.go Sender.Send, internal/plugins/flowexport/sflow/encoder.go writeCounterDatagrams, internal/plugins/flowexport/sflow/flow_adapter.go EncodeFlowSample) |
 | `SFLOW-V5-x-6` | The sFlow Agent may at most delay a sample by 1 second before it is required to send the datagram. (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestExportFlowSampleDispatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_exporter_test.go#L99). **positive:** `unit/verify` [`TestSFlowV5FlowSampleSentWithinOneSecond`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_datagram_test.go#L85). **negative:** no negative test. **{single-polarity}:** counter and flow samples are encoded and sent synchronously with no buffering queue, so a sample is never held beyond a sub-millisecond encode and there is no holding timer to test negatively (internal/plugins/flowexport/exporter.go:204, internal/plugins/flowexport/sflow/adapter.go:47-51) |
 | `SFLOW-V5-x-7` | The format of the sFlow datagram is specified using the XDR standard [32]. (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowIfCounters`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counter_test.go#L35). **positive:** `unit/verify` [`TestSFlowV5CounterSampleWrapperIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L33). **positive:** `unit/verify` [`TestSFlowV5ExtendedGatewayIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L66). **positive:** `unit/verify` [`TestSFlowV5FlowDatagramIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L77). **positive:** `unit/verify` [`TestSFlowV5FlowSampleWordsAreXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L50). **negative:** no negative test. **{single-polarity}:** every field is written via binary.BigEndian with 4-byte-aligned opaque padding, exporter-only with no decode path to reject a wrong endianness (internal/plugins/flowexport/sflow/counter.go:36, flow.go:123-128) |
 | `SFLOW-V5-x-9` | unsigned int sequence_number; /* Incremented with each sample datagram generated by a sub-agent within an agent. */ (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowMixedDatagramSequenceWraps`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L203). **negative:** `unit/verify` [`TestSFlowCounterResetDoesNotResetDatagrams`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L240) |
 | `SFLOW-V5-x-10` | unsigned int sampling_rate; /* sFlowPacketSamplingRate */ (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowFlowSample`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_test.go#L9). **positive:** `unit/verify` [`TestSFlowV5SamplingRateIsTheSourceRate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L32). **negative:** no negative test. **{single-polarity}:** EncodeFlowSample writes the kernel-reported actual rate into every flow_sample, emitted unconditionally with no reject path (internal/plugins/flowexport/sflow/flow_adapter.go:78-79, flow.go:52) |
-| `SFLOW-V5-x-11` | unsigned int sample_pool; /* Total number of packets that could have been sampled (i.e. packets skipped by sampling process + total number of samples) */ (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowFlowSamplePoolTracksTotal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L51). **negative:** no negative test. **{single-polarity}:** EncodeFlowSample computes sample_pool as the saturated product of cumulative samples and rate and writes it into every flow_sample, exporter-only with no negative form (internal/plugins/flowexport/sflow/flow_adapter.go:73-79, flow.go:56) |
+| `SFLOW-V5-x-11` | unsigned int sample_pool; /* Total number of packets that could have been sampled (i.e. packets skipped by sampling process + total number of samples) */ (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowFlowSamplePoolTracksTotal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L56). **positive:** `unit/verify` [`TestSFlowSamplePoolPerSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L144). **negative:** no negative test. **{single-polarity}:** EncodeFlowSample accumulates sample.Rate per source in unsigned 32-bit modular arithmetic wrapping modulo 2^32 and writes it into every flow_sample, exporter-only with no negative form (internal/plugins/flowexport/sflow/flow_adapter.go::FlowEncoder.EncodeFlowSample, flow.go::writeFlowSample) |
 | `SFLOW-V5-x-12` | If ifIndex numbers may be >= 2^24 then the expanded must be used. (§5) | MUST | 5 - sFlow Datagram Format | **positive:** `unit/verify` [`TestSFlowV5ExpandedEncodingForEveryInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L242). **negative:** `unit/verify` [`TestSFlowCounterSampleSourceIDOverflow`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counter_test.go#L216) |
 | `SFLOW-V5-x-13` | Applications receiving sFlow data must always use the opaque length information when decoding opaque<> structures so that encountering extended structures will not cause decoding errors. (§5) | MUST | 5 - sFlow Datagram Format | **positive:** no positive test. **negative:** no negative test. **{gap}:** the sentence binds applications receiving sFlow data, which ze is not: it is an sFlow exporter with no decode path, and it emits the opaque length prefixes a collector skips on (internal/plugins/flowexport/sflow/counter.go::writeCounterSample, flow.go); the lowercase must carries no role binding the gate accepts, so the row stays a gap and no test asserts that every opaque structure ze emits carries its length |
 | `SFLOW-V5-x-14` | The maximum number of seconds between successive samples of the counters associated with this data source. (§4.3) | MUST | 4.3 - Definitions | **positive:** `unit/verify` [`TestSFlowCounterPollAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_exporter_test.go#L227). **positive:** `unit/verify` [`TestSFlowV5CounterGapNeverExceedsInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L83). **negative:** `unit/verify` [`TestSFlowV5CounterGapNeverExceedsInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L86) |
@@ -281,6 +282,17 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 |---|---|---|---|
 | positive | [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L93) | unit/verify | revert, verified |
 
+### [`SFLOW-V5-5-1`](#sflow-v5-5-1)
+
+Current time (in milliseconds since device last booted). (§5)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestSFlowReloadPreservesUptime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L249) | unit/verify | mutant, verified |
+| positive | [`TestSFlowUptimeCountsFromHostBoot`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L221) | unit/verify | mutant, verified |
+
 ### [`SFLOW-V5-x-5`](#sflow-v5-x-5)
 
 The maximum number of data bytes that can be sent in a single sample datagram. The manager should set this value to avoid fragmentation of the sFlow datagrams. (§4.3)
@@ -343,11 +355,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 unsigned int sample_pool; /* Total number of packets that could have been sampled (i.e. packets skipped by sampling process + total number of samples) */ (§5)
 
-Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. asserts the code's estimate sample_pool = min(seq*rate, MaxUint32), not the RFC's 'Total number of packets that could have been sampled'; no packet count the data source saw is observed, and the saturation subtest asserts behaviour the RFC does not state (an XDR unsigned counter wraps; a saturated pool stops advancing)
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Re-judged 2026-11-28 by an independent auditor (07d95366): Prior saturation and per-source tagging defects are resolved: TestSFlowFlowSamplePoolTracksTotal asserts constant-rate growth (1024, 2048, 3072), modulo-2^32 wrap (2147483648, 0, 2147483648; MaxUint32-10 + 20 -> 9), and rejects MaxUint32 saturation per sFlow v5 Section 5 counter conventions, and TestSFlowSamplePoolPerSource is now tagged SFLOW-V5-x-11 positive and verifies independent per-source (ifIndex 7 vs 9) accumulation, rate changes without retroactive rewriting (100 + 250 = 350), and coupled sequence_number/sample_pool reset on a fresh FlowEncoder. Remains weak solely because Linux psample (sampling/psample.go::parsePsampleMessage) does not expose skipped-packet totals, so FlowEncoder.EncodeFlowSample accumulates sample.Rate modulo 2^32 by owner decision (2026-11-24) and both tagged tests assert Ze's synthetic rate-sum estimate rather than sFlow v5 Section 5/3.1 'Total number of packets that could have been sampled (i.e. packets skipped by sampling process + total number of samples)' observed at a data source.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowFlowSamplePoolTracksTotal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L51) | unit/verify | revert, verified |
+| positive | [`TestSFlowFlowSamplePoolTracksTotal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L56) | unit/verify | revert, verified |
+| positive | [`TestSFlowSamplePoolPerSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L144) | unit/verify | revert, verified |
 
 ### [`SFLOW-V5-x-12`](#sflow-v5-x-12)
 
@@ -607,7 +620,7 @@ No test carries SFLOW-V5-4.3-1, so there is no linked test.
 | `2` | not stated | 0 | reviewed | not stated |
 | `3` | not stated | 0 | reviewed | not stated |
 | `4` | not stated | 0 | reviewed | not stated |
-| `5` | sFlow Datagram Format | 30 | reviewed | sFlow Datagram Format. The specification's main normative section: 30 sites, 15 mapped to SFLOW-V5-x-6, x-12, x-13 and x-25 through x-36, and 15 excluded, of which 9 repeat a sentence already mapped, 4 bind another role (three an sFlow Collector, one the author of a new sFlow structure definition) and 2 state no obligation. Eight ids are declared unsourced here. sFlow v5 writes this section as XDR type definitions and explanatory prose, so the capitalised MUST-level scan raises no site for any of them. x-1 rests on 'enum datagram_version { VERSION5 = 5 }' with 'union sample_datagram_type (datagram_version version) { case VERSION5: sample_datagram_v5 datagram; }', which admit one version value and name no obligation. x-3 rests on the sub_agent_id comment, 'Used to distinguishing between datagram streams from separate agent sub entities within an device', read with the agent_address comment 'IP address of sampling agent, sFlowAgentAddress'. x-4 rests on the sample_datagram_v5 sequence_number comment, 'Incremented with each sample datagram generated by a sub-agent within an agent'. x-7 rests on 'The format of the sFlow datagram is specified using the XDR standard [32]', which imports 4-byte alignment and big-endian order from XDR instead of restating them. x-9 rests on the 'unsigned int sequence_number' declarations, one per-agent in sample_datagram_v5 and one per-source in flow_sample and counters_sample, each an XDR unsigned 32-bit value that wraps. x-10 rests on 'unsigned int sampling_rate; /* sFlowPacketSamplingRate */' inside flow_sample. x-11 rests on 'unsigned int sample_pool; /* Total number of packets that could have been sampled (i.e. packets skipped by sampling process + total number of samples) */'. x-15 was declared here on 'If counter samples are lost then new values will be sent during the next polling interval. The chance of an undetected counter wrap is negligible.', which explains UDP loss and directs no agent; it was retired on 2026-11-14 (rfc/corrections/sflow-v5.md), since the cumulative meaning of the interface counters is RFC 2233's ('/* Generic Interface Counters - see RFC 2233 */'). x-16 rests on 'Unknown counter. Use the maximum counter value to indicate that the counter is not available.' |
+| `5` | sFlow Datagram Format | 30 | reviewed | sFlow Datagram Format. The specification's main normative section: 30 sites, 15 mapped to SFLOW-V5-x-6, x-12, x-13 and x-25 through x-36, and 15 excluded, of which 9 repeat a sentence already mapped, 4 bind another role (three an sFlow Collector, one the author of a new sFlow structure definition) and 2 state no obligation. Nine ids are declared unsourced here. sFlow v5 writes this section as XDR type definitions and explanatory prose, so the capitalised MUST-level scan raises no site for any of them. x-1 rests on 'enum datagram_version { VERSION5 = 5 }' with 'union sample_datagram_type (datagram_version version) { case VERSION5: sample_datagram_v5 datagram; }', which admit one version value and name no obligation. x-3 rests on the sub_agent_id comment, 'Used to distinguishing between datagram streams from separate agent sub entities within an device', read with the agent_address comment 'IP address of sampling agent, sFlowAgentAddress'. x-4 rests on the sample_datagram_v5 sequence_number comment, 'Incremented with each sample datagram generated by a sub-agent within an agent'. x-7 rests on 'The format of the sFlow datagram is specified using the XDR standard [32]', which imports 4-byte alignment and big-endian order from XDR instead of restating them. x-9 rests on the 'unsigned int sequence_number' declarations, one per-agent in sample_datagram_v5 and one per-source in flow_sample and counters_sample, each an XDR unsigned 32-bit value that wraps. x-10 rests on 'unsigned int sampling_rate; /* sFlowPacketSamplingRate */' inside flow_sample. x-11 rests on 'unsigned int sample_pool; /* Total number of packets that could have been sampled (i.e. packets skipped by sampling process + total number of samples) */'. x-15 was declared here on 'If counter samples are lost then new values will be sent during the next polling interval. The chance of an undetected counter wrap is negligible.', which explains UDP loss and directs no agent; it was retired on 2026-11-14 (rfc/corrections/sflow-v5.md), since the cumulative meaning of the interface counters is RFC 2233's ('/* Generic Interface Counters - see RFC 2233 */'). x-16 rests on 'Unknown counter. Use the maximum counter value to indicate that the counter is not available.' SFLOW-V5-5-1 was declared here on 2026-11-29 on the sample_datagram_v5 uptime comment, 'Current time (in milliseconds since device last booted). Should be set as close to datagram transmission time as possible.', which defines the field's epoch as the device's boot in explanatory prose with no capitalised keyword; ze is the agent that writes it (internal/plugins/flowexport/sflow/adapter.go CounterEncoder.Encode, flow_adapter.go FlowEncoder.EncodeFlowSample). |
 | `6` | not stated | 0 | reviewed | not stated |
 | `7` | not stated | 0 | reviewed | not stated |
 | `8` | not stated | 0 | reviewed | not stated |

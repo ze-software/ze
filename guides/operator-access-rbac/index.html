@@ -363,6 +363,14 @@ cookie the browser still holds, the SSH password, the SSH public key, and
 the connection closes, because an operator may be editing their own account. A
 session a TACACS+ or RADIUS backend granted is not revoked by the local user
 list, which never authenticated it.</p>
+<p>Withdrawing a login door obeys the same rule. Edit a <code>system authorization login-service</code>
+set or change an account's <code>login-service</code> leaf and reload. Open SSH sessions,
+open gRPC streams, and open web SSE streams survive until the connection closes.
+A web <code>ze-session</code> cookie is refused at once with HTTP 401 on the next request.
+This applies to both local sessions and remote sessions that carry a
+<code>login-service</code> set.
+The next MCP POST from a named principal whose set excludes <code>mcp</code> is refused at
+once with HTTP 401.</p>
 </div>
 </div>
             </section>
@@ -408,7 +416,7 @@ list, which never authenticated it.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

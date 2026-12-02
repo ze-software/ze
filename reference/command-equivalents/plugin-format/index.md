@@ -21,7 +21,7 @@ Choose how BGP message bytes appear in events\.
 - Command pipes: none
 - Pipe aliases: none
 
-hex and base64 are compact wire representations\. parsed decodes attributes into structured fields\. full includes both wire bytes and parsed content\.
+hex carries wire bytes in hex\. base64 emits positional base64 UPDATE lines beside JSON control events carrying wire bytes\. parsed decodes attributes into structured fields\. full includes both wire bytes and parsed content\.
 
 ## Arguments
 

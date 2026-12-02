@@ -603,6 +603,14 @@ that consumer does not supply a selected DUT to this admission path.
 <!-- source: internal/test/runner/build_tags.go -- parseOptionNeedsBuildTag, dutBuildTags.admit, explicitDUTBuildTags -->
 <!-- source: internal/test/runner/record_parse_option.go -- ParseResourceOption -->
 
+When `./le feature run feature <id>` records a `.ci` case, it first chooses a
+host or guest from the case's Linux requirements. If the normal daemon lacks a
+required tag or includes one declared absent, feature run builds a matching
+binary set for that target. Cases requiring the same changes share the set.
+The suite still checks the selected daemon's embedded tags before running the case.
+<!-- source: internal/le/feature/recordrun_buildtags.go -- placeFeatureCI, repoRunner.caseSet -->
+<!-- test: internal/le/feature/recordrun_buildtags_test.go TestFeatureRunChoosesDUTFromCaseBuildTags -->
+
 #### Configuration inputs for peer AS derivation
 
 The derivation follows consumers, not filenames or configuration-looking text:
@@ -706,7 +714,7 @@ the context check, so an unfinished frame cannot prevent teardown.
 | Only validates config (`ze config validate -`), parses, or runs an offline `ze show` / `ze env`, and does not assert acceptance of a Linux-only host default | Nothing. It runs natively on every OS |
 | Validates acceptance with an omitted backend whose host default exists only on Linux | `option=needs-linux`, without `caps=` |
 | Boots a daemon that APPLIES Linux-only config (interface, VLAN, firewall, L2TP kernel) | `option=needs-linux` |
-| The same, and needs privileged network configuration (creates interfaces, brings links up, programs netlink) | `option=needs-linux:caps=net-admin` |
+| The same, and needs privileged network configuration (creates interfaces, brings links up, programs netlink routes) | `option=needs-linux:caps=net-admin` |
 | The same, and opens a raw or packet socket (`resolve ping`, traceroute) | `option=needs-linux:caps=net-raw` |
 | The same, and loads eBPF | `option=needs-linux:caps=bpf` |
 | The same, and sets the system clock (the NTP plugin restoring persisted time) | `option=needs-linux:caps=sys-time` |
@@ -718,7 +726,7 @@ the context check, so an unfinished frame cannot prevent teardown.
 <!-- source: internal/test/runner/record_parse_option.go -- parseOptionNeedsLinux, parseOptionSkipOs, parseOptionNeedsArch, parseOptionNeedsPath -->
 
 Offline validation judges the current host. For example, the interface backend
-defaults to netlink on Linux and has no default on other hosts. A test that
+defaults to `kernel` on Linux and has no default on other hosts. A test that
 asserts acceptance with that backend omitted uses `needs-linux` to name where
 its question applies. It requires no capability because it changes no kernel
 state. A workstation SKIP proves no acceptance: run the exact draft or live
@@ -728,7 +736,7 @@ test in Ze's Linux guest and require an executed PASS.
 <!-- source: internal/test/runner/parsing.go -- ciFileParser.parseNeedsLinux -->
 <!-- source: internal/test/runner/record_parse_option.go -- parseOptionNeedsLinux -->
 
-`caps=` takes a comma-separated list, so a test that programs netlink and loads
+`caps=` takes a comma-separated list, so a test that programs netlink sockets and loads
 eBPF declares `caps=net-admin,bpf` and is gated on both. An unknown token is a
 parse error on every host, macOS included, so a typo cannot silently disable the
 gate.
@@ -745,12 +753,13 @@ container can be root without it.
 An unreadable status file, malformed `CapEff`, or missing `CapEff` is an admission
 failure naming the probe cause, not evidence that capabilities are present or
 absent. Both `.ci` and `.et` discovery retain that failure before execution.
-`NeedsGuest` propagates it to feature and RFC placement callers instead of
-selecting a guest from an unknown host capability set. A valid capability set
+Feature and RFC placement both parse the file and propagate a probe failure
+before asking whether the case needs a guest. A valid capability set
 that lacks a declared bit still produces the documented capability skip.
 <!-- source: internal/test/runner/caps_linux.go -- probeCaps, probeCapsFile -->
 <!-- source: internal/test/runner/record_parse_option.go -- parseOptionNeedsLinux -->
 <!-- source: internal/test/runner/caps.go -- NeedsGuest -->
+<!-- source: internal/le/feature/recordrun_buildtags.go -- placeFeatureCI -->
 
 A `caps=` test does not run in the merge gate. `./le verify worktree` runs
 unprivileged, so the marker turns an opaque hang into an honest skip there, and
@@ -1450,6 +1459,14 @@ is refused at discovery. Until 2026-11-02 this suite parsed `exit=` and dropped
 it, so only the `expect=exit:code=` form was checked.
 <!-- source: internal/test/runner/parsing.go -- ciFileParser.parseCommand, ciFileParser.parseExitCode -->
 <!-- test: internal/test/runner/steparm_test.go TestParseSuiteHonoursCommandExit -->
+
+Parse-suite `cmd=` steps and implicit `ze config validate` both pass the
+suite's PATH to their children. A config that launches an external plugin
+with bare `le` therefore reaches the running harness even when the selected
+daemon has a target-specific filename. A case can override this PATH with
+`option=env:var=PATH:value=<directory>`.
+<!-- source: internal/test/runner/parsing.go -- parsingRunner.Run, commandEnv, runOneCommand, runLegacyTest -->
+<!-- test: internal/test/runner/parsing_test.go TestParseChildrenUseSelectedBinaries -->
 
 **Every assertion is scoped to one command**, as it is in the generic runner
 (above). This suite has always worked that way and the generic runner now does
@@ -2322,7 +2339,7 @@ The kinds are a closed set, and each one owes a different reason:
 | `poll-interval` | The real condition the enclosing loop breaks or returns on. This is already a deterministic wait; the sleep is only its granularity |
 | `timer` | The delay itself IS the behavior under test, and the mechanism plus where its period is set |
 | `timeout-under-test` | The fixed internal timeout the sleep waits out, which the test asserts on |
-| `needs-linux` | A dataplane effect (tc, qdisc, nft, kernel FIB) with no readback in the driver, convertible only after a QEMU run |
+| `needs-linux` | A dataplane effect (traffic control, qdisc, nftables, kernel FIB) with no readback in the driver, convertible only after a QEMU run |
 | `no-signal` | The awaited effect exposes no queryable state to this driver, and what is held until instead |
 
 A free-text `// settle` comment is insufficient: it names no mechanism a reader

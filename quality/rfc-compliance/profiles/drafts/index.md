@@ -8,23 +8,23 @@ Figures as of the last build, read from [data/rfc/profiles/drafts.json](../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 76, Tests awaiting verification 3, OS testing gap 1, Not built 42
-- **Overview bar**: Ze MUST verified 76, SHOULD verified 6, Tests awaiting verification 4, OS testing gap 1, Not assessed 54, Not built 42
+- **MUST bar**: Ze verified 82, Tests awaiting verification 3, OS testing gap 1, Not built 37
+- **Overview bar**: Ze MUST verified 82, SHOULD verified 6, Tests awaiting verification 4, OS testing gap 1, Not assessed 54, Not built 37
 
 | Figure | Rows |
 |---|---|
 | RFCs | 8 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 122 |
-| MUST rows kept (the MUST bar) | 122 |
-| Ze verified | 76 |
+| MUST rows | 123 |
+| MUST rows kept (the MUST bar) | 123 |
+| Ze verified | 82 |
 | OS verified | 0 |
 | Tests awaiting verification | 3 |
 | OS testing gap | 1 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 42 |
+| Not built | 37 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,7 +52,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [SFLOW-V5](../../sflow-v5/) | sFlow: A Method for Monitoring Traffic in Switched and Routed Networks | Ze verified 21, OS testing gap 1, Not built 9 | Ze MUST verified 21, SHOULD verified 3, OS testing gap 1, Not assessed 8, Not built 9 |
+| [SFLOW-V5](../../sflow-v5/) | sFlow: A Method for Monitoring Traffic in Switched and Routed Networks | Ze verified 22, OS testing gap 1, Not built 9 | Ze MUST verified 22, SHOULD verified 3, OS testing gap 1, Not assessed 8, Not built 9 |
 
 ### Level 5
 
@@ -76,7 +76,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [DRAFT-IETF-BESS-MUP-SAFI](../../draft-ietf-bess-mup-safi/) | BGP Extensions for the Mobile User Plane (MUP) SAFI | Ze verified 17, Not built 30 | Ze MUST verified 17, Not assessed 20, Not built 30 |
+| [DRAFT-IETF-BESS-MUP-SAFI](../../draft-ietf-bess-mup-safi/) | BGP Extensions for the Mobile User Plane (MUP) SAFI | Ze verified 22, Not built 25 | Ze MUST verified 22, Not assessed 20, Not built 25 |
 
 ### Level 9
 

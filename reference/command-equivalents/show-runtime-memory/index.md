@@ -18,7 +18,7 @@ Show the Go runtime allocator memory stats\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon
 - Pipe aliases: none
 
 Returns allocated bytes\, heap in\-use\, total allocations\, GC cycles\, and last GC pause duration\. Compare over time to spot leaks\. For the OS\-level process memory \(RSS\/VSZ\) use \'show system memory\'\.

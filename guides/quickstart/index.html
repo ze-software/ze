@@ -420,7 +420,7 @@ alias once with <code>sudo ifconfig lo0 alias 127.0.0.2</code>, which <code>./le
 does. The refusal is <code>originatedNextHopIsPeerOwn</code>
 (<code>internal/component/bgp/reactor/forward_next_hop.go</code>), and <code>precomputeNextHop</code>
 (<code>internal/component/bgp/reactor/peer_forward_facts.go</code>) is what resolves
-<code>next-hop self</code> to the local address.</p>
+self next-hop rewriting (<code>next-hop:self</code> / <code>next-hop:auto</code>) to the local address.</p>
 <p>The sink accepts whatever it is sent, so this demo works either way until you
 announce a route; the address split is what keeps it working when you do.</p>
 <h2 id="stop">Stop</h2>
@@ -483,7 +483,7 @@ announce a route; the address split is what keeps it working when you do.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>27</strong><b>of 95 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 95 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 95 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>209</strong><b>209 of 214 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>212</strong><b>212 of 214 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>22</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>209</td>
+<td>212</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc2661.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> L2TPv2</p>
-<p><strong>Test verification:</strong> 89 of 95 MUST proven</p>
-<p><strong>Evidence:</strong> functional 5, unit 84</p>
+<p><strong>Test verification:</strong> 92 of 95 MUST proven</p>
+<p><strong>Evidence:</strong> functional 5, unit 87</p>
 <p><strong>Unmet:</strong> RFC2661-4.2-2, RFC2661-9.5-2</p>
 
 </section>
@@ -327,9 +327,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc2661:must">Ze verified 89, Tests awaiting verification 3, OS testing gap 1, Not built 2</div>
+<div data-ze-rfc-bar="rfc2661:must">Ze verified 92, OS testing gap 1, Not built 2</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc2661:overview">Ze MUST verified 89, SHOULD verified 3, Tests awaiting verification 3, OS testing gap 1, Not assessed 5, Not built 2</div>
+<div data-ze-rfc-bar="rfc2661:overview">Ze MUST verified 92, SHOULD verified 3, OS testing gap 1, Not assessed 5, Not built 2</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,13 +350,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc2661:must.kept">95</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc2661:must.ze-proven">89</span></td>
+<td><span data-ze-rfc="rfc2661:must.ze-proven">92</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc2661:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc2661:must.proof-pending">3</span></td>
+<td><span data-ze-rfc="rfc2661:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc2661:must.os-gap">1</span></td>
@@ -1450,7 +1450,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc2661-x-1"><code>RFC2661-x-1</code></a></h3>
 <p>All reserved bits MUST be set to 0 on outgoing messages and ignored on incoming messages. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/l2tp/rfc2661-emitted-control-shape.ci moved. Send clause: TestRFC2661ReservedHeaderBitsSentZero masks every reserved bit of the control header and of all 16 data-header shapes (red on any reserved bit emitted 1); the .ci reads the SCCRP header off the wire. Receive clause: TestRFC2661ReservedHeaderBitsIgnoredOnReceive sets every reserved bit on a control and a data header and asserts ParseMessageHeader returns the identical struct with no error; ParseMessageHeader is the receive entry and no other receive path re-tests the flag word. The wrong single-polarity marker is gone.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (fixing command scoping without altering the foreground fixture assertions). Re-read RFC 2661 Section 3.1: &#39;All reserved bits MUST be set to 0 on outgoing messages and ignored on incoming messages.&#39; Positive TestWriteControlHeader and TestRFC2661ReservedHeaderBitsSentZero verify every reserved bit (mask 0x34F0) is 0 in WriteControlHeader and all 16 flag combinations of WriteDataHeader; the .ci fixture independently verifies bits 8-11 zero on a live UDP SCCRP. Negative TestRFC2661ReservedHeaderBitsIgnoredOnReceive sets all reserved bits on control and data headers and asserts ParseMessageHeader returns the identical struct with no error. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1480,7 +1480,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2661-4.1-1"><code>RFC2661-4.1-1</code></a></h3>
 <p>Reserved bits MUST be set to 0. An AVP received with a reserved bit set to 1 MUST be treated as an unrecognized AVP. (§4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/l2tp/rfc2661-emitted-control-shape.ci moved. Independent rejudgment after the unparam edit to writeAVPProxyAuthenID (avp_compound.go), which drops the mandatory parameter and always writes the M-bit clear, as RFC 2661 Section 4.4.5 says: &#34;The M-bit for this AVP MUST be set to 0.&#34; Every caller passed false, so the emitted bytes are unchanged. TestAVPCatalogRoundTrip changed only by dropping that false argument from its ProxyAuthenID case; it still writes every catalog AVP, reads it back and fails when FlagReserved is set on the written AVP, so the send clause stays pinned. The receive clause is unchanged: TestRFC2661ReservedAVPBitTreatedAsUnrecognized (ICRQ, M=0 ignored, M=1 one CDN) and TestUnrecognizedMandatoryAVPInHelloClearsTunnel (HELLO, M=1 clears the tunnel, M=0 changes nothing). Producer re-read: AVPIterator.Next sets FlagReserved|FlagUnrecognized. Discrimination records are unchanged. No test was run for this source-only rejudgment.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.1: &#39;Reserved bits MUST be set to 0. An AVP received with a reserved bit set to 1 MUST be treated as an unrecognized AVP.&#39; Send clause: TestAVPCatalogRoundTrip checks FlagReserved clear across catalog AVP writers (all via WriteAVPHeader, which never sets bits 0x3C00), and the .ci fixture independently asserts bits 2-5 clear on every AVP of a live UDP SCCRP. Receive clause: TestAVPIteratorReservedBits verifies AVPIterator.Next flags FlagReserved|FlagUnrecognized; TestRFC2661ReservedAVPBitTreatedAsUnrecognized (ICRQ: M=0 ignored, M=1 one CDN and no session) and TestUnrecognizedMandatoryAVPInHelloClearsTunnel (HELLO: M=1 StopCCN and tunnel closed, M=0 ignored) prove full M-bit handling. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1515,7 +1515,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2661-4.1-2"><code>RFC2661-4.1-2</code></a></h3>
 <p>The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1). (§4.4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/l2tp/rfc2661-emitted-control-shape.ci moved. Positive TestRFC2661EveryEmittedMessageOpensWithMessageType reads the first AVP of all ten body writers plus the HELLO; these are the eleven non-test sites that write a Message Type AVP (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO). Negative TestReactor_MalformedSCCRQCreatesNoTunnel: an SCCRQ with Host Name first is refused and creates no tunnel. Text duplicates RFC2661-4.4.1-2.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.4.1: &#39;The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).&#39; Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control message body writers (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO), TestWriteICRPBody checks ICRP, and the .ci fixture independently reads offset 12 of a live UDP SCCRP and asserts attribute type 0. Negative TestReactor_MalformedSCCRQCreatesNoTunnel sends an SCCRQ opening with Host Name before Message Type and asserts it is dropped with zero tunnels created; ReliableEngine.makeRecvEntry enforces the same rule for established tunnels. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1653,7 +1653,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_seq_test.go#L94" title="internal/component/l2tp/rfc2661_reliable_seq_test.go" target="_blank" rel="noopener"><code>TestBackoffCapAtLeast8Seconds</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1703,7 +1703,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L339" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickRetransmit</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1723,7 +1723,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L146" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestOnReceiveDuplicate</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4311,7 +4311,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

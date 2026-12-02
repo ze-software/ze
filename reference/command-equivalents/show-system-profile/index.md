@@ -5,7 +5,7 @@ Capture a runtime profile for performance analysis\.
 ## Ze command
 
 - Registry path: `show system profile`
-- Usage: `show system profile [type <cpu|heap|goroutine|allocs>] [duration <duration>]`
+- Usage: `show system profile [type <cpu|heap|goroutine|allocs|mutex|block>] [duration <duration>]`
 - Mode: Read\-only
 - Wire method: `ze-cmd:show-system-profile`
 - Backends: any backend
@@ -18,16 +18,16 @@ Capture a runtime profile for performance analysis\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon; `summary`: Summarize top functions from the captured pprof profile
 - Pipe aliases: none
 
-Types\: cpu \(requires duration\, e\.g\. 30s\)\, heap\, goroutine\, allocs \(instant snapshots\)\. Output is pprof format you can open with \'go tool pprof\'\. Send the file to support for deep analysis\.
+Types\: cpu \(requires duration\, e\.g\. 30s\)\, heap\, goroutine\, allocs\, mutex\, and block \(instant snapshots\)\. Bare output is pprof format you can open with \'go tool pprof\'\; pipe through \'\| summary\' for top functions in JSON\.
 
 ## Arguments
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `type` | enum | no | `cpu`, `heap`, `goroutine`, `allocs` | Profile type\. | The word is optional and the default is heap\. Only cpu runs for a time and reads duration\. The three others return at once\. The response carries the pprof bytes as base64 in data\, with format pprof\-base64\. |
+| `type` | enum | no | `cpu`, `heap`, `goroutine`, `allocs`, `mutex`, `block` | Profile type\. | The word is optional and the default is heap\. Only cpu runs for a time and reads duration\. The five others return at once\. Bare output carries pprof bytes as base64 in data with format pprof\-base64\; pipe through \'\| summary\' for top functions in JSON\. |
 | `duration` | string | no | any value of this type | Profile duration\. | The value is a Go duration with a unit\, from 1s to 60s\, and the default is 10s\. Only a cpu profile reads it\. A second cpu profile is refused while one runs\. |
 
 ## Mapping intents

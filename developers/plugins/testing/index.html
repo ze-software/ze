@@ -74,13 +74,13 @@
 program in declare mode (<code>ZE_PLUGIN_MODE=declare</code>, described in
 <a href="../protocol/">protocol.md</a>, "Query Mode: Answering Without Starting") and judges
 what the program wrote. It needs no daemon and no config file.</p>
-<p>With no daemon running, the checker is the only command that starts your
-program. <code>ze show plugin declarations config &lt;file&gt;</code> starts no external plugin
-then: it lists your plugin with the state <code>not-available</code>, and its reason names
-this checker and the form a running Ze answers. A running Ze starts your
-program in declare mode when you type <code>show plugin declarations config &lt;file&gt;</code>
-in the session <code>ze cli</code> opens, and the row then carries what your plugin
-declares.</p>
+<p>With no daemon running, the conformance checker and offline config commands
+(<code>ze config validate</code>, <code>fmt</code>, <code>dump</code>, <code>diff</code>, <code>graph</code>) start declared external
+programs in declare mode (<code>ZE_PLUGIN_MODE=declare</code>, never their run loop) to
+read their Stage 1 YANG modules and bus declarations. <code>ze show plugin declarations config &lt;file&gt;</code> lists an external endpoint with state
+<code>not-available</code> offline and names this checker; in a <code>ze cli</code> session against a
+running daemon, <code>show plugin declarations config &lt;file&gt;</code> queries the program in
+declare mode and reports its declarations.</p>
 <p>Two commands run the same checker and write the same rows:</p>
 <pre><code class="language-bash"># The shipped binary, for a plugin author or an operator.
 ze show plugin conformance run "./my-plugin --flag"
@@ -91,7 +91,7 @@ ze show plugin conformance run "./my-plugin --flag" name acme-monitor
 ./le plugin conformance check run "./my-plugin --flag" name acme-monitor
 </code></pre>
 <p>The value after <code>run</code> is the run string you would configure under
-<code>plugin { external &lt;name&gt; { run ...; } }</code>, as one quoted token. A shell starts
+<code>bus { endpoint &lt;name&gt; { external { run ...; } } }</code>, as one quoted token. A shell starts
 it, and a relative path is read from the directory you typed the command in.
 <code>name</code> is the plugin name the checks use in their refusals. Without it, the
 name is the file name of the program the run string starts. The program has the
@@ -186,7 +186,7 @@ declaration was read, every Stage 1 row is <code>not-judged</code>. A row is nev
 for a declaration that nobody read.</p>
 <h3 id="what-this-version-does-not-judge">What this version does not judge</h3>
 <p>These rows are <code>not-judged</code> in every report. Test each behavior under a
-daemon: configure the plugin with <code>plugin { external &lt;name&gt; { run ...; } }</code> and
+daemon: configure the plugin with <code>bus { endpoint &lt;name&gt; { external { run ...; } } }</code> and
 start ze.</p>
 <table>
 <thead>
@@ -702,7 +702,7 @@ p.OnEvent(func(event string) error {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

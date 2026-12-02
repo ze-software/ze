@@ -2,19 +2,19 @@
   "stem": "rfc7296",
   "title": "Internet Key Exchange Protocol Version 2 (IKEv2)",
   "walked": true,
-  "requirements": 243,
+  "requirements": 245,
   "implementer": "ze",
   "implemented": true,
   "must": {
-    "total": 234,
-    "kept": 234,
+    "total": 236,
+    "kept": 236,
     "ze-proven": 234,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 0,
+    "not-built": 2,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -35,5 +35,8 @@
     "interop": 2,
     "unit": 225
   },
-  "unmet": []
+  "unmet": [
+    "RFC7296-2.8.3-1",
+    "RFC7296-2.8.3-2"
+  ]
 }

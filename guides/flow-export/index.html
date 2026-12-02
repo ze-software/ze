@@ -219,9 +219,28 @@ The warning never refuses the config: the export runs either way.</p>
     }
 }
 </code></pre>
+<p>NetFlow v9 <code>sysUpTime</code>, with the <code>FIRST_SWITCHED</code> and <code>LAST_SWITCHED</code> of
+each flow record, and the sFlow v5 datagram <code>uptime</code> count the milliseconds
+since the router booted, read from the Linux boot clock (<code>CLOCK_BOOTTIME</code>).
+A config reload or a daemon restart does not restart them; only a reboot
+does. Both fields are 32 bits wide, so they wrap after about 49.7 days of
+uptime, as the formats define. IPFIX carries absolute times instead. When
+the boot clock cannot be read, which happens only off Linux, the exporter
+counts from its own start and logs <code>doctor-flowexport-boot-clock-unread</code>.
+<code>ze doctor</code> reports the same warning, with its fix, for a config that names
+a collector.</p>
 <h3 id="sampling">Sampling</h3>
 <p>Packet sampling uses the Linux <code>tc sample</code> action plus the kernel <code>psample</code>
-module and exports sampled packet headers as sFlow flow samples.</p>
+module and exports sampled packet headers as sFlow flow samples. For each
+sampled interface, Ze reports <code>sample_pool</code> as a per-source accumulated rate
+estimate that wraps modulo <code>2^32</code>. It never saturates at <code>0xFFFFFFFF</code>, which
+sFlow v5 reserves for an unavailable counter, and resets with <code>sequence_number</code>
+when the encoder restarts.</p>
+<p>Because packet sampling installs a Linux kernel traffic-control filter,
+configuring <code>flow-export sampling</code> under <code>interface backend vpp</code> is refused at
+<code>ze config validate</code>, commit, reload, and daemon start (and reported by
+<code>ze doctor</code> under <code>doctor-dataplane-mismatch</code>), with the fix
+<code>set interface backend kernel</code>.</p>
 <table>
 <thead>
 <tr>
@@ -267,6 +286,18 @@ module and exports sampled packet headers as sFlow flow samples.</p>
 <p>Conntrack-based per-flow records are exported via NetFlow v9 and IPFIX. The
 exporter walks the conntrack table on a fixed interval and emits one record per
 tracked flow.</p>
+<p>Flow export also listens for the kernel's connection teardown events to capture
+flows that end between dumps. If the kernel refuses that subscription, flow
+export continues with periodic dumps. Run <code>ze show warnings</code> to see the
+reason under <code>doctor-flowexport-conntrack-destroy-unavailable</code>. Flows that
+start and end between dumps may be missed while that warning is active.</p>
+<p>The Linux kernel conntrack table sees none of the flows VPP forwards. Setting
+<code>flow-export conntrack enabled true</code> under <code>interface backend vpp</code> is refused at
+<code>ze config validate</code>, commit, reload, and daemon start (and reported by
+<code>ze doctor</code> under <code>doctor-dataplane-mismatch</code>), with the fix
+<code>set interface backend kernel</code> or turning conntrack export off. Counter-only
+flow export (with neither sampling nor conntrack records enabled) commits on
+both <code>kernel</code> and <code>vpp</code>. See <a href="../dataplane-features/">Features by Data Plane</a>.</p>
 <table>
 <thead>
 <tr>
@@ -481,7 +512,7 @@ unavailable-counter value: Linux does not expose these counters through
 transmit counts, without the sFlow sentinels.</li>
 <li><strong>Conntrack export combines periodic dumps with destroy events.</strong> Records
 are emitted on each table dump (<code>active-timeout</code>), and a
-<code>NFNLGRP_CONNTRACK_DESTROY</code> netlink listener exports each torn-down flow's
+<code>NFNLGRP_CONNTRACK_DESTROY</code> netlink multicast listener exports each torn-down flow's
 residual counters immediately, so flows that begin and end between two dumps
 are not lost. The destroy listener needs <code>CAP_NET_ADMIN</code> and the
 <code>nf_conntrack_netlink</code> module; without them the worker logs that it is
@@ -561,7 +592,7 @@ the collector endpoints off any untrusted path.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

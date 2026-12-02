@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 8 | of 34 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 34 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 34 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 1 | 1 of 8 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 8 | 8 of 8 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 8 |
 | Tests linked to requirements | 8 |
 | Recorded audit verdicts | 8 |
-| Fault test records | 1 |
+| Fault test records | 8 |
 | Summary | `rfc/short/rfc2132.md` |
 | Requirement table | `rfc/requirements/rfc2132.md` |
 | RFC text | `rfc/full/rfc2132.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: DHCP Options and BOOTP Vendor Extensions (RFC 2132
 
 **Area:** DHCP options
 
-**Test verification:** 1 of 34 MUST proven
+**Test verification:** 8 of 34 MUST proven
 
-**Evidence:** unit 1
+**Evidence:** unit 8
 
 **Unmet:** RFC2132-3.10-1, RFC2132-3.11-1, RFC2132-3.12-1, RFC2132-3.13-1, RFC2132-3.6-1, RFC2132-3.7-1, RFC2132-3.9-1, RFC2132-4.3-1, RFC2132-4.7-1, RFC2132-5.8-1, RFC2132-8.10-1, RFC2132-8.12-1, RFC2132-8.13-1, RFC2132-8.14-1, RFC2132-8.15-1, RFC2132-8.16-1, RFC2132-8.17-1, RFC2132-8.18-1, RFC2132-8.19-1, RFC2132-8.2-1, RFC2132-8.20-1, RFC2132-8.21-1, RFC2132-8.3-1, RFC2132-8.9-1, RFC2132-9.14-1, RFC2132-9.8-1
 
@@ -117,8 +117,8 @@ Included in automatic checks: DHCP Options and BOOTP Vendor Extensions (RFC 2132
 
 ## Figures
 
-- **MUST bar**: Ze verified 1, Tests awaiting verification 7, Not built 26
-- **Overview bar**: Ze MUST verified 1, Tests awaiting verification 7, Not assessed 34, Not built 26
+- **MUST bar**: Ze verified 8, Not built 26
+- **Overview bar**: Ze MUST verified 8, Not assessed 34, Not built 26
 
 | Figure | Rows |
 |---|---|
@@ -127,9 +127,9 @@ Included in automatic checks: DHCP Options and BOOTP Vendor Extensions (RFC 2132
 | Mandatory requirements complete | not complete |
 | MUST rows | 34 |
 | MUST rows kept (the MUST bar) | 34 |
-| Ze verified | 1 |
+| Ze verified | 8 |
 | OS verified | 0 |
-| Tests awaiting verification | 7 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -271,7 +271,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOptionSubnetMaskBeforeRouter`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1313) | unit/verify | not verified |
+| positive | [`TestOptionSubnetMaskBeforeRouter`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1313) | unit/verify | mutant, verified |
 
 ### [`RFC2132-3.5-1`](#rfc2132-3.5-1)
 
@@ -281,7 +281,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEmittedIPListOptionLengthsMultipleOfFour`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1336) | unit/verify | not verified |
+| positive | [`TestEmittedIPListOptionLengthsMultipleOfFour`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1336) | unit/verify | mutant, verified |
 
 ### [`RFC2132-3.6-1`](#rfc2132-3.6-1)
 
@@ -307,7 +307,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEmittedIPListOptionLengthsMultipleOfFour`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1345) | unit/verify | not verified |
+| positive | [`TestEmittedIPListOptionLengthsMultipleOfFour`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1345) | unit/verify | mutant, verified |
 
 ### [`RFC2132-3.9-1`](#rfc2132-3.9-1)
 
@@ -503,7 +503,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestASCIIOptionParsingTolerantOfTrailingNull`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1440) | unit/verify | not verified |
+| positive | [`TestASCIIOptionParsingTolerantOfTrailingNull`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1440) | unit/verify | mutant, verified |
 
 ### [`RFC2132-2-3`](#rfc2132-2-3)
 
@@ -513,7 +513,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestASCIIOptionParsingTolerantOfTrailingNull`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1432) | unit/verify | not verified |
+| positive | [`TestASCIIOptionParsingTolerantOfTrailingNull`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1432) | unit/verify | mutant, verified |
 
 ### [`RFC2132-8.4-1`](#rfc2132-8.4-1)
 
@@ -523,7 +523,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIgnoresClientVendorSpecificOption43`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1489) | unit/verify | not verified |
+| positive | [`TestIgnoresClientVendorSpecificOption43`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1489) | unit/verify | mutant, verified |
 
 ### [`RFC2132-9.13-1`](#rfc2132-9.13-1)
 
@@ -533,7 +533,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIgnoresUnknownVendorClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1536) | unit/verify | not verified |
+| positive | [`TestIgnoresUnknownVendorClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1536) | unit/verify | mutant, verified |
 
 ### [`RFC2132-9.8-1`](#rfc2132-9.8-1)
 

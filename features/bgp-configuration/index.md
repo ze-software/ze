@@ -67,7 +67,7 @@ Peer required fields: `connection/remote/ip`, `session/asn/local`, `session/asn/
 
 Fields can be satisfied by inheritance: `session/asn/local` set at bgp level satisfies the requirement for all peers; `session/asn/remote` set at group level satisfies it for group members.
 
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- ze:required, ze:suggest extensions -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- ze:required, ze:suggest extensions -->
 <!-- source: internal/component/config/required.go -- CheckRequired (generic, any list) -->
 <!-- source: internal/component/bgp/config/resolve.go -- CheckRequiredFields (BGP-specific) -->
 
@@ -97,7 +97,7 @@ framing. See [what the count holds](../../guides/configuration-model/index.md#wh
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry, prefixSetWalk.identity -->
 
 
-A peer stopped by a prefix limit STAYS DOWN by default. Its state reads `idle-hold`, `ze show warnings` carries a `prefix-hold` warning that names the family, and the log line says `peer held down`. The peer comes back when an operator recreates it: change that peer's config and commit, or delete and add the peer. This is what Cisco and Juniper do for the same event.
+A peer stopped by a prefix limit STAYS DOWN by default. Its state reads `idle-hold`, `ze show warnings` carries a `doctor-bgp-prefix-hold` warning that names the family, and the log line says `peer held down`. The peer comes back when an operator recreates it: change that peer's config and commit, or delete and add the peer. This is what Cisco and Juniper do for the same event.
 
 `reconnect backoff` asks for the opposite: the peer comes back on its usual connect backoff, 5 to 60 seconds. `reconnect timer`, or an `idle-timeout` above 0, waits idle-timeout x 2^(N-1), capped at 1 hour. The wait comes from the family that exceeded its maximum, and resets on a stable session. A `reconnect` value that contradicts `idle-timeout` in the same block is a config error.
 
@@ -200,7 +200,7 @@ External processes receive BGP events and send commands:
 `ze config graph <file>` exposes configuration groups, peers, plugin dependencies, and their relationships as machine-readable nodes and edges. Use it to identify which peers inherit a shared value before changing that group.
 
 Plugin dependency expansion keys on the REGISTERED plugin name, not on the
-operator's list label. `plugin { internal rs { use bgp-rs } }` names the instance
+operator's list label. `bus { endpoint rs { internal bgp-rs; } }` names the endpoint
 `rs` and runs the registered plugin `bgp-rs`, and the dependencies `bgp-rs`
 declares are pulled in. Keying on the label made the resolver treat the plugin as
 external and skip expansion, so both hard and optional dependencies were dropped

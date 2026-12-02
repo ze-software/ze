@@ -158,9 +158,11 @@ or 60 seconds at the defaults. A later negotiation after Opened gets a fresh
 deadline, while replies within one negotiation cannot extend it.</p>
 <p>Discovery runs only when <code>enabled</code> is true and the block lists at least one
 <code>interface</code>. A <code>pppoe</code> block with no <code>interface</code> entry answers no PADI.</p>
-<p>Named access interfaces use the session provider registered for <code>interface backend</code>. The default <code>netlink</code> provider uses kernel PPP sessions. A build
+<p>Named access interfaces use the session provider registered for <code>interface backend</code>. The default <code>kernel</code> provider uses kernel PPP sessions. A build
 without the selected provider refuses the access-interface paths before apply;
-the VPP provider requires the <code>ze_vpp</code> build tag. With that provider installed,
+the VPP provider requires the <code>ze_vpp</code> build tag. VPP works, but it is not
+supported in the first release, which supports only the kernel provider. With
+the VPP provider installed,
 VPP access also requires <code>vpp enabled true</code> and <code>vpp lcp enabled true</code> so the
 control frames have a Linux device paired with the VPP interface.
 A <code>pppoe</code> block with no access interface remains valid under VPP. This check
@@ -660,7 +662,7 @@ ID for L2TP) and SessionID.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:15 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

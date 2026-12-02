@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/oauth-mgmt.json](../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 18, Tests awaiting verification 11, Exclusion unchecked 19, Not built 11
-- **Overview bar**: Ze MUST verified 18, SHOULD verified 2, Tests awaiting verification 11, Exclusion unchecked 21, Not assessed 8, Not built 12
+- **MUST bar**: Ze verified 29, Exclusion unchecked 19, Not built 11
+- **Overview bar**: Ze MUST verified 29, SHOULD verified 2, Exclusion unchecked 21, Not assessed 8, Not built 12
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/oauth-mgmt.json](../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 59 |
 | MUST rows kept (the MUST bar) | 59 |
-| Ze verified | 18 |
+| Ze verified | 29 |
 | OS verified | 0 |
-| Tests awaiting verification | 11 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 19 |
 | Not assessed | 0 |
@@ -58,10 +58,10 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 8414](../../rfc8414/) | OAuth 2.0 Authorization Server Metadata | Ze verified 9, Tests awaiting verification 7, Exclusion unchecked 12, Not built 3 | Ze MUST verified 9, Tests awaiting verification 7, Exclusion unchecked 12, Not assessed 2, Not built 3 |
+| [RFC 8414](../../rfc8414/) | OAuth 2.0 Authorization Server Metadata | Ze verified 16, Exclusion unchecked 12, Not built 3 | Ze MUST verified 16, Exclusion unchecked 12, Not assessed 2, Not built 3 |
 
 ### Level 11
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9728](../../rfc9728/) | OAuth 2.0 Protected Resource Metadata | Ze verified 9, Tests awaiting verification 4, Exclusion unchecked 7, Not built 6 | Ze MUST verified 9, SHOULD verified 2, Tests awaiting verification 4, Exclusion unchecked 7, Not assessed 4, Not built 6 |
+| [RFC 9728](../../rfc9728/) | OAuth 2.0 Protected Resource Metadata | Ze verified 13, Exclusion unchecked 7, Not built 6 | Ze MUST verified 13, SHOULD verified 2, Exclusion unchecked 7, Not assessed 4, Not built 6 |

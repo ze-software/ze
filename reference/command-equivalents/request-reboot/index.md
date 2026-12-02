@@ -21,7 +21,7 @@ Gracefully shutdown then reboot the system\.
 - Command pipes: none
 - Pipe aliases: none
 
-Ze writes the accepted answer first\, then runs the reboot\. The answer message is \'reboot initiated\'\. A daemon with no reboot function configured fails with \'reboot not available\'\.
+The daemon must have a reboot action installed\, including on a router running without BGP\. When BGP graceful restart is enabled\, Ze saves the local restart marker before accepting the request\. A storage error leaves the daemon and its peers running\. On success\, Ze writes \'reboot initiated\' before starting teardown for the host reboot\.
 
 ## Arguments
 

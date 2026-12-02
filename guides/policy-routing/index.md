@@ -9,6 +9,14 @@ Under the hood, ze uses nftables packet marking with kernel ip rules.
 Each matching packet gets an fwmark; a kernel ip rule maps that mark to
 the target routing table.
 
+Because policy routing programs Linux kernel `ip rule` entries and nftables
+marks only, configuring `policy route` under `interface backend vpp` is refused
+at `ze config validate`, commit, reload, and daemon start (and reported by
+`ze doctor` under `doctor-dataplane-mismatch`), with the fix
+`set interface backend kernel`. See
+[Features by Data Plane](../dataplane-features/index.md).
+<!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
+
 ## Configuration
 
 Policy routing lives in the `route` list of the top-level `policy` block.
@@ -37,10 +45,13 @@ A commit whose policies come out the same as the installed ones re-applies
 nothing: a commit that changes only a firewall set no policy route names, or
 leaves a referenced set as it was, leaves `ze_pr`, the ip rules and the routes
 alone. When the policies did change, Ze installs the new ip rules before it
-removes the old ones, and leaves a rule both hold in place, so traffic a rule
-steers before and after the commit stays steered throughout. If the install
-fails, the previous table and rules are put back.
+removes the old ones, and leaves identical rules in place. Marks and automatic
+table numbers are allocated again when the policies change. An edit that shifts
+the allocation order can therefore change another policy’s mark or table.
+If installation fails, Ze reports the error and attempts to restore the
+previous state.
 <!-- source: internal/plugins/policyroute/rules_diff.go -- policiesUnchanged, replaceRules -->
+<!-- source: internal/plugins/policyroute/register.go -- applyPolicies -->
 
 The commit is refused, naming the set, when no firewall table declares the
 name, when two firewall tables each declare it (rename all but one), or when
@@ -157,6 +168,12 @@ matches every PPP session interface, which is how the kernel names Ze's
 L2TP LNS sessions), and each entry keeps its own wildcard state, so one
 list mixes `eth1` and `ppp*`. A VyOS `l2tp*` match converts to `ppp*`.
 
+To match every ingress interface, omit `interface`. A bare `*` reaches
+the nftables backend as an empty interface name and prevents the shared
+firewall ruleset from being applied.
+<!-- source: internal/plugins/policyroute/config.go -- parseIfaceSpec -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
+
 ```
 policy {
     route example {
@@ -180,7 +197,7 @@ several, where N is the interface's position in the list, counted from
 and each row names the rule the traffic can take, rather than one merged
 row for the whole policy.
 
-The packet and byte counts in those rows are per interface. The nft
+The packet and byte counts in those rows are per interface. The kernel firewall
 backend puts the counter after the rule's matches, so each row counts
 the packets that arrived on the interface the row names. An interface
 that carries nothing reads zero while its siblings climb.
@@ -288,7 +305,7 @@ User-specified table IDs in the 1000-2999 range are rejected at config
 validation time, as are 0 and the kernel tables 253-255.
 
 The upper bound is the kernel's own: table IDs run to 4294967295. A 32-bit
-build cannot program an ID above 2147483647 (the netlink bindings carry a
+build cannot program an ID above 2147483647 (the netlink library bindings carry a
 table ID in a machine int), and rejects it at config validation rather than
 installing a rule that would silently select no table. Ze's released targets
 are 64-bit, where the whole range is available.
@@ -323,7 +340,7 @@ neither policy routing nor the firewall.
 <!-- source: internal/component/config/tree.go -- collectPaths -->
 
 The policy-routes plugin depends on the firewall plugin. Both must be
-available for policy routing to function. The firewall backend (nft) is
+available for policy routing to function. The kernel firewall backend is
 loaded by the firewall plugin; policy routing registers its tables with
 the shared firewall table registry.
 

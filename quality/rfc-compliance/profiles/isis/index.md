@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/isis.json](../../../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 64, Tests awaiting verification 34, Exclusion unchecked 7, Not built 20
-- **Overview bar**: Ze MUST verified 64, SHOULD verified 1, Tests awaiting verification 34, Exclusion unchecked 7, Not assessed 35, Not built 20
+- **MUST bar**: Ze verified 97, Tests awaiting verification 1, Exclusion unchecked 7, Not built 20
+- **Overview bar**: Ze MUST verified 97, SHOULD verified 1, Tests awaiting verification 1, Exclusion unchecked 7, Not assessed 35, Not built 20
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/isis.json](../../../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 125 |
 | MUST rows kept (the MUST bar) | 125 |
-| Ze verified | 64 |
+| Ze verified | 97 |
 | OS verified | 0 |
-| Tests awaiting verification | 34 |
+| Tests awaiting verification | 1 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 7 |
 | Not assessed | 0 |
@@ -52,26 +52,26 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5301](../../rfc5301/) | Dynamic Hostname Exchange Mechanism for IS-IS | Tests awaiting verification 7 | Tests awaiting verification 7, Not assessed 8 |
-| [RFC 5304](../../rfc5304/) | IS-IS Cryptographic Authentication | Tests awaiting verification 8, Not built 1 | Tests awaiting verification 8, Not assessed 5, Not built 1 |
-| [RFC 5305](../../rfc5305/) | IS-IS Extensions for Traffic Engineering | Ze verified 8, Tests awaiting verification 1, Not built 5 | Ze MUST verified 8, Tests awaiting verification 1, Not assessed 8, Not built 5 |
+| [RFC 5301](../../rfc5301/) | Dynamic Hostname Exchange Mechanism for IS-IS | Ze verified 7 | Ze MUST verified 7, Not assessed 8 |
+| [RFC 5304](../../rfc5304/) | IS-IS Cryptographic Authentication | Ze verified 8, Not built 1 | Ze MUST verified 8, Not assessed 5, Not built 1 |
+| [RFC 5305](../../rfc5305/) | IS-IS Extensions for Traffic Engineering | Ze verified 9, Not built 5 | Ze MUST verified 9, Not assessed 8, Not built 5 |
 
 ### Level 2
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 1195](../../rfc1195/) (cycle with rfc1034, rfc1035, rfc1122, rfc1123, rfc1191, rfc1332, rfc1350, rfc1812, rfc2131, rfc2132, rfc4291, rfc4443, rfc4861, rfc5905, rfc8200, rfc8201, rfc9293) | Use of OSI IS-IS for Routing in TCP/IP and Dual Environments | Ze verified 25, Tests awaiting verification 9, Not built 7 | Ze MUST verified 25, Tests awaiting verification 9, Not assessed 1, Not built 7 |
+| [RFC 1195](../../rfc1195/) (cycle with rfc1034, rfc1035, rfc1122, rfc1123, rfc1191, rfc1332, rfc1350, rfc1812, rfc2131, rfc2132, rfc4291, rfc4443, rfc4861, rfc5905, rfc8200, rfc8201, rfc9293) | Use of OSI IS-IS for Routing in TCP/IP and Dual Environments | Ze verified 34, Not built 7 | Ze MUST verified 34, Not assessed 1, Not built 7 |
 
 ### Level 3
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 2966](../../rfc2966/) | Domain-wide Prefix Distribution with Two-Level IS-IS | Ze verified 3, Tests awaiting verification 3 | Ze MUST verified 3, Tests awaiting verification 3, Not assessed 2 |
+| [RFC 2966](../../rfc2966/) | Domain-wide Prefix Distribution with Two-Level IS-IS | Ze verified 6 | Ze MUST verified 6, Not assessed 2 |
 | [RFC 3786](../../rfc3786/) | Extending the Number of Intermediate System to Intermediate System (IS-IS) Link State PDU (LSP) Fragments Beyond the 256 Limit | Ze verified 1, Tests awaiting verification 1, Exclusion unchecked 7 | Ze MUST verified 1, Tests awaiting verification 1, Exclusion unchecked 7, Not assessed 4 |
 | [RFC 3787](../../rfc3787/) | Recommendations for Interoperable IP Networks using Intermediate System to Intermediate System (IS-IS) | Ze verified 5 | Ze MUST verified 5, Not assessed 3 |
-| [RFC 5303](../../rfc5303/) | Three-Way Handshake for IS-IS Point-to-Point Adjacencies | Ze verified 8, Tests awaiting verification 3, Not built 6 | Ze MUST verified 8, Tests awaiting verification 3, Not assessed 1, Not built 6 |
+| [RFC 5303](../../rfc5303/) | Three-Way Handshake for IS-IS Point-to-Point Adjacencies | Ze verified 11, Not built 6 | Ze MUST verified 11, Not assessed 1, Not built 6 |
 | [RFC 5308](../../rfc5308/) | Routing IPv6 with IS-IS | Ze verified 8 | Ze MUST verified 8, Not assessed 1 |
-| [RFC 5310](../../rfc5310/) | IS-IS Generic Cryptographic Authentication | Ze verified 6, Tests awaiting verification 2, Not built 1 | Ze MUST verified 6, SHOULD verified 1, Tests awaiting verification 2, Not assessed 2, Not built 1 |
+| [RFC 5310](../../rfc5310/) | IS-IS Generic Cryptographic Authentication | Ze verified 8, Not built 1 | Ze MUST verified 8, SHOULD verified 1, Not assessed 2, Not built 1 |
 
 ### No level: the repository has no copy of this RFC's text
 

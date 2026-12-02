@@ -8,29 +8,29 @@ Figures as of the last build, read from [data/rfc/profiles/radius-tacacs.json](.
 
 ## Figures
 
-- **MUST bar**: Ze verified 142, Tests awaiting verification 10, Exclusion unchecked 2, Not assessed 56, Not built 23
-- **Overview bar**: Ze MUST verified 142, SHOULD verified 6, Tests awaiting verification 10, Exclusion unchecked 2, Not assessed 190, Not built 23
+- **MUST bar**: Ze verified 155, Exclusion unchecked 2, Not assessed 56, Not built 24
+- **Overview bar**: Ze MUST verified 155, SHOULD verified 9, Exclusion unchecked 2, Not assessed 201, Not built 24
 
 | Figure | Rows |
 |---|---|
 | RFCs | 12 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 233 |
-| MUST rows kept (the MUST bar) | 233 |
-| Ze verified | 142 |
+| MUST rows | 237 |
+| MUST rows kept (the MUST bar) | 237 |
+| Ze verified | 155 |
 | OS verified | 0 |
-| Tests awaiting verification | 10 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 2 |
 | Not assessed | 56 |
-| Not built | 23 |
+| Not built | 24 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 140 |
-| SHOULD verified | 6 |
+| SHOULD / MAY rows | 154 |
+| SHOULD verified | 9 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -39,7 +39,7 @@ Figures as of the last build, read from [data/rfc/profiles/radius-tacacs.json](.
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 134 |
+| SHOULD not assessed | 145 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -52,8 +52,8 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 2865](../../rfc2865/) (cycle with rfc2866) | Remote Authentication Dial In User Service (RADIUS) | Ze verified 31 | Ze MUST verified 31, SHOULD verified 1, Not assessed 1 |
-| [RFC 2866](../../rfc2866/) (cycle with rfc2865) | RADIUS Accounting | Ze verified 15 | Ze MUST verified 15, Not assessed 1 |
+| [RFC 2865](../../rfc2865/) (cycle with rfc2866) | Remote Authentication Dial In User Service (RADIUS) | Ze verified 33, Not built 1 | Ze MUST verified 33, SHOULD verified 3, Not assessed 12, Not built 1 |
+| [RFC 2866](../../rfc2866/) (cycle with rfc2865) | RADIUS Accounting | Ze verified 16 | Ze MUST verified 16, Not assessed 1 |
 
 ### Level 3
 
@@ -79,7 +79,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|
 | [RFC 2867](../../rfc2867/) (cycle with rfc2868, rfc2869) | RADIUS Accounting Modifications for Tunnel Protocol Support | Not assessed 1 | Not assessed 17 |
 | [RFC 2868](../../rfc2868/) (cycle with rfc2867, rfc2869) | RADIUS Attributes for Tunnel Protocol Support | Not assessed 18 | Not assessed 61 |
-| [RFC 2869](../../rfc2869/) (cycle with rfc2867, rfc2868) | RADIUS Extensions | Ze verified 8 | Ze MUST verified 8, Not assessed 3 |
+| [RFC 2869](../../rfc2869/) (cycle with rfc2867, rfc2868) | RADIUS Extensions | Ze verified 8 | Ze MUST verified 8, SHOULD verified 1, Not assessed 2 |
 
 ### Level 7
 
@@ -98,4 +98,4 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 8907](../../rfc8907/) | The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol | Ze verified 38, Tests awaiting verification 10, Exclusion unchecked 2, Not built 6 | Ze MUST verified 38, Tests awaiting verification 10, Exclusion unchecked 2, Not assessed 2, Not built 6 |
+| [RFC 8907](../../rfc8907/) | The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol | Ze verified 48, Exclusion unchecked 2, Not built 6 | Ze MUST verified 48, Exclusion unchecked 2, Not assessed 3, Not built 6 |

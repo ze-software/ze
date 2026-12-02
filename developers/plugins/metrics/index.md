@@ -54,7 +54,18 @@ ze_{scope}_{subject}_{detail}
 | Gauge | `ze_{scope}_{subject}_{qualifier}` | Never `_total` | `ze_gr_active_peers`, `ze_fibkernel_routes_installed` |
 | Histogram | `ze_{scope}_{subject}_{action}_seconds` | Always unit suffix | `ze_peer_dial_seconds` |
 | CounterVec | Same as Counter, labels for dimensions | `_total` | `ze_rpki_validation_outcomes_total` with `{result}` label |
-| GaugeVec | Same as Gauge, labels for dimensions | No `_total` | `ze_rib_routes_in` with `{peer}` label |
+| GaugeVec | Same as Gauge, labels for dimensions | No `_total` (exception: raw cumulative OS/kernel counters below) | `ze_rib_routes_in` with `{peer}` label |
+
+**Raw cumulative OS/kernel counters (`GaugeVec` with `_total`):** Counters read
+from the OS kernel (`ze_interface_*_total`, `ze_traffic_qdisc_*_total`, and
+`ze_traffic_class_*_total`) can reset to zero on link bounce or qdisc replace
+and can wrap at `uint32`. Prometheus `Counter` values must increase
+monotonically within a process. Ze therefore exports raw kernel counters as
+`GaugeVec` with the `_total` suffix so resets do not panic. Instantaneous queue
+depth and byte-backlog gauges (`qlen`, `backlog_bytes`) carry no `_total`
+suffix.
+<!-- source: internal/component/iface/rate.go -- bindMetricsRegistry -->
+<!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet -->
 
 ### Subject Rules
 
@@ -94,8 +105,10 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 |-----------------------------|-------------|-----------|
 | `bgp-rib` | `rib` | Established; `bgp` prefix would be redundant |
 | `bgp-adj-rib-in` | `adjribin` | `bgp` prefix redundant; hyphens stripped |
+| `bgp-bmp` | `bmp` | `bgp` prefix redundant |
 | `bgp-gr` | `gr` | Established |
 | `fib-kernel` | `fibkernel` | Hyphen stripped |
+| `fib-dummy` | `fibdummy` | Hyphen stripped |
 | `rib` (sysrib) | `systemrib` | Registration name is `rib` but `ze_rib_` is taken by bgp-rib; `systemrib` reads naturally |
 | `bgp-watchdog` | `watchdog` | `bgp` prefix redundant |
 | `bgp-rpki` | `rpki` | `bgp` prefix redundant |
@@ -115,6 +128,9 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_rib_route_inserts_total` | CounterVec | peer, family | bgp-rib |
 | `ze_rib_route_withdrawals_total` | CounterVec | peer, family | bgp-rib |
 | `ze_adjribin_routes_filtered` | GaugeVec | peer | bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1) <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, setFilteredRoutesMetric --> |
+| `ze_adjribin_nlri_key_errors_total` | CounterVec | peer, family, operation | bgp-adj-rib-in: complex NLRI announcements (`install`) or withdrawals (`remove`) whose route key failed. Warnings are rate-limited per peer, family, and operation under `doctor-bgp-adj-rib-in-nlri-key-failed` <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, incNLRIKeyErrorMetric --> |
+| `ze_bmp_route_inject_errors_total` | CounterVec | peer | bgp-bmp: BMP receiver Route Monitoring UPDATEs that failed injection into the BGP RIB. Warnings are rate-limited per peer key under `doctor-bmp-rib-sync-failed` <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incRouteInjectErrorMetric --> |
+| `ze_bmp_message_drops_total` | CounterVec | collector, message, reason | bgp-bmp: BMP sender messages dropped because collector delivery failed (`disconnected`, `queue-overflow`, or `write-error`). Warnings are rate-limited per collector and message kind under `doctor-bmp-sender-delivery-failed`; a `disconnected` drop (the collector is not connected yet) is counted with no warning <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incMessageDropMetric --> <!-- source: internal/component/bgp/plugins/bmp/error_report.go -- countSenderDrop --> |
 | `ze_attr_pool_intern_total` | GaugeVec | pool | bgp-rib |
 | `ze_attr_pool_dedup_hits_total` | GaugeVec | pool | bgp-rib |
 | `ze_attr_pool_slots_used` | GaugeVec | pool | bgp-rib |
@@ -137,6 +153,11 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_fibkernel_route_updates_total` | Counter | | fib-kernel |
 | `ze_fibkernel_route_removals_total` | Counter | | fib-kernel |
 | `ze_fibkernel_errors_total` | CounterVec | operation | fib-kernel |
+| `ze_fibdummy_routes_held` | Gauge | | fib-dummy <!-- source: internal/plugins/fib/dummy/register.go -- SetMetricsRegistry, fibDummyMetrics --> |
+| `ze_fibdummy_route_installs_total` | Counter | | fib-dummy |
+| `ze_fibdummy_route_replaces_total` | Counter | | fib-dummy |
+| `ze_fibdummy_route_removals_total` | Counter | | fib-dummy |
+| `ze_fibdummy_label_entries_refused_total` | Counter | | fib-dummy <!-- source: internal/plugins/fib/dummy/labels.go -- handleMPLSEntry --> |
 | `ze_systemrib_routes_best` | Gauge | | rib (sysrib) |
 | `ze_systemrib_route_changes_total` | CounterVec | action | rib (sysrib) |
 | `ze_systemrib_events_received_total` | Counter | | rib (sysrib) |
@@ -220,17 +241,41 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_ospf_auth_failures_total` | CounterVec | interface, reason | ospf (engine) |
 | `ze_ospf_af_instances` | GaugeVec | af | ospf (RFC 5838 multi-AF) |
 | `ze_ospf_af_bit_mismatch_total` | CounterVec | af | ospf (RFC 5838 multi-AF) |
-| `ze_traffic_usage_ingress_port_bytes_total` | GaugeVec | interface, dst_port, protocol | traffic-usage |
-| `ze_traffic_usage_egress_port_bytes_total` | GaugeVec | interface, src_port, protocol | traffic-usage |
-| `ze_traffic_usage_ingress_bytes_total` | GaugeVec | interface, src_ip | traffic-usage (track-ip) |
-| `ze_traffic_usage_egress_bytes_total` | GaugeVec | interface, dst_ip | traffic-usage (track-ip) |
-| `ze_traffic_usage_map_entries` | GaugeVec | interface, map | traffic-usage |
+| `ze_traffic_usage_ingress_port_bytes_total` | GaugeVec | interface, dst_port, protocol | traffic-usage (IPv4 and IPv6) |
+| `ze_traffic_usage_egress_port_bytes_total` | GaugeVec | interface, src_port, protocol | traffic-usage (IPv4 and IPv6) |
+| `ze_traffic_usage_ingress_bytes_total` | GaugeVec | interface, src_ip | traffic-usage (track-ip, IPv4 and IPv6) |
+| `ze_traffic_usage_egress_bytes_total` | GaugeVec | interface, dst_ip | traffic-usage (track-ip, IPv4 and IPv6) |
+| `ze_traffic_usage_map_entries` | GaugeVec | interface, map | traffic-usage (`port_*`, plus `ip_*` and `ip6_*` when track-ip is enabled) |
+| `ze_traffic_qdisc_bytes_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc transmitted bytes (raw kernel counter) <!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet, qdiscMetricsPoller --> |
+| `ze_traffic_qdisc_packets_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc transmitted packets (raw kernel counter) |
+| `ze_traffic_qdisc_qlen` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc instantaneous queued packets |
+| `ze_traffic_qdisc_backlog_bytes` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc instantaneous queued bytes |
+| `ze_traffic_qdisc_drops_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc dropped packets (raw kernel counter) |
+| `ze_traffic_qdisc_overlimits_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc rate-limit overlimit events (raw kernel counter) |
+| `ze_traffic_qdisc_requeues_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc requeued packets (raw kernel counter) |
+| `ze_traffic_class_bytes_total` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class transmitted bytes (raw kernel counter) |
+| `ze_traffic_class_packets_total` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class transmitted packets (raw kernel counter) |
+| `ze_traffic_class_qlen` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class instantaneous queued packets |
+| `ze_traffic_class_backlog_bytes` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class instantaneous queued bytes |
+| `ze_traffic_class_drops_total` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class dropped packets (raw kernel counter) |
+| `ze_traffic_class_overlimits_total` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class rate-limit overlimit events (raw kernel counter) |
+| `ze_traffic_class_requeues_total` | GaugeVec | interface, qdisc, class, handle | traffic (1s push collector): class requeued packets (raw kernel counter) |
+| `ze_managed_clients_declared` | Gauge | | managed (hub server): managed clients declared in the running configuration |
 | `ze_managed_clients_connected` | Gauge | | managed (hub server) |
+| `ze_managed_handshakes_pending` | Gauge | | managed (hub server): unauthenticated managed handshakes in progress (capped at 32) |
 | `ze_managed_config_fetch_total` | CounterVec | result | managed (hub server) |
 | `ze_managed_config_changed_pushed_total` | Counter | | managed (hub server) |
+| `ze_managed_device_records_written_total` | CounterVec | result | managed (hub server): device history writes (`ok` or `failed`) |
+| `ze_managed_config_held_total` | CounterVec | result | managed (hub server): held configuration copies received (`stored` or `refused`) |
+| `ze_managed_chain_mismatches_total` | Counter | | managed (hub server): SHA-1 configuration hash chain mismatches observed on client messages and replies <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, incChainMismatches --> |
+| `ze_managed_chain_resyncs_total` | CounterVec | method, result | managed (hub server): configuration hash chain resync outcomes by `method` (`diff`, `full`, `reanchor`) and `result` (`ok`, `failed`) <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, incChainResync --> |
+| `ze_managed_client_chain_mismatches_total` | Counter | | managed (client): SHA-1 configuration hash chain mismatches detected on hub replies <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, checkReplyChain --> |
+| `ze_managed_client_resyncs_total` | CounterVec | method, result | managed (client): configuration resync attempts by `method` (`diff`, `full`) and `result` (`applied`, `fallback`, `failed`) <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, recordResync --> |
 | `ze_plugin_write_watchdog_total` | CounterVec | transport | plugin (server) |
 | `ze_plugin_delivery_failures_total` | CounterVec | plugin | plugin (process): event batches sent with no caller waiting that failed to reach the plugin |
 | `ze_plugin_delivery_slow_batches_total` | CounterVec | plugin | plugin (process): event batches that took over 500 ms to deliver, on any transport |
+| `ze_plugin_delivery_queue_depth` | GaugeVec | plugin | plugin (process): current number of events queued in the plugin's lossless `eventQueue` waiting for delivery |
+| `ze_plugin_delivery_backpressure_waits_total` | CounterVec | plugin | plugin (process): producer waits when the plugin event delivery queue reached its configured ceiling |
 | `ze_plugin_filter_batch_routes` | Histogram | | plugin (ipc): the routes one filter-update exchange with a forked plugin carried, buckets 1 to 64 (`rpc.FilterUpdateBatchMax`); a plugin running internal is called through its filter slot and observes nothing |
 | `ze_plugin_filter_slot_routes_total` | Counter | | plugin (ipc): routes for which the typed in-process filter slot returned a non-nil verdict without an error; closed slots and evaluator errors do not count. The batch histogram's `_sum` counts routes sent through the encoded transport instead |
 | `ze_plugin_filter_route_enqueues_total` | Counter | | plugin (ipc): routes successfully sent to the encoded filter-update queue, including routes whose later exchange fails. Closed connections and canceled waits that enqueue nothing do not count. Unlike the batch histogram, this advances while an earlier exchange is still in flight |
@@ -249,6 +294,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_pppoe_client_ipv6cp_opened` | GaugeVec | name | l2tp-pppoe-client |
 | `ze_radius_unsigned_eap_discards_total` | Counter | | radius (client) |
 | `ze_radius_unsigned_response_discards_total` | CounterVec | server | radius (client): one per Access answer discarded for carrying no Message-Authenticator |
+| `ze_aaa_login_service_refused_total` | CounterVec | service | aaa (login-service gate): login attempts refused by `system/authorization/login-service`, labeled by target login service (or `unknown` when omitted) <!-- source: internal/component/aaa/login_profiles.go -- registerAAAMetrics, bindAAAMetrics, countLoginServiceRefused --> |
 | `ze_dns_resolver_queries_total` | CounterVec | transport, rcode | dnsresolver: one per query answered |
 | `ze_dns_resolver_refused_total` | CounterVec | reason | dnsresolver: one per REFUSED answer, `acl` or `rd-clear` |
 | `ze_dns_resolver_rate_limited_total` | Counter | | dnsresolver: one per query dropped by `limit per-client-rate` |
@@ -260,6 +306,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_dns_resolver_listener_up` | GaugeVec | protocol, address | dnsresolver: 1 while a listener socket is bound, by protocol and address with port |
 | `ze_dns_tcp_connection_refused_total` | Counter | | DNS server harness: one per TCP connection closed at accept because its listener held `Options.TCPConnMax` (the LAN resolver sets it) |
 | `ze_dns_source_snapshots_rejected_total` | CounterVec | consumer | dnsresolver (`dns-resolver`) and dhcpserver (`dhcpserver`): one per system-dns snapshot the consumer received and could not apply; it keeps its previous learned resolvers, logs the cause at WARN and goes on to the next snapshot |
+| `ze_dhcp_reply_write_errors_total` | CounterVec | interface | dhcpserver: one per failed UDP reply write on the listen interface. The first failure each minute also logs WARN and raises `doctor-dhcp-reply-write-failed` <!-- source: internal/plugins/dhcpserver/register.go -- configureMetrics, replyWriteErrorsCounter, serveRequests --> |
 | `ze_dns_source_records` | GaugeVec | origin | system-dns registry (`config/system` `Resolvers.SetMetrics`): the learned resolver records each origin holds, zero once its leases are withdrawn |
 | `ze_dns_source_selection_changes_total` | CounterVec | consumer | system-dns registry: one per change of a consumer's published dns-source selection after its first, the router's under consumer `system` |
 
@@ -290,6 +337,7 @@ transition never arrived at all.
 <!-- source: internal/plugins/iface/ra/ifacera.go -- SetMetricsRegistry, incSent, incSolicited -->
 <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer metric registration -->
 <!-- source: internal/component/plugin/server/server.go -- NewServer write-watchdog hook -->
+<!-- source: internal/component/plugin/process/manager.go -- SetMetricsRegistry, wireMetrics -->
 <!-- source: pkg/plugin/rpc/conn.go -- fireWatchdog, SetWriteWatchdogHook -->
 
 The two `iface-ra` counters carry one `interface` label each.
@@ -503,7 +551,7 @@ daemon-owned observations.
 
 ### A plugin run in its own process
 
-A plugin the daemon forks (`plugin { external <name> { run ...; } }`) cannot
+A plugin the daemon forks (`bus { endpoint <name> { external { run ...; } } }`) cannot
 reach the daemon's registry. Its runner, `cli.RunPlugin`, calls the same
 `ConfigureMetrics` before `RunEngine`, with an `sdk.MetricsPublisher`: a
 `metrics.Registry` that creates each metric in the daemon under the same name

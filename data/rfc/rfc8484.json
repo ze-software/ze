@@ -8,10 +8,10 @@
   "must": {
     "total": 16,
     "kept": 15,
-    "ze-proven": 2,
+    "ze-proven": 10,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 8,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 5,
@@ -33,7 +33,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 2
+    "unit": 10
   },
   "unmet": [
     "RFC8484-3-1",

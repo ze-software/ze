@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 7 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 7 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>13</strong><b>13 of 23 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>7</strong><b>of 7 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -546,7 +547,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc8092-3-1"><code>RFC8092-3-1</code></a></h3>
 <p>Duplicate BGP Large Community values MUST NOT be transmitted. (Section 3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc8092_large_community_egress_test.go::TestRFC8092PolicyAddOfPresentValueSentOnce, test/plugin/rfc8092-large-community-no-repeat-egress.ci moved. Re-judged 2026-11-02 by an independent auditor who authored none of the change. RFC 8092 Section 3: &#34;Duplicate BGP Large Community values MUST NOT be transmitted.&#34; The only edit to test/plugin/rfc8092-large-community-no-repeat-egress.ci since the last judgement is a965ee38fb, which names bgp-filter-community:egress in the bgp-level export chain: the receiver&#39;s egress community tag now runs only as that chain member, and checkCommunityMembers refuses the setting without it. The sent UPDATE and the expected receiver UPDATE hex are byte-identical: LARGE_COMMUNITY [65000:1:1 65000:3:3 65000:2:2], attribute length 36, with path attribute and message lengths shortened to match, so the test still fails if the writer transmits the duplicated values the tag appends. The egress member (evaluateCommunityFilter -&gt; egressFilter) still appends without a membership check, and normalizeTransmittedUpdate/compactLargeCommunities removes the repeats at write; the .ci&#39;s revert record was re-observed red against compactLargeCommunities in 5a77ebfd7e at the new unit sha. The Go units in rfc8092_large_community_egress_test.go and community_test.go are unchanged. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent source rejudgment 2026-11-25 against RFC 8092 Section 3 (rfc/full/rfc8092.txt): &#34;Duplicate BGP Large Community values MUST NOT be transmitted.&#34; Verified all changes since da7857536f: 065e6e2d16 migrated test/plugin/rfc8092-large-community-no-repeat-egress.ci from plugin/attach blocks to bus (bgp-rib, fib dummy, static 1.1.1.1/32 via lo, export filter next-hop:unchanged) and 1f82b2727d reworded only the Linux-only netlink comment; all five Go units in rfc8092_large_community_egress_test.go and community_test.go are byte-identical. Every wire assertion is unchanged: repeated LARGE_COMMUNITY values (including policy-appended repeats in the .ci: input C02018 -&gt; output D0200024 with 36 octets in first-occurrence order [65000:1:1 65000:3:3 65000:2:2], not 60 octets) are deduplicated, and distinct lists (negative tests) transmit byte-for-byte unchanged. Verdict unchanged: enforced. Source rejudgment only; no test or gate executed.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -890,7 +891,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 November 2026 18:36 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

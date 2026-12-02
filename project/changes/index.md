@@ -2,6 +2,12 @@
 
 What shipped in Ze, newest first: update reports, mined from git history and posted to Discord's `ze-news`. Each update lists the areas it touched; click an update for the full write-up. Ze is pre-release, so the configuration syntax can still change, and the [roadmap](../roadmap/) tracks the path to a stable release. For the landmark features on a timeline, see [Milestones](../milestones/).
 
+## [2026-11-23 – 2026-11-30 (8 days)](2026-11-23/index.md)
+
+A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run `ze config validate` before upgrading. There are 199 things left to do before the first release, down from 307 last week. Most of that drop comes from 83 items moved to after the release, since they can wait. 46 others were completed or dropped, and 20 new ones were added. That leaves 484 items planned for after the release. These numbers compare the list at the start and the end of the week, so anything added and finished within the week does not appear. The full list is on the roadmap: https://ze-software.net/project/roadmap/
+
+Areas: BGP, RPKI, Flowspec, Graceful Restart, Route Server, IPsec, PPPoE, L2TP, RADIUS, Fleet, Plugins, Looking Glass, Firewall, AAA, Config, CLI, Security, RFC Compliance
+
 ## [2026-11-09 – 2026-11-23 (15 days)](2026-11-09/index.md)
 
 This update covers two weeks, and several BGP defaults changed to follow the RFCs, so please read the changes below before upgrading. The work left is kept as a list of items, each either required before the first release or planned for after it. 307 items are now required, up from 298, and 373 are planned for later, up from 348. 49 required items were added, 39 left the list and one moved to the later list. The numbers compare both ends of the period, so an item added and completed in between is not counted, and they count work items, not how close the release is: https://ze-software.net/project/roadmap/

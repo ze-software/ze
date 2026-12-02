@@ -10,12 +10,19 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 26 | of 31 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 5 | of 31 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
-| One polarity, unexcused | 0 | of 31 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
-| Partial test coverage | 0 | of 31 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Declared gap or no test | 0 | of 31 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 88 | 88 of 109 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tested both ways | 28 | of 34 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 5 | of 34 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity, unexcused | 0 | of 34 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
+| Partial test coverage | 0 | of 34 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
+| Tests shown to detect a fault | 95 | 95 of 116 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+
+### Negative
+
+what Ze owes
+
+| Measure | Value | Count | What it means |
+|---|---:|---|---|
+| Declared gap or no test | 1 | of 34 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -23,11 +30,11 @@ measures that are neither good news nor bad
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Out of scope | 0 | of 31 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
-| Not applicable | 0 | of 31 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 0 | of 31 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
-| Optional feature declined | 0 | of 31 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Linux cannot do this | 0 | of 31 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
+| Out of scope | 0 | of 34 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
+| Not applicable | 0 | of 34 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
+| Met below Ze | 0 | of 34 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
+| Optional feature declined | 0 | of 34 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
+| Linux cannot do this | 0 | of 34 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
 ### Totals
 
@@ -35,9 +42,9 @@ what the cards above are counted against
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Mandatory requirements (MUST level) | 31 | of 33 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
+| Mandatory requirements (MUST level) | 34 | of 49 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
 
-The 9 counts marked as a part above are the whole of the 31 mandatory requirements: they add up to 31. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
+The 9 counts marked as a part above are the whole of the 34 mandatory requirements: they add up to 34. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
 
 A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.
 
@@ -48,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | One polarity plus reason | ok | green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it |
 | One polarity, unexcused | ok | green at zero, RED above it: one test direction is missing without a recorded reason |
 | Partial test coverage | ok | green at zero, RED above it: testing one clause does not verify the whole requirement |
-| Declared gap or no test | ok | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
+| Declared gap or no test | bad | green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated |
 | Not applicable | neutral | no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim |
 | Met below Ze | neutral | no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze's own tests verify |
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
@@ -63,17 +70,17 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 |---|---|
 | Public row | RADIUS authentication |
 | Automatic checks | Included |
-| Requirements | 33 |
-| Mandatory requirements (MUST level) | 31 |
+| Requirements | 49 |
+| Mandatory requirements (MUST level) | 34 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 0 |
+| Declared gaps | 1 |
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 118 |
-| Tests linked to requirements | 109 |
+| Test tags | 125 |
+| Tests linked to requirements | 116 |
 | Recorded audit verdicts | 22 |
-| Fault test records | 88 |
+| Fault test records | 95 |
 | Summary | `rfc/short/rfc2865.md` |
 | Requirement table | `rfc/requirements/rfc2865.md` |
 | RFC text | `rfc/full/rfc2865.txt` |
@@ -86,55 +93,55 @@ Included in automatic checks: Remote Authentication Dial In User Service (RADIUS
 
 **Area:** RADIUS authentication
 
-**Test verification:** 31 of 31 MUST proven
+**Test verification:** 33 of 34 MUST proven
 
-**Evidence:** unit 31
+**Evidence:** unit 33
 
-**Unmet:** -
+**Unmet:** RFC2865-5.41-1
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 26 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 5 | one part of the mandatory requirements |
+| Positive and negative tests | 28 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 6 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
-| **Mandatory requirements (MUST level)** | **31** | every mandatory requirement appears in exactly one group above |
+| **Mandatory requirements (MUST level)** | **34** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (26):** [`RFC2865-3-1`](#rfc2865-3-1), [`RFC2865-3-3`](#rfc2865-3-3), [`RFC2865-4.2-1`](#rfc2865-4.2-1), [`RFC2865-5-1`](#rfc2865-5-1), [`RFC2865-5.2-1`](#rfc2865-5.2-1), [`RFC2865-5-2`](#rfc2865-5-2), [`RFC2865-1.1-1`](#rfc2865-1.1-1), [`RFC2865-1.1-2`](#rfc2865-1.1-2), [`RFC2865-5.6-1`](#rfc2865-5.6-1), [`RFC2865-3-6`](#rfc2865-3-6), [`RFC2865-3-8`](#rfc2865-3-8), [`RFC2865-4.1-1`](#rfc2865-4.1-1), [`RFC2865-4.1-6`](#rfc2865-4.1-6), [`RFC2865-4.1-2`](#rfc2865-4.1-2), [`RFC2865-4.1-3`](#rfc2865-4.1-3), [`RFC2865-4.4-1`](#rfc2865-4.4-1), [`RFC2865-5-4`](#rfc2865-5-4), [`RFC2865-5-8`](#rfc2865-5-8), [`RFC2865-5-9`](#rfc2865-5-9), [`RFC2865-3-7`](#rfc2865-3-7), [`RFC2865-4.1-5`](#rfc2865-4.1-5), [`RFC2865-5-6`](#rfc2865-5-6), [`RFC2865-5-7`](#rfc2865-5-7), [`RFC2865-5.11-1`](#rfc2865-5.11-1), [`RFC2865-5.24-1`](#rfc2865-5.24-1), [`RFC2865-5.25-1`](#rfc2865-5.25-1)
+**Positive and negative tests (28):** [`RFC2865-3-1`](#rfc2865-3-1), [`RFC2865-3-3`](#rfc2865-3-3), [`RFC2865-4.2-1`](#rfc2865-4.2-1), [`RFC2865-5-1`](#rfc2865-5-1), [`RFC2865-5.2-1`](#rfc2865-5.2-1), [`RFC2865-5-2`](#rfc2865-5-2), [`RFC2865-1.1-1`](#rfc2865-1.1-1), [`RFC2865-1.1-2`](#rfc2865-1.1-2), [`RFC2865-5.6-1`](#rfc2865-5.6-1), [`RFC2865-3-6`](#rfc2865-3-6), [`RFC2865-3-8`](#rfc2865-3-8), [`RFC2865-4.1-1`](#rfc2865-4.1-1), [`RFC2865-4.1-6`](#rfc2865-4.1-6), [`RFC2865-4.1-2`](#rfc2865-4.1-2), [`RFC2865-4.1-3`](#rfc2865-4.1-3), [`RFC2865-4.4-1`](#rfc2865-4.4-1), [`RFC2865-5-4`](#rfc2865-5-4), [`RFC2865-5-8`](#rfc2865-5-8), [`RFC2865-5-9`](#rfc2865-5-9), [`RFC2865-3-7`](#rfc2865-3-7), [`RFC2865-4.1-5`](#rfc2865-4.1-5), [`RFC2865-5-6`](#rfc2865-5-6), [`RFC2865-5-7`](#rfc2865-5-7), [`RFC2865-5.11-1`](#rfc2865-5.11-1), [`RFC2865-5.24-1`](#rfc2865-5.24-1), [`RFC2865-5.25-1`](#rfc2865-5.25-1), [`RFC2865-5.27-1`](#rfc2865-5.27-1), [`RFC2865-5.28-1`](#rfc2865-5.28-1)
 
-**Annotated (including scoped evidence) (5):** [`RFC2865-3-2`](#rfc2865-3-2), [`RFC2865-2.5-1`](#rfc2865-2.5-1), [`RFC2865-5.2-2`](#rfc2865-5.2-2), [`RFC2865-4.1-4`](#rfc2865-4.1-4), [`RFC2865-5-5`](#rfc2865-5-5)
+**Annotated (including scoped evidence) (6):** [`RFC2865-3-2`](#rfc2865-3-2), [`RFC2865-2.5-1`](#rfc2865-2.5-1), [`RFC2865-5.2-2`](#rfc2865-5.2-2), [`RFC2865-4.1-4`](#rfc2865-4.1-4), [`RFC2865-5-5`](#rfc2865-5-5), [`RFC2865-5.41-1`](#rfc2865-5.41-1)
 
 ## Figures
 
-- **MUST bar**: Ze verified 31
-- **Overview bar**: Ze MUST verified 31, SHOULD verified 1, Not assessed 1
+- **MUST bar**: Ze verified 33, Not built 1
+- **Overview bar**: Ze MUST verified 33, SHOULD verified 3, Not assessed 12, Not built 1
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | complete |
-| MUST rows | 31 |
-| MUST rows kept (the MUST bar) | 31 |
-| Ze verified | 31 |
+| Mandatory requirements complete | not complete |
+| MUST rows | 34 |
+| MUST rows kept (the MUST bar) | 34 |
+| Ze verified | 33 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 0 |
+| Not built | 1 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 2 |
-| SHOULD verified | 1 |
+| SHOULD / MAY rows | 15 |
+| SHOULD verified | 3 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -143,7 +150,7 @@ Included in automatic checks: Remote Authentication Dial In User Service (RADIUS
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 1 |
+| SHOULD not assessed | 12 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -184,13 +191,31 @@ Source: [data/rfc/rfc2865.json](../../../data/rfc/rfc2865.json).
 | `RFC2865-5-7` | Servers and servers and clients MUST be able to deal with embedded nulls. (§5) | MUST | 5 - Attributes | **positive:** `unit/verify` [`TestAttributeValueWithAnEmbeddedNullRoundTrips`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L479). **negative:** `unit/verify` [`TestAnEmbeddedNullDoesNotEndTheAttributeWalk`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L494) |
 | `RFC2865-5.11-1` | It is intended to be human readable and MUST NOT affect operation of the protocol. (§5.11) | MUST NOT | 5.11 - Filter-Id | **positive:** `unit/verify` [`TestCarrierAttributesDoNotAffectAnAccessAccept`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L546). **negative:** `unit/verify` [`TestCarrierAttributesDoNotAffectAnAccessReject`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L563) |
 | `RFC2865-5.24-1` | This Attribute is available to be sent by the server to the client in an Access-Challenge and MUST be sent unmodified from the client to the server in the new Access-Request reply to that challenge, if any. (§5.24) | MUST | 5.24 - State | **positive:** `unit/verify` [`TestRadiusAdminStateIsReturnedUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L31). **negative:** `unit/verify` [`TestRadiusAdminStateIsNotManufactured`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L68) |
-| `RFC2865-5.25-1` | The client MUST NOT interpret the attribute locally. (§5.25) | MUST NOT | 5.25 - Class | **positive:** `unit/verify` [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L443). **positive:** `unit/verify` [`TestRadiusClassIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L322). **positive:** `unit/verify` [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583). **negative:** `unit/verify` [`TestExtractRadiusConfigProfileAttrNeverClass`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_config_test.go#L102) |
+| `RFC2865-5.25-1` | The client MUST NOT interpret the attribute locally. (§5.25) | MUST NOT | 5.25 - Class | **positive:** `unit/verify` [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L447). **positive:** `unit/verify` [`TestRadiusClassIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L322). **positive:** `unit/verify` [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583). **negative:** `unit/verify` [`TestExtractRadiusConfigProfileAttrNeverClass`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_config_test.go#L102) |
+| `RFC2865-5.27-1` | This Attribute sets the maximum number of seconds of service to be provided to the user before termination of the session or prompt. (§5.27) | MUST | 5.27 - Session-Timeout | **positive:** `unit/verify` [`TestStartSessionTimeoutsPreservesDeadline`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L31). **negative:** `unit/verify` [`TestSessionTimeoutsKeyedOnSubscriberSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L243) |
+| `RFC2865-5.28-1` | This Attribute sets the maximum number of consecutive seconds of idle connection allowed to the user before termination of the session or prompt. (§5.28) | MUST | 5.28 - Idle-Timeout | **positive:** `unit/verify` [`TestIdleTimeoutNeverExceedsLimit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L142). **negative:** `unit/verify` [`TestIdleTimeoutReadFailureIsNotIdle`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L81). **negative:** `unit/verify` [`TestIdleTimeoutTrafficWithinLimitKeepsSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L204) |
+| `RFC2865-5.41-1` | "Virtual" refers to a connection to the NAS via some transport protocol, instead of through a physical port. (§5.41) | MUST | 5.41 - NAS-Port-Type | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs writes NAS-Port-Type Virtual in every Access-Request and internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket in every Accounting-Request, and Ze reads each of its sessions, a PPP session carried over L2TP or PPPoE, as a connection via a transport protocol rather than a physical port. Section 5.41's Description says the attribute "indicates the type of the physical port of the NAS which is authenticating the user", and for a PPPoE session the Ethernet interface is a physical port, so the text alone does not settle it; Ze's reading rests on what a deployed access concentrator sends (accel-ppp 1.14.0 sends Virtual for PPPoE, docs/architecture/l2tp/bng-1-radius-attributes.md, Facts); no tagged test asserts the value |
 | `RFC2865-5-3` | It MAY include one or more Reply-Message Attributes with a text message which the NAS MAY display to the user. (§4.3) | MAY | 4.3 - Access-Reject | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.5-1` | Either NAS-Port or NAS-Port-Type (61) or both SHOULD be present in an Access-Request packet, if the NAS differentiates among its ports. (§5.5, restated at §5.41; ze sends both in every subscriber Access-Request: internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs writes NAS-Port-Type Virtual and NAS-Port, the L2TP session ID or the PPPoE session ID, and neither is in the attributes an operator can exclude) | SHOULD | 5.5 - NAS-Port | **positive:** `unit/verify` [`TestAcctPPPoELabelsMatchAccessRequest`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/acct_test.go#L180). **negative:** no negative test |
 | `RFC2865-5.8-1` | The value 0xFFFFFFFF indicates that the NAS Should allow the user to select an address (e.g. Negotiated). (§5.8) | SHOULD | 5.8 - Framed-IP-Address | **positive:** `unit/verify` [`TestRFC2865FramedIPUserSelectsMarksNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L27). **negative:** `unit/verify` [`TestRFC2865FramedIPNASSelectsDoesNotMarkNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L78) |
+| `RFC2865-5.19-1` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.19; not read: ze writes no Callback-Number and no code reads type 19, so an Access-Accept's is held as a copy of its octets by internal/component/radius/packet.go::Decode and never looked at, and a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute by internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr) | SHOULD | 5.19 - Callback-Number | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.20-1` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.20; not read: ze writes no Callback-Id and no code reads type 20, so an Access-Accept's is held as a copy of its octets by internal/component/radius/packet.go::Decode and never looked at, and a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute by internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr) | SHOULD | 5.20 - Callback-Id | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.24-2` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.24; ze carries State as octets it never parses: the admin EAP login takes the Access-Challenge's value in internal/component/radius/authenticator_eap.go::authenticateEAP and returns it unchanged in internal/component/radius/authenticator_eap.go::eapCredential, and the CoA listener copies a CoA-Request's State value for value into its answer in internal/component/l2tp/plugins/authradius/coa.go::sendResponse; the subscriber Access path reads none, and a Disconnect-Request carrying one is refused as an unsupported attribute) | SHOULD | 5.24 - State | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.25-2` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.25; held as octets: a subscriber's Access-Accept Class values are copied byte for byte by internal/component/l2tp/plugins/authradius/extract.go::extractClass and written back unchanged by internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket, and no code parses them; the admin login reads no type 25, because internal/component/radius/config.go::profileAttrType names Filter-Id as the only profile carrier; a Disconnect-Request's Class passes internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr and is left unread, while a CoA-Request carrying one is refused as an unsupported attribute) | SHOULD | 5.25 - Class | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.25-3` | This Attribute is available to be sent by the server to the client in an Access-Accept and SHOULD be sent unmodified by the client to the accounting server as part of the Accounting-Request packet if accounting is supported. (§5.25; internal/component/l2tp/plugins/authradius/extract.go::extractAuthMetadata keeps every non-empty Class of a subscriber's Access-Accept, in order, on AuthMetadata.Class; internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned copies them once into the session's accounting, so a periodic re-authentication round does not replace them, and acct.go::buildAcctPacket writes each one unmodified into the Accounting-Start, every Interim-Update and the Accounting-Stop of an L2TP or a PPPoE session) | SHOULD | 5.25 - Class | **positive:** `unit/verify` [`TestAcctEchoesClassUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_acct_class_test.go#L48). **negative:** no negative test |
+| `RFC2865-5.26-1` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.26; internal/component/radius/attr.go::DecodeVSA reads the vendor type / vendor length form, and each Access-Accept reader skips a value it cannot decode or a vendor and type it does not know without refusing the packet: internal/component/l2tp/plugins/authradius/extract_vsa.go::extractVSACoSProfile, extract_vsa.go::extractVSARates, extract_dns.go::extractMSDNSServers and handler.go::extractMSCHAP2Success. A CoA-Request is the exception: RFC 5176 Section 2.3 makes each of its attributes mandatory, so internal/component/l2tp/plugins/authradius/coa.go::addVendorSpecific answers Error-Cause 407 for a Vendor-Specific it cannot apply, and a Disconnect-Request carrying one is refused as an unsupported attribute) | SHOULD | 5.26 - Vendor-Specific | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.30-1` | UTF-8 encoded 10646 [7] characters are recommended, but a robust implementation SHOULD support the field as undistinguished octets. (§5.30; not read: internal/component/radius/dict.go declares AttrCalledStationID and no code reads or writes it, so an Access-Accept's is held as a copy of its octets by internal/component/radius/packet.go::Decode and never looked at, and a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute by internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr) | SHOULD | 5.30 - Called-Station-Id | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.31-1` | UTF-8 encoded 10646 [7] characters are recommended, but a robust implementation SHOULD support the field as undistinguished octets. (§5.31; the sentence binds the implementation that reads the field: ze reads no Calling-Station-Id, because a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute, and it writes the transport's value as the attribute's octets, unchanged, in internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket) | SHOULD | 5.31 - Calling-Station-Id | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.32-1` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.32; not read: no code reads type 32, and a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute by internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr; ze writes the configured text, or the host name, as the attribute's octets in internal/component/l2tp/plugins/authradius/nasidentity.go::appendNASIdentity and internal/component/radius/authenticator.go::exchange) | SHOULD | 5.32 - NAS-Identifier | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.33-1` | The actual format of the information is site or application specific, and a robust implementation SHOULD support the field as undistinguished octets. (§5.33; ze never parses a Proxy-State: an Access-Accept's is never looked at, and the CoA listener copies each Proxy-State of a CoA-Request or Disconnect-Request value for value, in arrival order, into its answer in internal/component/l2tp/plugins/authradius/coa.go::sendResponse) | SHOULD | 5.33 - Proxy-State | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.36-1` | A robust implementation SHOULD support the field as undistinguished octets. (§5.36; not read: ze offers no LAT service, internal/component/radius/dict.go declares no type 36 and no code reads it, so an Access-Accept's is held as a copy of its octets by internal/component/radius/packet.go::Decode and never looked at, and a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute by internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr) | SHOULD | 5.36 - Login-LAT-Group | **positive:** no positive test. **negative:** no negative test |
+| `RFC2865-5.39-1` | A robust implementation SHOULD support the field as undistinguished octets. (§5.39; not read: ze offers no AppleTalk service, internal/component/radius/dict.go declares no type 39 and no code reads it, so an Access-Accept's is held as a copy of its octets by internal/component/radius/packet.go::Decode and never looked at, and a CoA-Request or Disconnect-Request carrying one is refused as an unsupported attribute by internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr) | SHOULD | 5.39 - Framed-AppleTalk-Zone | **positive:** no positive test. **negative:** no negative test |
 
 ## Gaps and untested MUSTs
 
-RFC 2865 lists no missing behavior, and every mandatory requirement included in automatic checks has a linked test.
+| Requirement | State | Reason |
+|---|---|---|
+| [`RFC2865-5.41-1`](#rfc2865-5.41-1) "Virtual" refers to a connection to the NAS via some transport protocol, instead of through a physical port. (§5.41) | {gap}, no test | gap in proof: internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs writes NAS-Port-Type Virtual in every Access-Request and internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket in every Accounting-Request, and Ze reads each of its sessions, a PPP session carried over L2TP or PPPoE, as a connection via a transport protocol rather than a physical port. Section 5.41's Description says the attribute "indicates the type of the physical port of the NAS which is authenticating the user", and for a PPPoE session the Ethernet interface is a physical port, so the text alone does not settle it; Ze's reading rests on what a deployed access concentrator sends (accel-ppp 1.14.0 sends Virtual for PPPoE, docs/architecture/l2tp/bng-1-radius-attributes.md, Facts); no tagged test asserts the value |
 
 ## Test status
 
@@ -578,9 +603,50 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Quot
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestExtractRadiusConfigProfileAttrNeverClass`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_config_test.go#L102) | unit/verify | not verified |
-| positive | [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L443) | unit/verify | revert, verified |
+| positive | [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L447) | unit/verify | revert, verified |
 | positive | [`TestRadiusClassIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L322) | unit/verify | not verified |
 | positive | [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583) | unit/verify | revert, verified |
+
+### [`RFC2865-5.27-1`](#rfc2865-5.27-1)
+
+This Attribute sets the maximum number of seconds of service to be provided to the user before termination of the session or prompt. (§5.27)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestSessionTimeoutsKeyedOnSubscriberSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L243) | unit/verify | mutant, verified |
+| positive | [`TestStartSessionTimeoutsPreservesDeadline`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L31) | unit/verify | mutant, verified |
+
+### [`RFC2865-5.28-1`](#rfc2865-5.28-1)
+
+This Attribute sets the maximum number of consecutive seconds of idle connection allowed to the user before termination of the session or prompt. (§5.28)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestIdleTimeoutReadFailureIsNotIdle`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L81) | unit/verify | mutant, verified |
+| negative | [`TestIdleTimeoutTrafficWithinLimitKeepsSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L204) | unit/verify | mutant, verified |
+| positive | [`TestIdleTimeoutNeverExceedsLimit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L142) | unit/verify | mutant, verified |
+
+### [`RFC2865-5.41-1`](#rfc2865-5.41-1)
+
+"Virtual" refers to a connection to the NAS via some transport protocol, instead of through a physical port. (§5.41)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+No test carries RFC2865-5.41-1, so there is no linked test.
+
+### [`RFC2865-5.5-1`](#rfc2865-5.5-1)
+
+Either NAS-Port or NAS-Port-Type (61) or both SHOULD be present in an Access-Request packet, if the NAS differentiates among its ports. (§5.5, restated at §5.41; ze sends both in every subscriber Access-Request: internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs writes NAS-Port-Type Virtual and NAS-Port, the L2TP session ID or the PPPoE session ID, and neither is in the attributes an operator can exclude)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestAcctPPPoELabelsMatchAccessRequest`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/acct_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.8-1`](#rfc2865-5.8-1)
 
@@ -592,6 +658,16 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 |---|---|---|---|
 | negative | [`TestRFC2865FramedIPNASSelectsDoesNotMarkNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L78) | unit/verify | revert, verified |
 | positive | [`TestRFC2865FramedIPUserSelectsMarksNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L27) | unit/verify | revert, verified |
+
+### [`RFC2865-5.25-3`](#rfc2865-5.25-3)
+
+This Attribute is available to be sent by the server to the client in an Access-Accept and SHOULD be sent unmodified by the client to the accounting server as part of the Accounting-Request packet if accounting is supported. (§5.25; internal/component/l2tp/plugins/authradius/extract.go::extractAuthMetadata keeps every non-empty Class of a subscriber's Access-Accept, in order, on AuthMetadata.Class; internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned copies them once into the session's accounting, so a periodic re-authentication round does not replace them, and acct.go::buildAcctPacket writes each one unmodified into the Accounting-Start, every Interim-Update and the Accounting-Stop of an L2TP or a PPPoE session)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestAcctEchoesClassUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_acct_class_test.go#L48) | unit/verify | mutant, verified |
 
 ## Requirement list review
 
@@ -634,7 +710,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | `5.2` | User-Password | 0 | reviewed | User-Password. The hiding algorithm, stated entirely in indicative prose and as a set of equations, so the scan derives no site. The two obligations the summary declares from it are listed below. |
 | `5.3` | CHAP-Password | 0 | reviewed | CHAP-Password. Format and the rule that the challenge is in CHAP-Challenge if present and the Request Authenticator otherwise. Indicative prose, no site. |
 | `5.4` | NAS-IP-Address | 3 | reviewed | NAS-IP-Address. Three sites: the Section 4.1 identification rule restated, and the two shared-secret-selection sentences that bind the server. |
-| `5.5` | NAS-Port | 0 | reviewed | NAS-Port. Attribute format and a note on 16-bit port values. No obligation. |
+| `5.5` | NAS-Port | 0 | reviewed | NAS-Port. Attribute format, a note on 16-bit port values, and one SHOULD in the Description: 'Either NAS-Port or NAS-Port-Type (61) or both SHOULD be present in an Access-Request packet, if the NAS differentiates among its ports.' The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.5-1, which Section 5.41 restates. |
 | `5.6` | Service-Type | 1 | reviewed | Service-Type. One site: a NAS MUST treat an unknown or unsupported Service-Type as an Access-Reject. The rest is the value table. |
 | `5.7` | Framed-Protocol | 0 | reviewed | Framed-Protocol. Value table for PPP, SLIP, ARAP, Gandalf, Xylogics and X.75. No obligation. |
 | `5.8` | Framed-IP-Address | 0 | reviewed | Framed-IP-Address. Format and the two special values 0xFFFFFFFF and 0xFFFFFFFE. No obligation. |
@@ -648,29 +724,29 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | `5.16` | Login-TCP-Port | 0 | reviewed | Login-TCP-Port. Format. No obligation. |
 | `5.17` | Unassigned attribute type 17 | 0 | reviewed | Unassigned attribute type 17. A heading and a note. No obligation. |
 | `5.18` | Reply-Message | 2 | reviewed | Reply-Message. Two sites: the display-order rule for several messages, and the human-readable sentence the other carrier attributes repeat. |
-| `5.19` | Callback-Number | 0 | reviewed | Callback-Number. Format. No obligation. |
-| `5.20` | Callback-Id | 0 | reviewed | Callback-Id. Format and a note that the id is NAS specific. No obligation. |
+| `5.19` | Callback-Number | 0 | reviewed | Callback-Number. Format, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.19-1. |
+| `5.20` | Callback-Id | 0 | reviewed | Callback-Id. Format, a note that the id is NAS specific, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.20-1. |
 | `5.21` | Unassigned attribute type 21 | 0 | reviewed | Unassigned attribute type 21. A heading and a note. No obligation. |
 | `5.22` | Framed-Route | 1 | reviewed | Framed-Route. One site: the human-readable sentence. The route text format is stated in indicative prose. |
 | `5.23` | Framed-IPX-Network | 0 | reviewed | Framed-IPX-Network. Format and the special value 0xFFFFFFFE. No obligation. |
-| `5.24` | State | 3 | reviewed | State. Three sites: the challenge-reply carry rule, the Termination-Action carry rule, and the prohibition on interpreting the attribute locally. |
-| `5.25` | Class | 1 | reviewed | Class. One site: the client MUST NOT interpret the attribute locally. The accounting-echo sentence beside it is a SHOULD. |
-| `5.26` | Vendor-Specific | 2 | reviewed | Vendor-Specific. Two sites: the attribute MUST NOT affect protocol operation, and a server not equipped to interpret vendor information MUST ignore it. |
-| `5.27` | Session-Timeout | 0 | reviewed | Session-Timeout. Format and meaning. No obligation. |
-| `5.28` | Idle-Timeout | 0 | reviewed | Idle-Timeout. Format and meaning. No obligation. |
+| `5.24` | State | 3 | reviewed | State. Three sites: the challenge-reply carry rule, the Termination-Action carry rule, and the prohibition on interpreting the attribute locally. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.24-2. |
+| `5.25` | Class | 1 | reviewed | Class. One site: the client MUST NOT interpret the attribute locally. The accounting-echo sentence beside it is a SHOULD. The String field adds one more SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.25-2. The accounting-echo SHOULD, 'SHOULD be sent unmodified by the client to the accounting server as part of the Accounting-Request packet if accounting is supported', gives no site either; it is the checklist row RFC2865-5.25-3, extracted 2026-11-29. |
+| `5.26` | Vendor-Specific | 2 | reviewed | Vendor-Specific. Two sites: the attribute MUST NOT affect protocol operation, and a server not equipped to interpret vendor information MUST ignore it. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.26-1. |
+| `5.27` | Session-Timeout | 0 | reviewed | Session-Timeout. Format and meaning. The description states its obligation in indicative prose ('This Attribute sets the maximum number of seconds of service to be provided to the user before termination of the session or prompt'), so the site scan sees no keyword there and RFC2865-5.27-1 is declared unsourced, as RFC2866-5.5-1 is. ze is the NAS that terminates the session (internal/component/l2tp/session_timeout.go). |
+| `5.28` | Idle-Timeout | 0 | reviewed | Idle-Timeout. Format and meaning. The description states its obligation in indicative prose ('This Attribute sets the maximum number of consecutive seconds of idle connection allowed to the user before termination of the session or prompt'), so the site scan sees no keyword there and RFC2865-5.28-1 is declared unsourced. ze is the NAS that terminates the idle session (internal/component/l2tp/session_timeout.go runIdleTimeout). |
 | `5.29` | Termination-Action | 0 | reviewed | Termination-Action. Value table. No obligation. |
-| `5.30` | Called-Station-Id | 0 | reviewed | Called-Station-Id. Format and a note on dialed-number identification. No obligation. |
-| `5.31` | Calling-Station-Id | 0 | reviewed | Calling-Station-Id. Format and a note on automatic number identification. No obligation. |
-| `5.32` | NAS-Identifier | 3 | reviewed | NAS-Identifier. Three sites, the same three sentences Section 5.4 carries for NAS-IP-Address. |
-| `5.33` | Proxy-State | 4 | reviewed | Proxy-State. Four sites, every one binding a proxy server or a server that adds a Proxy-State. |
+| `5.30` | Called-Station-Id | 0 | reviewed | Called-Station-Id. Format, a note on dialed-number identification, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.30-1. |
+| `5.31` | Calling-Station-Id | 0 | reviewed | Calling-Station-Id. Format, a note on automatic number identification, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.31-1. |
+| `5.32` | NAS-Identifier | 3 | reviewed | NAS-Identifier. Three sites, the same three sentences Section 5.4 carries for NAS-IP-Address. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.32-1. |
+| `5.33` | Proxy-State | 4 | reviewed | Proxy-State. Four sites, every one binding a proxy server or a server that adds a Proxy-State. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.33-1. |
 | `5.34` | Login-LAT-Service | 0 | reviewed | Login-LAT-Service. Format and a note on LAT string handling. No obligation, and ze offers no LAT service. |
 | `5.35` | Login-LAT-Node | 0 | reviewed | Login-LAT-Node. Format. No obligation, and ze offers no LAT service. |
-| `5.36` | Login-LAT-Group | 0 | reviewed | Login-LAT-Group. Format of the 32-octet group code bitmap. No obligation, and ze offers no LAT service. |
+| `5.36` | Login-LAT-Group | 0 | reviewed | Login-LAT-Group. Format of the 32-octet group code bitmap, and one SHOULD in the String field: 'A robust implementation SHOULD support the field as undistinguished octets.' The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.36-1. ze offers no LAT service. |
 | `5.37` | Framed-AppleTalk-Link | 0 | reviewed | Framed-AppleTalk-Link. Format. No obligation, and ze offers no AppleTalk service. |
 | `5.38` | Framed-AppleTalk-Network | 0 | reviewed | Framed-AppleTalk-Network. Format. No obligation, and ze offers no AppleTalk service. |
-| `5.39` | Framed-AppleTalk-Zone | 0 | reviewed | Framed-AppleTalk-Zone. Format. No obligation, and ze offers no AppleTalk service. |
+| `5.39` | Framed-AppleTalk-Zone | 0 | reviewed | Framed-AppleTalk-Zone. Format, and one SHOULD in the String field: 'A robust implementation SHOULD support the field as undistinguished octets.' The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.39-1. ze offers no AppleTalk service. |
 | `5.40` | CHAP-Challenge | 0 | reviewed | CHAP-Challenge. Format and the rule that a 16-octet challenge may travel in the Request Authenticator instead. Indicative prose, no site. |
-| `5.41` | NAS-Port-Type | 0 | reviewed | NAS-Port-Type. Value table. No obligation. |
+| `5.41` | NAS-Port-Type | 0 | reviewed | NAS-Port-Type. Description, format and value table. The Value field states in indicative prose what the Virtual value means ('"Virtual" refers to a connection to the NAS via some transport protocol, instead of through a physical port'), so the site scan sees no keyword there and RFC2865-5.41-1 is declared unsourced. ze is the NAS that sends Virtual (internal/component/l2tp/plugins/authradius/handler.go buildAuthAttrs). The Description's SHOULD, that NAS-Port or NAS-Port-Type or both be present, restates Section 5.5's and gives no site; it is the checklist row RFC2865-5.5-1. |
 | `5.42` | Port-Limit | 0 | reviewed | Port-Limit. Format and meaning. No obligation. |
 | `5.43` | Login-LAT-Port | 0 | reviewed | Login-LAT-Port. Format. No obligation, and ze offers no LAT service. |
 | `5.44` | Table of Attributes | 4 | reviewed | Table of Attributes. Three sites in Note 1 and Note 2, restating Section 4.1's credential and identification rules, and the legend site that defines what the table's cells mean. |

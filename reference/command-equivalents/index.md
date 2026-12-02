@@ -1,6 +1,6 @@
 # Command Equivalents
 
-624 live Ze commands. 49 have vendor CLI today. 101 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+653 live Ze commands. 49 have vendor CLI today. 101 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -205,6 +205,12 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request bgp adj-rib-in reject-routes` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-reject-routes/) |
 | `request bgp adj-rib-in replay` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-replay/) |
 | `request bgp adj-rib-in revalidate` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-revalidate/) |
+| `request bgp reset all` | Daemon | - | - | - | - | [details](request-bgp-reset-all/) |
+| `request bgp reset external` | Daemon | - | - | - | - | [details](request-bgp-reset-external/) |
+| `request bgp reset peer-group hard` | Daemon | - | - | - | - | [details](request-bgp-reset-peer-group-hard/) |
+| `request bgp reset peer-group soft both` | Daemon | - | - | - | - | [details](request-bgp-reset-peer-group-soft-both/) |
+| `request bgp reset peer-group soft in` | Daemon | - | - | - | - | [details](request-bgp-reset-peer-group-soft-in/) |
+| `request bgp reset peer-group soft out` | Daemon | - | - | - | - | [details](request-bgp-reset-peer-group-soft-out/) |
 | `request bgp rib attach-community` | Daemon | - | - | - | - | [details](request-bgp-rib-attach-community/) |
 | `request bgp rib delete-with-community` | Daemon | - | - | - | - | [details](request-bgp-rib-delete-with-community/) |
 | `request bgp rib fastpath` | Daemon | - | - | - | - | [details](request-bgp-rib-fastpath/) |
@@ -305,6 +311,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request subscribe` | Daemon | - | - | - | - | [details](request-subscribe/) |
 | `request support archive` | daemon, offline | - | - | - | - | [details](request-support-archive/) |
 | `request system storage grow` | Daemon | - | - | - | - | [details](request-system-storage-grow/) |
+| `request system trace snapshot` | Daemon | - | - | - | - | [details](request-system-trace-snapshot/) |
 | `request unsubscribe` | Daemon | - | - | - | - | [details](request-unsubscribe/) |
 | `request wireguard keypair` | daemon, offline | - | - | - | - | [details](request-wireguard-keypair/) |
 
@@ -369,9 +376,11 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show bfd sessions` | Read-only | - | - | - | - | [details](show-bfd-sessions/) |
 | `show bgp` | Read-only | `show bgp summary` | `show bgp ipv4 unicast summary`<br>`show bgp summary` | `show router bgp summary` | `show bgp ipv4 summary`<br>`show ip bgp summary` | [details](show-bgp/) |
 | `show bgp adj-rib-in` | Read-only | - | - | - | - | [details](show-bgp-adj-rib-in/) |
+| `show bgp adj-rib-in pre-policy` | Read-only | - | - | - | - | [details](show-bgp-adj-rib-in-pre-policy/) |
 | `show bgp adj-rib-in status` | Read-only | - | - | - | - | [details](show-bgp-adj-rib-in-status/) |
 | `show bgp decode` | read-only, offline | - | - | - | - | [details](show-bgp-decode/) |
 | `show bgp encode` | read-only, offline | - | - | - | - | [details](show-bgp-encode/) |
+| `show bgp family` | Read-only | - | - | - | - | [details](show-bgp-family/) |
 | `show bgp health` | Read-only | - | - | - | - | [details](show-bgp-health/) |
 | `show bgp healthcheck` | Read-only | - | - | - | - | [details](show-bgp-healthcheck/) |
 | `show bgp irr` | Read-only | - | - | - | - | [details](show-bgp-irr/) |
@@ -491,6 +500,8 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show event recent` | Read-only | - | - | - | - | [details](show-event-recent/) |
 | `show exabgp migration config` | read-only, offline | - | - | - | - | [details](show-exabgp-migration-config/) |
 | `show exabgp migration environment` | read-only, offline | - | - | - | - | [details](show-exabgp-migration-environment/) |
+| `show fib dummy` | Read-only | - | - | - | - | [details](show-fib-dummy/) |
+| `show fib dummy counters` | Read-only | - | - | - | - | [details](show-fib-dummy-counters/) |
 | `show fib kernel` | Read-only | - | - | - | - | [details](show-fib-kernel/) |
 | `show fib p4` | Read-only | - | - | - | - | [details](show-fib-p4/) |
 | `show fib vpp` | Read-only | - | - | - | - | [details](show-fib-vpp/) |
@@ -499,8 +510,20 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show firewall irr` | Read-only | - | - | - | - | [details](show-firewall-irr/) |
 | `show firewall irr prefix` | Read-only | - | - | - | - | [details](show-firewall-irr-prefix/) |
 | `show firewall ruleset` | Read-only | - | - | - | - | [details](show-firewall-ruleset/) |
+| `show firewall trace` | Read-only | - | - | - | - | [details](show-firewall-trace/) |
+| `show fleet alarm` | Read-only | - | - | - | - | [details](show-fleet-alarm/) |
+| `show fleet alarm history device` | Read-only | - | - | - | - | [details](show-fleet-alarm-history-device/) |
+| `show fleet audit` | Read-only | - | - | - | - | [details](show-fleet-audit/) |
+| `show fleet device health name` | Read-only | - | - | - | - | [details](show-fleet-device-health-name/) |
+| `show fleet device inventory name` | Read-only | - | - | - | - | [details](show-fleet-device-inventory-name/) |
+| `show fleet device name` | Read-only | - | - | - | - | [details](show-fleet-device-name/) |
+| `show fleet devices` | Read-only | - | - | - | - | [details](show-fleet-devices/) |
 | `show fleet divergence list` | read-only, offline | - | - | - | - | [details](show-fleet-divergence-list/) |
 | `show fleet divergence name` | read-only, offline | - | - | - | - | [details](show-fleet-divergence-name/) |
+| `show fleet health` | Read-only | - | - | - | - | [details](show-fleet-health/) |
+| `show fleet sample latest` | Read-only | - | - | - | - | [details](show-fleet-sample-latest/) |
+| `show fleet sample series` | Read-only | - | - | - | - | [details](show-fleet-sample-series/) |
+| `show fleet sample storage` | Read-only | - | - | - | - | [details](show-fleet-sample-storage/) |
 | `show fleet status` | read-only, offline | - | - | - | - | [details](show-fleet-status/) |
 | `show flow export` | Read-only | - | - | - | - | [details](show-flow-export/) |
 | `show flow recent` | Read-only | - | - | - | - | [details](show-flow-recent/) |
@@ -641,7 +664,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show pppoe sessions` | Read-only | - | - | - | - | [details](show-pppoe-sessions/) |
 | `show pppoe statistics` | Read-only | - | - | - | - | [details](show-pppoe-statistics/) |
 | `show probe-round` | Read-only | - | - | - | - | [details](show-probe-round/) |
-| `show reload-status` | Read-only | - | - | - | - | [details](show-reload-status/) |
 | `show resolve rir` | Read-only | - | - | - | - | [details](show-resolve-rir/) |
 | `show rib` | Read-only | - | - | - | - | [details](show-rib/) |
 | `show rib candidates` | Read-only | - | - | - | - | [details](show-rib-candidates/) |
@@ -674,10 +696,12 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show sysctl keys` | Read-only | - | - | - | - | [details](show-sysctl-keys/) |
 | `show sysctl profile` | Read-only | - | - | - | - | [details](show-sysctl-profile/) |
 | `show sysctl profiles` | Read-only | - | - | - | - | [details](show-sysctl-profiles/) |
+| `show system bad-packets` | Read-only | - | - | - | - | [details](show-system-bad-packets/) |
 | `show system conntrack` | Read-only | - | - | - | - | [details](show-system-conntrack/) |
 | `show system cpu` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-cpu/) |
 | `show system date` | Read-only | - | - | - | `show date`<br>`show ntp` | [details](show-system-date/) |
 | `show system dns` | Read-only | - | - | - | - | [details](show-system-dns/) |
+| `show system drift` | Read-only | - | - | - | - | [details](show-system-drift/) |
 | `show system file-descriptors` | Read-only | - | - | - | - | [details](show-system-file-descriptors/) |
 | `show system goroutines` | Read-only | - | - | - | - | [details](show-system-goroutines/) |
 | `show system kernel-log` | Read-only | - | - | - | - | [details](show-system-kernel-log/) |
@@ -686,10 +710,15 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show system ntp peers` | Read-only | - | - | - | `show date`<br>`show ntp` | [details](show-system-ntp-peers/) |
 | `show system platform` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-platform/) |
 | `show system profile` | Read-only | - | - | - | - | [details](show-system-profile/) |
+| `show system reload history` | Read-only | - | - | - | - | [details](show-system-reload-history/) |
+| `show system reload status` | Read-only | - | - | - | - | [details](show-system-reload-status/) |
 | `show system sockets` | Read-only | - | - | - | - | [details](show-system-sockets/) |
 | `show system subsystem list` | Read-only | - | - | - | - | [details](show-system-subsystem-list/) |
+| `show system trace` | Read-only | - | - | - | - | [details](show-system-trace/) |
+| `show system triage` | Read-only | - | - | - | - | [details](show-system-triage/) |
 | `show system update` | Read-only | - | - | - | - | [details](show-system-update/) |
 | `show system update history` | Read-only | - | - | - | - | [details](show-system-update-history/) |
+| `show system watchdog` | Read-only | - | - | - | - | [details](show-system-watchdog/) |
 | `show tcp-check` | Read-only | - | - | - | - | [details](show-tcp-check/) |
 | `show thanks licence` | Read-only | - | - | - | - | [details](show-thanks-licence/) |
 | `show thanks list` | Read-only | - | - | - | - | [details](show-thanks-list/) |

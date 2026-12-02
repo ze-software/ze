@@ -57,7 +57,7 @@
 <div><dt>Usage</dt><dd><code>show firewall ruleset &lt;name&gt;</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-firewall:show-ruleset</code></dd></div>
-<div><dt>Backends</dt><dd><code>nft</code></dd></div>
+<div><dt>Backends</dt><dd><code>kernel</code></dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
@@ -65,7 +65,7 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Joins applied desired state with kernel counters from<br>the nft backend.</p>
+<h3>Description</h3><p>Joins applied desired state with kernel counters from<br>the kernel backend.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Firewall table name</td><td>The table name as the configuration spells it, without the
@@ -140,7 +140,7 @@ tables applied.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

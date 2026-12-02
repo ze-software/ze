@@ -265,7 +265,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field. (§4.2, Per-Peer Header)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/event_test.go::TestParseIPIntoIPv6 moved. IPv4 lands in octets 12..15 with 0..11 zero; the IPv6 negative keeps its full address
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 4.2 ('It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field.') at HEAD. parseIPInto (bmp_events.go) clears out[:12] and writes IPv4 into out[12:16], or writes full 16-byte IPv6 via As16(); writePeerHeader copies Address verbatim. Positive TestParseIPIntoIPv4 asserts all 12 leading bytes are zero and bytes 12..15 equal 192.168.1.1. Negative TestParseIPIntoIPv6 compares all 16 octets of 2001:db8::1 exactly against the full IPv6 representation rather than 12-byte zero padding.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -376,7 +376,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rece
 
 It MAY periodically send Stats Reports or even new Initiation messages, according to configuration. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports, internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport moved. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -445,7 +445,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. afte
 
 Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily moved. after reconnect Peer Up precedes the surviving route and each family gets EOR after its routes; an incremental UPDATE and another collector's reconnect produce no EOR, and an incomplete snapshot never emits EOR
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5 at HEAD. primeSender -> replayPeerLocked (bmp_events.go, bmp_replay.go) emits Peer Up, replays surviving routes, then writes per-family EOR markers via buildEndOfRIBBody; any replayErr aborts without EOR and closes the collector. Positive TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message wire stream: PeerUp, surviving route only (withdrawn route excluded), IPv4 EOR, IPv6 EOR. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves a second collector's snapshot leaves a settled collector untouched and an incremental UPDATE emits no EOR; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

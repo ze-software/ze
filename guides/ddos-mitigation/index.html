@@ -196,10 +196,10 @@ SNMP 161, CLDAP 389, SSDP 1900, Memcached 11211, ...): matches proto + source po
 <li><strong>generic-flood</strong> -- no clear signature (includes fragment floods, which have no
 on-box conntrack signal): coarse destination-prefix drop.</li>
 </ul>
-<p>The recent-flow ring is IPv4 and IPv6 capable, so IPv6 victims (invisible to the
-IPv4-only <code>traffic-usage</code> map) are resolved from the ring. Characterization runs
-off the detection hot path with a bounded timeout and degrades to the coarse
-target when no flow source-ipv4 is reachable.</p>
+<p>Both <code>traffic-usage</code> and the recent-flow ring handle IPv4 and IPv6, so IPv6
+victims resolve from either source. Characterization runs off the detection hot
+path with a bounded timeout and degrades to the coarse target when no flow
+source-ipv4 is reachable.</p>
 <p><strong>Characterization refreshes the ring on demand.</strong> The recent-flow ring is
 normally refreshed only at each conntrack dump (every <code>flow-export</code>
 <code>active-timeout</code> seconds, default 60s). To avoid classifying against a pre-attack
@@ -506,7 +506,7 @@ duration is not a factor.</p>
 <td><code>response-level</code></td>
 <td><code>alert</code></td>
 <td>alert, enforce</td>
-<td><code>alert</code> logs only; <code>enforce</code> installs nft drop rules</td>
+<td><code>alert</code> logs only; <code>enforce</code> installs nftables drop rules</td>
 </tr>
 <tr>
 <td><code>max-mitigation-duration</code></td>
@@ -742,7 +742,7 @@ counter increments. The detector's RxPps signal continues to reflect the
 arriving flood even while it is dropped. The attack is "over" only when RxPps
 actually falls below threshold.</p>
 <p><strong>Caveat:</strong> an XDP drop backend would break this (XDP_DROP precedes the RX
-counter). Local mode is nft-only for v1.</p>
+counter). Local mode is nftables-only for v1.</p>
 <p><strong>When the clear never comes.</strong> A detector that is reconfigured or stopped
 mid-attack emits no <code>AttackCleared</code>, and an attack that never falls below the
 threshold produces none either. <code>max-mitigation-duration</code> is what bounds the
@@ -795,7 +795,7 @@ response, and a reboot is one way an operator clears state. The plugin sweeps
 <code>ze_ddos-local</code> at its initial configure callback, after the firewall dependency
 has selected its configured backend and before a responder subscribes to events.
 Reload uses the verify/apply callbacks and does not repeat this sweep.</p>
-<p>On nft, the sweep first claims the name to reach a table this backend instance
+<p>On the kernel backend, the sweep first claims the name to reach a table this backend instance
 did not install, then withdraws the empty table. Other owners keep their desired
 rules. Cleanup is best-effort: a failure logs
 <code>could not clear a drop rule left by a previous process</code>, with the failed stage
@@ -887,12 +887,15 @@ one no operator can lift.</p>
 <p><strong>What each end of the plugin does to a live FlowSpec announcement.</strong> A commit
 is not the only way the plugin ends. Where the plugin can still reach the BGP
 engine, it withdraws the rule on its way out. Where it cannot, the rule stays
-recorded and the next start of the plugin withdraws it. The plugin runs only in
-the daemon: run as its own process (a <code>plugin { external ddos-flowspec { ... } }</code>
-block), it refuses its configuration stage with <code>ddos-flowspec: event bus not configured</code>, because a forked plugin is handed no event bus, so its startup
-fails and it never runs. In the daemon it cannot reach the engine on its way out
-on any end other than the <code>bye</code>: the plugin's calls are refused once its run
-ends.</p>
+recorded and the next start retries the withdrawal. In-daemon operation subscribes
+the responder to the detector's events. A compiled endpoint configured with
+<code>internal ddos-flowspec; process separate;</code> can start and read the stored
+announcement. Its subscriptions use a bus local to that process, so detector
+events emitted on the daemon's bus do not reach them. A foreign program named
+<code>ddos-flowspec</code> receives no grant to read the compiled plugin's record.
+Once the connection to the engine closes, the responder cannot send a withdrawal
+on that connection. The engine keeps the connection open for the removal
+callback (<code>bye</code>) so the responder can withdraw before it answers.</p>
 <table>
 <thead>
 <tr>
@@ -1004,25 +1007,25 @@ whatever the daemon runs:</p>
 <td>Doctor reads the saved file, so a daemon that runs the plugin from another configuration gets this row too, with the plugin stopped or running. If the plugin runs and holds the rule as a live mitigation, the withdrawal ends that mitigation: check <code>ze show config running</code> before you send it. The withdrawal removes the rule from the peers, not the record, so the report stays. The plugin removes the record the next time it starts, when you configure <code>ddos flowspec</code> again. To remove it now, first send the withdrawal, then run <code>ze data rm meta/ddos-flowspec/announcement</code>, which works while ze runs. Keep that order: a record removed before its rule is withdrawn leaves the rule at the peers with no trace in the store and no report to find it. ze refuses the removal while a <code>ddos-flowspec</code> plugin runs, because that plugin manages the record: then run <code>ze request plugin restart ddos-flowspec</code>, whose start withdraws the recorded rule and removes the record</td>
 </tr>
 <tr>
-<td>Configured in the configuration doctor read, and the daemon holds no plugin process named <code>ddos-flowspec</code></td>
+<td>Configured in the configuration doctor read, and the daemon holds no compiled <code>ddos-flowspec</code> instance</td>
 <td>The daemon, from its plugin state, its store and the configuration doctor read</td>
 <td><code>ze show config running</code></td>
-<td>The report says that doctor cannot tell which of two cases holds, so it offers no withdrawal: the daemon runs a configuration without the <code>ddos flowspec</code> section, or a plugin block runs the plugin under another name. The running configuration tells them apart. With a <code>use ddos-flowspec</code> block under another name, that process may announce the same rule as a live mitigation, so do not withdraw the rule while it mitigates. With no <code>ddos flowspec</code> section, no process runs the plugin: send the withdrawal the report names. The record stays until the plugin next starts under its own name, or until you remove it with <code>ze data rm meta/ddos-flowspec/announcement</code> after that withdrawal, as in the not-configured row: it works while ze runs, and ze refuses it while a <code>ddos-flowspec</code> plugin runs</td>
+<td>The report says that doctor cannot tell whether the daemon runs a configuration without the <code>ddos flowspec</code> section, so it offers no withdrawal until you check <code>ze show config running</code>. With no <code>ddos flowspec</code> section, no process runs the plugin: send the withdrawal the report names. The record stays until the plugin next starts, or until you remove it with <code>ze data rm meta/ddos-flowspec/announcement</code> after that withdrawal, as in the not-configured row: it works while ze runs, and ze refuses it while a compiled <code>ddos-flowspec</code> instance runs</td>
 </tr>
 <tr>
-<td>The daemon holds no plugin process named <code>ddos-flowspec</code>, and doctor loaded no configuration</td>
+<td>The daemon holds no compiled <code>ddos-flowspec</code> instance, and doctor loaded no configuration</td>
 <td>The daemon, from its plugin state and its store</td>
 <td><code>ze show config running</code></td>
 <td>The report says that the configuration did not load (a <code>doctor-config-missing</code> or <code>doctor-config-parse</code> row says why), so doctor cannot tell whether <code>ddos flowspec</code> is configured. The running configuration decides, as in the row above</td>
 </tr>
 </tbody>
 </table>
-<p>A block of another name (<code>plugin { internal &lt;name&gt; { use ddos-flowspec } }</code>)
-is refused the record's store key, which is granted to the name
-<code>ddos-flowspec</code>, so the plugin it runs neither reads nor writes the record, and
-its own check does not judge it. The configuration doctor reads on the daemon
-route is the saved file, never the running one, which is why the daemon's
-report points at <code>ze show config running</code>.</p>
+<p>An aliased internal endpoint (<code>bus { endpoint &lt;name&gt; { internal ddos-flowspec; } }</code>)
+keeps the compiled <code>ddos-flowspec</code> registration identity, its state-store grant
+for <code>meta/ddos-flowspec/announcement</code>, and its doctor recognition (an external
+program named <code>ddos-flowspec</code> receives none of them). The configuration doctor
+reads on the daemon route is the saved file, never the running one, which is
+why the daemon's report points at <code>ze show config running</code>.</p>
 <p>A record that does not decode is reported as corrupt and is never sent to the
 peers, and no start of the plugin withdraws anything from it, so a restart does
 not clear it. Its fix is <code>ze data cat meta/ddos-flowspec/announcement</code>, which
@@ -1046,7 +1049,9 @@ the store the daemon publishes, so no process of that daemon can have written
 one, and the doctor run reports a store it could not open on its own
 <code>doctor-storage-unavailable</code> row.</p>
 <h3 id="vpp-dataplane">VPP dataplane</h3>
-<p>Detection works on both the Linux netlink dataplane and the VPP DPDK dataplane.
+<p>Detection works on both the Linux kernel dataplane and the VPP DPDK dataplane.
+VPP works, but it is not supported in the first release, which supports only
+the Linux kernel data plane.
 The VPP iface backend populates <code>InterfaceInfo.Stats</code> from VPP's stats segment,
 so <code>rate.go</code> computes RxPps/RxBps identically for both dataplanes. No
 VPP-specific detector code is needed.</p>
@@ -1064,14 +1069,14 @@ ring is bounded by <code>incident-ring-size</code> and fed by the detector's
 <code>AttackDetected</code> / <code>AttackCleared</code> events. The clear names the victim the
 detection named, so it closes that incident as soon as the attack ends; only
 an incident whose clear never comes waits for <code>stale-incident-timeout</code>.</li>
-<li><code>show ddos local</code> (<code>ddos-local</code>): whether an on-host nft drop is installed and
+<li><code>show ddos local</code> (<code>ddos-local</code>): whether an on-host nftables drop is installed and
 the target vector it covers.</li>
 <li><code>show ddos flowspec</code> (<code>ddos-flowspec</code>): whether an upstream FlowSpec rule is
 announced, its target vector, and whether the leak-probe is running.</li>
 </ul>
 <p><code>show ddos local</code> and <code>show ddos flowspec</code> read an immutable snapshot that the
-writer publishes under its own lock, so neither command waits on a netlink
-reconcile or on an RPC round trip to the BGP engine. A status command answers
+writer publishes under its own lock, so neither command waits on a netlink operation
+to reconcile or on an RPC round trip to the BGP engine. A status command answers
 while mitigation is being applied.</p>
 <h3 id="flow-source-and-observability">Flow source and observability</h3>
 <p>Characterization needs an on-box flow source: <code>traffic usage</code> (<code>track-ip</code>) for the
@@ -1098,8 +1103,8 @@ when traffic returns. The warning names which case it saw:</p>
 </thead>
 <tbody>
 <tr>
-<td>ddos-detect runs as an external plugin process</td>
-<td>Remove the <code>plugin { external ddos-detect { ... } }</code> block. The feed is a same-process subscription, so an external ddos-detect never receives it. Today an external ddos-detect never arms: it fails startup with <code>ddos-detect: event bus not configured</code> in the log, because a forked plugin is handed no event bus. Once that is fixed, this case is reported as soon as the detector is armed, with no window</td>
+<td>ddos-detect runs as an external endpoint</td>
+<td>Remove the <code>bus { endpoint ddos-detect { external { ... } } }</code> block (or <code>process separate;</code>). The feed is a same-process subscription, so an out-of-process ddos-detect never receives it. Today an external ddos-detect never arms: it fails startup with <code>ddos-detect: event bus not configured</code> in the log, because a forked plugin is handed no event bus. Once that is fixed, this case is reported as soon as the detector is armed, with no window</td>
 </tr>
 <tr>
 <td class="cell-no">✕</td>
@@ -1172,7 +1177,7 @@ silences it, because a disabled detector subscribes to no feed.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -534,6 +534,23 @@ fi
 <pre><code class="language-bash">ze cli -c "show bgp peer list"  # brief peer list with state
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 </code></pre>
+<p>Run <code>ze show doctor</code> against the running daemon when a peer is missing routes.
+If a listener failed, its row names the local address, port and bind error.
+A BFD failure names the peer and says whether strict mode holds it down.
+Inspect its profile and liveness with <code>ze show bfd sessions</code>. A family absent
+from negotiation needs attention on the remote peer or removal from the local
+peer's configuration.</p>
+<p>A plugin-readiness error names the missing process. A peer listed alongside
+it sent End-of-RIB while that process was unavailable. Inspect the process
+with <code>ze show plugin list</code>. A recovery-owner error concerns the source of a
+withdrawn route. Commit the editor commands in that row to install the RIB
+provider or grant it the source's UPDATEs.</p>
+<p>Read-buffer and cache findings can occur together. <code>ze show cache</code> lists the
+retained UPDATEs. Doctor names consumers still owing acknowledgements and the
+last recently evicted UPDATE. Inspect those plugins before raising
+<code>environment reactor forward-pool-max-bytes</code>. A stopped capture names its
+file and the recording error. For a size limit, review the peer's <code>capture maximum-size</code> and <code>capture on-limit</code> settings before starting a new capture.
+An exhausted encoding registry requires the daemon restart printed by doctor.</p>
 <h2 id="kernel-capability-refusal">Kernel Capability Refusal</h2>
 <p>Ze refuses to start when the configuration uses a subsystem this kernel cannot
 carry. The refusal prints one line on stderr and exits 1.</p>
@@ -668,6 +685,11 @@ ze env get ze.log              # details for one var
 <td>Override SSH port for CLI commands</td>
 </tr>
 <tr>
+<td><code>ze.ssh.handshake.timeout</code></td>
+<td><code>10s</code></td>
+<td>Time allowed for SSH key exchange and authentication after TCP connects. Set <code>ZE_SSH_HANDSHAKE_TIMEOUT=90s</code> on a client connecting to a slow router. An earlier command deadline still applies.</td>
+</tr>
+<tr>
 <td><code>ze.ssh.known.hosts</code></td>
 <td><span class="ev-src"><span class="ev-ref"><code>~/.ssh/known_hosts</code></span></span></td>
 <td>OpenSSH trust file for remote SSH</td>
@@ -698,7 +720,7 @@ ze env get ze.log              # details for one var
 </tr>
 <tr>
 <td><code>--plugin &lt;name&gt;</code></td>
-<td>Load additional plugin for YANG/native configs (repeatable). Hub/orchestrator configs reject this; use <code>plugin { internal ... }</code> or <code>plugin { external ... }</code> in the config instead.</td>
+<td>Load additional plugin for YANG/native configs (repeatable). Hub/orchestrator configs reject this; use <code>bus { endpoint ... }</code> in the config instead.</td>
 </tr>
 <tr>
 <td><code>--pprof &lt;addr:port&gt;</code></td>
@@ -907,9 +929,10 @@ NOTIFICATION a peer sends leaves one WARN line, visible at the default log
 level with no <code>ze.log</code> override, including a peer that refuses Ze's OPEN
 before the session ever comes up. It names the peer, the FSM state the
 NOTIFICATION arrived in (<code>OPENSENT</code> or <code>OPENCONFIRM</code> when the OPEN was
-refused), the code and subcode as names and numbers, and the peer's
-shutdown message when it sent one:</p>
-<pre><code>level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM code="OPEN Message Error" code-number=2 subcode=Unspecific subcode-number=0
+refused), the NOTIFICATION code (<code>notify-code</code>) and subcode as names and
+numbers, the line's doctor code (<code>code</code>, which <code>ze show diagnostic doctor-bgp-notification-received</code> explains), and the peer's shutdown
+message when it sent one:</p>
+<pre><code>level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
 </code></pre>
 </li>
 <li>
@@ -980,7 +1003,7 @@ shutdown message when it sent one:</p>
 </code></pre>
 </li>
 <li>
-<p><strong>Check plugin is bound to peer:</strong> Config must have <code>attach process &lt;name&gt; { receive [...] }</code> on the peer</p>
+<p><strong>Check bus delivery for the peer:</strong> Run <code>ze cli -c "show event delivery"</code> and confirm no <code>bus { send { ... } receive { ... } }</code> override excludes the endpoint or peer</p>
 </li>
 <li>
 <p><strong>Check plugin logs:</strong> Set <code>ZE_LOG_PLUGIN_RELAY=debug</code> to see plugin stderr output</p>
@@ -1008,9 +1031,11 @@ shutdown message when it sent one:</p>
 </li>
 </ol>
 <h3 id="crash-capture">Crash Capture</h3>
-<p>Ze automatically captures panic stack traces and forwards them to syslog. On
-restart after a crash, <code>show crashes</code> displays saved crash reports with ring
-buffer context (the last 64 log entries before the panic).</p>
+<p>When a panic escapes recovery, the Go runtime writes its fatal output to
+stderr and, when the crash directory is available, a pending file. Ze recovers
+the file on its next start and makes it available under <code>show crashes</code>.
+When Ze handles the panic itself, its report includes up to 64 recent log
+entries, and it sends a summary to syslog if a destination is configured.</p>
 <p><strong>Configuration (environment variables):</strong></p>
 <table>
 <thead>
@@ -1037,7 +1062,7 @@ buffer context (the last 64 log entries before the panic).</p>
 <code>&lt;config-dir&gt;/crash/</code>, <code>/var/lib/ze/crash/</code>, <code>/tmp/ze-crash/</code>. The resolved
 path is printed at startup.</p>
 <p>Syslog forwarding uses <code>ze.log.destination</code> (no separate config). Crash
-messages use <code>LOG_CRIT</code> facility for filtering.</p>
+summaries use the <code>daemon</code> facility and <code>crit</code> severity.</p>
 <p><strong>CLI (online, daemon running):</strong></p>
 <pre><code>show crashes           # list crash files with timestamps
 show crashes latest    # display most recent crash report
@@ -1105,7 +1130,7 @@ ze signal quit                 # goroutine dump (kills daemon!)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

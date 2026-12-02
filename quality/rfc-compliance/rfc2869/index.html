@@ -133,7 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 8 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 8 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 8 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>19</strong><b>19 of 22 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>24</strong><b>24 of 27 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -246,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>22</td>
+<td>27</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>22</td>
+<td>27</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>6</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>19</td>
+<td>24</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc2869.md</code></td>
@@ -271,7 +271,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: RADIUS Extensions (NAS/accounting-client obligations). x-2 (Gigawords present only in Stop or Interim-Update records, §5.1) is met with positive+negative tags on the accounting builder tests (internal/component/l2tp/plugins/authradius/acct.go). x-5 (the Gigawords value is the number of times the octet counter wrapped around 2^32, §5.1) is {single-polarity: positive} bound to TestSplitGigawords and TestBuildAcctPacketGigawords. x-1, x-3, x-4 and x-6 were retired on 2026-09-27 because no sentence of RFC 2869 states them (rfc/corrections/rfc2869.md).</p>
+<p>Included in automatic checks: RADIUS Extensions (NAS/accounting-client obligations). x-2 (§5.1) and 5.2-1 (§5.2): Acct-Input-Gigawords and Acct-Output-Gigawords count the wraps of the octet counters around 2^32 and appear only in Stop and Interim-Update records. Both are met for an L2TP and a PPPoE session, with positive and negative tags on the accounting builder tests (internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket and splitGigawords), the PPPoE pair counting the wraps above the session&#39;s baseline (rfc2869_pppoe_gigawords_test.go). x-1, x-3, x-4 and x-6 were retired on 2026-09-27, and x-5 on 2026-09-30, because no sentence of RFC 2869 states an obligation for them beyond the rows kept (rfc/corrections/rfc2869.md).</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> RADIUS extensions</p>
@@ -323,7 +323,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p><strong>MUST bar</strong></p>
 <div data-ze-rfc-bar="rfc2869:must">Ze verified 8</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc2869:overview">Ze MUST verified 8, Not assessed 3</div>
+<div data-ze-rfc-bar="rfc2869:overview">Ze MUST verified 8, SHOULD verified 1, Not assessed 2</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -380,7 +380,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc2869:should.total">3</span></td>
 </tr>
 <tr><td>SHOULD verified</td>
-<td><span data-ze-rfc="rfc2869:should.proven">0</span></td>
+<td><span data-ze-rfc="rfc2869:should.proven">1</span></td>
 </tr>
 <tr><td>SHOULD OS verified</td>
 <td><span data-ze-rfc="rfc2869:should.os-verified">0</span></td>
@@ -407,7 +407,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc2869:should.exclusion-unchecked">0</span></td>
 </tr>
 <tr><td>SHOULD not assessed</td>
-<td><span data-ze-rfc="rfc2869:should.not-assessed">3</span></td>
+<td><span data-ze-rfc="rfc2869:should.not-assessed">2</span></td>
 </tr>
 <tr><td>SHOULD not built</td>
 <td><span data-ze-rfc="rfc2869:should.not-built">0</span></td>
@@ -457,8 +457,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1 - RADIUS support for Interim Accounting Updates</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2869-2.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L106" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869LocalAcctIntervalOverridesAccessAccept</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L130" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869AbsentAcctIntervalLeavesTheAccessAcceptInCharge</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L107" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869LocalAcctIntervalOverridesAccessAccept</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L131" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869AbsentAcctIntervalLeavesTheAccessAcceptInCharge</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2869-2.1-3">RFC2869-2.1-3</code></td><td colspan="3"><span class="rfc-subject">It is also possible to statically configure an interim value on the NAS itself. (§2.1)</span></td></tr>
@@ -486,7 +486,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.1 - Acct-Input-Gigawords</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2869-x-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go#L313" title="internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go" target="_blank" rel="noopener"><code>TestBuildAcctPacketGigawords</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L91" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEGigawordBoundary</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go#L324" title="internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go" target="_blank" rel="noopener"><code>TestBuildAcctPacketGigawords</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L122" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEStartCarriesNoGigawords</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go#L20" title="internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2869GigawordsAbsentOnStart</code></a></span></div>
 </div></td>
 </tr>
@@ -495,7 +497,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.2 - Acct-Output-Gigawords</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2869-5.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L92" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEGigawordBoundary</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go#L24" title="internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go" target="_blank" rel="noopener"><code>TestRFC2869OutputGigawordsOnInterimUpdate</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L123" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEStartCarriesNoGigawords</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go#L45" title="internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go" target="_blank" rel="noopener"><code>TestRFC2869OutputGigawordsAbsentOnStart</code></a></span></div>
 </div></td>
 </tr>
@@ -515,7 +519,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>5.17 - NAS-Port-Id</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2869-5.17-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/acct_test.go#L183" title="internal/component/l2tp/plugins/authradius/acct_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoELabelsMatchAccessRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div></td>
 </tr>
@@ -615,12 +619,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L130" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869AbsentAcctIntervalLeavesTheAccessAcceptInCharge</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L131" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869AbsentAcctIntervalLeavesTheAccessAcceptInCharge</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L106" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869LocalAcctIntervalOverridesAccessAccept</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go#L107" title="internal/component/l2tp/plugins/authradius/rfc2869_interim_interval_precedence_test.go" target="_blank" rel="noopener"><code>TestRFC2869LocalAcctIntervalOverridesAccessAccept</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -659,7 +663,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2869-x-2"><code>RFC2869-x-2</code></a></h3>
 <p>This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update. (§5.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go::TestRFC2869GigawordsAbsentOnStart, internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords moved. Re-judged 2026-09-30: only the tag comment on TestBuildAcctPacketGigawords changed (it absorbed the wrap-count wording of the retired RFC2869-x-5); the body is unchanged. Clause 1 forbidden: a Gigawords value other than the wrap count; TestBuildAcctPacketGigawords asserts Acct-Input-Gigawords 2 and Acct-Output-Gigawords 3 for 0x200000064 and 0x3000000C8 octets on a Stop, positive re-recorded against acct.go::splitGigawords and observed red. Clause 2 forbidden: Gigawords in a record other than Stop or Interim-Update; TestRFC2869GigawordsAbsentOnStart fails if an Accounting-Start built from &gt;4GB counters carries either attribute. The NAS emits only Start, Interim-Update and Stop (authradius), so Start is the only other status it can send.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords moved. Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: &#34;This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update.&#34; Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter&#39;s zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -669,17 +673,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L122" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEStartCarriesNoGigawords</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go#L313" title="internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go" target="_blank" rel="noopener"><code>TestBuildAcctPacketGigawords</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go#L324" title="internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go" target="_blank" rel="noopener"><code>TestBuildAcctPacketGigawords</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L91" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEGigawordBoundary</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2869-5.2-1"><code>RFC2869-5.2-1</code></a></h3>
 <p>This attribute indicates how many times the Acct-Output-Octets counter has wrapped around 2^32 in the course of delivering this service, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim-Update. (§5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go::TestRFC2869OutputGigawordsAbsentOnStart, internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go::TestRFC2869OutputGigawordsOnInterimUpdate moved. Independent judgment 2026-10-11 (judge did not author a0a101e5ad). RFC 2869 Section 5.2: &#34;This attribute indicates how many times the Acct-Output-Octets counter has wrapped around 2^32 in the course of delivering this service, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim-Update.&#34; Positive TestRFC2869OutputGigawordsOnInterimUpdate stubs TxBytes at 3*2^32+200 and requires exact Acct-Output-Octets 200 and Acct-Output-Gigawords 3 on an Interim-Update built by buildAcctPacket: a wrong split (splitGigawords) or a missing attribute fails it. Negative TestRFC2869OutputGigawordsAbsentOnStart builds a Start over the same wrapped counter and requires no attribute 53. Isolation holds: counterDelta is stateless over the session baseline (zero here), so if the Stop/Interim-Update guard in buildAcctPacket admitted Start, the delta would carry 3 gigawords and the attribute would appear; the negative is not passing because counters are unavailable. buildAcctPacket&#39;s only callers are the Start, Stop and Interim-Update senders, so Start is the only disallowed status the producer can reach. Stop, also permitted, is untested here but is not an obligation. Both clauses (wrap-count value, presence restricted to Stop/Interim-Update) are asserted exactly. Verdict enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.2: &#34;This attribute indicates how many times the Acct-Output-Octets counter has wrapped around 2^32 in the course of delivering this service, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim-Update.&#34; Wrap count: TestRFC2869OutputGigawordsOnInterimUpdate asserts an L2TP Interim-Update over 3*2^32+200 output octets carries Acct-Output-Gigawords 3 and Acct-Output-Octets 200 exactly; TestAcctPPPoEGigawordBoundary asserts the PPPoE Interim-Updates carry none, 1 and 3 output wraps above a baseline of 100 and of 5*2^32+3, and the Stop on the wire 3 with the remainder 7, so the count is over the service delivered, not the counter&#39;s lifetime. Presence: TestRFC2869OutputGigawordsAbsentOnStart asserts a built L2TP Start over three output wraps carries no Acct-Output-Gigawords, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none. Omission at zero wraps is allowed by the sentence. Exact values and exact absences on both transports; each violation fails a tagged test.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -689,10 +703,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L123" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEStartCarriesNoGigawords</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go#L24" title="internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go" target="_blank" rel="noopener"><code>TestRFC2869OutputGigawordsOnInterimUpdate</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go#L92" title="internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoEGigawordBoundary</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -723,6 +747,21 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_message_authenticator_test.go#L153" title="internal/component/radius/rfc2869_message_authenticator_test.go" target="_blank" rel="noopener"><code>TestRFC2869AccessAcceptWithValidMessageAuthenticatorIsAccepted</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc2869-5.17-1"><code>RFC2869-5.17-1</code></a></h3>
+<p>Either NAS-Port or NAS-Port-Id SHOULD be present in an Access- Request packet, if the NAS differentiates among its ports. (§5.17)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/acct_test.go#L183" title="internal/component/l2tp/plugins/authradius/acct_test.go" target="_blank" rel="noopener"><code>TestAcctPPPoELabelsMatchAccessRequest</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1306,7 +1345,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 01:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

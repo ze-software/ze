@@ -2,20 +2,6 @@
 
 52 shipped or experimental feature cards. Each card's category shows where the feature fits: operate, routing, services, automate, observe, secure, or setup. Everything shipped runs in both daemon and appliance modes unless a card says otherwise.
 
-## Built for demanding operators.
-
-Ze starts with a configuration and protocol engine. The shipped network operating system adds BGP, interface management, FIB programming, plugins, operator tools, a minimal appliance runtime, and diagnostics as one product.
-
-### Policy Routing
-
-*services / Shipped in current code* -- `nftables` `PBR`
-
-- **L3/L4 match** criteria
-- Select routing tables and **next hops**
-- TCP-MSS clamping, **interface** wildcards
-
-[Learn more](https://ze-software.net/guides/policy-routing/)
-
 ## Experimental and growing.
 
 These features have code, but still need production testing or have unfinished parts.
@@ -120,7 +106,7 @@ These features have code, but still need production testing or have unfinished p
 *services / Experimental* -- `RFC 2516` `PPP`
 
 - **Access concentrator** with PPPoE discovery
-- Kernel or **VPP** session data plane
+- Kernel session data plane; **VPP** works but is not supported in the first release
 - Shared **PPP driver** with L2TP
 - **PAP**, **CHAP-MD5**, and **MS-CHAPv2** authentication
 
@@ -128,7 +114,7 @@ These features have code, but still need production testing or have unfinished p
 
 ### Interface Management
 
-*services / Experimental* -- `Netlink` `DHCP`
+*services / Experimental* -- `Kernel` `DHCP`
 
 - Ethernet, VLAN, bridge, **WireGuard**
 - 8 tunnel kinds, **DHCP** client
@@ -148,10 +134,21 @@ These features have code, but still need production testing or have unfinished p
 
 [Learn more](https://ze-software.net/guides/firewall/)
 
+### Policy Routing
+
+*services / Experimental* -- `nftables` `PBR`
+
+- **L3/L4 match** criteria
+- Select routing tables and **next hops**
+- TCP-MSS clamping, **interface** wildcards
+
+[Learn more](https://ze-software.net/guides/policy-routing/)
+
 ### VPP Data Plane
 
 *services / Experimental* -- `DPDK` `GoVPP`
 
+- **Works, but not supported in the first release**, which forwards through the Linux kernel
 - **FIB** programming via GoVPP
 - MPLS **label** operations
 - Per-interface **Prometheus** metrics
@@ -449,7 +446,7 @@ These features have code, but still need production testing or have unfinished p
 
 - **/health** HTTP endpoint
 - Per-component **status** checks
-- BGP, FIB, IPsec, L2TP, **VPP**
+- BGP, FIB, IPsec, L2TP
 
 [Learn more](https://ze-software.net/guides/system-readiness/)
 

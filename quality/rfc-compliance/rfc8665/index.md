@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 5 | of 51 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 51 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 51 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 59 | 59 of 103 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 83 | 83 of 106 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -77,10 +77,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 103 |
-| Tests linked to requirements | 103 |
+| Test tags | 106 |
+| Tests linked to requirements | 106 |
 | Recorded audit verdicts | 33 |
-| Fault test records | 59 |
+| Fault test records | 83 |
 | Summary | `rfc/short/rfc8665.md` |
 | Requirement table | `rfc/requirements/rfc8665.md` |
 | RFC text | `rfc/full/rfc8665.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: OSPF Extensions for Segment Routing
 
 **Area:** OSPF Segment Routing extensions
 
-**Test verification:** 13 of 51 MUST proven
+**Test verification:** 37 of 51 MUST proven
 
-**Evidence:** unit 13
+**Evidence:** unit 37
 
 **Unmet:** RFC8665-3.1-4, RFC8665-3.1-5, RFC8665-3.2-8, RFC8665-3.4-2, RFC8665-3.4-3, RFC8665-4-1, RFC8665-4-2, RFC8665-4-3, RFC8665-5-8, RFC8665-5-9, RFC8665-7.1-1, RFC8665-7.1-2, RFC8665-7.1-3, RFC8665-7.2-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: OSPF Extensions for Segment Routing
 
 ## Figures
 
-- **MUST bar**: Ze verified 13, Tests awaiting verification 24, Not built 14
-- **Overview bar**: Ze MUST verified 13, SHOULD verified 1, Tests awaiting verification 24, Not assessed 34, Not built 14
+- **MUST bar**: Ze verified 37, Not built 14
+- **Overview bar**: Ze MUST verified 37, SHOULD verified 1, Not assessed 34, Not built 14
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: OSPF Extensions for Segment Routing
 | Mandatory requirements complete | not complete |
 | MUST rows | 51 |
 | MUST rows kept (the MUST bar) | 51 |
-| Ze verified | 13 |
+| Ze verified | 37 |
 | OS verified | 0 |
-| Tests awaiting verification | 24 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -161,25 +161,25 @@ Source: [data/rfc/rfc8665.json](../../../data/rfc/rfc8665.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC8665-3.1-1` | If the SR-Algorithm TLV is advertised, Algorithm 0 MUST be included (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L44). **negative:** `unit/verify` [`TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L73) |
-| `RFC8665-3.1-2` | Local policy at the node claiming support for Algorithm 1 MUST NOT alter the SPF paths computed by Algorithm 1. (§3.1, §8.5) | MUST NOT | 3.1 | **positive:** `unit/verify` [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L47). **negative:** no negative test. **{single-polarity}:** ze advertises the single-entry algorithm list 0 and never claims Algorithm 1 -- srBuildAlgorithm encodes that literal list, internal/plugins/ospf/sr.go:154-160 -- and the installer refuses any Prefix-SID whose algorithm is not 0, internal/plugins/ospf/sr_install.go:89-92. There is no Algorithm 1 SPF computation to alter and no violating input to reject, so only the positive direction is meaningful |
-| `RFC8665-3.1-3` | When multiple SR-Algorithm TLVs are received from a given router, the receiver MUST use the first occurrence of the TLV in the Router Information Opaque LSA. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L127). **negative:** `unit/verify` [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L146) |
+| `RFC8665-3.1-1` | If the SR-Algorithm TLV is advertised, Algorithm 0 MUST be included (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L45). **negative:** `unit/verify` [`TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L74) |
+| `RFC8665-3.1-2` | Local policy at the node claiming support for Algorithm 1 MUST NOT alter the SPF paths computed by Algorithm 1. (§3.1, §8.5) | MUST NOT | 3.1 | **positive:** `unit/verify` [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L48). **negative:** no negative test. **{single-polarity}:** ze advertises the single-entry algorithm list 0 and never claims Algorithm 1 -- srBuildAlgorithm encodes that literal list, internal/plugins/ospf/sr.go:154-160 -- and the installer refuses any Prefix-SID whose algorithm is not 0, internal/plugins/ospf/sr_install.go:89-92. There is no Algorithm 1 SPF computation to alter and no violating input to reject, so only the positive direction is meaningful |
+| `RFC8665-3.1-3` | When multiple SR-Algorithm TLVs are received from a given router, the receiver MUST use the first occurrence of the TLV in the Router Information Opaque LSA. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L128). **negative:** `unit/verify` [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L147) |
 | `RFC8665-3.1-4` | If the SR-Algorithm TLV appears in multiple Router Information Opaque LSAs that have different flooding scopes, the SR-Algorithm TLV in the Router Information Opaque LSA with the area-scoped flooding scope MUST be used. (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the SR capability read walks every RI Opaque LSA in the LSDB and assigns the per-router entry from whichever view it reaches last, with no flooding-scope comparison -- srRemoteCapabilities iterates e.lsdb.OpaqueLSAsByType at internal/plugins/ospf/sr_install.go:238-241 and its record closure assigns caps[router] and algos[router] at internal/plugins/ospf/sr_install.go:222-229 -- so an AS-scoped RI LSA can override the area-scoped one. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-3.1-5` | If the SR-Algorithm TLV appears in multiple Router Information Opaque LSAs that have the same flooding scope, the SR-Algorithm TLV in the Router Information (RI) Opaque LSA with the numerically smallest Instance ID MUST be used and subsequent instances of the SR-Algorithm TLV MUST be ignored. (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the SR capability read compares no Instance ID. The opaque view carries OpaqueID, the RFC 7770 Instance ID, but srRemoteCapabilities ignores it and the last view processed wins, internal/plugins/ospf/sr_install.go:238-241 with the assignment at internal/plugins/ospf/sr_install.go:222-229. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-3.2-1` | Range Size: 3-octet SID/label range size (i.e., the number of SIDs or labels in the range including the first SID/label). It MUST be greater than 0. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L22). **negative:** `unit/verify` [`TestRFC8665RangeSizeZeroRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L54) |
 | `RFC8665-3.2-2` | The SID/Label Sub-TLV MUST be included in the SID/Label Range TLV (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L27). **negative:** `unit/verify` [`TestRFC8665RangeWithoutSIDLabelSubTLVRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L81) |
 | `RFC8665-3.2-3` | If more than one SID/Label Sub-TLV is present, the SID/ Label Range TLV MUST be ignored. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665RangeWithSingleSIDLabelAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L96). **negative:** `unit/verify` [`TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L107) |
-| `RFC8665-3.2-4` | * The originating router MUST encode each range into a different SID/Label Range TLV. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665EachRangeInItsOwnTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L169). **negative:** no negative test. **{single-polarity}:** srBuildSRGB emits one packet.RITLV per configured range, internal/plugins/ospf/sr.go:167-172, so the encoder cannot express two ranges in one TLV and has no violating output to produce. The receive-side rejection of a range TLV carrying two SID/Label sub-TLVs is the RFC8665-3.2-3 negative test |
-| `RFC8665-3.2-5` | The originating router MUST ensure the order is the same after a graceful restart (using checkpointing, nonvolatile storage, or any other mechanism) in order to ensure the SID/Label range and SID index correspondence is preserved across graceful restarts. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665RangeOrderStableAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L197). **positive:** `unit/verify` [`TestRFC8665RangeOrderStableThroughConfigRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_range_order_test.go#L34). **negative:** no negative test. **{single-polarity}:** the advertised order is a pure function of the configured SRGB slice -- srBuildSRGB walks it in slice order with no sort and no map iteration, and parseSegmentRouting resolves the one YANG srgb container into a one-element slice on every start (applySRConfig, internal/plugins/ospf/sr_config.go) -- so a restart reproduces the same order by construction and there is no reordered input to reject |
+| `RFC8665-3.2-4` | * The originating router MUST encode each range into a different SID/Label Range TLV. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665EachRangeInItsOwnTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L170). **negative:** no negative test. **{single-polarity}:** srBuildSRGB emits one packet.RITLV per configured range, internal/plugins/ospf/sr.go:167-172, so the encoder cannot express two ranges in one TLV and has no violating output to produce. The receive-side rejection of a range TLV carrying two SID/Label sub-TLVs is the RFC8665-3.2-3 negative test |
+| `RFC8665-3.2-5` | The originating router MUST ensure the order is the same after a graceful restart (using checkpointing, nonvolatile storage, or any other mechanism) in order to ensure the SID/Label range and SID index correspondence is preserved across graceful restarts. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665RangeOrderStableAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L240). **positive:** `unit/verify` [`TestRFC8665RangeOrderStableThroughConfigRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_range_order_test.go#L34). **negative:** no negative test. **{single-polarity}:** the advertised order is a pure function of the configured SRGB slice -- srBuildSRGB walks it in slice order with no sort and no map iteration, and parseSegmentRouting resolves the one YANG srgb container into a one-element slice on every start (applySRConfig, internal/plugins/ospf/sr_config.go) -- so a restart reproduces the same order by construction and there is no reordered input to reject |
 | `RFC8665-3.2-6` | * The receiving router MUST adhere to the order in which the ranges are advertised when calculating a SID/Label from a SID index. (§3.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665ReceivedRangesMappedInAdvertisedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_srgb_advertised_order_test.go#L16). **positive:** `unit/verify` [`TestRFC8665SRGBIndexUsesAdvertisedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L124). **negative:** `unit/verify` [`TestRFC8665SRGBIndexOutOfRangeAndOrderSensitivity`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L142) |
 | `RFC8665-3.2-7` | * The originating router MUST NOT advertise overlapping ranges. (§3.2) | MUST NOT | 3.2 | **positive:** `unit/verify` [`TestRFC8665NonOverlappingRangesAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L159). **negative:** `unit/verify` [`TestRFC8665OverlappingRangesRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L175) |
 | `RFC8665-3.2-8` | * When a router receives multiple overlapping ranges, it MUST conform to the procedures defined in [RFC8660]. (§3.2) | MUST | 3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the receive path appends every decoded SID/Label Range to the originator SRGB with no overlap detection, srDecodeRemoteCapabilities internal/plugins/ospf/sr.go:337-342, and SRGB.Label maps an index by plain concatenation in advertised order, internal/plugins/ospf/sr/srgb.go:93-105, so overlapping received ranges are concatenated rather than resolved per RFC 8660. The non-overlap check covers only this router's own configured ranges, internal/plugins/ospf/sr/config.go:116-121. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-3.2-14` | Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception (§3.2, §3.3, §3.4, §4, §5, §6.1, §6.2) | MUST | 3.2 | **positive:** `unit/verify` [`TestRFC8665ReservedFieldIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_reserved_test.go#L51). **negative:** `unit/verify` [`TestRFC8665NonReservedOctetIsRead`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_reserved_test.go#L75) |
-| `RFC8665-3.3-1` | Range Size: 3-octet SID/Label range size (i.e., the number of SIDs or labels in the range including the first SID/Label). It MUST be greater than 0. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L24). **negative:** `unit/verify` [`TestRFC8665RangeSizeZeroRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L58) |
-| `RFC8665-3.3-2` | The SID/Label Sub-TLV MUST be included in the SRLB TLV (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L30). **negative:** `unit/verify` [`TestRFC8665RangeWithoutSIDLabelSubTLVRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L84) |
-| `RFC8665-3.3-3` | If more than one SID/Label Sub-TLV is present, the SRLB TLV MUST be ignored. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8665RangeWithSingleSIDLabelAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L98). **negative:** `unit/verify` [`TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L110) |
+| `RFC8665-3.3-1` | Range Size: 3-octet SID/Label range size (i.e., the number of SIDs or labels in the range including the first SID/Label). It MUST be greater than 0. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L198). **positive:** `unit/verify` [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L24). **negative:** `unit/verify` [`TestRFC8665RangeSizeZeroRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L58) |
+| `RFC8665-3.3-2` | The SID/Label Sub-TLV MUST be included in the SRLB TLV (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L200). **positive:** `unit/verify` [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L30). **negative:** `unit/verify` [`TestRFC8665RangeWithoutSIDLabelSubTLVRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L84) |
+| `RFC8665-3.3-3` | If more than one SID/Label Sub-TLV is present, the SRLB TLV MUST be ignored. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8665RangeWithSingleSIDLabelAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L98). **negative:** `unit/verify` [`TestRFC8665LocalBlockWithTwoSIDLabelsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L223). **negative:** `unit/verify` [`TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L110) |
 | `RFC8665-3.3-4` | The originating router MUST NOT advertise overlapping ranges. (§3.3) | MUST NOT | 3.3 | **positive:** `unit/verify` [`TestRFC8665NonOverlappingRangesAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L162). **negative:** `unit/verify` [`TestRFC8665OverlappingRangesRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L178) |
-| `RFC8665-3.4-1` | When multiple SRMS Preference TLVs are received from a given router, the receiver MUST use the first occurrence of the TLV in the Router Information Opaque LSA. (§3.4) | MUST | 3.4 | **positive:** `unit/verify` [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L129). **negative:** `unit/verify` [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L149) |
+| `RFC8665-3.4-1` | When multiple SRMS Preference TLVs are received from a given router, the receiver MUST use the first occurrence of the TLV in the Router Information Opaque LSA. (§3.4) | MUST | 3.4 | **positive:** `unit/verify` [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L130). **negative:** `unit/verify` [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L150) |
 | `RFC8665-3.4-2` | If the SRMS Preference TLV appears in multiple Router Information Opaque LSAs that have different flooding scopes, the SRMS Preference TLV in the Router Information Opaque LSA with the narrowest flooding scope MUST be used. (§3.4) | MUST | 3.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the received SRMS preference is decoded into srRemoteCapabilities.SRMSPref, internal/plugins/ospf/sr.go:349-358, and nothing consumes it: srRemoteCapabilities keeps only the SRGB and the algorithm list, internal/plugins/ospf/sr_install.go:222-229, so no narrowest-flooding-scope selection exists. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-3.4-3` | If the SRMS Preference TLV appears in multiple Router Information Opaque LSAs that have the same flooding scope, the SRMS Preference TLV in the Router Information Opaque LSA with the numerically smallest Instance ID MUST be used and subsequent instances of the SRMS Preference TLV MUST be ignored. (§3.4) | MUST | 3.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the decode keeps the first SRMS Preference TLV within one LSA body, internal/plugins/ospf/sr.go:349-358, but nothing compares instances across LSAs and the preference is never consumed, internal/plugins/ospf/sr_install.go:222-229, so there is no smallest-Instance-ID tie-break. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-4-1` | all prefix ranges included in a single OSPF Extended Prefix Opaque LSA MUST have the same flooding scope. (§4) | MUST | 4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze originates no OSPF Extended Prefix Range TLV for IPv4. extPrefixOnOriginate builds one Extended Prefix Opaque LSA per advertised prefix carrying a single Extended Prefix TLV, internal/plugins/ospf/ext_prefix.go:61-80, and never populates ExtPrefixLSA.Ranges; the range value encoder exists at internal/plugins/ospf/sr/codec.go:482-494 with no caller outside tests, so no code assigns a flooding scope to a prefix range or keeps the ranges in one LSA scope-uniform. Disclosed in docs/features/rfc-status.md RFC 8665 row |
@@ -188,10 +188,10 @@ Source: [data/rfc/rfc8665.json](../../../data/rfc/rfc8665.json).
 | `RFC8665-5-1` | Other bits: Reserved. These MUST be zero when sent and are ignored when received. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665PrefixSIDReservedFlagBitsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L209). **negative:** `unit/verify` [`TestRFC8665PrefixSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L224) |
 | `RFC8665-5-2` | NP-Flag: No-PHP (Penultimate Hop Popping) Flag. If set, then the penultimate hop MUST NOT pop the Prefix-SID before delivering packets to the node that advertised the Prefix-SID. (§5) | MUST NOT | 5 | **positive:** `unit/verify` [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L306). **negative:** `unit/verify` [`TestRFC8665PHPPopsWhenNoPHPFlagClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L331) |
 | `RFC8665-5-3` | E-Flag: Explicit Null Flag. If set, any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with the Explicit NULL label (0 for IPv4) before forwarding the packet. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665ExplicitNullPushedAsLabelZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L16). **positive:** `unit/verify` [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L344). **negative:** `unit/verify` [`TestRFC8665NoExplicitNullWithoutEFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L31). **negative:** `unit/verify` [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L311) |
-| `RFC8665-5-4` | A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub- TLV. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L266). **negative:** `unit/verify` [`TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L294) |
+| `RFC8665-5-4` | A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub- TLV. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L309). **negative:** `unit/verify` [`TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L337) |
 | `RFC8665-5-5` | All other combinations of V-Flag and L-Flag are invalid and any SID Advertisement received with an invalid setting for V- and L-Flags MUST be ignored. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665ValidVLCombinationsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L247). **negative:** `unit/verify` [`TestRFC8665InvalidVLCombinationIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L279) |
-| `RFC8665-5-6` | If an OSPF router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L67). **positive:** `unit/verify` [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L269). **positive:** `unit/verify` [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L218). **positive:** `unit/verify` [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L17). **negative:** `unit/verify` [`TestRFC8665DuplicatePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L337). **negative:** `unit/verify` [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L50). **negative:** `unit/verify` [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L229). **negative:** `unit/verify` [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L19) |
-| `RFC8665-5-7` | When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665NextHopEAndMFlagsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L46). **positive:** `unit/verify` [`TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L368). **negative:** `unit/verify` [`TestRFC8665OriginatorFlagsNotAppliedAtTransitHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L410) |
+| `RFC8665-5-6` | If an OSPF router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L67). **positive:** `unit/verify` [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L312). **positive:** `unit/verify` [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L218). **positive:** `unit/verify` [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L17). **negative:** `unit/verify` [`TestRFC8665DuplicatePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L392). **negative:** `unit/verify` [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L50). **negative:** `unit/verify` [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L229). **negative:** `unit/verify` [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L19) |
+| `RFC8665-5-7` | When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665NextHopEAndMFlagsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L46). **positive:** `unit/verify` [`TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L423). **negative:** `unit/verify` [`TestRFC8665OriginatorFlagsNotAppliedAtTransitHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L465) |
 | `RFC8665-5-16` | This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665NextHopFlagsAppliedOffBestPath`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L64). **negative:** `unit/verify` [`TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L110) |
 | `RFC8665-5-8` | The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to inter-area prefixes that are originated by the ABR based on intra-area or inter-area reachability between areas unless the advertised prefix is directly attached to the ABR. (§5) | MUST | 5 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the IPv4 Prefix-SID builder copies the NP and E flags straight from configuration and never forces NP set with E clear for an inter-area prefix originated by an ABR, srBuildPrefixSID internal/plugins/ospf/sr.go:197-213, which matches only on the configured prefix and ignores the ctx.RouteType it is handed. The equivalent rule exists only for IPv6, v6InterAreaPrefixSIDRule internal/plugins/ospf/sr_interarea_v6.go:35-43. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-5-9` | The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to redistributed prefixes, unless the redistributed prefix is directly attached to the Autonomous System Boundary Router (ASBR). (§5) | MUST | 5 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the same builder applies no NP-set / E-clear rule to a redistributed prefix, srBuildPrefixSID internal/plugins/ospf/sr.go:197-213; the AS-external Extended Prefix advertisement carries whatever flags the prefix-sid configuration sets, internal/plugins/ospf/ext_prefix.go:162-176. Disclosed in docs/features/rfc-status.md RFC 8665 row |
@@ -200,13 +200,13 @@ Source: [data/rfc/rfc8665.json](../../../data/rfc/rfc8665.json).
 | `RFC8665-5-12` | If both the NP-Flag and E-Flag are set, then: Any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with an Explicit NULL label. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665ExplicitNullPushedAsLabelZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L19). **positive:** `unit/verify` [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L347). **negative:** `unit/verify` [`TestRFC8665MappingServerFlagClearHonorsNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L380). **negative:** `unit/verify` [`TestRFC8665NoExplicitNullWithoutEFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L33). **negative:** `unit/verify` [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L313) |
 | `RFC8665-5-13` | When the M-Flag is set, the NP-Flag and the E-Flag MUST be ignored on reception (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC8665MappingServerFlagIgnoresNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L364). **negative:** `unit/verify` [`TestRFC8665MappingServerFlagClearHonorsNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L378) |
 | `RFC8665-6.1-1` | Other bits: Reserved. These MUST be zero when sent and are ignored when received. (§6.1) | MUST | 6.1 | **positive:** `unit/verify` [`TestRFC8665AdjSIDReservedFlagBitsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L393). **negative:** `unit/verify` [`TestRFC8665AdjSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L412) |
-| `RFC8665-6.1-2` | When the P-Flag is set, the Adj-SID MUST be persistent (§6.1) | MUST | 6.1 | **positive:** `unit/verify` [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L223). **negative:** no negative test. **{single-polarity}:** every Adj-SID is allocated from the SRLB when the adjacency reaches Full and freed when it drops, and it is advertised with only the V and L flags set, srAdjManager.neighborFull internal/plugins/ospf/sr_adjsid.go:62-69 with the flag encoder at internal/plugins/ospf/sr/codec.go:115-133, so ze never sets the P-Flag and the persistence obligation never binds. A negative case needs ze to advertise P without persistence, which the encoder cannot produce |
-| `RFC8665-6.2-1` | When the P-Flag is set, the LAN Adjacency SID MUST be persistent (§6.2) | MUST | 6.2 | **positive:** `unit/verify` [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L229). **negative:** no negative test. **{single-polarity}:** the LAN Adjacency SID is allocated by the same code path with lan set, srAdjManager.neighborFull internal/plugins/ospf/sr_adjsid.go:62-69, so it too carries the P-Flag clear and the persistence obligation never binds |
+| `RFC8665-6.1-2` | When the P-Flag is set, the Adj-SID MUST be persistent (§6.1) | MUST | 6.1 | **positive:** `unit/verify` [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L266). **negative:** no negative test. **{single-polarity}:** every Adj-SID is allocated from the SRLB when the adjacency reaches Full and freed when it drops, and it is advertised with only the V and L flags set, srAdjManager.neighborFull internal/plugins/ospf/sr_adjsid.go:62-69 with the flag encoder at internal/plugins/ospf/sr/codec.go:115-133, so ze never sets the P-Flag and the persistence obligation never binds. A negative case needs ze to advertise P without persistence, which the encoder cannot produce |
+| `RFC8665-6.2-1` | When the P-Flag is set, the LAN Adjacency SID MUST be persistent (§6.2) | MUST | 6.2 | **positive:** `unit/verify` [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L272). **negative:** no negative test. **{single-polarity}:** the LAN Adjacency SID is allocated by the same code path with lan set, srAdjManager.neighborFull internal/plugins/ospf/sr_adjsid.go:62-69, so it too carries the P-Flag clear and the persistence obligation never binds |
 | `RFC8665-7.1-1` | An SR Mapping Server MUST use the OSPF Extended Prefix Range TLV when advertising SIDs for prefixes (§7.1) | MUST | 7.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze runs no SR Mapping Server for IPv4. Nothing originates an Extended Prefix Range TLV into an Extended Prefix Opaque LSA -- ExtPrefixLSA.Ranges is populated only by the decoder, internal/plugins/ospf/packet/ext_prefix.go:165-168, and read only by the show path, internal/plugins/ospf/ext_render.go:106 -- and the M-Flag is never set on an originated Prefix-SID, internal/plugins/ospf/sr.go:204-208. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-7.1-2` | When propagating an OSPF Extended Prefix Range TLV between areas, ABRs MUST set the IA-Flag (§7.1) | MUST | 7.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the IA-Flag argument of EncodeExtPrefixRangeValueV4, internal/plugins/ospf/sr/codec.go:482-494, has no ABR caller: the IPv4 Extended Prefix originator emits only Extended Prefix TLVs and propagates no prefix range between areas, internal/plugins/ospf/ext_prefix.go:61-80 and internal/plugins/ospf/ext_prefix.go:136-160. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-7.1-3` | Multiple Mapping Servers can advertise Prefix-SIDs for the same prefix; in which case, the same Prefix-SID MUST be advertised by all of them. (§7.1) | MUST | 7.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze advertises no mapping-server Prefix-SIDs, so it enforces no consistency between mapping servers: the Prefix-SID builder emits only this router's own configured node SIDs with the M-Flag clear, internal/plugins/ospf/sr.go:197-213, and the receive path keeps one Prefix-SID per prefix and marks a second one duplicate whatever its source, internal/plugins/ospf/sr_install.go:274-278. Disclosed in docs/features/rfc-status.md RFC 8665 row |
 | `RFC8665-7.2-1` | In order to support SR in a multiarea environment, OSPFv2 MUST propagate Prefix-SID information between areas. (§7.2) | MUST | 7.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** OSPFv2 does not propagate a learned Prefix-SID between areas. srBuildPrefixSID attaches a Prefix-SID only when the prefix matches an entry in this router's own segment-routing configuration, internal/plugins/ospf/sr.go:202-212, so the inter-area Extended Prefix TLV an ABR originates from its self Type-3 summaries, internal/plugins/ospf/ext_prefix.go:136-160, carries no Prefix-SID for a remote prefix. Inter-area propagation exists only for IPv6, v6OriginateInterAreaSR internal/plugins/ospf/sr_interarea_v6.go:60-83. Disclosed in docs/features/rfc-status.md RFC 8665 row |
-| `RFC8665-7.4.1-1` | If the adjacency transitions to a state lower than 2-Way, then the Adj-SID Advertisement MUST be withdrawn from the area. (§7.4.1) | MUST | 7.4.1 | **positive:** `unit/verify` [`TestRFC8665AdjSIDWithdrawnThroughNeighborSink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go#L20). **positive:** `unit/verify` [`TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L442). **negative:** `unit/verify` [`TestRFC8665AdjSIDWithdrawKeyedByAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L477) |
+| `RFC8665-7.4.1-1` | If the adjacency transitions to a state lower than 2-Way, then the Adj-SID Advertisement MUST be withdrawn from the area. (§7.4.1) | MUST | 7.4.1 | **positive:** `unit/verify` [`TestRFC8665AdjSIDWithdrawnThroughNeighborSink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go#L20). **positive:** `unit/verify` [`TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L497). **negative:** `unit/verify` [`TestRFC8665AdjSIDWithdrawKeyedByAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L532) |
 | `RFC8665-10-1` | Implementations MUST assure that malformed TLVs and sub-TLVs defined in this document are detected and do not provide a vulnerability for attackers to crash the OSPFv2 router or routing process. (§10) | MUST | 10 | **positive:** `unit/verify` [`TestRFC8665WellFormedTLVsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L469). **negative:** `unit/verify` [`TestRFC8665TruncatedTLVsRejectedWithoutPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L484). **negative:** `unit/verify` [`TestRFC8665ZeroLengthSRAlgorithmIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_sr_algorithm_length_test.go#L16) |
 | `RFC8665-9-1` | For any new TLVs/sub-TLVs defined in this document, if the length is invalid, the LSA in which it is advertised is considered malformed and MUST be ignored. (§9) | MUST | 9 | **positive:** `unit/verify` [`TestRFC8665LengthBeforeFlagsIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L56). **positive:** `unit/verify` [`TestRFC8665LengthInvalidAdjSIDIgnoresExtendedLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L121). **positive:** `unit/verify` [`TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L146). **positive:** `unit/verify` [`TestRFC8665LengthInvalidSubTLVIgnoresExtendedPrefixLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L72). **positive:** `unit/verify` [`TestRFC8665LengthInvalidTLVIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L47). **positive:** `unit/verify` [`TestRFC8665WellFormedTLVsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L467). **negative:** `unit/verify` [`TestRFC8665LengthBeforeFlagsIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L68). **negative:** `unit/verify` [`TestRFC8665LengthInvalidAdjSIDIgnoresExtendedLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L129). **negative:** `unit/verify` [`TestRFC8665LengthInvalidSRGBIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L20). **negative:** `unit/verify` [`TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L148). **negative:** `unit/verify` [`TestRFC8665LengthInvalidSubTLVIgnoresExtendedPrefixLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L84). **negative:** `unit/verify` [`TestRFC8665LengthInvalidTLVIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L56). **negative:** `unit/verify` [`TestRFC8665TruncatedTLVsRejectedWithoutPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L479) |
 | `RFC8665-3.1-6` | The SR-Algorithm TLV is optional. It SHOULD only be advertised once in the Router Information Opaque LSA. (§3.1) | SHOULD | 3.1 | **positive:** no positive test. **negative:** no negative test |
@@ -244,9 +244,9 @@ Source: [data/rfc/rfc8665.json](../../../data/rfc/rfc8665.json).
 | `RFC8665-7.4.1-3` | If the adjacency on a P2P link transitions from the FULL state, then the Adj-SID for that adjacency MAY be removed from the area. (§7.4.1) | MAY | 7.4.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC8665-7.4.2-1` | When Segment Routing is used, each router on the broadcast, NBMA, or hybrid network MAY advertise the Adj-SID for its adjacency to the DR using the Adj-SID Sub-TLV as described in Section 6.1. (§7.4.2) | MAY | 7.4.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC8665-7.4.2-2` | SR-capable routers MAY also advertise a LAN Adjacency SID for other neighbors (e.g., Backup Designated Router, DR-OTHER, etc.) on the broadcast, NBMA, or hybrid network using the LAN Adj-SID Sub-TLV as described in Section 6.2. (§7.4.2) | MAY | 7.4.2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC8665-3.1-7` | For the purpose of SR-Algorithm TLV advertisement, area-scoped flooding is REQUIRED. (§3.1) | REQUIRED | 3.1 | **positive:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L85). **negative:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L109) |
-| `RFC8665-3.2-15` | For the purpose of SID/ Label Range TLV advertisement, area-scoped flooding is REQUIRED. (§3.2) | REQUIRED | 3.2 | **positive:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L89). **negative:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L112) |
-| `RFC8665-3.3-10` | For the purpose of SRLB TLV advertisement, area-scoped flooding is REQUIRED. (§3.3) | REQUIRED | 3.3 | **positive:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L91). **negative:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L114) |
+| `RFC8665-3.1-7` | For the purpose of SR-Algorithm TLV advertisement, area-scoped flooding is REQUIRED. (§3.1) | REQUIRED | 3.1 | **positive:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L86). **negative:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L110) |
+| `RFC8665-3.2-15` | For the purpose of SID/ Label Range TLV advertisement, area-scoped flooding is REQUIRED. (§3.2) | REQUIRED | 3.2 | **positive:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L90). **negative:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L113) |
+| `RFC8665-3.3-10` | For the purpose of SRLB TLV advertisement, area-scoped flooding is REQUIRED. (§3.3) | REQUIRED | 3.3 | **positive:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92). **negative:** `unit/verify` [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115) |
 
 ## Gaps and untested MUSTs
 
@@ -279,8 +279,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L73) | unit/verify | not verified |
-| positive | [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L44) | unit/verify | not verified |
+| negative | [`TestRFC8665NoSRAlgorithmTLVWhenSRUnconfigured`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L74) | unit/verify | not verified |
+| positive | [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L45) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.1-2`](#rfc8665-3.1-2)
 
@@ -290,7 +290,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L47) | unit/verify | not verified |
+| positive | [`TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.1-3`](#rfc8665-3.1-3)
 
@@ -300,8 +300,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L146) | unit/verify | not verified |
-| positive | [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L127) | unit/verify | not verified |
+| negative | [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L128) | unit/verify | not verified |
 
 ### [`RFC8665-3.1-4`](#rfc8665-3.1-4)
 
@@ -328,7 +328,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665RangeSizeZeroRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L54) | unit/verify | not verified |
-| positive | [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L22) | unit/verify | not verified |
+| positive | [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L22) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.2-2`](#rfc8665-3.2-2)
 
@@ -339,7 +339,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665RangeWithoutSIDLabelSubTLVRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L81) | unit/verify | not verified |
-| positive | [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L27) | unit/verify | not verified |
+| positive | [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L27) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.2-3`](#rfc8665-3.2-3)
 
@@ -349,7 +349,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L107) | unit/verify | not verified |
+| negative | [`TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L107) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665RangeWithSingleSIDLabelAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L96) | unit/verify | not verified |
 
 ### [`RFC8665-3.2-4`](#rfc8665-3.2-4)
@@ -360,7 +360,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8665EachRangeInItsOwnTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L169) | unit/verify | not verified |
+| positive | [`TestRFC8665EachRangeInItsOwnTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L170) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.2-5`](#rfc8665-3.2-5)
 
@@ -371,7 +371,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestRFC8665RangeOrderStableThroughConfigRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_range_order_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC8665RangeOrderStableAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L197) | unit/verify | revert, verified |
+| positive | [`TestRFC8665RangeOrderStableAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L240) | unit/verify | revert, verified |
 
 ### [`RFC8665-3.2-6`](#rfc8665-3.2-6)
 
@@ -393,7 +393,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665OverlappingRangesRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L175) | unit/verify | not verified |
+| negative | [`TestRFC8665OverlappingRangesRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L175) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665NonOverlappingRangesAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L159) | unit/verify | not verified |
 
 ### [`RFC8665-3.2-8`](#rfc8665-3.2-8)
@@ -419,11 +419,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. the 
 
 Range Size: 3-octet SID/Label range size (i.e., the number of SIDs or labels in the range including the first SID/Label). It MUST be greater than 0. (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. forbidden: an SRLB Range Size of 0 sent or accepted. Receive: the SRLB case of srDecodeRemoteCapabilities uses DecodeRangeValue with an rerr == nil gate, and TestRFC8665RangeSizeZeroRejected requires it to reject size 0. Send: the same test requires Validate to reject a configured SRLB of size 0 (the cfgLB case), and Validate gates config verify. Positive TestRFC8665RangeTLVRoundTrip
+Audit verdict: enforced (the tests do what the requirement demands), fresh. The local type-14 SRLB now has a direct wire assertion for its configured nonzero three-octet size of 100. Existing decoder cases continue to reject zero and accept a valid range. These assertions cover both transmitting and receiving the positive range size required by RFC 8665 section 3.3.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665RangeSizeZeroRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L58) | unit/verify | not verified |
+| positive | [`TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L198) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L24) | unit/verify | not verified |
 
 ### [`RFC8665-3.3-2`](#rfc8665-3.3-2)
@@ -435,16 +436,18 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665RangeWithoutSIDLabelSubTLVRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L84) | unit/verify | not verified |
+| positive | [`TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L200) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665RangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L30) | unit/verify | not verified |
 
 ### [`RFC8665-3.3-3`](#rfc8665-3.3-3)
 
 If more than one SID/Label Sub-TLV is present, the SRLB TLV MUST be ignored. (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. forbidden: using an SRLB TLV that carries two SID/Label sub-TLVs. The V4TypeSRLB case of srDecodeRemoteCapabilities calls the same DecodeRangeValue and appends only on rerr == nil; TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored requires that decoder to reject the two-sub-TLV value, red on a decoder that picks one. Positive accepts exactly one
+Audit verdict: enforced (the tests do what the requirement demands), fresh. The new receive test gives the SRLB decoder a local block containing two SID/Label sub-TLVs and a valid neighboring block in the same LSA. Only the valid block may survive. This exercises the RFC 8665 section 3.3 requirement to ignore the offending TLV, alongside the original single-sub-TLV acceptance and malformed-range cases.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
+| negative | [`TestRFC8665LocalBlockWithTwoSIDLabelsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L223) | unit/verify | mutant, verified |
 | negative | [`TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L110) | unit/verify | not verified |
 | positive | [`TestRFC8665RangeWithSingleSIDLabelAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L98) | unit/verify | not verified |
 
@@ -456,7 +459,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665OverlappingRangesRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L178) | unit/verify | not verified |
+| negative | [`TestRFC8665OverlappingRangesRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L178) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665NonOverlappingRangesAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L162) | unit/verify | not verified |
 
 ### [`RFC8665-3.4-1`](#rfc8665-3.4-1)
@@ -467,8 +470,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L149) | unit/verify | not verified |
-| positive | [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L129) | unit/verify | not verified |
+| negative | [`TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665SingleAlgorithmAndSRMSInstanceUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L130) | unit/verify | not verified |
 
 ### [`RFC8665-3.4-2`](#rfc8665-3.4-2)
 
@@ -518,7 +521,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. two 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665PrefixSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L224) | unit/verify | not verified |
+| negative | [`TestRFC8665PrefixSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L224) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665PrefixSIDReservedFlagBitsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L209) | unit/verify | not verified |
 
 ### [`RFC8665-5-2`](#rfc8665-5-2)
@@ -530,7 +533,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665PHPPopsWhenNoPHPFlagClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L331) | unit/verify | not verified |
-| positive | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L306) | unit/verify | not verified |
+| positive | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L306) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-3`](#rfc8665-5-3)
 
@@ -549,12 +552,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub- TLV. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. forbidden: installing a Prefix-SID whose algorithm the originator did not advertise. TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised drives installRoutes with the originator advertising {1} only and a usable SRGB and requires no mpls-fib entry at all; without the check the NP=0 penultimate-hop route would emit a pop entry, so the len == 0 assertion goes red. Positive with {0} requires push label 16009
+Audit verdict: enforced (the tests do what the requirement demands), fresh. The receive-side route fixture now tests the advertised-algorithm set independently of normal presence of a usable SRGB. The unsupported Prefix-SID must produce no matching MPLS route, while the supported advertisement programs the expected label. This discriminates the remote algorithm match in RFC 8665 section 5.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L294) | unit/verify | not verified |
-| positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L266) | unit/verify | not verified |
+| negative | [`TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L337) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L309) | unit/verify | not verified |
 
 ### [`RFC8665-5-5`](#rfc8665-5-5)
 
@@ -564,7 +567,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665InvalidVLCombinationIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L279) | unit/verify | not verified |
+| negative | [`TestRFC8665InvalidVLCombinationIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L279) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665ValidVLCombinationsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L247) | unit/verify | not verified |
 
 ### [`RFC8665-5-6`](#rfc8665-5-6)
@@ -576,11 +579,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L229) | unit/verify | revert, verified |
-| negative | [`TestRFC8665DuplicatePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L337) | unit/verify | revert, verified |
+| negative | [`TestRFC8665DuplicatePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L392) | unit/verify | revert, verified |
 | negative | [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L19) | unit/verify | revert, verified |
 | negative | [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L50) | unit/verify | revert, verified |
 | positive | [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L218) | unit/verify | revert, verified |
-| positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L269) | unit/verify | revert, verified |
+| positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L312) | unit/verify | revert, verified |
 | positive | [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L17) | unit/verify | revert, verified |
 | positive | [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L67) | unit/verify | revert, verified |
 
@@ -592,9 +595,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665OriginatorFlagsNotAppliedAtTransitHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L410) | unit/verify | revert, verified |
+| negative | [`TestRFC8665OriginatorFlagsNotAppliedAtTransitHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L465) | unit/verify | revert, verified |
 | positive | [`TestRFC8665NextHopEAndMFlagsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L368) | unit/verify | revert, verified |
+| positive | [`TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L423) | unit/verify | revert, verified |
 
 ### [`RFC8665-5-16`](#rfc8665-5-16)
 
@@ -632,7 +635,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. two 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L315) | unit/verify | not verified |
-| positive | [`TestRFC8665PHPPopsWhenNoPHPFlagClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L328) | unit/verify | not verified |
+| positive | [`TestRFC8665PHPPopsWhenNoPHPFlagClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L328) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-11`](#rfc8665-5-11)
 
@@ -643,7 +646,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L349) | unit/verify | not verified |
-| positive | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L309) | unit/verify | not verified |
+| positive | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L309) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-12`](#rfc8665-5-12)
 
@@ -668,7 +671,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8665MappingServerFlagClearHonorsNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L378) | unit/verify | not verified |
-| positive | [`TestRFC8665MappingServerFlagIgnoresNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L364) | unit/verify | not verified |
+| positive | [`TestRFC8665MappingServerFlagIgnoresNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L364) | unit/verify | mutant, verified |
 
 ### [`RFC8665-6.1-1`](#rfc8665-6.1-1)
 
@@ -678,7 +681,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. two 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665AdjSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L412) | unit/verify | not verified |
+| negative | [`TestRFC8665AdjSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L412) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665AdjSIDReservedFlagBitsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L393) | unit/verify | not verified |
 
 ### [`RFC8665-6.1-2`](#rfc8665-6.1-2)
@@ -689,7 +692,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L223) | unit/verify | not verified |
+| positive | [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L266) | unit/verify | mutant, verified |
 
 ### [`RFC8665-6.2-1`](#rfc8665-6.2-1)
 
@@ -699,7 +702,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L229) | unit/verify | not verified |
+| positive | [`TestRFC8665AdjSIDNeverClaimsPersistence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L272) | unit/verify | mutant, verified |
 
 ### [`RFC8665-7.1-1`](#rfc8665-7.1-1)
 
@@ -741,9 +744,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665AdjSIDWithdrawKeyedByAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L477) | unit/verify | revert, verified |
+| negative | [`TestRFC8665AdjSIDWithdrawKeyedByAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L532) | unit/verify | revert, verified |
 | positive | [`TestRFC8665AdjSIDWithdrawnThroughNeighborSink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L442) | unit/verify | revert, verified |
+| positive | [`TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L497) | unit/verify | revert, verified |
 
 ### [`RFC8665-10-1`](#rfc8665-10-1)
 
@@ -803,8 +806,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L109) | unit/verify | not verified |
-| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L85) | unit/verify | not verified |
+| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L110) | unit/verify | not verified |
+| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L86) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.2-15`](#rfc8665-3.2-15)
 
@@ -814,8 +817,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L113) | unit/verify | revert, verified |
+| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L90) | unit/verify | revert, verified |
 
 ### [`RFC8665-3.3-10`](#rfc8665-3.3-10)
 
@@ -825,8 +828,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L91) | unit/verify | revert, verified |
+| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115) | unit/verify | revert, verified |
+| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92) | unit/verify | revert, verified |
 
 ## Requirement list review
 

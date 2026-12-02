@@ -13,7 +13,7 @@ Export native routing databases through BGP-LS
 
 ## Configuration
 
-`bgp-ls-export`
+`bgp/ls-export`
 
 ## Dependencies
 

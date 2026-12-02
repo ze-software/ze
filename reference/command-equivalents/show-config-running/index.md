@@ -18,7 +18,7 @@ Show the configuration the running daemon applied\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `implied`: Include registered defaults and implied configuration beside written config
 - Pipe aliases: none
 
 The running daemon answers with the configuration it applied\, from memory\, not from a file\. A reload the daemon refused leaves this answer unchanged\, while the config file already holds the refused text\. Secret values are replaced with a placeholder\.

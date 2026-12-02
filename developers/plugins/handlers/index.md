@@ -539,7 +539,7 @@ p.OnBye(func(reason string) error {
 ### OnStarted
 
 Called after the 5-stage startup completes but before the event loop begins.
-This is the safe place to make engine calls (e.g., `SubscribeEvents`).
+Use this callback for engine work that requires the plugin to be ready.
 `OnConfigure` can call owner operations explicitly declared configure-safe,
 including `RouteViewOpen` and `RouteViewDistances`. Other engine methods receive
 a refusal during configure. Engine calls from `OnShareRegistry` still wait for
@@ -547,12 +547,9 @@ the callback's response, so they belong in `OnStarted`.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnStarted -->
 <!-- source: internal/component/plugin/server/startup_engine_op.go -- serveConfigureEngineOp -->
 
-```go
-p.OnStarted(func(ctx context.Context) error {
-    // Safe to call engine methods here
-    return p.SubscribeEvents(ctx, []string{"update", "state"}, []string{"*"}, "json")
-})
-```
+For example, the VPP plugin calls its runtime’s `Start` method from
+`OnStarted` after the ready acknowledgement.
+<!-- source: internal/component/vpp/register.go -- runVPPEngine -->
 
 ### NLRI Handlers
 
@@ -592,26 +589,29 @@ p.OnDecodeCapability(func(code uint8, hex string) (any, error) {
 
 These methods configure the plugin before calling `Run()`:
 
-### SetStartupSubscriptions
+### Declaring event subscriptions
 
-Sets event subscriptions included in the Stage 5 "ready" RPC, registered
-atomically before `SignalAPIReady`. This avoids the race between the engine
-sending routes and the plugin subscribing.
-<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetStartupSubscriptions -->
+List the messages the plugin accepts in its Stage 1 `sdk.Registration`.
+Each `Receives` entry names a message and can restrict senders and tags. The
+server activates these subscriptions at ready, before peers start.
 
 ```go
-p.SetStartupSubscriptions(
-    []string{"update", "state"},    // event types
-    []string{"*"},                   // peer filter
-    "json",                          // format
-)
+reg.Receives = []sdk.MessageReceiveDecl{
+    {Message: "bgp:update"},
+    {Message: "bgp:state"},
+}
 ```
+
+Use `p.SetEventFormat`, `p.SetEncoding` and `p.SetEnvelope` before `Run()`
+to configure how the process receives those events.
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetEventFormat, SetEncoding, SetEnvelope -->
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
 
 ### SetEncoding
 
 Sets the event encoding preference (`"json"` or `"text"`). Text encoding uses
 space-delimited output parseable by `strings.Fields` instead of nested JSON.
-Must be called after `SetStartupSubscriptions` and before `Run()`.
+Call it before `Run()`.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetEncoding -->
 
 ```go
@@ -748,14 +748,36 @@ Pushes an event into the engine's delivery pipeline for plugin-to-plugin communi
 delivered, err := p.EmitEvent(ctx, "bgp", "rpki", "received", "192.168.1.1", eventJSON)
 ```
 
-### SubscribeEvents / UnsubscribeEvents
+The message MUST be declared in the Stage 1 `Sends`; the bus refuses an
+undeclared emit. Engine subscribers run before `EmitEvent` returns, so a nil
+error means they acted; `delivered` counts only the plugin processes the event
+was queued for.
 
-Subscribe or unsubscribe from event delivery.
+A filter plugin whose export filter definitions can change in its own config
+emits `bgp:filter-definition-changed` from its `OnConfigApply` and
+`OnConfigRollback` handlers, after it installed the changed definition and
+before it answers, naming each changed filter as `<plugin>:<filter>`:
 
 ```go
-err := p.SubscribeEvents(ctx, []string{"update"}, []string{"*"}, "json")
-err = p.UnsubscribeEvents(ctx)
+_, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
+	`{"refs":["my-filter:EXPORT"]}`)
 ```
+
+The BGP reactor then re-judges, on their next reoffer, the routes it sent
+through that filter. A failed emit leaves the reactor judging by the old
+definition: put it back, emit the same refs again, and answer the error
+(`docs/architecture/api/process-protocol.md`, "Export filter definition
+change"). The in-tree filters do this through `filterapi.DefinitionPublisher`.
+A plugin that never emits leaves those routes judged by its old definition
+until their source sends them again.
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
+
+### UnsubscribeEvents
+
+`p.UnsubscribeEvents(ctx)` clears the process’s active subscriptions. Declare
+the initial subscriptions in the registration’s `Receives` field.
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- UnsubscribeEvents -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- opUnsubscribeEvents -->
 
 ### DecodeNLRI / EncodeNLRI
 

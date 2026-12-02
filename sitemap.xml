@@ -31,13 +31,31 @@
     <loc>https://ze-software.net/blog/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/blog/a-year-of-building-ze-with-ai/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/blog/ai-coding-has-not-had-its-rails-moment/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/blog/ai-slop-is-the-wrong-test/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/blog/debugging-a-live-router/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/blog/deterministic-simulation-testing-bgp/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/blog/exabgp-bridge-performance/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/blog/fault-isolation-and-live-diagnostics/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/blog/how-ze-manages-memory/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/blog/le-chaos/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/blog/one-engine-any-plugin/</loc>
@@ -445,6 +463,9 @@
     <loc>https://ze-software.net/performance/bgp/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/performance/samples/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/project/</loc>
   </url>
   <url>
@@ -598,6 +619,9 @@
     <loc>https://ze-software.net/project/changes/2026-11-09/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/project/changes/2026-11-23/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/project/history/</loc>
   </url>
   <url>
@@ -650,6 +674,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/draft-walton-bgp-hostname-capability/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/quality/rfc-compliance/openconfig-gnmi-authentication/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/profiles/</loc>
@@ -1171,6 +1198,9 @@
     <loc>https://ze-software.net/quality/rfc-compliance/rfc6549/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/quality/rfc-compliance/rfc6585/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/quality/rfc-compliance/rfc6608/</loc>
   </url>
   <url>
@@ -1202,6 +1232,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/rfc7166/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/quality/rfc-compliance/rfc7235/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/rfc7296/</loc>
@@ -1244,6 +1277,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/rfc7611/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/quality/rfc-compliance/rfc7617/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/quality/rfc-compliance/rfc7627/</loc>
@@ -1780,6 +1816,24 @@
     <loc>https://ze-software.net/reference/command-equivalents/request-bgp-adj-rib-in-revalidate/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-bgp-reset-all/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-bgp-reset-external/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-bgp-reset-peer-group-hard/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-bgp-reset-peer-group-soft-both/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-bgp-reset-peer-group-soft-in/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-bgp-reset-peer-group-soft-out/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/request-bgp-rib-attach-community/</loc>
   </url>
   <url>
@@ -2080,6 +2134,9 @@
     <loc>https://ze-software.net/reference/command-equivalents/request-system-storage-grow/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/request-system-trace-snapshot/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/request-unsubscribe/</loc>
   </url>
   <url>
@@ -2206,6 +2263,9 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-bfd-sessions/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-adj-rib-in-pre-policy/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-adj-rib-in-status/</loc>
   </url>
   <url>
@@ -2216,6 +2276,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-encode/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-bgp-family/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-bgp-health/</loc>
@@ -2578,6 +2641,12 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-exabgp-migration-environment/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fib-dummy-counters/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fib-dummy/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fib-kernel/</loc>
   </url>
   <url>
@@ -2602,10 +2671,46 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-firewall-ruleset/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-firewall-trace/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-alarm-history-device/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-alarm/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-audit/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-health-name/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-inventory-name/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-device-name/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-devices/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-divergence-list/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-divergence-name/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-health/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-sample-latest/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-sample-series/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-fleet-sample-storage/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-fleet-status/</loc>
@@ -3028,9 +3133,6 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-probe-round/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/show-reload-status/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-resolve-rir/</loc>
   </url>
   <url>
@@ -3127,6 +3229,9 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-sysctl/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-bad-packets/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-conntrack/</loc>
   </url>
   <url>
@@ -3137,6 +3242,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-dns/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-drift/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-file-descriptors/</loc>
@@ -3163,16 +3271,31 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-system-profile/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-reload-history/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-reload-status/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-sockets/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-subsystem-list/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-trace/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-triage/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-update-history/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-system-update/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-system-watchdog/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-tcp-check/</loc>
@@ -3547,7 +3670,7 @@
     <loc>https://ze-software.net/reference/plugins/dnsresolver/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/plugins/exabgp-bridge/</loc>
+    <loc>https://ze-software.net/reference/plugins/fib-dummy/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/plugins/fib-kernel/</loc>

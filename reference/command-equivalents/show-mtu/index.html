@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show mtu - Command Equivalents - Ze</title>
-        <meta name="description" content="Measure the path MTU and size the IPsec tunnels from it." />
+        <meta name="description" content="Measure path MTU and size IPsec and non-IPsec tunnels." />
         <meta property="og:title" content="show mtu - Command Equivalents - Ze" />
-        <meta property="og:description" content="Measure the path MTU and size the IPsec tunnels from it." />
+        <meta property="og:description" content="Measure path MTU and size IPsec and non-IPsec tunnels." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show mtu - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Measure the path MTU and size the IPsec tunnels from it." />
+        <meta name="twitter:description" content="Measure path MTU and size IPsec and non-IPsec tunnels." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show mtu</h1>
-    <p>Measure the path MTU and size the IPsec tunnels from it.</p>
+    <p>Measure path MTU and size IPsec and non-IPsec tunnels.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -65,13 +65,12 @@
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Answer shape</dt><dd>doc</dd></div>
 </dl>
-<h3>Description</h3><p>Measures the path MTU to every configured IPsec peer and to the reference<br>address, derives the ESP ceiling of each tunnel from its negotiated transform,<br>and reports whether each tunnel interface is oversized, tight, under-utilized<br>or correct, with the configuration commands that fix it. The run changes<br>nothing on the router. With host &lt;address&gt;, one address is measured instead<br>of the peers.</p>
+<h3>Description</h3><p>Measures the path MTU to every IPsec, GRE, VXLAN, WireGuard, and IP-in-IP<br>tunnel endpoint and to the reference address. It derives each tunnel ceiling<br>from live encapsulation state. It reports each tunnel interface as oversized,<br>tight, under-utilized, or correct, with the commands that fix it. The run<br>changes nothing on the router. With host &lt;address&gt;, Ze measures one address<br>instead of the tunnels.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>host</code></td><td>union</td><td>no</td><td>any value of this type</td><td>Measure one address instead of the IPsec peers.</td><td>The value follows the host keyword and is one IPv4 or IPv6 address. Ze
-measures the path MTU to that address alone and skips the peers and the
-reference address. A name is refused: the run sends probes to the address as
-typed.</td></tr>
+<tr><td><code>host</code></td><td>union</td><td>no</td><td>any value of this type</td><td>Measure one address instead of the tunnel endpoints.</td><td>The value follows the host keyword and names one IPv4 or IPv6 address. Ze
+measures the path MTU to that address alone and skips all tunnels and the
+reference address. Ze refuses a hostname because probes go to the typed address.</td></tr>
 <tr><td><code>search</code></td><td>enum</td><td>no</td><td><code>exhaustive</code></td><td>exhaustive: a slower run that probes every size and discards the cached and reported path MTU.</td><td>The bare word exhaustive makes the run slower and its figure comes from
 probing every size on the wire: the path MTU the kernel remembered and the
 value a router reported are both discarded, so a stale or poisoned cache value
@@ -144,7 +143,7 @@ found.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -206,15 +206,17 @@ addresses; netlab keeps ownership of them. Applying the empty block still clears
 Ze's IPv6 reverse-path checks and interface IPv6 forwarding default. Each BGP peer's
 redistribution attachment receives <code>state</code> and can send <code>update</code>, allowing a
 peer that establishes later to request the current connected prefixes.</p>
-<p>Each BGP peer attaches <code>bgp-rib</code> with the grants to learn routes and advertise
-eligible selected routes. This lets r1 advertise routes between r2 and r3
-when their sessions come up in either order. The template sets an accepting
-export policy on every peer because Ze requires explicit export policy for
-learned routes. It also sets an accepting import policy on external peers to
+<p><code>bgp-rib</code> is declared as a bus endpoint and receives and sends its registered
+messages across every BGP peer by default, letting r1 advertise routes between
+r2 and r3 when their sessions come up in either order. The template sets an
+accepting export policy on every peer because Ze requires explicit export policy
+for learned routes. It also sets an accepting import policy on external peers to
 satisfy RFC 8212.</p>
-<p>The template sets <code>next-hop self</code> toward external peers so they can use the
-advertising node as their next hop. It also sets <code>next-hop self</code> on internal
-sessions where the topology requests it.</p>
+<p>External peers rely on Ze's auto-appended trailing <code>next-hop:auto</code> export step,
+which rewrites forwarded next hops to the advertising node's connected address
+(RFC 4271 Section 5.1.3). On internal sessions where the topology requests
+<code>next_hop_self</code>, the template adds <code>filters [ next-hop:self ];</code> to the peer's
+<code>filter { export { ... } }</code> block.</p>
 <p>The explicit <code>clab.node_config.initial</code> shell method runs Linux interface setup
 through <code>docker exec</code>. The Ze initial template marks successful completion for
 the startup wrapper. The explicit method overrides the Linux parent's
@@ -285,7 +287,7 @@ loads the file, and it warns that the file still holds the secret. See
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

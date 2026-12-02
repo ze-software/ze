@@ -1,0 +1,38 @@
+{
+  "stem": "rfc7617",
+  "title": "The 'Basic' HTTP Authentication Scheme",
+  "walked": true,
+  "requirements": 11,
+  "implementer": "ze",
+  "implemented": true,
+  "must": {
+    "total": 6,
+    "kept": 6,
+    "ze-proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 4,
+    "not-built": 2,
+    "not-owed": 0,
+    "not-owed-by-kind": {}
+  },
+  "should": {
+    "total": 5,
+    "proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "not-owed": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 5,
+    "not-built": 0,
+    "not-owed-by-kind": {}
+  },
+  "proven-by-kind": {},
+  "unmet": [
+    "RFC7617-2-4",
+    "RFC7617-2-5"
+  ]
+}

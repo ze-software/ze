@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/fhrp.json](../../../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 124, Tests awaiting verification 23, OS testing gap 3, Not built 16
-- **Overview bar**: Ze MUST verified 124, SHOULD verified 12, Tests awaiting verification 23, OS testing gap 3, Not assessed 53, Not built 16
+- **MUST bar**: Ze verified 147, OS testing gap 3, Not built 16
+- **Overview bar**: Ze MUST verified 147, SHOULD verified 12, OS testing gap 3, Not assessed 53, Not built 16
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/fhrp.json](../../../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 166 |
 | MUST rows kept (the MUST bar) | 166 |
-| Ze verified | 124 |
+| Ze verified | 147 |
 | OS verified | 0 |
-| Tests awaiting verification | 23 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 3 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -52,11 +52,11 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9568](../../rfc9568/) | Virtual Router Redundancy Protocol (VRRP) Version 3 for IPv4 and IPv6 | Ze verified 37, Tests awaiting verification 19, Not built 10 | Ze MUST verified 37, SHOULD verified 3, Tests awaiting verification 19, Not assessed 25, Not built 10 |
+| [RFC 9568](../../rfc9568/) | Virtual Router Redundancy Protocol (VRRP) Version 3 for IPv4 and IPv6 | Ze verified 56, Not built 10 | Ze MUST verified 56, SHOULD verified 3, Not assessed 25, Not built 10 |
 
 ### Level 7
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 3768](../../rfc3768/) | Virtual Router Redundancy Protocol (VRRP) | Ze verified 36, Tests awaiting verification 4, Not built 1 | Ze MUST verified 36, SHOULD verified 3, Tests awaiting verification 4, Not assessed 8, Not built 1 |
+| [RFC 3768](../../rfc3768/) | Virtual Router Redundancy Protocol (VRRP) | Ze verified 40, Not built 1 | Ze MUST verified 40, SHOULD verified 3, Not assessed 8, Not built 1 |
 | [RFC 5798](../../rfc5798/) | Virtual Router Redundancy Protocol (VRRP) Version 3 for IPv4 and IPv6 | Ze verified 51, OS testing gap 3, Not built 5 | Ze MUST verified 51, SHOULD verified 6, OS testing gap 3, Not assessed 20, Not built 5 |

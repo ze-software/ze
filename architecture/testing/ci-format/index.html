@@ -983,6 +983,12 @@ Declare each feature once; an unknown feature name, state, key or repeated
 declaration is a parse error. Ordinary cases do not read DUT metadata. The
 shared resource-only reader used by editor tests refuses this option because
 that consumer does not supply a selected DUT to this admission path.</p>
+<p>When <code>./le feature run feature &lt;id&gt;</code> records a <code>.ci</code> case, it first chooses a
+host or guest from the case's Linux requirements. If the normal daemon lacks a
+required tag or includes one declared absent, feature run builds a matching
+binary set for that target. Cases requiring the same changes share the set.
+The suite still checks the selected daemon's embedded tags before running the case.</p>
+<!-- test: internal/le/feature/recordrun_buildtags_test.go TestFeatureRunChoosesDUTFromCaseBuildTags -->
 <h4 id="configuration-inputs-for-peer-as-derivation">Configuration inputs for peer AS derivation</h4>
 <p>The derivation follows consumers, not filenames or configuration-looking text:</p>
 <ul>
@@ -1081,7 +1087,7 @@ the context check, so an unfinished frame cannot prevent teardown.</p>
 <td><code>option=needs-linux</code></td>
 </tr>
 <tr>
-<td>The same, and needs privileged network configuration (creates interfaces, brings links up, programs netlink)</td>
+<td>The same, and needs privileged network configuration (creates interfaces, brings links up, programs netlink routes)</td>
 <td><code>option=needs-linux:caps=net-admin</code></td>
 </tr>
 <tr>
@@ -1119,12 +1125,12 @@ the context check, so an unfinished frame cannot prevent teardown.</p>
 </tbody>
 </table>
 <p>Offline validation judges the current host. For example, the interface backend
-defaults to netlink on Linux and has no default on other hosts. A test that
+defaults to <code>kernel</code> on Linux and has no default on other hosts. A test that
 asserts acceptance with that backend omitted uses <code>needs-linux</code> to name where
 its question applies. It requires no capability because it changes no kernel
 state. A workstation SKIP proves no acceptance: run the exact draft or live
 test in Ze's Linux guest and require an executed PASS.</p>
-<p><code>caps=</code> takes a comma-separated list, so a test that programs netlink and loads
+<p><code>caps=</code> takes a comma-separated list, so a test that programs netlink sockets and loads
 eBPF declares <code>caps=net-admin,bpf</code> and is gated on both. An unknown token is a
 parse error on every host, macOS included, so a typo cannot silently disable the
 gate.</p>
@@ -1139,8 +1145,8 @@ container can be root without it.</p>
 <p>An unreadable status file, malformed <code>CapEff</code>, or missing <code>CapEff</code> is an admission
 failure naming the probe cause, not evidence that capabilities are present or
 absent. Both <code>.ci</code> and <code>.et</code> discovery retain that failure before execution.
-<code>NeedsGuest</code> propagates it to feature and RFC placement callers instead of
-selecting a guest from an unknown host capability set. A valid capability set
+Feature and RFC placement both parse the file and propagate a probe failure
+before asking whether the case needs a guest. A valid capability set
 that lacks a declared bit still produces the documented capability skip.</p>
 <p>A <code>caps=</code> test does not run in the merge gate. <code>./le verify worktree</code> runs
 unprivileged, so the marker turns an opaque hang into an honest skip there, and
@@ -1867,6 +1873,12 @@ daemon verbs included. A command whose <code>exit=</code> and <code>expect=exit:
 is refused at discovery. Until 2026-11-02 this suite parsed <code>exit=</code> and dropped
 it, so only the <code>expect=exit:code=</code> form was checked.</p>
 <!-- test: internal/test/runner/steparm_test.go TestParseSuiteHonoursCommandExit -->
+<p>Parse-suite <code>cmd=</code> steps and implicit <code>ze config validate</code> both pass the
+suite's PATH to their children. A config that launches an external plugin
+with bare <code>le</code> therefore reaches the running harness even when the selected
+daemon has a target-specific filename. A case can override this PATH with
+<code>option=env:var=PATH:value=&lt;directory&gt;</code>.</p>
+<!-- test: internal/test/runner/parsing_test.go TestParseChildrenUseSelectedBinaries -->
 <p><strong>Every assertion is scoped to one command</strong>, as it is in the generic runner
 (above). This suite has always worked that way and the generic runner now does
 too, so the two dialects no longer disagree about what an assertion's position
@@ -2756,7 +2768,7 @@ introduces an unmarked sleep.</p>
 </tr>
 <tr>
 <td><code>needs-linux</code></td>
-<td>A dataplane effect (tc, qdisc, nft, kernel FIB) with no readback in the driver, convertible only after a QEMU run</td>
+<td>A dataplane effect (traffic control, qdisc, nftables, kernel FIB) with no readback in the driver, convertible only after a QEMU run</td>
 </tr>
 <tr>
 <td class="cell-no">✕</td>
@@ -3655,7 +3667,7 @@ expect=completion:contains=router-id,local-as,peer
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

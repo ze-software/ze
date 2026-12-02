@@ -73,7 +73,7 @@
 </code></pre>
 <h2 id="hub-configuration">Hub configuration</h2>
 <p>The hub exposes a dedicated <code>server</code> listener for managed clients on a separate port from its local plugin listener. Every secret must be at least 32 characters (based on <code>docs/guide/fleet-config.md</code>):</p>
-<pre><code class="language-text">plugin {
+<pre><code class="language-text">bus {
     hub {
         server local {
             ip 127.0.0.1;
@@ -92,7 +92,7 @@
 </code></pre>
 <h2 id="managed-client-configuration-stored-on-the-hub">Managed client configuration (stored on the hub)</h2>
 <p>Save each device's full configuration on the hub as <code>client-&lt;name&gt;.conf</code> (for example <code>client-edge-01.conf</code>). Keep the <code>client edge-01</code> block inside the pushed config so the device stays bound to the hub after applying updates:</p>
-<pre><code class="language-text">plugin {
+<pre><code class="language-text">bus {
     hub {
         server local {
             ip 127.0.0.1;
@@ -168,7 +168,7 @@ ze doctor
 <li><strong>Full per-device files (no templates or canary waves):</strong> Each managed client has its own complete <code>client-&lt;name&gt;.conf</code>; Ze does not render config templates or run staged canary rollouts across groups.</li>
 <li><strong>1 MiB divergence upload cap:</strong> Configurations larger than 1 MiB are not uploaded automatically on divergence and must be reconciled manually via <code>ze data cat</code> and <code>ze data import</code>.</li>
 <li><strong>Running hub required for adopt/revert:</strong> Divergence resolution commands require a running hub so audit records are always written.</li>
-<li><strong>Keep the client block in pushed configs:</strong> Pushing a configuration that omits <code>plugin { hub { client &lt;name&gt; { ... } } }</code> disconnects the device from future hub updates.</li>
+<li><strong>Keep the client block in pushed configs:</strong> Pushing a configuration that omits <code>bus { hub { client &lt;name&gt; { ... } } }</code> disconnects the device from future hub updates.</li>
 </ul>
 <h2 id="related-guides">Related guides</h2>
 <ul>
@@ -213,7 +213,7 @@ ze doctor
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

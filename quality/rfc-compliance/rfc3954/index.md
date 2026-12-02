@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 2 | of 14 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 2 | of 14 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
-| One polarity, unexcused | 0 | of 14 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
-| Partial test coverage | 0 | of 14 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 18 | 18 of 18 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tested both ways | 3 | of 15 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 2 | of 15 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity, unexcused | 0 | of 15 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
+| Partial test coverage | 0 | of 15 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
+| Tests shown to detect a fault | 20 | 20 of 20 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -22,7 +22,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 5 | of 14 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 5 | of 15 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -30,11 +30,11 @@ measures that are neither good news nor bad
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Out of scope | 0 | of 14 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
-| Not applicable | 5 | of 14 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 0 | of 14 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
-| Optional feature declined | 0 | of 14 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Linux cannot do this | 0 | of 14 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
+| Out of scope | 0 | of 15 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
+| Not applicable | 5 | of 15 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
+| Met below Ze | 0 | of 15 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
+| Optional feature declined | 0 | of 15 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
+| Linux cannot do this | 0 | of 15 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
 ### Totals
 
@@ -42,9 +42,9 @@ what the cards above are counted against
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Mandatory requirements (MUST level) | 14 | of 26 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
+| Mandatory requirements (MUST level) | 15 | of 27 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
 
-The 9 counts marked as a part above are the whole of the 14 mandatory requirements: they add up to 14. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
+The 9 counts marked as a part above are the whole of the 15 mandatory requirements: they add up to 15. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
 
 A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.
 
@@ -70,17 +70,17 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 |---|---|
 | Public row | NetFlow v9 |
 | Automatic checks | Included |
-| Requirements | 26 |
-| Mandatory requirements (MUST level) | 14 |
+| Requirements | 27 |
+| Mandatory requirements (MUST level) | 15 |
 | Not applicable, so out of scope | 0 |
 | Declared gaps | 5 |
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 18 |
-| Tests linked to requirements | 18 |
+| Test tags | 20 |
+| Tests linked to requirements | 20 |
 | Recorded audit verdicts | 4 |
-| Fault test records | 18 |
+| Fault test records | 20 |
 | Summary | `rfc/short/rfc3954.md` |
 | Requirement table | `rfc/requirements/rfc3954.md` |
 | RFC text | `rfc/full/rfc3954.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: NetFlow Services Export Version 9 (ze as a v9 expo
 
 **Area:** NetFlow v9
 
-**Test verification:** 4 of 14 MUST proven
+**Test verification:** 5 of 15 MUST proven
 
-**Evidence:** unit 4
+**Evidence:** unit 5
 
 **Unmet:** RFC3954-x-2, RFC3954-x-22, RFC3954-x-23, RFC3954-x-5, RFC3954-x-7
 
@@ -104,32 +104,32 @@ Included in automatic checks: NetFlow Services Export Version 9 (ze as a v9 expo
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 2 | one part of the mandatory requirements |
+| Positive and negative tests | 3 | one part of the mandatory requirements |
 | Annotated (including scoped evidence) | 12 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
-| **Mandatory requirements (MUST level)** | **14** | every mandatory requirement appears in exactly one group above |
+| **Mandatory requirements (MUST level)** | **15** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (2):** [`RFC3954-x-1`](#rfc3954-x-1), [`RFC3954-x-8`](#rfc3954-x-8)
+**Positive and negative tests (3):** [`RFC3954-x-1`](#rfc3954-x-1), [`RFC3954-x-8`](#rfc3954-x-8), [`RFC3954-5.1-1`](#rfc3954-5.1-1)
 
 **Annotated (including scoped evidence) (12):** [`RFC3954-x-2`](#rfc3954-x-2), [`RFC3954-x-3`](#rfc3954-x-3), [`RFC3954-x-4`](#rfc3954-x-4), [`RFC3954-x-5`](#rfc3954-x-5), [`RFC3954-x-6`](#rfc3954-x-6), [`RFC3954-x-7`](#rfc3954-x-7), [`RFC3954-x-9`](#rfc3954-x-9), [`RFC3954-x-22`](#rfc3954-x-22), [`RFC3954-x-23`](#rfc3954-x-23), [`RFC3954-x-24`](#rfc3954-x-24), [`RFC3954-x-25`](#rfc3954-x-25), [`RFC3954-x-26`](#rfc3954-x-26)
 
 ## Figures
 
-- **MUST bar**: Ze verified 4, Not built 5
-- **Overview bar**: Ze MUST verified 4, Not owed 5, Not assessed 12, Not built 5
+- **MUST bar**: Ze verified 5, Not built 5
+- **Overview bar**: Ze MUST verified 5, Not owed 5, Not assessed 12, Not built 5
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 14 |
-| MUST rows kept (the MUST bar) | 9 |
-| Ze verified | 4 |
+| MUST rows | 15 |
+| MUST rows kept (the MUST bar) | 10 |
+| Ze verified | 5 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
@@ -168,13 +168,14 @@ Source: [data/rfc/rfc3954.json](../../../data/rfc/rfc3954.json).
 | `RFC3954-x-5` | Because an individual Template FlowSet MAY contain multiple Template Records, the Length value MUST be used to determine the position of the next FlowSet record, which could be any type of FlowSet. (§5.2) | MUST | 5.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the obligation falls on the party that parses an Export Packet, a NetFlow v9 Collector, and ze fills only the Exporter role: the flowexport plugin's one transport is the connected UDP socket NewSender dials towards the collector (internal/plugins/flowexport/sender.go), it opens no listening socket, and no Go file in the tree decodes a v9 Export Packet; the sentence is in the passive voice, so neither evidence shape admits a not-applicable quote, and the row stays a gap with no ze producer to test until ze builds a collector |
 | `RFC3954-x-6` | Finally, note that the Collector MUST accept padding in the Data FlowSet and Options Template FlowSet, which means for the Flow Data Records, the Options Data Records and the Template Records. (§9) | MUST | 9 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** heading "The Collector Side"; binds the Collector; ze fills only the Exporter role: the flowexport plugin's one transport is the connected UDP socket NewSender dials towards the collector (internal/plugins/flowexport/sender.go), it opens no listening socket, and no Go file in the tree decodes a v9 Export Packet |
 | `RFC3954-x-7` | If a Collector should receive a new definition for an already existing Template ID, it MUST discard the previous template definition and use the new one. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a NetFlow v9 Collector obligation, and ze fills only the Exporter role: the flowexport plugin's one transport is the connected UDP socket NewSender dials towards the collector (internal/plugins/flowexport/sender.go), it opens no listening socket, and no Go file in the tree decodes a v9 Export Packet; the sentence names the Collector inside a conditional clause and binds it through a pronoun, so neither evidence shape admits a not-applicable quote, and the row stays a gap with no ze producer to test until ze builds a collector |
-| `RFC3954-x-8` | Incremental sequence counter of all Export Packets sent from the current Observation Domain by the Exporter. This value MUST be cumulative (§5.1) | MUST | 5.1 | **positive:** `unit/verify` [`TestNetflow9FlowSeqNumPerPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go#L53). **positive:** `unit/verify` [`TestRFC3954SequenceCountsEveryExportPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L53). **negative:** `unit/verify` [`TestNetflow9SeqNumNotAdvancedOnSendError`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go#L58) |
+| `RFC3954-x-8` | Incremental sequence counter of all Export Packets sent from the current Observation Domain by the Exporter. This value MUST be cumulative (§5.1) | MUST | 5.1 - Header Format | **positive:** `unit/verify` [`TestNetflow9FlowSeqNumPerPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go#L53). **positive:** `unit/verify` [`TestRFC3954SequenceCountsEveryExportPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L53). **negative:** `unit/verify` [`TestNetflow9SeqNumNotAdvancedOnSendError`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go#L58) |
 | `RFC3954-x-9` | The Template IDs must remain constant for the life of the NetFlow process on the Exporter. (§7) | MUST | 7 | **positive:** `unit/verify` [`TestNetflow9FlowTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go#L8). **positive:** `unit/verify` [`TestNetflow9Template`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_template_test.go#L8). **positive:** `unit/verify` [`TestRFC3954TemplateIDsConstantAcrossRefresh`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L80). **negative:** no negative test. **{single-polarity}:** ze's NetFlow v9 template IDs are compile-time constants (CounterTemplateID=256 in internal/plugins/flowexport/netflow9/template.go, FlowTemplateID=257 and FlowTemplateID6=258 in flow_template.go) that are never reassigned for the life of the process, so there is no ID-change code path to test negatively |
+| `RFC3954-5.1-1` | Time in milliseconds since this device was first booted. (§5.1) | MUST | 5.1 - Header Format | **positive:** `unit/verify` [`TestFlowExportSysUpTimeCountsFromHostBoot`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L128). **negative:** `unit/verify` [`TestFlowExportReloadPreservesSysUpTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L148) |
 | `RFC3954-x-10` | The Exporter SHOULD insert some padding bytes so that the subsequent FlowSet starts at a 4-byte aligned boundary. It is important to note that the Length field includes the padding bytes. Padding SHOULD be using zeros. (§5.3) | SHOULD | 5.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3954-x-11` | In the event of configuration changes, the Exporter SHOULD send the new template definitions at an accelerated rate. In such a case, it MAY transmit the changed Template Record(s) and Options Template Record(s), without any data, in advance to help ensure that the Collector will have the correct template information before receiving the first data. 3. On a regular basis, the Exporter MUST send all the Template Records and Options Template Records to refresh the Collector. Template IDs have a limited lifetime at the Collector and MUST be periodically refreshed. Two approaches are taken to make sure that Templates get refreshed at the Collector: * Every N number of Export Packets. * On a time basis, so every N number of minutes. Both options MUST be configurable by the user on the Exporter. When one of these expiry conditions is met, the Exporter MUST send the Template FlowSet and Options Template. 4. In the event of a clock configuration change on the Exporter, the Exporter SHOULD send the template definitions at an accelerated rate. (§7) | SHOULD | 7 | **positive:** no positive test. **negative:** no negative test |
-| `RFC3954-x-12` | NetFlow Collectors SHOULD use the combination of the source IP address and the Source ID field to separate different export streams originating from the same Exporter. (§5.1) | SHOULD | 5.1 | **positive:** no positive test. **negative:** no negative test |
+| `RFC3954-x-12` | NetFlow Collectors SHOULD use the combination of the source IP address and the Source ID field to separate different export streams originating from the same Exporter. (§5.1) | SHOULD | 5.1 - Header Format | **positive:** no positive test. **negative:** no negative test |
 | `RFC3954-x-13` | If the Template Records have not been received at the time Flow Data Records (or Options Data Records) are received, the Collector SHOULD store the Flow Data Records (or Options Data Records) and decode them after the Template Records are received. (§9) | SHOULD | 9 | **positive:** no positive test. **negative:** no negative test |
-| `RFC3954-x-14` | This value MUST be cumulative, and SHOULD be used by the Collector to identify whether any Export Packets have been missed. (§5.1) | SHOULD | 5.1 | **positive:** no positive test. **negative:** no negative test |
+| `RFC3954-x-14` | This value MUST be cumulative, and SHOULD be used by the Collector to identify whether any Export Packets have been missed. (§5.1) | SHOULD | 5.1 - Header Format | **positive:** no positive test. **negative:** no negative test |
 | `RFC3954-x-15` | If the template configuration is changed, the current Template ID is abandoned and SHOULD NOT be reused until the NetFlow process or Exporter restarts. (§7) | SHOULD NOT | 7 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3954-x-16` | UDP [RFC768] is a non congestion-aware protocol, so when deploying NetFlow version 9 in a congestion-sensitive environment, make the connection between Exporter and NetFlow Collector through a dedicated link. This ensures that any burstiness in the NetFlow traffic affects only this dedicated link. When the NetFlow Collector can not be placed within a one-hop distance from the Exporter or when the export path from the Exporter to the NetFlow Collector can not be exclusively used for the NetFlow Export Packets, the export path should be designed so that it can always sustain the maximum burstiness of NetFlow traffic from the Exporter. (§3.3) | SHOULD | 3.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3954-x-17` | It MAY transmit the Template FlowSet and Options Template FlowSet, without any Data FlowSets, in advance to help ensure that the Collector will have the correct Template Record before receiving the first Flow or Options Data Record. (§7) | MAY | 7 | **positive:** no positive test. **negative:** no negative test |
@@ -301,6 +302,17 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 | positive | [`TestNetflow9Template`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_template_test.go#L8) | unit/verify | revert, verified |
 | positive | [`TestRFC3954TemplateIDsConstantAcrossRefresh`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L80) | unit/verify | revert, verified |
 
+### [`RFC3954-5.1-1`](#rfc3954-5.1-1)
+
+Time in milliseconds since this device was first booted. (§5.1)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestFlowExportReloadPreservesSysUpTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L148) | unit/verify | mutant, verified |
+| positive | [`TestFlowExportSysUpTimeCountsFromHostBoot`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/exporter_test.go#L128) | unit/verify | mutant, verified |
+
 ### [`RFC3954-x-22`](#rfc3954-x-22)
 
 As such, the NetFlow Collector MUST store the Template Record to interpret the corresponding Flow Data Records that are received in subsequent data packets. (§7)
@@ -370,7 +382,7 @@ No test carries RFC3954-x-26, so there is no linked test.
 | `3.3` | not stated | 0 | reviewed | not stated |
 | `4` | not stated | 1 | reviewed | not stated |
 | `5` | not stated | 0 | reviewed | not stated |
-| `5.1` | not stated | 1 | reviewed | not stated |
+| `5.1` | Header Format | 1 | reviewed | Header Format. One keyword site, the cumulative sequence number (RFC3954-x-8). The sysUpTime field is defined in indicative prose ('Time in milliseconds since this device was first booted'), so the site scan sees no keyword there and RFC3954-5.1-1 is declared unsourced. ze is the Exporter that writes it (internal/plugins/flowexport/exporter.go newExporter). |
 | `5.2` | not stated | 1 | reviewed | not stated |
 | `5.3` | not stated | 1 | reviewed | not stated |
 | `6` | not stated | 0 | reviewed | not stated |

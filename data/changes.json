@@ -1,5 +1,106 @@
 [
   {
+    "slug": "2026-11-23",
+    "coverage_start": "2026-11-23",
+    "coverage_end": "2026-11-30",
+    "duration_days": 8,
+    "duration": "8 days",
+    "intro": "A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run `ze config validate` before upgrading.\n\nThere are 199 things left to do before the first release, down from 307 last week. Most of that drop comes from 83 items moved to after the release, since they can wait. 46 others were completed or dropped, and 20 new ones were added. That leaves 484 items planned for after the release. These numbers compare the list at the start and the end of the week, so anything added and finished within the week does not appear. The full list is on the roadmap: https://ze-software.net/project/roadmap/",
+    "is_draft": false,
+    "topics": [
+      {
+        "label": "BGP",
+        "category": "routing",
+        "key": "BGP"
+      },
+      {
+        "label": "RPKI",
+        "category": "routing",
+        "key": "RPKI"
+      },
+      {
+        "label": "Flowspec",
+        "category": "routing",
+        "key": "Flowspec"
+      },
+      {
+        "label": "Graceful Restart",
+        "category": "routing",
+        "key": "Graceful Restart"
+      },
+      {
+        "label": "Route Server",
+        "category": "routing",
+        "key": "Route Server"
+      },
+      {
+        "label": "IPsec",
+        "category": "services",
+        "key": "IPsec"
+      },
+      {
+        "label": "PPPoE",
+        "category": "services",
+        "key": "PPPoE"
+      },
+      {
+        "label": "L2TP",
+        "category": "services",
+        "key": "L2TP"
+      },
+      {
+        "label": "RADIUS",
+        "category": "services",
+        "key": "RADIUS"
+      },
+      {
+        "label": "Fleet",
+        "category": "automate",
+        "key": "Fleet"
+      },
+      {
+        "label": "Plugins",
+        "category": "automate",
+        "key": "Plugins"
+      },
+      {
+        "label": "Looking Glass",
+        "category": "operate",
+        "key": "Looking Glass"
+      },
+      {
+        "label": "Firewall",
+        "category": "services",
+        "key": "Firewall"
+      },
+      {
+        "label": "AAA",
+        "category": "secure",
+        "key": "AAA"
+      },
+      {
+        "label": "Config",
+        "category": "operate",
+        "key": "Config"
+      },
+      {
+        "label": "CLI",
+        "category": "operate",
+        "key": "CLI"
+      },
+      {
+        "label": "Security",
+        "category": "secure",
+        "key": "Security"
+      },
+      {
+        "label": "RFC Compliance",
+        "category": "meta",
+        "key": "RFC Compliance"
+      }
+    ]
+  },
+  {
     "slug": "2026-11-09",
     "coverage_start": "2026-11-09",
     "coverage_end": "2026-11-23",

@@ -8,28 +8,28 @@ Figures as of the last build, read from [data/rfc/profiles/management.json](../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 37, Not built 62
-- **Overview bar**: Ze MUST verified 37, Not built 62
+- **MUST bar**: Ze verified 37, Not assessed 14, Not built 81
+- **Overview bar**: Ze MUST verified 37, Not owed 4, Not assessed 38, Not built 81
 
 | Figure | Rows |
 |---|---|
-| RFCs | 2 |
+| RFCs | 6 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 99 |
-| MUST rows kept (the MUST bar) | 99 |
+| MUST rows | 136 |
+| MUST rows kept (the MUST bar) | 132 |
 | Ze verified | 37 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
-| Not assessed | 0 |
-| Not built | 62 |
-| MUST rows not owed | 0 |
+| Not assessed | 14 |
+| Not built | 81 |
+| MUST rows not owed | 4 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
-| MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 0 |
+| MUST not owed: not-applicable | 4 |
+| SHOULD / MAY rows | 24 |
 | SHOULD verified | 0 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
@@ -39,7 +39,7 @@ Figures as of the last build, read from [data/rfc/profiles/management.json](../.
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 0 |
+| SHOULD not assessed | 24 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -53,9 +53,18 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 7950](../../rfc7950/) | The YANG 1.1 Data Modeling Language | Ze verified 37, Not built 54 | Ze MUST verified 37, Not built 54 |
+| [OPENCONFIG-GNMI-AUTHENTICATION](../../openconfig-gnmi-authentication/) | gNMI Authentication and Encryption | Not assessed 8, Not built 12 | Not assessed 11, Not built 12 |
 
 ### Level 2
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 5905](../../rfc5905/) (cycle with rfc1034, rfc1035, rfc1122, rfc1123, rfc1191, rfc1195, rfc1332, rfc1350, rfc1812, rfc2131, rfc2132, rfc4291, rfc4443, rfc4861, rfc8200, rfc8201, rfc9293) | Network Time Protocol Version 4: Protocol and Algorithms Specification | Not built 8 | Not built 8 |
+
+### Level 4
+
+| RFC | Title | MUST bar | Overview bar |
+|---|---|---|---|
+| [RFC 6585](../../rfc6585/) | Additional HTTP Status Codes | Not built 4 | Not assessed 8, Not built 4 |
+| [RFC 7235](../../rfc7235/) | Hypertext Transfer Protocol (HTTP/1.1): Authentication | Not assessed 2, Not built 1 | Not owed 4, Not assessed 10, Not built 1 |
+| [RFC 7617](../../rfc7617/) | The 'Basic' HTTP Authentication Scheme | Not assessed 4, Not built 2 | Not assessed 9, Not built 2 |

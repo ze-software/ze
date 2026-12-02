@@ -1,6 +1,6 @@
 # Configuration Reference
 
-The complete Ze configuration as one tree: 39 top-level sections (28 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
+The complete Ze configuration as one tree: 36 top-level sections (25 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
 
 ## anomaly
 
@@ -197,7 +197,7 @@ A peer inherits from its group defaults. A group inherits from this global level
       - `post-policy`: Stream the UPDATE messages Ze sent, the Adj-RIB-Out (RFC 8671).
       - `pre-policy`: Stream the UPDATE messages Ze received, the Adj-RIB-In.
     - **statistics-timeout** `uint16`: Interval for periodic statistics reports (0 = disabled)
-      The unit is seconds and the range is 0 to 65535. The default is 0, and Ze sends no Statistics Report (RFC 7854 Section 4.8) at any value. The periodic timer this leaf configures is not implemented, so the leaf changes what the sender configuration carries and nothing on the wire. A change to the leaf still bounces every session of the sender with a Peer Down and Peer Up sequence. Ze does this because it compares the whole declared sender behavior.
+      The seconds between two rounds of Statistics Reports (RFC 7854 Section 4.8). The default is 0, and Ze then sends no report. At a value above 0, each round sends one report for each established BGP peer to every collector. The report carries Stat Type 13, the number of duplicate UPDATE messages received from that peer. The Loc-RIB peer gets no report. A change to the leaf bounces every monitored peer with a Peer Down and a Peer Up, and the BMP sessions stay up. Ze does this because the leaf is part of the sender behavior that it compares at each commit.
 - **community** `container`: Named community definitions referenced by filter rules.
   A filter rule names a set from this container rather than repeating the community values. The three lists hold standard, large and extended communities.
   - **extended <name>** `list`: Named sets of extended communities a tag or a strip list names.
@@ -220,6 +220,21 @@ A peer inherits from its group defaults. A group inherits from this global level
       RFC 4271 Section 9.1.1 supplies no number: "The exact nature of this policy information, and the computation involved, is a local matter." 100 is the value FRR (BGP_DEFAULT_LOCAL_PREF) and BIRD (default_local_pref) use, and it is the default here for that reason alone. The leaf governs the modifier arithmetic. It does NOT supply the LOCAL_PREF an eBGP-learned route carries into iBGP readvertisement, which ze does not do.
     - **med** `uint32`: The MULTI_EXIT_DISC value policy arithmetic starts from when the route carries none.
       RFC 4271 Section 9.1.2.2 supplies this number: "Routes that do not have the MULTI_EXIT_DISC attribute are considered to have the lowest possible MULTI_EXIT_DISC value." A larger value makes an increment write a larger metric onto a route that arrived without one, and the speaker that receives it reads a larger metric as a worse path. The Decision Process comparison stays at 0 whatever this leaf holds.
+- **epe** `container`: Instantiate BGP Egress Peer Engineering segments.
+  *Provided by `bgp-epe` ([ze-bgp-epe-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang))*
+  The internal bgp-epe plugin consumes state events from attached BGP sessions. Each configured peer gets a persistent PeerNode SID index. While its session is established, the corresponding local label is popped and forwarded to the peer by the selected MPLS FIB writer. State withdrawal removes that label and its BGP-LS advertisement. Configure bgp ls-export to advertise the native state to collectors. This SRGB must be reserved exclusively for these EPE labels and must not overlap another label producer.
+  - **peer <address>** `list`: BGP session whose connected peer is an EPE next hop.
+    Assign one distinct SRGB index to each established session's remote peer. Removing an assignment removes its forwarding label and withdraws its native BGP-LS state.
+    - **sid-index** `uint32`: Persistent PeerNode SID index in the EPE SRGB.
+      Unique offset into the configured SRGB. The assignment remains stable across process restart and session flap.
+    - **weight** `uint8`: PeerNode SID load-balancing weight.
+      Relative load-balancing weight advertised in the PeerNode SID attribute.
+  - **srgb** `container`: Reserve the local label range for EPE PeerNode segments.
+    Local SRGB reserved for EPE PeerNode segments.
+    - **lower-bound** `uint32`: First label in the EPE SRGB.
+      Inclusive lower label bound; labels below 16 are reserved by MPLS.
+    - **upper-bound** `uint32`: Last label in the EPE SRGB.
+      Inclusive upper label bound, which must be at least the lower bound.
 - **filter** `container`: Global route filter chains for import and export.
   The group level and the peer level append to this base chain. A name references a filter instance defined under the top-level policy root.
   - **egress** `container`: Egress direction filters.
@@ -273,36 +288,52 @@ A peer inherits from its group defaults. A group inherits from this global level
     true runs the check on this session and false turns it off. The leaf has no YANG default so that a peer inherits its group's value and a group the bgp level's. When no level states the leaf, the check runs.
 - **group <name>** `list`: Peer group - defines shared defaults for member peers
   A member peer inherits every leaf of the group, and its own value overrides the inherited one. Routes and filter chains accumulate instead of overriding: the group entries run before the peer entries.
-  - **attach** `container`: Programs this peer attaches.
-    Each attachment names one program declared under plugin/external. It states what that program receives from this peer, and what the program can send to the peer. Write one statement per program: `attach process <name> { ... }`.
-    - **process <name>** `list`: External process that receives BGP events and can inject a message.
-      Ze starts the process, and communicates with it over stdin and stdout, in JSON.
-      - **content** `container`: Controls the encoding and filtering of events sent to this process.
-        Ze reads encoding and format from the container. A binding that names neither takes the encoder the program registered, and the parsed format.
-        - **encoding** `string`: Wire encoding for events sent to the process (e.g., json, text).
-          Ze resolves the value in three steps: this leaf first, then the default encoder the program registered, then text. Ze lowercases the value before it passes the value to the program binding.
-        - **format** `string`: Output format template for event rendering.
-          Ze uses parsed when the leaf is absent. Ze lowercases the value before it passes the value to the program binding.
-      - **receive** `string[]`: Event types this peer feeds the program.
-        The base types are update, open, notification, keepalive, refresh, state, and negotiated. A plugin registers more, for example update-rpki. A type carries the direction it is fed in: 'update' means both directions, and 'update-received' and 'update-sent' each mean one direction. A registered type keeps its whole name, so a plugin type that ends in -sent is never read as a direction. '*' feeds every type, in both directions. 'all' is not accepted, because a word that reads like a type would grant a type that a plugin registers later, which '*' says on purpose. Ze validates the list at runtime against the registered event types.
-      - **run** `string`: Shell command that starts the external process.
-        Ze pipes the BGP events to the stdin of the process, and reads the commands from its stdout.
-      - **send** `string[]`: Message types this program can send toward the peer.
-        The valid types are update, refresh, raw, and enhanced-refresh. raw is a whole BGP message that the program builds itself. enhanced-refresh carries the BORR and EORR markers of RFC 7313. '*' names every type. A direction has no meaning here, because every send type is sent. Ze validates the list at runtime against the known send types.
   - **behavior** `container`: Controls how the reactor processes and forwards an UPDATE for this peer.
     Most operators can keep the defaults.
     - **group-updates** `boolean`: Pack several NLRI into one UPDATE message when they share the same path attributes.
       Packing reduces the number of UPDATE messages from O(routes) to O(unique-attribute-sets). Disable it for a peer that requires one prefix per UPDATE.
     - **manual-eor** `boolean`: Do not send End-of-RIB automatically after the initial route advertisement.
       When the leaf is enabled, End-of-RIB must be triggered from outside, through the process API. Use the leaf when an external controller manages the convergence signaling.
+    - **op-queue-size** `uint32`: Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.
+      Maximum number of operations held until this peer can send them. With no explicit limit, Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000. On a running peer a smaller limit preserves queued operations and refuses new ones until the backlog falls below the limit.
     - **rs-fast-path** `boolean`: Forward an RS-client UPDATE inside the reactor. Needs the route server's update grants.
-      Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's attach grants: it forwards only from a peer that attaches this plugin with receive [ update-received ], and only to a peer that attaches it with send [ update ]. Add both to every rs-fast-path peer: attach process <route-server> { receive [ update-received ]; send [ update ]; }.
+      Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's compiled bus filter: it forwards only from a peer whose bus rules deliver received bgp:update messages to this route server, and only to a peer whose bus rules accept bgp:update from this route server (both are enabled by default when no bus restriction removes them).
   - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
     The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
     - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
       Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
     - **prefixes** `string[]`: The prefixes this peer is authorized to advertise.
       The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+  - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+    Message bus delivery and filtering rules for this participant.
+    - **receive** `container`: Inbound message bus delivery and filtering rules.
+      Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+      - **allow** `string[]`: Allowed inbound message names, or 'none' to block all inbound messages.
+        Message names this participant is allowed to receive. Absent allows every message the participant kind declared receiving. A listed set narrows to those message names only. Writing 'none' allows no inbound messages and cannot be combined with other names.
+      - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+        Participant paths (short form) allowed to address this participant for every message. Absent allows every sender. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths.
+      - **message <name>** `list`: Per-message inbound sender and tag filters.
+        Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+        - **from** `string[]`: Allowed sender paths for this message, or 'none'.
+          Sender participant paths allowed for this message alone, overriding the block-level receive > from list. Writing 'none' blocks every sender for this message.
+        - **tag <name>** `list`: Tag filter narrowing inbound delivery of this message.
+          Inbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+          - **value** `string[]`: Allowed tag values.
+            Allowed values for this tag. The participant receives the message only when the message carries one of the listed values.
+    - **send** `container`: Outbound message bus delivery and filtering rules.
+      Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+      - **allow** `string[]`: Allowed outbound message names, or 'none' to block all outbound messages.
+        Message names this participant is allowed to send. Absent allows every message the participant kind declared sending. A listed set narrows to those message names only. Writing 'none' allows no outbound messages and cannot be combined with other names.
+      - **message <name>** `list`: Per-message outbound destination and tag filters.
+        Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+        - **tag <name>** `list`: Tag filter narrowing outbound emission of this message.
+          Outbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+          - **value** `string[]`: Allowed tag values.
+            Allowed values for this tag. The bus admits the outbound message only when the message carries one of the listed values.
+        - **to** `string[]`: Destination paths for this message, or 'none'.
+          Destination participant paths for this message alone, overriding the block-level send > to list. Writing 'none' sends this message to nobody.
+      - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+        Destination participant paths (short form) for every message this participant sends. Absent uses the destinations registered by the participant kind. A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths.
   - **capture** `container`: Protocol event capture for this peer.
     When capture is enabled, Ze writes every message the peer sends to a JSONL file, as raw wire bytes with arrival metadata. The file also carries the config operations applied while the capture runs. Replay the file on a developer machine with 'le test replay <file>', which drives the same state machine over the same input. Capture is a diagnostic aid, so leave it off in steady state. The file holds the routing data of the peer: prefixes, AS paths, communities, and next hops. It holds no local secret, because a TCP-MD5 key never appears on the wire, and a captured config payload is redacted. Handle a capture file the way you handle a routing-table dump.
     - **directory** `string`: Directory that holds the capture files of this peer.
@@ -428,36 +459,52 @@ A peer inherits from its group defaults. A group inherits from this global level
       true runs the check on this session and false turns it off. The leaf has no YANG default so that a peer inherits its group's value and a group the bgp level's. When no level states the leaf, the check runs.
   - **peer <name>** `list`: BGP peer in this group
     The list key is the peer name. connection/remote/ip must be unique over every peer, and Ze refuses the config when that address, session/asn/local or session/asn/remote is absent.
-    - **attach** `container`: Programs this peer attaches.
-      Each attachment names one program declared under plugin/external. It states what that program receives from this peer, and what the program can send to the peer. Write one statement per program: `attach process <name> { ... }`.
-      - **process <name>** `list`: External process that receives BGP events and can inject a message.
-        Ze starts the process, and communicates with it over stdin and stdout, in JSON.
-        - **content** `container`: Controls the encoding and filtering of events sent to this process.
-          Ze reads encoding and format from the container. A binding that names neither takes the encoder the program registered, and the parsed format.
-          - **encoding** `string`: Wire encoding for events sent to the process (e.g., json, text).
-            Ze resolves the value in three steps: this leaf first, then the default encoder the program registered, then text. Ze lowercases the value before it passes the value to the program binding.
-          - **format** `string`: Output format template for event rendering.
-            Ze uses parsed when the leaf is absent. Ze lowercases the value before it passes the value to the program binding.
-        - **receive** `string[]`: Event types this peer feeds the program.
-          The base types are update, open, notification, keepalive, refresh, state, and negotiated. A plugin registers more, for example update-rpki. A type carries the direction it is fed in: 'update' means both directions, and 'update-received' and 'update-sent' each mean one direction. A registered type keeps its whole name, so a plugin type that ends in -sent is never read as a direction. '*' feeds every type, in both directions. 'all' is not accepted, because a word that reads like a type would grant a type that a plugin registers later, which '*' says on purpose. Ze validates the list at runtime against the registered event types.
-        - **run** `string`: Shell command that starts the external process.
-          Ze pipes the BGP events to the stdin of the process, and reads the commands from its stdout.
-        - **send** `string[]`: Message types this program can send toward the peer.
-          The valid types are update, refresh, raw, and enhanced-refresh. raw is a whole BGP message that the program builds itself. enhanced-refresh carries the BORR and EORR markers of RFC 7313. '*' names every type. A direction has no meaning here, because every send type is sent. Ze validates the list at runtime against the known send types.
     - **behavior** `container`: Controls how the reactor processes and forwards an UPDATE for this peer.
       Most operators can keep the defaults.
       - **group-updates** `boolean`: Pack several NLRI into one UPDATE message when they share the same path attributes.
         Packing reduces the number of UPDATE messages from O(routes) to O(unique-attribute-sets). Disable it for a peer that requires one prefix per UPDATE.
       - **manual-eor** `boolean`: Do not send End-of-RIB automatically after the initial route advertisement.
         When the leaf is enabled, End-of-RIB must be triggered from outside, through the process API. Use the leaf when an external controller manages the convergence signaling.
+      - **op-queue-size** `uint32`: Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.
+        Maximum number of operations held until this peer can send them. With no explicit limit, Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000. On a running peer a smaller limit preserves queued operations and refuses new ones until the backlog falls below the limit.
       - **rs-fast-path** `boolean`: Forward an RS-client UPDATE inside the reactor. Needs the route server's update grants.
-        Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's attach grants: it forwards only from a peer that attaches this plugin with receive [ update-received ], and only to a peer that attaches it with send [ update ]. Add both to every rs-fast-path peer: attach process <route-server> { receive [ update-received ]; send [ update ]; }.
+        Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's compiled bus filter: it forwards only from a peer whose bus rules deliver received bgp:update messages to this route server, and only to a peer whose bus rules accept bgp:update from this route server (both are enabled by default when no bus restriction removes them).
     - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
       The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
       - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
         Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
       - **prefixes** `string[]`: The prefixes this peer is authorized to advertise.
         The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+    - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+      Message bus delivery and filtering rules for this participant.
+      - **receive** `container`: Inbound message bus delivery and filtering rules.
+        Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+        - **allow** `string[]`: Allowed inbound message names, or 'none' to block all inbound messages.
+          Message names this participant is allowed to receive. Absent allows every message the participant kind declared receiving. A listed set narrows to those message names only. Writing 'none' allows no inbound messages and cannot be combined with other names.
+        - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+          Participant paths (short form) allowed to address this participant for every message. Absent allows every sender. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths.
+        - **message <name>** `list`: Per-message inbound sender and tag filters.
+          Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+          - **from** `string[]`: Allowed sender paths for this message, or 'none'.
+            Sender participant paths allowed for this message alone, overriding the block-level receive > from list. Writing 'none' blocks every sender for this message.
+          - **tag <name>** `list`: Tag filter narrowing inbound delivery of this message.
+            Inbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+            - **value** `string[]`: Allowed tag values.
+              Allowed values for this tag. The participant receives the message only when the message carries one of the listed values.
+      - **send** `container`: Outbound message bus delivery and filtering rules.
+        Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+        - **allow** `string[]`: Allowed outbound message names, or 'none' to block all outbound messages.
+          Message names this participant is allowed to send. Absent allows every message the participant kind declared sending. A listed set narrows to those message names only. Writing 'none' allows no outbound messages and cannot be combined with other names.
+        - **message <name>** `list`: Per-message outbound destination and tag filters.
+          Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+          - **tag <name>** `list`: Tag filter narrowing outbound emission of this message.
+            Outbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+            - **value** `string[]`: Allowed tag values.
+              Allowed values for this tag. The bus admits the outbound message only when the message carries one of the listed values.
+          - **to** `string[]`: Destination paths for this message, or 'none'.
+            Destination participant paths for this message alone, overriding the block-level send > to list. Writing 'none' sends this message to nobody.
+        - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+          Destination participant paths (short form) for every message this participant sends. Absent uses the destinations registered by the participant kind. A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths.
     - **capture** `container`: Protocol event capture for this peer.
       When capture is enabled, Ze writes every message the peer sends to a JSONL file, as raw wire bytes with arrival metadata. The file also carries the config operations applied while the capture runs. Replay the file on a developer machine with 'le test replay <file>', which drives the same state machine over the same input. Capture is a diagnostic aid, so leave it off in steady state. The file holds the routing data of the peer: prefixes, AS paths, communities, and next hops. It holds no local secret, because a TCP-MD5 key never appears on the wire, and a captured config payload is redacted. Handle a capture file the way you handle a routing-table dump.
       - **directory** `string`: Directory that holds the capture files of this peer.
@@ -650,7 +697,7 @@ A peer inherits from its group defaults. A group inherits from this global level
       - **blackhole-exempt** `boolean`: Keep a BLACKHOLE route when its only origin-validation fault is the prefix length.
         The route carries the RFC 7999 BLACKHOLE community, and a covering VRP allows a shorter prefix than the route announces. RFC 7999 Section 3.3 states that an operator MUST ensure origin validation does not inadvertently block legitimate announcements carrying BLACKHOLE. A blackhole prefix is as long as possible, usually a /32 or a /128. A ROA for the covering block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid, and a session running action invalid reject drops the route before anything can honor it. The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and disagrees on nothing but the length. A wrong origin AS stays Invalid, which is the hijack RFC 6811 exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption never reaches it. The default is false. Enable it together with the blackhole honor leaf of the peer, on the same session. On its own it accepts a route it would have rejected, and it discards nothing.
     - **session** `container`: BGP session parameters for this peer or group.
-      The container holds the ASN, the capabilities, the address families, the next-hop policy, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
+      The container holds the ASN, the capabilities, the address families, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
       - **accept-origin-validation-state** `boolean`: Accept RFC 8097 Origin Validation State extended community from this EBGP peer.
         RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
       - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
@@ -676,8 +723,8 @@ A peer inherits from its group defaults. A group inherits from this global level
         - **local** `asn`: Local AS (overrides global)
           Ze sends this value in OPEN in place of the global ASN. Ze keeps the global ASN too, and local-options decides how the two appear in AS_PATH.
         - **local-options** `enumeration[]`: Modifiers for the local-as behavior of this peer.
-          The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
-          - `no-prepend`: Do not add the local-as to a route received from this peer.
+          The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer, and pairing it with an active import modify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
+          - `no-prepend`: Do not add local-as inbound; refused alongside import as-path-prepend.
           - `replace-as`: Send the local-as alone toward this peer, without the global ASN.
         - **migration** `asn`: Second local AS this iBGP session accepts and sends during an AS migration.
           RFC 7705 Section 4.2 'Internal BGP AS Migration'. Set the leaf to the other ASN of the pair the router runs while it moves from one ASN to another: the local ASN is one of the two and this leaf is the other. Ze then accepts an OPEN whose My Autonomous System carries either ASN, and treats the session as native iBGP whichever ASN won. Ze sends the local ASN first and falls back to this one only after the peer answers Bad Peer AS, which is what keeps two speakers that both run the mechanism from deadlocking. remote must name one of the two ASNs, and Ze refuses a config where it names a third. Remove the leaf when the migration ends.
@@ -687,18 +734,18 @@ A peer inherits from its group defaults. A group inherits from this global level
         Every capability here takes four modes. enable advertises it. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. refuse does not advertise it and refuses the session when the peer offers it.
         - **add-path** `container`: ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.
           PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every negotiated multiprotocol family. A per-family entry overrides the default direction.
-          - **direction** `enumeration`: Default ADD-PATH direction for all negotiated families.
+          - **direction** `add-path-direction`: Default ADD-PATH direction for all negotiated families.
             send offers more than one path to the peer. receive accepts more than one path from the peer. send/receive does both. Ze applies the value to every negotiated family that carries no family entry of its own.
             - `receive`: Receive multiple paths
             - `send`: Send multiple paths
             - `send/receive`: Both send and receive multiple paths
           - **family <name>** `list`: Per-family ADD-PATH overrides with an optional path count limit.
             The list key is the family name. An entry with no direction takes the container direction. Ze skips an entry whose family name is not registered.
-            - **direction** `enumeration`: ADD-PATH direction override for this family.
+            - **direction** `add-path-direction`: ADD-PATH direction override for this family.
               The value replaces the container direction for this family. An absent value keeps the container direction.
-              - `receive`: Receive ADD-PATH
-              - `send`: Send ADD-PATH
-              - `send/receive`: Both send and receive ADD-PATH
+              - `receive`: Receive multiple paths
+              - `send`: Send multiple paths
+              - `send/receive`: Both send and receive multiple paths
             - **limit** `container`: PATHS-LIMIT path counts per prefix for this family, by direction.
               Holds this family's path counts per prefix for each ADD-PATH direction. A value set here replaces the container limit for this family alone.
               - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT capability).
@@ -790,8 +837,6 @@ A peer inherits from its group defaults. A group inherits from this global level
           - `large`: Send large communities (type 32, RFC 8092)
           - `none`: Suppress all community attributes
           - `standard`: Send standard communities (type 8, RFC 1997)
-      - **domain-name** `string`: Legacy: Domain name for FQDN capability.
-        Ze reads the leaf after capability > hostname > domain and replaces that value with it, so a peer that writes both leaves sends this one. The capability writes a 1-byte length in front of the domain name, which is the 255-byte limit. Write capability > hostname > domain in a new config: ze exabgp migrate produces that spelling and never this one.
       - **family <name>** `list`: Address families to negotiate
         Ze advertises one Multiprotocol Extensions capability per entry (RFC 4760). A list with no entry sends no such capability. Each entry also carries the prefix limit and the default-originate switch of that family.
         - **default-originate** `boolean`: Originate the default route to this peer for this address family.
@@ -827,8 +872,6 @@ A peer inherits from its group defaults. A group inherits from this global level
             Crossing the threshold raises a metric and a login-banner warning, and it leaves the session up. Ze refuses a warning value that is not less than maximum.
       - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
         RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
-      - **host-name** `string`: Legacy: Host name for FQDN capability.
-        Ze reads the leaf after capability > hostname > host and replaces that value with it, so a peer that writes both leaves sends this one. The capability writes a 1-byte length in front of the host name, which is the 255-byte limit. Write capability > hostname > host in a new config: ze exabgp migrate produces that spelling and never this one.
       - **irr** `container`: Per-peer IRR filter settings.
         Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is never resolved.
         - **as-set** `string`: Explicit AS-SET name for the IRR prefix lookup.
@@ -839,11 +882,6 @@ A peer inherits from its group defaults. A group inherits from this global level
           - `enable`: Enable IRR filtering for this peer (default).
       - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
         The address goes in the MP_REACH Next Hop field. The leaf supplies the address, and it does not decide that the address is sent. Ze appends the address only when this speaker shares a locally connected subnet with the peer, and with the entity that the global next hop names. That is the 'if and only if' condition of Section 3. In every other case the field carries the global address alone. Set the leaf on a session that faces a peer on a shared link. It has no effect on any other session.
-      - **next-hop** `union`: Next-hop rewriting policy for a forwarded UPDATE (RFC 4271 Section 5.1.3).
-        auto rewrites the next hop for an ordinary eBGP peer, and preserves it for an iBGP peer or route-server client. self rewrites to the session's connected local address. If no usable self address exists, Ze withholds the announcement and withdraws a previously advertised route. unchanged preserves the received next hop when its wire form is usable. An IP address sets the next hop to that address.
-        - `auto`: RFC 4271 default: rewrite for eBGP, preserve for iBGP
-        - `self`: Rewrite next-hop to local address (common for iBGP)
-        - `unchanged`: Never rewrite next-hop (route-server, third-party NH)
       - **propagate-srv6-prefix-sid** `boolean`: Advertise the BGP Prefix-SID attribute (code 40) to this EBGP peer.
         RFC 8669 Section 8 states that the propagation to another AS MUST be configured explicitly. Ze therefore removes the attribute from every UPDATE sent to an EBGP peer that does not set this leaf. Set the leaf on an EBGP peer inside the same SR domain. An SR domain can span more than one AS, and Ze cannot derive that membership from the ASN. The leaf has no effect on IBGP, where Ze always advertises the attribute.
       - **route-reflector-client** `boolean`: Mark this peer as a route reflector client (RFC 4456).
@@ -852,10 +890,20 @@ A peer inherits from its group defaults. A group inherits from this global level
         RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer, so Ze rejects 0.0.0.0. The same section says the identifier is the same for every BGP peer; this override departs from that, by owner decision: a peer or group that sets it sends its own identifier in its OPEN instead of the global router-id.
       - **rs-client** `boolean`: Mark this peer as an RS-client for transparent AS-path forwarding.
         Mark this peer as an RS-client for transparent AS-path forwarding. RFC 7947 Section 2.2.2: the route server MUST NOT modify AS_PATH or any other transitive attribute. When this leaf is true, the reactor skips AS-path prepending for this peer on the forwarding path.
+      - **send-origin-validation-state** `boolean`: Send RFC 8097 Origin Validation State extended community to this EBGP peer.
+        RFC 8097 Section 2 recommends not sending the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) to an EBGP peer by default. Ze therefore strips type 0x43/0x00 from every UPDATE sent to an EBGP peer that does not set this leaf. Set this leaf to true only for a trusted EBGP peer (such as an IXP route-server client or adjacent AS under common administration) to send the community. Has no effect on IBGP sessions, where the community is always sent.
     - **shutdown** `container`: Hold the peer administratively down.
       While the container is present Ze opens no session with the peer and answers an inbound connection with Cease subcode 5, Connection Rejected (RFC 4486 Section 4). 'request peer <selector> enable' releases the hold until a commit adds or removes the container, and 'request peer <selector> disable' sets it again. A commit that adds the container to a peer whose session is up closes it with Cease subcode 2, Administrative Shutdown, carrying the message (RFC 9003 Section 2). A commit that removes it lets the peer connect.
       - **message** `string`: Shutdown communication sent with the Cease.
         The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the container to a peer whose session is up. Ze truncates it to the 255 octets the wire carries.
+    - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+      Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+      - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+        Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+        - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+          true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+      - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+        true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
     - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
       The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
       - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
@@ -997,7 +1045,7 @@ A peer inherits from its group defaults. A group inherits from this global level
     - **blackhole-exempt** `boolean`: Keep a BLACKHOLE route when its only origin-validation fault is the prefix length.
       The route carries the RFC 7999 BLACKHOLE community, and a covering VRP allows a shorter prefix than the route announces. RFC 7999 Section 3.3 states that an operator MUST ensure origin validation does not inadvertently block legitimate announcements carrying BLACKHOLE. A blackhole prefix is as long as possible, usually a /32 or a /128. A ROA for the covering block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid, and a session running action invalid reject drops the route before anything can honor it. The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and disagrees on nothing but the length. A wrong origin AS stays Invalid, which is the hijack RFC 6811 exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption never reaches it. The default is false. Enable it together with the blackhole honor leaf of the peer, on the same session. On its own it accepts a route it would have rejected, and it discards nothing.
   - **session** `container`: BGP session parameters for this peer or group.
-    The container holds the ASN, the capabilities, the address families, the next-hop policy, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
+    The container holds the ASN, the capabilities, the address families, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
     - **accept-origin-validation-state** `boolean`: Accept RFC 8097 Origin Validation State extended community from this EBGP peer.
       RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
     - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
@@ -1023,8 +1071,8 @@ A peer inherits from its group defaults. A group inherits from this global level
       - **local** `asn`: Local AS (overrides global)
         Ze sends this value in OPEN in place of the global ASN. Ze keeps the global ASN too, and local-options decides how the two appear in AS_PATH.
       - **local-options** `enumeration[]`: Modifiers for the local-as behavior of this peer.
-        The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
-        - `no-prepend`: Do not add the local-as to a route received from this peer.
+        The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer, and pairing it with an active import modify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
+        - `no-prepend`: Do not add local-as inbound; refused alongside import as-path-prepend.
         - `replace-as`: Send the local-as alone toward this peer, without the global ASN.
       - **migration** `asn`: Second local AS this iBGP session accepts and sends during an AS migration.
         RFC 7705 Section 4.2 'Internal BGP AS Migration'. Set the leaf to the other ASN of the pair the router runs while it moves from one ASN to another: the local ASN is one of the two and this leaf is the other. Ze then accepts an OPEN whose My Autonomous System carries either ASN, and treats the session as native iBGP whichever ASN won. Ze sends the local ASN first and falls back to this one only after the peer answers Bad Peer AS, which is what keeps two speakers that both run the mechanism from deadlocking. remote must name one of the two ASNs, and Ze refuses a config where it names a third. Remove the leaf when the migration ends.
@@ -1034,18 +1082,18 @@ A peer inherits from its group defaults. A group inherits from this global level
       Every capability here takes four modes. enable advertises it. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. refuse does not advertise it and refuses the session when the peer offers it.
       - **add-path** `container`: ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.
         PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every negotiated multiprotocol family. A per-family entry overrides the default direction.
-        - **direction** `enumeration`: Default ADD-PATH direction for all negotiated families.
+        - **direction** `add-path-direction`: Default ADD-PATH direction for all negotiated families.
           send offers more than one path to the peer. receive accepts more than one path from the peer. send/receive does both. Ze applies the value to every negotiated family that carries no family entry of its own.
           - `receive`: Receive multiple paths
           - `send`: Send multiple paths
           - `send/receive`: Both send and receive multiple paths
         - **family <name>** `list`: Per-family ADD-PATH overrides with an optional path count limit.
           The list key is the family name. An entry with no direction takes the container direction. Ze skips an entry whose family name is not registered.
-          - **direction** `enumeration`: ADD-PATH direction override for this family.
+          - **direction** `add-path-direction`: ADD-PATH direction override for this family.
             The value replaces the container direction for this family. An absent value keeps the container direction.
-            - `receive`: Receive ADD-PATH
-            - `send`: Send ADD-PATH
-            - `send/receive`: Both send and receive ADD-PATH
+            - `receive`: Receive multiple paths
+            - `send`: Send multiple paths
+            - `send/receive`: Both send and receive multiple paths
           - **limit** `container`: PATHS-LIMIT path counts per prefix for this family, by direction.
             Holds this family's path counts per prefix for each ADD-PATH direction. A value set here replaces the container limit for this family alone.
             - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT capability).
@@ -1137,8 +1185,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         - `large`: Send large communities (type 32, RFC 8092)
         - `none`: Suppress all community attributes
         - `standard`: Send standard communities (type 8, RFC 1997)
-    - **domain-name** `string`: Legacy: Domain name for FQDN capability (group default).
-      A member peer that states no domain-name of its own takes this value. Ze reads the leaf after capability > hostname > domain and replaces that value with it. The capability writes a 1-byte length in front of the domain name, which is the 255-byte limit. Write capability > hostname > domain in a new config: ze exabgp migrate produces that spelling and never this one.
     - **family <name>** `list`: Address families to negotiate
       Ze advertises one Multiprotocol Extensions capability per entry (RFC 4760). A list with no entry sends no such capability. Each entry also carries the prefix limit and the default-originate switch of that family.
       - **default-originate** `boolean`: Originate the default route to this peer for this address family.
@@ -1174,8 +1220,6 @@ A peer inherits from its group defaults. A group inherits from this global level
           Crossing the threshold raises a metric and a login-banner warning, and it leaves the session up. Ze refuses a warning value that is not less than maximum.
     - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
       RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
-    - **host-name** `string`: Legacy: Host name for FQDN capability (group default).
-      A member peer that states no host-name of its own takes this value. Ze reads the leaf after capability > hostname > host and replaces that value with it. The capability writes a 1-byte length in front of the host name, which is the 255-byte limit. Write capability > hostname > host in a new config: ze exabgp migrate produces that spelling and never this one.
     - **irr** `container`: Per-peer IRR filter settings.
       Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is never resolved.
       - **as-set** `string`: Explicit AS-SET name for the IRR prefix lookup.
@@ -1186,11 +1230,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         - `enable`: Enable IRR filtering for this peer (default).
     - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
       The address goes in the MP_REACH Next Hop field. The leaf supplies the address, and it does not decide that the address is sent. Ze appends the address only when this speaker shares a locally connected subnet with the peer, and with the entity that the global next hop names. That is the 'if and only if' condition of Section 3. In every other case the field carries the global address alone. Set the leaf on a session that faces a peer on a shared link. It has no effect on any other session.
-    - **next-hop** `union`: Next-hop rewriting policy for a forwarded UPDATE (RFC 4271 Section 5.1.3).
-      auto rewrites the next hop for an ordinary eBGP peer, and preserves it for an iBGP peer or route-server client. self rewrites to the session's connected local address. If no usable self address exists, Ze withholds the announcement and withdraws a previously advertised route. unchanged preserves the received next hop when its wire form is usable. An IP address sets the next hop to that address.
-      - `auto`: RFC 4271 default: rewrite for eBGP, preserve for iBGP
-      - `self`: Rewrite next-hop to local address (common for iBGP)
-      - `unchanged`: Never rewrite next-hop (route-server, third-party NH)
     - **propagate-srv6-prefix-sid** `boolean`: Advertise the BGP Prefix-SID attribute (code 40) to this EBGP peer.
       RFC 8669 Section 8 states that the propagation to another AS MUST be configured explicitly. Ze therefore removes the attribute from every UPDATE sent to an EBGP peer that does not set this leaf. Set the leaf on an EBGP peer inside the same SR domain. An SR domain can span more than one AS, and Ze cannot derive that membership from the ASN. The leaf has no effect on IBGP, where Ze always advertises the attribute.
     - **route-reflector-client** `boolean`: Mark this peer as a route reflector client (RFC 4456).
@@ -1199,10 +1238,20 @@ A peer inherits from its group defaults. A group inherits from this global level
       RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer, so Ze rejects 0.0.0.0. The same section says the identifier is the same for every BGP peer; this override departs from that, by owner decision: a peer or group that sets it sends its own identifier in its OPEN instead of the global router-id.
     - **rs-client** `boolean`: Mark this peer as an RS-client for transparent AS-path forwarding.
       Mark this peer as an RS-client for transparent AS-path forwarding. RFC 7947 Section 2.2.2: the route server MUST NOT modify AS_PATH or any other transitive attribute. When this leaf is true, the reactor skips AS-path prepending for this peer on the forwarding path.
+    - **send-origin-validation-state** `boolean`: Send RFC 8097 Origin Validation State extended community to this EBGP peer.
+      RFC 8097 Section 2 recommends not sending the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) to an EBGP peer by default. Ze therefore strips type 0x43/0x00 from every UPDATE sent to an EBGP peer that does not set this leaf. Set this leaf to true only for a trusted EBGP peer (such as an IXP route-server client or adjacent AS under common administration) to send the community. Has no effect on IBGP sessions, where the community is always sent.
   - **shutdown** `container`: Hold the peer administratively down.
     While the container is present Ze opens no session with the peer and answers an inbound connection with Cease subcode 5, Connection Rejected (RFC 4486 Section 4). 'request peer <selector> enable' releases the hold until a commit adds or removes the container, and 'request peer <selector> disable' sets it again. A commit that adds the container to a peer whose session is up closes it with Cease subcode 2, Administrative Shutdown, carrying the message (RFC 9003 Section 2). A commit that removes it lets the peer connect.
     - **message** `string`: Shutdown communication sent with the Cease.
       The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the container to a peer whose session is up. Ze truncates it to the 255 octets the wire carries.
+  - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+    Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+    - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+      Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+      - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+        true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+    - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+      true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
   - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
     The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
     - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
@@ -1321,6 +1370,21 @@ A peer inherits from its group defaults. A group inherits from this global level
       Ze runs request bgp watchdog announce GROUP med VALUE, so the value reaches every route of the group as its MED attribute. A peer that compares two paths prefers the lower MED.
     - **withdraw-on-down** `boolean`: Withdraw the route when the probe is DOWN or DISABLED.
       The default is false. Ze then keeps the route and re-announces it with down-metric, or with disabled-metric.
+- **ls-export** `container`: Export native routing state through BGP-LS.
+  *Provided by `bgp-ls-export` ([ze-bgp-ls-export-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang))*
+  Export the running native IGP databases to BGP peers that attach this internal plugin with state/refresh receive and update send grants. Each database snapshot replaces prior node, link, prefix, and SRv6 SID advertisements. Removed identities are withdrawn before replacements. The exporter retains at most 65536 routes and refuses a replacement exceeding that bound without changing the last accepted database. This feature requires the in-process engine event bus; it does not originate from a forked plugin.
+  - **domain <name>** `list`: Set the 64-bit BGP-LS Instance-ID of a native domain.
+    Assign a routing-universe Instance-ID to one native domain. Unmapped domains retain the source's native identifier.
+    - **instance-id** `uint64`: Eight-octet routing-universe identifier.
+      Full-width Instance-ID placed in originated NLRIs for the selected domain.
+    - **native-area** `uint32`: Numeric source area or IS-IS level.
+      Native numeric OSPF area or IS-IS level published by the source.
+    - **native-instance** `uint64`: Source instance identifier.
+      Native instance number published by the selected routing protocol.
+    - **protocol-id** `uint8`: BGP-LS source Protocol-ID.
+      Protocol identifier of the native snapshot selected by this mapping.
+    - **source** `string`: Native source namespace.
+      Registered link-state publisher namespace, such as isis, ospf, or bgp-epe.
 - **multipath** `container`: BGP multipath / ECMP configuration
   The container holds maximum-paths and relax-as-path. When maximum-paths is more than 1, Ze mirrors the equal-cost siblings of the best path into the shared Loc-RIB. The sysrib component expands that set into one ECMP entry in the FIB.
   - **maximum-paths** `uint16`: Maximum number of equal-cost paths Ze installs per prefix.
@@ -1329,36 +1393,52 @@ A peer inherits from its group defaults. A group inherits from this global level
     When false, multipath requires an identical AS-path length and identical AS-path content. When true, the AS-path length alone must match, and the content can differ. Other vendors spell this option 'bgp bestpath as-path multipath-relax'.
 - **peer <name>** `list`: BGP peer configuration (standalone, no group)
   A standalone peer takes the global level and its own level, so no group value reaches it. The list key is the peer name, and connection/remote/ip must be unique over every peer.
-  - **attach** `container`: Programs this peer attaches.
-    Each attachment names one program declared under plugin/external. It states what that program receives from this peer, and what the program can send to the peer. Write one statement per program: `attach process <name> { ... }`.
-    - **process <name>** `list`: External process that receives BGP events and can inject a message.
-      Ze starts the process, and communicates with it over stdin and stdout, in JSON.
-      - **content** `container`: Controls the encoding and filtering of events sent to this process.
-        Ze reads encoding and format from the container. A binding that names neither takes the encoder the program registered, and the parsed format.
-        - **encoding** `string`: Wire encoding for events sent to the process (e.g., json, text).
-          Ze resolves the value in three steps: this leaf first, then the default encoder the program registered, then text. Ze lowercases the value before it passes the value to the program binding.
-        - **format** `string`: Output format template for event rendering.
-          Ze uses parsed when the leaf is absent. Ze lowercases the value before it passes the value to the program binding.
-      - **receive** `string[]`: Event types this peer feeds the program.
-        The base types are update, open, notification, keepalive, refresh, state, and negotiated. A plugin registers more, for example update-rpki. A type carries the direction it is fed in: 'update' means both directions, and 'update-received' and 'update-sent' each mean one direction. A registered type keeps its whole name, so a plugin type that ends in -sent is never read as a direction. '*' feeds every type, in both directions. 'all' is not accepted, because a word that reads like a type would grant a type that a plugin registers later, which '*' says on purpose. Ze validates the list at runtime against the registered event types.
-      - **run** `string`: Shell command that starts the external process.
-        Ze pipes the BGP events to the stdin of the process, and reads the commands from its stdout.
-      - **send** `string[]`: Message types this program can send toward the peer.
-        The valid types are update, refresh, raw, and enhanced-refresh. raw is a whole BGP message that the program builds itself. enhanced-refresh carries the BORR and EORR markers of RFC 7313. '*' names every type. A direction has no meaning here, because every send type is sent. Ze validates the list at runtime against the known send types.
   - **behavior** `container`: Controls how the reactor processes and forwards an UPDATE for this peer.
     Most operators can keep the defaults.
     - **group-updates** `boolean`: Pack several NLRI into one UPDATE message when they share the same path attributes.
       Packing reduces the number of UPDATE messages from O(routes) to O(unique-attribute-sets). Disable it for a peer that requires one prefix per UPDATE.
     - **manual-eor** `boolean`: Do not send End-of-RIB automatically after the initial route advertisement.
       When the leaf is enabled, End-of-RIB must be triggered from outside, through the process API. Use the leaf when an external controller manages the convergence signaling.
+    - **op-queue-size** `uint32`: Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.
+      Maximum number of operations held until this peer can send them. With no explicit limit, Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000. On a running peer a smaller limit preserves queued operations and refuses new ones until the backlog falls below the limit.
     - **rs-fast-path** `boolean`: Forward an RS-client UPDATE inside the reactor. Needs the route server's update grants.
-      Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's attach grants: it forwards only from a peer that attaches this plugin with receive [ update-received ], and only to a peer that attaches it with send [ update ]. Add both to every rs-fast-path peer: attach process <route-server> { receive [ update-received ]; send [ update ]; }.
+      Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's compiled bus filter: it forwards only from a peer whose bus rules deliver received bgp:update messages to this route server, and only to a peer whose bus rules accept bgp:update from this route server (both are enabled by default when no bus restriction removes them).
   - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
     The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
     - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
       Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
     - **prefixes** `string[]`: The prefixes this peer is authorized to advertise.
       The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+  - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+    Message bus delivery and filtering rules for this participant.
+    - **receive** `container`: Inbound message bus delivery and filtering rules.
+      Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+      - **allow** `string[]`: Allowed inbound message names, or 'none' to block all inbound messages.
+        Message names this participant is allowed to receive. Absent allows every message the participant kind declared receiving. A listed set narrows to those message names only. Writing 'none' allows no inbound messages and cannot be combined with other names.
+      - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+        Participant paths (short form) allowed to address this participant for every message. Absent allows every sender. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths.
+      - **message <name>** `list`: Per-message inbound sender and tag filters.
+        Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+        - **from** `string[]`: Allowed sender paths for this message, or 'none'.
+          Sender participant paths allowed for this message alone, overriding the block-level receive > from list. Writing 'none' blocks every sender for this message.
+        - **tag <name>** `list`: Tag filter narrowing inbound delivery of this message.
+          Inbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+          - **value** `string[]`: Allowed tag values.
+            Allowed values for this tag. The participant receives the message only when the message carries one of the listed values.
+    - **send** `container`: Outbound message bus delivery and filtering rules.
+      Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+      - **allow** `string[]`: Allowed outbound message names, or 'none' to block all outbound messages.
+        Message names this participant is allowed to send. Absent allows every message the participant kind declared sending. A listed set narrows to those message names only. Writing 'none' allows no outbound messages and cannot be combined with other names.
+      - **message <name>** `list`: Per-message outbound destination and tag filters.
+        Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+        - **tag <name>** `list`: Tag filter narrowing outbound emission of this message.
+          Outbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+          - **value** `string[]`: Allowed tag values.
+            Allowed values for this tag. The bus admits the outbound message only when the message carries one of the listed values.
+        - **to** `string[]`: Destination paths for this message, or 'none'.
+          Destination participant paths for this message alone, overriding the block-level send > to list. Writing 'none' sends this message to nobody.
+      - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+        Destination participant paths (short form) for every message this participant sends. Absent uses the destinations registered by the participant kind. A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths.
   - **capture** `container`: Protocol event capture for this peer.
     When capture is enabled, Ze writes every message the peer sends to a JSONL file, as raw wire bytes with arrival metadata. The file also carries the config operations applied while the capture runs. Replay the file on a developer machine with 'le test replay <file>', which drives the same state machine over the same input. Capture is a diagnostic aid, so leave it off in steady state. The file holds the routing data of the peer: prefixes, AS paths, communities, and next hops. It holds no local secret, because a TCP-MD5 key never appears on the wire, and a captured config payload is redacted. Handle a capture file the way you handle a routing-table dump.
     - **directory** `string`: Directory that holds the capture files of this peer.
@@ -1551,7 +1631,7 @@ A peer inherits from its group defaults. A group inherits from this global level
     - **blackhole-exempt** `boolean`: Keep a BLACKHOLE route when its only origin-validation fault is the prefix length.
       The route carries the RFC 7999 BLACKHOLE community, and a covering VRP allows a shorter prefix than the route announces. RFC 7999 Section 3.3 states that an operator MUST ensure origin validation does not inadvertently block legitimate announcements carrying BLACKHOLE. A blackhole prefix is as long as possible, usually a /32 or a /128. A ROA for the covering block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid, and a session running action invalid reject drops the route before anything can honor it. The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and disagrees on nothing but the length. A wrong origin AS stays Invalid, which is the hijack RFC 6811 exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption never reaches it. The default is false. Enable it together with the blackhole honor leaf of the peer, on the same session. On its own it accepts a route it would have rejected, and it discards nothing.
   - **session** `container`: BGP session parameters for this peer or group.
-    The container holds the ASN, the capabilities, the address families, the next-hop policy, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
+    The container holds the ASN, the capabilities, the address families, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
     - **accept-origin-validation-state** `boolean`: Accept RFC 8097 Origin Validation State extended community from this EBGP peer.
       RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
     - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
@@ -1577,8 +1657,8 @@ A peer inherits from its group defaults. A group inherits from this global level
       - **local** `asn`: Local AS (overrides global)
         Ze sends this value in OPEN in place of the global ASN. Ze keeps the global ASN too, and local-options decides how the two appear in AS_PATH.
       - **local-options** `enumeration[]`: Modifiers for the local-as behavior of this peer.
-        The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
-        - `no-prepend`: Do not add the local-as to a route received from this peer.
+        The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer, and pairing it with an active import modify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
+        - `no-prepend`: Do not add local-as inbound; refused alongside import as-path-prepend.
         - `replace-as`: Send the local-as alone toward this peer, without the global ASN.
       - **migration** `asn`: Second local AS this iBGP session accepts and sends during an AS migration.
         RFC 7705 Section 4.2 'Internal BGP AS Migration'. Set the leaf to the other ASN of the pair the router runs while it moves from one ASN to another: the local ASN is one of the two and this leaf is the other. Ze then accepts an OPEN whose My Autonomous System carries either ASN, and treats the session as native iBGP whichever ASN won. Ze sends the local ASN first and falls back to this one only after the peer answers Bad Peer AS, which is what keeps two speakers that both run the mechanism from deadlocking. remote must name one of the two ASNs, and Ze refuses a config where it names a third. Remove the leaf when the migration ends.
@@ -1588,18 +1668,18 @@ A peer inherits from its group defaults. A group inherits from this global level
       Every capability here takes four modes. enable advertises it. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. refuse does not advertise it and refuses the session when the peer offers it.
       - **add-path** `container`: ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.
         PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every negotiated multiprotocol family. A per-family entry overrides the default direction.
-        - **direction** `enumeration`: Default ADD-PATH direction for all negotiated families.
+        - **direction** `add-path-direction`: Default ADD-PATH direction for all negotiated families.
           send offers more than one path to the peer. receive accepts more than one path from the peer. send/receive does both. Ze applies the value to every negotiated family that carries no family entry of its own.
           - `receive`: Receive multiple paths
           - `send`: Send multiple paths
           - `send/receive`: Both send and receive multiple paths
         - **family <name>** `list`: Per-family ADD-PATH overrides with an optional path count limit.
           The list key is the family name. An entry with no direction takes the container direction. Ze skips an entry whose family name is not registered.
-          - **direction** `enumeration`: ADD-PATH direction override for this family.
+          - **direction** `add-path-direction`: ADD-PATH direction override for this family.
             The value replaces the container direction for this family. An absent value keeps the container direction.
-            - `receive`: Receive ADD-PATH
-            - `send`: Send ADD-PATH
-            - `send/receive`: Both send and receive ADD-PATH
+            - `receive`: Receive multiple paths
+            - `send`: Send multiple paths
+            - `send/receive`: Both send and receive multiple paths
           - **limit** `container`: PATHS-LIMIT path counts per prefix for this family, by direction.
             Holds this family's path counts per prefix for each ADD-PATH direction. A value set here replaces the container limit for this family alone.
             - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT capability).
@@ -1691,8 +1771,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         - `large`: Send large communities (type 32, RFC 8092)
         - `none`: Suppress all community attributes
         - `standard`: Send standard communities (type 8, RFC 1997)
-    - **domain-name** `string`: Legacy: Domain name for FQDN capability.
-      Ze reads the leaf after capability > hostname > domain and replaces that value with it, so a peer that writes both leaves sends this one. The capability writes a 1-byte length in front of the domain name, which is the 255-byte limit. Write capability > hostname > domain in a new config: ze exabgp migrate produces that spelling and never this one.
     - **family <name>** `list`: Address families to negotiate
       Ze advertises one Multiprotocol Extensions capability per entry (RFC 4760). A list with no entry sends no such capability. Each entry also carries the prefix limit and the default-originate switch of that family.
       - **default-originate** `boolean`: Originate the default route to this peer for this address family.
@@ -1728,8 +1806,6 @@ A peer inherits from its group defaults. A group inherits from this global level
           Crossing the threshold raises a metric and a login-banner warning, and it leaves the session up. Ze refuses a warning value that is not less than maximum.
     - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
       RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
-    - **host-name** `string`: Legacy: Host name for FQDN capability.
-      Ze reads the leaf after capability > hostname > host and replaces that value with it, so a peer that writes both leaves sends this one. The capability writes a 1-byte length in front of the host name, which is the 255-byte limit. Write capability > hostname > host in a new config: ze exabgp migrate produces that spelling and never this one.
     - **irr** `container`: Per-peer IRR filter settings.
       Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is never resolved.
       - **as-set** `string`: Explicit AS-SET name for the IRR prefix lookup.
@@ -1740,11 +1816,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         - `enable`: Enable IRR filtering for this peer (default).
     - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
       The address goes in the MP_REACH Next Hop field. The leaf supplies the address, and it does not decide that the address is sent. Ze appends the address only when this speaker shares a locally connected subnet with the peer, and with the entity that the global next hop names. That is the 'if and only if' condition of Section 3. In every other case the field carries the global address alone. Set the leaf on a session that faces a peer on a shared link. It has no effect on any other session.
-    - **next-hop** `union`: Next-hop rewriting policy for a forwarded UPDATE (RFC 4271 Section 5.1.3).
-      auto rewrites the next hop for an ordinary eBGP peer, and preserves it for an iBGP peer or route-server client. self rewrites to the session's connected local address. If no usable self address exists, Ze withholds the announcement and withdraws a previously advertised route. unchanged preserves the received next hop when its wire form is usable. An IP address sets the next hop to that address.
-      - `auto`: RFC 4271 default: rewrite for eBGP, preserve for iBGP
-      - `self`: Rewrite next-hop to local address (common for iBGP)
-      - `unchanged`: Never rewrite next-hop (route-server, third-party NH)
     - **propagate-srv6-prefix-sid** `boolean`: Advertise the BGP Prefix-SID attribute (code 40) to this EBGP peer.
       RFC 8669 Section 8 states that the propagation to another AS MUST be configured explicitly. Ze therefore removes the attribute from every UPDATE sent to an EBGP peer that does not set this leaf. Set the leaf on an EBGP peer inside the same SR domain. An SR domain can span more than one AS, and Ze cannot derive that membership from the ASN. The leaf has no effect on IBGP, where Ze always advertises the attribute.
     - **route-reflector-client** `boolean`: Mark this peer as a route reflector client (RFC 4456).
@@ -1753,10 +1824,20 @@ A peer inherits from its group defaults. A group inherits from this global level
       RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer, so Ze rejects 0.0.0.0. The same section says the identifier is the same for every BGP peer; this override departs from that, by owner decision: a peer or group that sets it sends its own identifier in its OPEN instead of the global router-id.
     - **rs-client** `boolean`: Mark this peer as an RS-client for transparent AS-path forwarding.
       Mark this peer as an RS-client for transparent AS-path forwarding. RFC 7947 Section 2.2.2: the route server MUST NOT modify AS_PATH or any other transitive attribute. When this leaf is true, the reactor skips AS-path prepending for this peer on the forwarding path.
+    - **send-origin-validation-state** `boolean`: Send RFC 8097 Origin Validation State extended community to this EBGP peer.
+      RFC 8097 Section 2 recommends not sending the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) to an EBGP peer by default. Ze therefore strips type 0x43/0x00 from every UPDATE sent to an EBGP peer that does not set this leaf. Set this leaf to true only for a trusted EBGP peer (such as an IXP route-server client or adjacent AS under common administration) to send the community. Has no effect on IBGP sessions, where the community is always sent.
   - **shutdown** `container`: Hold the peer administratively down.
     While the container is present Ze opens no session with the peer and answers an inbound connection with Cease subcode 5, Connection Rejected (RFC 4486 Section 4). 'request peer <selector> enable' releases the hold until a commit adds or removes the container, and 'request peer <selector> disable' sets it again. A commit that adds the container to a peer whose session is up closes it with Cease subcode 2, Administrative Shutdown, carrying the message (RFC 9003 Section 2). A commit that removes it lets the peer connect.
     - **message** `string`: Shutdown communication sent with the Cease.
       The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the container to a peer whose session is up. Ze truncates it to the 255 octets the wire carries.
+  - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+    Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+    - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+      Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+      - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+        true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+    - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+      true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
   - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
     The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
     - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
@@ -1829,6 +1910,17 @@ A peer inherits from its group defaults. A group inherits from this global level
         request bgp watchdog announce <name> announces every route that carries the name, and request bgp watchdog withdraw <name> withdraws them. Ze skips a block whose name is empty.
       - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
         With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
+- **pre-policy-rib** `container`: Retain original BGP routes for selected peers.
+  *Provided by `bgp-adj-rib-in` ([ze-bgp-adj-rib-in-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang))*
+  Shows received paths before any import filter changes or rejects them. The view retains an independent copy and cannot install or advertise routes. The pool is shared by the listed peers and families. When it cannot record a path, the view reports incomplete coverage until a complete new exchange.
+  - **maximum-paths** `uint32`: Limit the total number of retained paths.
+    Counts paths across all watched peers and families. Multiple ADD-PATH paths for a destination each count once.
+  - **maximum-wire-bytes** `uint32`: Limit the octets retained for received path contents.
+    Counts the retained NLRI, attributes, next-hop and route identity bytes together. A separate limit bounds the number of path records and their indexing overhead.
+  - **peer <name>** `list`: Keep received paths for a named peer or peer address.
+    Select one peer by its exact name or address and list the address families whose incoming routes to retain.
+    - **family** `address-family[]`: Address family to observe.
+      Only routes in the selected AFI/SAFI are copied to the pre-policy view.
 - **rib** `container`: RIB plugin state and operations.
   The subtree is read-only, so the CLI refuses set on every node under it. No code answers a read of it today. show bgp rib status reports the live per-peer counts, and show bgp rib reports the routes. request bgp rib inject and request bgp rib withdraw change what the RIB holds.
   - **adj-rib-in** `container`: Routes received from peers.
@@ -1845,6 +1937,36 @@ A peer inherits from its group defaults. A group inherits from this global level
         The count covers every address family of the peer. show bgp rib status answers it as the out value under route-counts, where a family filter scopes the number to one family.
 - **route-server** `container`: Route server plugin tuning parameters
   The route server forwards an UPDATE from one client to every other client. Each source peer gets its own worker, and the worker stops after 5 seconds with no work. A peer joins the client set with the rs-client leaf of its session, not with this container.
+  - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+    Message bus delivery and filtering rules for this participant.
+    - **receive** `container`: Inbound message bus delivery and filtering rules.
+      Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+      - **allow** `string[]`: Allowed inbound message names, or 'none' to block all inbound messages.
+        Message names this participant is allowed to receive. Absent allows every message the participant kind declared receiving. A listed set narrows to those message names only. Writing 'none' allows no inbound messages and cannot be combined with other names.
+      - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+        Participant paths (short form) allowed to address this participant for every message. Absent allows every sender. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths.
+      - **message <name>** `list`: Per-message inbound sender and tag filters.
+        Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+        - **from** `string[]`: Allowed sender paths for this message, or 'none'.
+          Sender participant paths allowed for this message alone, overriding the block-level receive > from list. Writing 'none' blocks every sender for this message.
+        - **tag <name>** `list`: Tag filter narrowing inbound delivery of this message.
+          Inbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+          - **value** `string[]`: Allowed tag values.
+            Allowed values for this tag. The participant receives the message only when the message carries one of the listed values.
+    - **send** `container`: Outbound message bus delivery and filtering rules.
+      Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+      - **allow** `string[]`: Allowed outbound message names, or 'none' to block all outbound messages.
+        Message names this participant is allowed to send. Absent allows every message the participant kind declared sending. A listed set narrows to those message names only. Writing 'none' allows no outbound messages and cannot be combined with other names.
+      - **message <name>** `list`: Per-message outbound destination and tag filters.
+        Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+        - **tag <name>** `list`: Tag filter narrowing outbound emission of this message.
+          Outbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+          - **value** `string[]`: Allowed tag values.
+            Allowed values for this tag. The bus admits the outbound message only when the message carries one of the listed values.
+        - **to** `string[]`: Destination paths for this message, or 'none'.
+          Destination participant paths for this message alone, overriding the block-level send > to list. Writing 'none' sends this message to nobody.
+      - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+        Destination participant paths (short form) for every message this participant sends. Absent uses the destinations registered by the participant kind. A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths.
   - **worker-queue-size** `uint32`: Worker channel capacity per source peer, overridden by ze.bgp.route-server.worker-queue-size.
     Per-source-peer worker channel capacity. The ze.bgp.route-server.worker-queue-size environment variable overrides this value.
 - **router-id** `ipv4-address`: BGP Router ID for this speaker. Required unless every peer or its group sets one.
@@ -1907,6 +2029,14 @@ A peer inherits from its group defaults. A group inherits from this global level
     At this global level the container holds the local ASN alone. The same container under a group or a peer also holds remote and local-options.
     - **local** `asn`: Local Autonomous System Number (required)
       Ze sends the value as My Autonomous System in OPEN. A group or a peer can override it. Ze keeps this global value for the local-as modifiers, which need the real AS number.
+- **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+  Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+  - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+    Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+    - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+      true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+  - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+    true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
 - **timer** `container`: Session timer defaults inherited by groups and peers.
   BGP timer defaults inherited by groups and peers.
   - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
@@ -1978,47 +2108,162 @@ A peer inherits from its group defaults. A group inherits from this global level
   - **max-delay** `uint16`: Seconds to hold the first advertisement. 0 disables the hold.
     0 is the default and disables the feature. A value of more than 0 arms the hold when the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes first. Ze waits for the marker and not for Established, because Established says only that the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no graceful-restart capability and a peer that is itself restarting, and Ze excludes the same two. A peer that never comes up cannot extend the wait past this number.
 
-## bgp-epe
+## bus
 
-*Provided by `bgp-epe` ([ze-bgp-epe-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang))*
+Message bus endpoints, participant filters, and hub transport.
 
-Instantiate BGP Egress Peer Engineering segments.
+Declares message bus endpoints, central participant filters, and the hub transport listener and client connections. Built-in plugins load automatically when their configuration roots are present; declare an endpoint entry to run a built-in plugin under a chosen name or in a separate process, to run an external program, or to override its bus delivery rules. Declare a participant entry to apply bus filters centrally to any participant by its path.
 
-The internal bgp-epe plugin consumes state events from attached BGP sessions. Each configured peer gets a persistent PeerNode SID index. While its session is established, the corresponding local label is popped and forwarded to the peer by the selected MPLS FIB writer. State withdrawal removes that label and its BGP-LS advertisement. Configure bgp-ls-export to advertise the native state to collectors. This SRGB must be reserved exclusively for these EPE labels and must not overlap another label producer.
-
-- **peer <address>** `list`: BGP session whose connected peer is an EPE next hop.
-  Assign one distinct SRGB index to each established session's remote peer. Removing an assignment removes its forwarding label and withdraws its native BGP-LS state.
-  - **sid-index** `uint32`: Persistent PeerNode SID index in the EPE SRGB.
-    Unique offset into the configured SRGB. The assignment remains stable across process restart and session flap.
-  - **weight** `uint8`: PeerNode SID load-balancing weight.
-    Relative load-balancing weight advertised in the PeerNode SID attribute.
-- **srgb** `container`: Reserve the local label range for EPE PeerNode segments.
-  Local SRGB reserved for EPE PeerNode segments.
-  - **lower-bound** `uint32`: First label in the EPE SRGB.
-    Inclusive lower label bound; labels below 16 are reserved by MPLS.
-  - **upper-bound** `uint32`: Last label in the EPE SRGB.
-    Inclusive upper label bound, which must be at least the lower bound.
-
-## bgp-ls-export
-
-*Provided by `bgp-ls-export` ([ze-bgp-ls-export-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang))*
-
-Export native routing state through BGP-LS.
-
-Export the running native IGP databases to BGP peers that attach this internal plugin with state/refresh receive and update send grants. Each database snapshot replaces prior node, link, prefix, and SRv6 SID advertisements. Removed identities are withdrawn before replacements. The exporter retains at most 65536 routes and refuses a replacement exceeding that bound without changing the last accepted database. This feature requires the in-process engine event bus; it does not originate from a forked plugin.
-
-- **domain <name>** `list`: Set the 64-bit BGP-LS Instance-ID of a native domain.
-  Assign a routing-universe Instance-ID to one native domain. Unmapped domains retain the source's native identifier.
-  - **instance-id** `uint64`: Eight-octet routing-universe identifier.
-    Full-width Instance-ID placed in originated NLRIs for the selected domain.
-  - **native-area** `uint32`: Numeric source area or IS-IS level.
-    Native numeric OSPF area or IS-IS level published by the source.
-  - **native-instance** `uint64`: Source instance identifier.
-    Native instance number published by the selected routing protocol.
-  - **protocol-id** `uint8`: BGP-LS source Protocol-ID.
-    Protocol identifier of the native snapshot selected by this mapping.
-  - **source** `string`: Native source namespace.
-    Registered link-state publisher namespace, such as isis, ospf, or bgp-epe.
+- **endpoint <name>** `list`: Program endpoint connected to the message bus.
+  Declares one program on the message bus, either a compiled-in plugin (internal) or a program Ze did not ship (external). Its participant path is '/bus/endpoint/<name>'. A compiled-in plugin keeps its compiled registration identity under any endpoint name and on either transport. internal and external are mutually exclusive.
+  - **delivery-queue-max** `uint32`: Maximum queued events before lossless delivery backpressure (64..1048576).
+    Upper bound on the bounded lossless FIFO event delivery queue for this endpoint. When unset, ordinary endpoints default to 65536 events and cache-consumer forwarding plugins (such as bgp-rs and bgp-rr) default to 256 events. Events are never dropped; producers wait when the queue reaches this ceiling. Allowed range is 64..1048576.
+  - **encoding** `enumeration`: Wire encoding format for events delivered to this endpoint (json or text).
+    Wire encoding of events delivered to this endpoint: json for JSON objects or text for line-oriented text.
+    - `json`: JSON event encoding (default).
+    - `text`: Human-readable text event encoding.
+  - **external** `container`: External program process settings.
+    Runs an external program not shipped by Ze as a separate subprocess. Its identity is the endpoint name alone, and it inherits no grants from any compiled-in plugin of the same name. Mutually exclusive with internal.
+    - **on-exit** `enumeration`: Disposition of routes originated by this endpoint when it exits (withdraw or keep).
+      Controls what happens to routes originated by this external endpoint when its process disappears. withdraw (the default) withdraws every route the endpoint originated. keep leaves its originated routes in place after exit and exists solely for ExaBGP compatibility.
+      - `keep`: Keep routes originated by this endpoint after its process exits (ExaBGP compatibility).
+      - `withdraw`: Withdraw routes originated by this endpoint when its process exits (default).
+    - **respawn** `boolean`: Restart the external program when it exits.
+      Controls whether Ze restarts this external program when its process exits. When absent, the program's own Stage 1 declaration decides. Setting false leaves the endpoint stopped on exit even when the program declared respawnable. Setting true against a program that declared non-respawnable is refused at start. Restarts are bounded at 5 in 60 seconds and 20 in the life of the daemon.
+    - **run** `string`: Shell command line to launch the external program.
+      Command line that starts the external program. The engine runs it with '/bin/sh -c', so arguments, quoting and PATH lookup work as in a shell. The directory of the running ze binary is added to PATH as a fallback. The child reads ZE_PLUGIN_HUB_HOST, ZE_PLUGIN_HUB_PORT, ZE_PLUGIN_HUB_TOKEN, ZE_PLUGIN_CA_PEM and ZE_PLUGIN_NAME from its environment and connects back over TLS.
+    - **timeout** `string`: Startup handshake stall timeout (e.g., 10s, 1m).
+      Bounds a stall in the startup handshake across endpoints starting together in one tier. Write a duration with a unit, such as 10s or 1m; a value with no unit or a negative value is refused. When absent, Ze uses the ze.plugin.stage.timeout environment variable (default 5s).
+  - **internal** `string`: Registered name of a compiled-in plugin.
+    Registry name of a compiled-in plugin shipped inside the ze binary. The endpoint keeps the compiled registration's identity, state grants, and defaults regardless of endpoint name or process mode. Mutually exclusive with external.
+  - **process** `enumeration`: Process execution mode for an internal endpoint (in-daemon or separate).
+    Execution mode for a compiled-in plugin (valid with internal only). in-daemon runs the plugin as a goroutine of the ze daemon with no fork. separate forks the running ze binary for that plugin over TLS connect-back while keeping the same registration identity and grants. Refused for plugins that declare RunsInProcessOnly.
+    - `in-daemon`: Run the compiled-in plugin inside the ze daemon over an in-memory pipe.
+    - `separate`: Fork the ze binary to run the compiled-in plugin over TLS connect-back.
+  - **receive** `container`: Inbound message bus delivery and filtering rules.
+    Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+    - **allow** `string[]`: Allowed inbound message names, or 'none' to block all inbound messages.
+      Message names this participant is allowed to receive. Absent allows every message the participant kind declared receiving. A listed set narrows to those message names only. Writing 'none' allows no inbound messages and cannot be combined with other names.
+    - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+      Participant paths (short form) allowed to address this participant for every message. Absent allows every sender. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths.
+    - **message <name>** `list`: Per-message inbound sender and tag filters.
+      Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+      - **from** `string[]`: Allowed sender paths for this message, or 'none'.
+        Sender participant paths allowed for this message alone, overriding the block-level receive > from list. Writing 'none' blocks every sender for this message.
+      - **tag <name>** `list`: Tag filter narrowing inbound delivery of this message.
+        Inbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+        - **value** `string[]`: Allowed tag values.
+          Allowed values for this tag. The participant receives the message only when the message carries one of the listed values.
+  - **send** `container`: Outbound message bus delivery and filtering rules.
+    Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+    - **allow** `string[]`: Allowed outbound message names, or 'none' to block all outbound messages.
+      Message names this participant is allowed to send. Absent allows every message the participant kind declared sending. A listed set narrows to those message names only. Writing 'none' allows no outbound messages and cannot be combined with other names.
+    - **message <name>** `list`: Per-message outbound destination and tag filters.
+      Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+      - **tag <name>** `list`: Tag filter narrowing outbound emission of this message.
+        Outbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+        - **value** `string[]`: Allowed tag values.
+          Allowed values for this tag. The bus admits the outbound message only when the message carries one of the listed values.
+      - **to** `string[]`: Destination paths for this message, or 'none'.
+        Destination participant paths for this message alone, overriding the block-level send > to list. Writing 'none' sends this message to nobody.
+    - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+      Destination participant paths (short form) for every message this participant sends. Absent uses the destinations registered by the participant kind. A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths.
+- **hub** `container`: Plugin transport and auth configuration
+  Sets the TLS listener that plugin processes connect back to, and the outbound connection this daemon makes to a remote hub for its config. With no server block the daemon opens one on 127.0.0.1, with a kernel-chosen port and a random secret. Each plugin process reads that address and a per-plugin token from its environment. Declare a server block when a process the daemon did not start must connect, such as the plugin CLI or a remote managed client. Declare a client block when this daemon takes its config from a remote hub.
+  - **alarms** `container`: Managed device alarm thresholds, delays, and history retention.
+    Configures hub-derived fleet alarm thresholds, offline grace delay, sustained resource duration, software-behind threshold, and bounded alarm episode history retention.
+    - **max-episodes-hub** `uint32`: Maximum closed alarm episodes retained across the hub (1..65536).
+      Maximum number of closed alarm episodes retained across the entire hub before evicting the oldest closed episode first. Allowed range is 1..65536.
+    - **max-episodes-per-device** `uint16`: Maximum closed alarm episodes retained per managed device (1..512).
+      Maximum number of closed alarm episodes retained per managed device before evicting the oldest closed episode first. Allowed range is 1..512.
+    - **offline-delay** `uint32`: Seconds before a disconnected or newly declared device opens Device offline.
+      Delay in seconds after device declaration or last disconnect before the hub opens Device offline. Allowed range is 1..86400.
+    - **resource-cpu-percent** `uint8`: CPU usage percent threshold for the Resource high alarm.
+      CPU usage percentage threshold at or above which sustained readings open Resource high. Allowed range is 1..100.
+    - **resource-duration** `uint32`: Sustained seconds at or above threshold before opening Resource high.
+      Sustained duration in seconds that fresh CPU, memory, or storage readings must remain at or above threshold before opening Resource high. Allowed range is 1..86400.
+    - **resource-memory-percent** `uint8`: Memory usage percent threshold for the Resource high alarm.
+      Memory usage percentage threshold at or above which sustained readings open Resource high. Allowed range is 1..100.
+    - **resource-storage-percent** `uint8`: Storage usage percent threshold for the Resource high alarm.
+      Storage usage percentage threshold at or above which sustained readings open Resource high. Allowed range is 1..100.
+    - **retention-days** `uint8`: Maximum alarm history retention in days (1..30).
+      Maximum number of days the hub retains closed alarm episodes before expiring older entries. Allowed range is 1..30.
+    - **software-behind-versions** `uint16`: Versions behind the newest estate release before opening Software behind.
+      Minimum number of ordered versions behind the newest release in the estate before opening Software behind. Allowed range is 1..1000.
+  - **audit** `container`: Managed fleet audit log retention settings.
+    Configures the centralized hub-side fleet audit log retention ceiling.
+    - **max-entries** `uint32`: Maximum retained fleet audit entries (100..100000).
+      Maximum number of fleet audit entries retained in the hub store before oldest entries are pruned on publication. Allowed range is 100..100000.
+  - **client <name>** `list`: Outbound hub connections (managed client mode)
+    Each block is an outbound connection to the hub that holds this daemon's config. The daemon dials the first block only, and never dials a second block. The client validates the hub certificate, sends its name and secret, then fetches its config and commits it. A heartbeat every 30 seconds holds the connection open. It reconnects with a delay that grows from 1 second to 60 seconds, and it stops when this instance is no longer marked as managed. The daemon dials nothing here unless it runs as a managed instance with blob-backed config storage.
+    - **ca** `string`: Name of the pki ca entry holding the hub certificate authority root.
+      Name of a pki ca entry holding the certificate authority root of the hub this client connects to. The client validates the hub certificate chain against that root and refuses any other chain, so it sends no token to a hub it did not authenticate. Export the root from the hub and paste it into a pki ca block on this client. A leaf the hub reissues still validates, because the root is the anchor and not the certificate.
+    - **host** `string`: Remote hub address
+      The address of the remote hub, as an IP address or a hostname. It joins the port leaf into the dial address, and it also sets the TLS server name the client verifies. The value MUST therefore appear in the hub certificate. A certificate that names a different host is refused, and the client sends its secret to no such hub.
+    - **port** `uint16`: Remote hub port
+      The TCP port of the remote hub. It MUST equal the port of the hub server block that carries this client's entry. There is no default: a block with no port dials port 0, and no hub listens there.
+    - **secret** `string`: Auth token (min 32 chars)
+      The token this daemon sends to the hub at authentication. It holds at least 32 characters and the config is refused below that length. It MUST equal the secret of the matching client entry in the hub's server block, so rotate both sides in one change. The CLI masks the value on display, and the committed config file holds it in the clear.
+    - **source-address** `ip-address`: Source IP address for outbound hub connections.
+      Binds the outbound hub connection to this local IP address. Set it when the route to the hub leaves an interface whose address the hub does not expect. One example is a hub that accepts one management address only. The address MUST exist on this host, because the connection fails when the kernel cannot bind it. With no value the kernel picks the source address of the outgoing route. 'ze doctor' probes the hub through the same source address, so its verdict matches what the daemon does.
+  - **history** `container`: Managed device sample interval, retention, and storage budgets.
+    Configures periodic device metric sampling and the bounded hub-side metric history store. The hub advertises the configured interval to managed clients on each successful config fetch. Setting interval to 0 disables sample collection while leaving configuration sync intact.
+    - **device-budget-bytes** `uint64`: Maximum persisted history bytes per managed device.
+      Hard persisted byte cap for one managed device's metric history, including indices, the retained latest observation, and write headroom. Older buckets are evicted first when this budget is reached.
+    - **hub-budget-bytes** `uint64`: Maximum total persisted history bytes across the hub.
+      Hard persisted byte cap across all managed devices on the hub. Must reserve at least 4096 bytes per declared managed device for latest observations and metadata.
+    - **interval** `uint32`: Sample report interval in seconds (0 disables sampling).
+      Interval in seconds between periodic metric sample reports advertised to connected managed clients. Setting 0 disables metric sampling. Allowed range is 0..3600.
+    - **retention-days** `uint8`: Maximum metric history retention in days (1..7).
+      Maximum number of days the hub retains coarse metric history per managed device before expiring older buckets. Allowed range is 1..7.
+  - **server <name>** `list`: Named hub server instances (TLS listeners)
+    Each block is one TLS listener. The plugin acceptor binds the first block in configuration order and no other, so a second block exists for the managed clients it names. Every block that carries client entries also starts the managed config server, which needs blob-backed config storage. Give such a block a port of its own. A block whose address the plugin acceptor already binds fails to listen, and 'ze doctor' reports that collision. Set ip and port to the listen address, and secret to the token a connection presents.
+    - **certificate** `string`: Name of the pki certificate the managed-client listener on this block serves.
+      Name of a pki certificate the managed-client listener on this block serves. An empty name serves a certificate this daemon's own certificate authority issues, and reissues as it ages. Export that authority root with 'show pki local-ca pem' and name it in each client's pki ca block, so a client validates the chain rather than one certificate.
+    - **client <name>** `list`: Accepted remote managed clients
+      Each entry names a managed client this hub accepts, and the token that client presents. One entry turns the block into a managed config listener. That listener answers a config fetch. It pushes a change notice when the client's stored config is written. The config it serves is the stored file 'client-<name>.conf', so the entry name is what routes a config to a client. Every server block that carries client entries serves one certificate, and a config that names two different ones is refused.
+      - **label <key>** `list`: Labels assigned to the device
+        Operator labels for this managed device. Give the device the same labels on every server block that declares it.
+        - **value** `string`: Value of this label
+          A value of 1 to 128 printable characters.
+      - **secret** `string`: Per-client auth token (min 32 chars)
+        The token this named client presents at authentication. It holds at least 32 characters, and the config is refused below that length with the client name in the error. An entry with no secret is refused as well. Write the same value in the secret leaf of the client block on the remote daemon. This per-client token is checked before the block secret. The CLI masks the value on display, and the committed config file holds it in the clear.
+    - **ip** `ip-address`: Listen IP address
+      The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **port** `listener-port`: Listen TCP port; 0 means OS-assigned
+      The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
+    - **secret** `string`: Auth token for plugin connections (min 32 chars)
+      The token this listener accepts from a connection whose name matches no plugin this daemon started and no client entry in this block. A plugin the daemon starts receives a random per-name token in its environment instead, so no operator copies this value into a plugin. It holds at least 32 characters and the config is refused below that length. With no server block the daemon generates a random secret at each start, which no process outside it can know. The CLI masks the value on display, and the committed config file holds it in the clear.
+- **participant <path>** `list`: Central bus delivery and filtering rules for a participant path.
+  Applies bus delivery and filtering rules centrally to any participant or bus subtree identified by its short-form path (for example '/bus/endpoint/collector'). Compiles with any bus block written directly on the participant into one filter; disagreeing content for the same field is refused at commit naming both lines, while identical content is accepted.
+  - **receive** `container`: Inbound message bus delivery and filtering rules.
+    Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+    - **allow** `string[]`: Allowed inbound message names, or 'none' to block all inbound messages.
+      Message names this participant is allowed to receive. Absent allows every message the participant kind declared receiving. A listed set narrows to those message names only. Writing 'none' allows no inbound messages and cannot be combined with other names.
+    - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+      Participant paths (short form) allowed to address this participant for every message. Absent allows every sender. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths.
+    - **message <name>** `list`: Per-message inbound sender and tag filters.
+      Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+      - **from** `string[]`: Allowed sender paths for this message, or 'none'.
+        Sender participant paths allowed for this message alone, overriding the block-level receive > from list. Writing 'none' blocks every sender for this message.
+      - **tag <name>** `list`: Tag filter narrowing inbound delivery of this message.
+        Inbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+        - **value** `string[]`: Allowed tag values.
+          Allowed values for this tag. The participant receives the message only when the message carries one of the listed values.
+  - **send** `container`: Outbound message bus delivery and filtering rules.
+    Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+    - **allow** `string[]`: Allowed outbound message names, or 'none' to block all outbound messages.
+      Message names this participant is allowed to send. Absent allows every message the participant kind declared sending. A listed set narrows to those message names only. Writing 'none' allows no outbound messages and cannot be combined with other names.
+    - **message <name>** `list`: Per-message outbound destination and tag filters.
+      Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+      - **tag <name>** `list`: Tag filter narrowing outbound emission of this message.
+        Outbound tag filters for this message. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+        - **value** `string[]`: Allowed tag values.
+          Allowed values for this tag. The bus admits the outbound message only when the message carries one of the listed values.
+      - **to** `string[]`: Destination paths for this message, or 'none'.
+        Destination participant paths for this message alone, overriding the block-level send > to list. Writing 'none' sends this message to nobody.
+    - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+      Destination participant paths (short form) for every message this participant sends. Absent uses the destinations registered by the participant kind. A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths.
 
 ## class-of-service
 
@@ -2287,9 +2532,9 @@ Distributed denial-of-service detection and mitigation subsystem. This module de
 
 ## environment
 
-Environment settings for API transports
+Daemon runtime, logging, CLI, and management service environment settings.
 
-The api-server container under it is the shared parent of the REST and gRPC transports. ze-rest-conf and ze-grpc-conf merge their rest and grpc containers into it, so a transport compiled out leaves no container to configure.
+Ze copies the ordinary environment settings in this block into environment variables at config load. The OS environment wins: a variable already set there keeps its value, and the leaf is ignored. Ze also refuses to overwrite a variable it set itself. A changed leaf therefore reaches the runtime at the next daemon start, and not at a reload. The backup directory is an exception: it is prepared and selected through successful configuration commits, without being copied into the OS environment.
 
 - **api-server** `container`: API engine settings (shared parent for the REST/gRPC transports)
   The token leaf here is shared by both transports. Each transport starts only when its own enabled leaf is true, or when ze.api-server.rest.enabled or ze.api-server.grpc.enabled starts it. Ze parses the addresses, the CORS origin and the TLS pair even when the transport stays off.
@@ -2416,7 +2661,8 @@ The api-server container under it is the shared parent of the REST and gRPC tran
 - **log** `container`: Logging settings
   A name this container does not declare becomes a subsystem level: bgp.routes debug sets the level of the bgp.routes subsystem alone. Ze reads a subsystem level from the longest matching name to the shortest, so bgp covers bgp.fsm until bgp.fsm is set too.
   - **backend** `enumeration`: Log output backend (default: stderr)
-    syslog reads the destination leaf for its address, and it is the one value that does not write to a file descriptor. Ze writes to stderr when the syslog dial fails, and also while the leaf is absent.
+    syslog uses the address in the destination leaf. kmsg writes to /dev/kmsg. Ze writes to stderr if the syslog connection fails, if it cannot open /dev/kmsg, or if no backend is configured.
+    - `kmsg`: Linux kernel log
     - `stderr`: Standard error output
     - `stdout`: Standard output
     - `syslog`: Syslog daemon
@@ -2455,7 +2701,7 @@ The api-server container under it is the shared parent of the REST and gRPC tran
 - **looking-glass** `container`: Looking glass HTTP server settings.
   The container holds the enable switch, the listen endpoints, each with its own tls leaf, the certificate, the bearer token and the named next-hop ranges.
   - **certificate** `string`: PKI store certificate served on the looking-glass listener (ze.looking-glass.certificate).
-    The listener sends the leaf certificate and every intermediate certificate the store entry holds, so a client can build the full chain. Every server entry that serves HTTPS presents it; an entry with tls false presents none. When this leaf is not set, ze generates a self-signed certificate and serves that. If the store holds no entry with that name, or the entry holds no private key, ze exits with an error and rejects a reload. ze never falls back to a self-signed certificate for a configured name. A named certificate comes from the pki container. Environment variable: ze.looking-glass.certificate.
+    The listener sends the leaf certificate and every intermediate certificate the store entry holds, so a client can build the full chain. Every server entry that serves HTTPS presents it; an entry with tls false presents none. When this leaf is not set, ze generates a self-signed certificate and serves that. If the store holds no entry with that name, or the entry holds no private key, ze starts and leaves every TLS endpoint down (or drops the block when the name is not defined in pki) while reporting the fix, and rejects a reload. ze never falls back to a self-signed certificate for a configured name. A named certificate comes from the pki container. Environment variable: ze.looking-glass.certificate.
   - **enabled** `boolean`: Enable the looking glass.
     The looking glass does not start while this leaf is false, and false is the default.
   - **next-hop-range <prefix>** `list`: Names shown beside the next hops of an address range.
@@ -2469,7 +2715,7 @@ The api-server container under it is the shared parent of the REST and gRPC tran
     - **port** `listener-port`: Listen TCP port; 0 means OS-assigned
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
     - **tls** `boolean`: Serve HTTPS on this endpoint (default); false serves plain HTTP.
-      The endpoint serves HTTPS while this leaf is true, which is the default, and plain HTTP when it is false. What a looking glass publishes is public, so plain HTTP is a normal choice, on port 80 or behind a proxy. HTTPS serves the certificate the certificate leaf names, or a self-signed one kept in the database store. On a daemon with no database store and no named certificate, an endpoint that leaves this leaf unset serves HTTP with a warning, and an endpoint that says true is refused, at start and at reload. The RFC 8522 API under /.well-known/looking-glass/ answers on HTTPS endpoints only. No environment variable sets this leaf.
+      The endpoint serves HTTPS while this leaf is true, which is the default, and plain HTTP when it is false. What a looking glass publishes is public, so plain HTTP is a normal choice, on port 80 or behind a proxy. HTTPS serves the certificate the certificate leaf names, or a self-signed one kept in the database store. On a daemon with no database store and no named certificate, an endpoint that leaves this leaf unset serves HTTP with a warning, and an endpoint that says true stays down at start while the other entries serve, and is refused at reload. The RFC 8522 API under /.well-known/looking-glass/ answers on HTTPS endpoints only. No environment variable sets this leaf.
   - **token** `string`: Bearer token checked on every /api/ and /lg/ route (ze.looking-glass.token).
     Ze compares the token in constant time, with sha256 and subtle.ConstantTimeCompare. An empty token leaves the looking glass open, and that is the default: a looking glass is a public read-only surface.
 - **mcp** `container`: Settings of the MCP server.
@@ -2580,7 +2826,7 @@ The api-server container under it is the shared parent of the REST and gRPC tran
 - **web** `container`: Web interface settings.
   The container holds the enable switch, the listen endpoints, the insecure switch, the certificate name and the UI mode.
   - **certificate** `string`: Name of the PKI store certificate served on the HTTPS listener (ze.web.certificate).
-    The listener sends the leaf certificate and every intermediate certificate the store entry holds, so a client can build the full chain. When this leaf is not set, ze generates a self-signed certificate and serves that. If the store holds no entry with that name, or the entry holds no private key, ze exits with an error and rejects a reload. ze never falls back to a self-signed certificate for a configured name. Environment variable: ze.web.certificate.
+    The listener sends the leaf certificate and every intermediate certificate the store entry holds, so a client can build the full chain. When this leaf is not set, ze generates a self-signed certificate and serves that. If the store holds no entry with that name, or the entry holds no private key, ze starts without the web server and reports it with its fix, and rejects a reload. ze never falls back to a self-signed certificate for a configured name. Environment variable: ze.web.certificate.
   - **enabled** `boolean`: Enable the web interface.
     The web interface does not start while this leaf is false, and false is the default.
   - **insecure** `boolean`: Disable authentication, which forces the host to 127.0.0.1.
@@ -2596,54 +2842,18 @@ The api-server container under it is the shared parent of the REST and gRPC tran
     - `finder`: Graphical YANG editor (default).
     - `workbench`: Experimental workbench UI.
 
-## exabgp
-
-*Provided by `exabgp-bridge` ([ze-exabgp-bridge-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/exabgp/bridgeplugin/yang/ze-exabgp-bridge-conf.yang))*
-
-Top-level container for ExaBGP-compatibility configuration.
-
-The bridge itself lives in the bridge container under this root, which keeps the root free for other ExaBGP compatibility settings. The plugin is registered as exabgp-bridge, so plugin { internal exabgp-bridge } starts it. The bridge refuses to start until bridge run names a script.
-
-- **bridge** `container`: In-process ExaBGP bridge settings.
-  Present this container to configure the internal exabgp-bridge plugin.
-  - **add-path** `enumeration`: ADD-PATH mode for the families the bridge negotiates.
-    RFC 7911 defines ADD-PATH. none disables it. receive accepts more than one path from the peer. send advertises more than one path to the peer. both does each of the two.
-    - `both`: Send/Receive value 3: accept and advertise more than one path.
-    - `none`: Advertise no ADD-PATH capability.
-    - `receive`: Send/Receive value 1: accept more than one path from the peer.
-    - `send`: Send/Receive value 2: advertise more than one path to the peer.
-  - **family** `address-family[]`: Address families the bridge negotiates for the script.
-    One example is ipv4/unicast. If this leaf-list is empty, the bridge negotiates ipv4/unicast.
-  - **process <name>** `list`: One ExaBGP-format script the bridge runs as a subprocess.
-    One block per script. An ExaBGP configuration declares the same set as 'process <name> { run ... }', and the migration writes one block here for each of them. Ze starts every block, sends every event to every script, and reads commands from every script. The bridge does nothing until one block names a run command.
-    - **encoder** `enumeration`: Format the script's events are written in.
-      json writes one JSON object per event. text writes ExaBGP's one-event-per-line format, such as 'neighbor 127.0.0.1 receive update announced 10.0.0.0/24 next-hop 10.0.0.1 origin igp'. ExaBGP spells this leaf the same way and declares it per process, so one bridge can feed a text script and a JSON script at once. The default is text, as ExaBGP's. The leaf is read with the script's API version, as ExaBGP 6.0 reads it: a script that writes 'peer ...' reads 6.0.0 JSON whatever this says, a script that writes 'announce ...' or 'neighbor ...' reads 5.x text or 5.x JSON (envelope 4.0.1), and a script that has written neither yet reads 5.x text when this is text and 6.0.0 JSON when it is json.
-      - `json`: Write each event as one JSON object.
-      - `text`: Write each event as one line in the ExaBGP text format.
-    - **feed <peer>** `list`: One peer that feeds this script, and the events it feeds.
-      An ExaBGP neighbor names the processes it feeds in 'api { processes [ ... ] }' and the message kinds it feeds them in the same block, so the relation is per peer AND per script. The migration writes one block here for each neighbor that named this script. Ze also sends a command that names no neighbor to these peers alone. A process with NO feed block is fed by every peer with every event, which is what one script and one neighbor means.
-      - **event** `string[]`: Events this peer feeds this script.
-        ExaBGP's own event names: 'receive-update', 'send-update', 'receive-open', 'send-keepalive', 'receive-notification', 'send-refresh', 'receive-operational' and their siblings, plus 'neighbor-changes', 'negotiated', 'fsm' and 'signal', and the forms a direction's messages are written in: 'receive-packets', 'receive-consolidate', 'receive-parsed' and their 'send-' siblings, as ExaBGP's 'packets', 'consolidate' and 'parsed'. An EMPTY list feeds no event from this peer, which is what an ExaBGP api block that names a process and no message kind does.
-    - **on-exit** `enumeration`: Keep or withdraw the script's routes when it exits.
-      What becomes of the routes this script announced when it exits. keep leaves them; withdraw withdraws every route the script was the last to announce, before a restarted script writes its first line. Left unset, a script that writes the ExaBGP 4 API ('announce ...', 'neighbor ...') keeps its routes, as ExaBGP 4.x and 5.x did, and any other has them withdrawn, as ExaBGP 6.0 does. Each exit is logged with the choice and its reason. ExaBGP spells this leaf the same way.
-      - `keep`: Leave the routes the script announced in place.
-      - `withdraw`: Withdraw the routes the script announced.
-    - **respawn** `boolean`: Start the script again when it exits.
-      true starts the script again the moment it exits. false leaves it stopped, which is what a script that does its work once and exits needs. A script that exits more than five times in 64 seconds stays stopped whatever this leaf holds, and Ze logs that it did. ExaBGP spells this leaf the same way and applies the same limit.
-    - **run** `string`: Command line of the script.
-      Two examples are './plugin.py' and 'python3 /opt/plugin.py'. Ze splits the line into words as a POSIX shell does, with no expansion: blanks separate words, and single or double quotes group them, so a quoted argument holding a space reaches the script as one argument. The first word is the executable, and the rest are its arguments. A block with no run command, or with an unclosed quote, is refused.
-  - **route-refresh** `boolean`: Advertise the BGP route-refresh capability.
-    RFC 2918 defines the route-refresh capability. When this leaf is true, Ze advertises the capability on every session the bridge feeds.
-
 ## fib
 
 Forwarding Information Base configuration.
 
-The FIB is where Ze writes the best routes the system RIB chose. Each container under it is one backend: kernel programs the OS with netlink, and vpp programs VPP with the GoVPP binary API. A backend runs only while its plugin is loaded. Admin distance is not here, because it belongs to the rib container.
+The FIB is where Ze sends the best routes the system RIB chose. Each container under it is one FIB backend that augments /fib:fib, including data-plane writers such as kernel and vpp and the no-plane dummy backend that holds selected routes in memory and programs none. A backend runs only while its plugin is loaded. Admin distance is not here, because it belongs to the rib container.
 
+- **dummy** `container`: Hold selected system RIB routes in memory and program nowhere.
+  *Provided by `fib-dummy` ([ze-fib-dummy-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang))*
+  fib-dummy subscribes to the best-change event of the system RIB, holds each selected route in memory, counts the changes, and writes them to no forwarding table. Because this container is the operator's FIB choice, Ze adds no data-plane writer beside it. Use `show fib dummy` to list the routes held in memory and `show fib dummy counters` to read the change and label counters. This contract covers routes selected by the system RIB only: named-table static routes, policy routing, the IPsec tunnel-source guard, and interface addresses with their connected routes write forwarding state by their own path and are untouched.
 - **kernel** `container`: OS kernel route programming via netlink (Linux).
   *Provided by `fib-kernel` ([ze-fib-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/yang/ze-fib-conf.yang))*
-  Ze writes each best route from the system RIB into the OS with netlink, and it stamps rtm_protocol 250 on every route it writes. That number separates a ze route from a route another daemon owns, so `ip route show proto 250` lists them. The plugin also watches the kernel, and it writes its route again where something else overwrote one of them.
+  Ze writes each best route from the system RIB into the OS with the netlink socket, and it stamps rtm_protocol 250 on every route it writes. That number separates a ze route from a route another daemon owns, so `ip route show proto 250` lists them. The plugin also watches the kernel, and it writes its route again where something else overwrote one of them.
   - **flush-on-stop** `boolean`: Remove every ze-installed route when the plugin stops.
     When true, the plugin removes every route it installed as it stops. The default false keeps those routes in the kernel after shutdown, which supports graceful restart.
   - **sweep-delay** `uint16`: Time to wait after startup before Ze sweeps stale routes.
@@ -2677,8 +2887,8 @@ Ze-managed nftables firewall tables.
 
 Ze-managed nftables firewall tables. Table names are bare in config, and the component adds the ze_ prefix.
 
-- **backend** `string`: Firewall backend implementation, nft by default.
-  Firewall backend implementation. The default is nft, which is nftables through libnftnl. A future backend can declare itself through firewall.RegisterBackend. The ze:backend YANG extension on feature nodes declares per-feature backend support, so the commit-time gate rejects a config that uses an unsupported primitive.
+- **backend** `string`: Firewall backend implementation, kernel by default.
+  Firewall backend implementation. The default is kernel, which is nftables through libnftnl. A future backend can declare itself through firewall.RegisterBackend. The ze:backend YANG extension on feature nodes declares per-feature backend support, so the commit-time gate rejects a config that uses an unsupported primitive.
 - **domain-group <name>** `list`: Address group whose members are what its DNS names resolve to.
   Ze resolves each name in the group and puts the addresses into an nftables set a rule can match with source-domain-group or destination-domain-group. Each name is resolved again when its own answer expires, and the set is reprogrammed only when the addresses changed. A commit naming a group Ze has never resolved is refused: run 'update firewall domain-group <name>' first. A permit rule keyed on a DNS name trusts whoever controls that name.
   - **domain-names** `string[]`: DNS names whose addresses are the members of this group.
@@ -2758,7 +2968,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
         - **connection-mark** `mark-value`: Connection mark value with an optional mask.
           The mark lives on the conntrack entry, so every packet of one flow reads the same value in both directions. The mark leaf beside it reads the per-packet mark instead, which starts at 0 for each packet. The match is conntrack-driven, and it needs a backend that integrates with the kernel nf_conntrack module.
         - **connection-state** `connection-state`: Connection tracking state(s) the rule matches.
-          Connection tracking state(s). The match is conntrack-driven, and it requires a backend that integrates with the kernel nf_conntrack module.
+          Connection tracking state(s). The kernel backend uses nf_conntrack for all four states; the vpp backend maps established and related to PERMIT_REFLECT and refuses new and invalid.
         - **destination-address** `ip-prefix`: Destination IP prefix or @set-name
           The value takes the same two forms the source-address leaf takes. A network prefix must use its network address; a value with host bits set is refused with the corrected destination-address statement. Host routes use /32 or /128. Ze reads the IPv4 destination at network-header offset 16 and the IPv6 destination at offset 24. An inet table therefore carries an nfproto guard in front of the match, so an IPv4 rule never reads IPv6 bytes.
         - **destination-as-set** `string`: Match the destination address against the IRR-resolved prefixes of this AS-SET.
@@ -2768,7 +2978,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
         - **destination-domain-group** `string`: Match the destination address against the addresses of this domain group.
           The cache rule is the one source-domain-group states. The match needs the group's names to have resolved at least once, so a commit is refused when they have not: run 'update firewall domain-group <name>' first.
         - **destination-local** `empty`: Match a destination address this router holds
-          The term matches a packet whose destination address is one this router holds on any of its interfaces, as the kernel's local routing table answers when the packet is seen, so an address added after the commit matches too. A packet routed through the router to another host does not match. A destination translation that carries this match captures only traffic addressed to the router, never transit traffic to the same port. Ze reads the leaf as a presence flag, so it takes no value. The nft backend lowers it to fib daddr type local. It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet, arp, bridge or netdev, and the vpp backend refuses it.
+          The term matches a packet whose destination address is one this router holds on any of its interfaces, as the kernel's local routing table answers when the packet is seen, so an address added after the commit matches too. A packet routed through the router to another host does not match. A destination translation that carries this match captures only traffic addressed to the router, never transit traffic to the same port. Ze reads the leaf as a presence flag, so it takes no value. The kernel backend lowers it to fib daddr type local. It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet, arp, bridge or netdev, and the vpp backend refuses it.
         - **destination-port** `port-spec`: Destination port, range, or list
           The value takes the same four forms the source-port leaf takes. The match reads the transport header at a fixed offset and carries no protocol guard of its own. Name the protocol leaf in the same from block, or the term reads those two bytes out of any protocol the chain sees.
         - **dscp** `dscp-value`: DSCP value
@@ -2805,12 +3015,14 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           Names a domain-group defined under firewall. The match needs the group's names to have resolved at least once, so a commit is refused when they have not: run 'update firewall domain-group <name>' first.
         - **source-port** `port-spec`: Source port, range, or list
           The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name for a named set of type inet-service. Verify refuses a port of 0, an inverted range, an overlapping pair and more than 128 comma entries. Several ranges lower to one anonymous interval set in the kernel.
+        - **tcp-flags** `tcp-flags`: Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).
+          Comma-separated TCP header flags that MUST be set in the packet (fin, syn, rst, psh, ack, urg). Ze builds the mask from the same list, so flags omitted from the leaf are not checked. The kernel backend guards the match with meta l4proto tcp so a term omitting protocol tcp only inspects TCP headers. The vpp backend maps it to TCP ACL flag masks. Valid in ip, ip6 and inet tables. Verify refuses it in arp tables.
       - **then** `container`: Actions and modifiers
         The term MUST carry at least one action here, and verify refuses one that carries none. Ze writes the modifiers first and the NAT and verdict actions after them. A counter or a log in the same term therefore runs before the packet is accepted or dropped.
         - **accept** `container`: Accept the packet
           The verdict ends the evaluation of the packet in this chain, so a later term of the same chain never sees it. A packet that reaches the end of the chain with no verdict takes the chain policy instead.
         - **connection-mark-set** `container`: Write the conntrack mark of the packet's flow.
-          The mark lives on the conntrack entry, so it survives for the whole flow and both directions read it. The mark-set action writes the per-packet mark instead, and that mark starts at 0 on each packet. The nft backend is required.
+          The mark lives on the conntrack entry, so it survives for the whole flow and both directions read it. The mark-set action writes the per-packet mark instead, and that mark starts at 0 on each packet. The kernel backend is required.
           - **value** `mark-value`: Mark value with optional mask
             The form is the one mark-set takes. With a mask Ze reads the current conntrack mark, clears the masked bits, puts the new value in and writes it back. The mark then holds for every later packet of that flow.
         - **counter** `container`: Anonymous per-rule counter.
@@ -2828,7 +3040,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
         - **exclude** `container`: In a NAT chain term, skip NAT for the matching traffic.
           In a NAT chain term, skip NAT for matching traffic. It lowers to the same `return` verdict the operator could have written directly. The keyword exists for VyOS-config parity.
         - **flow-offload** `container`: Hardware or software flow offload through an nftables flowtable.
-          Hardware or software flow offload through an nftables flowtable. The VPP dataplane is itself the fast path, and it does not expose a flowtable surface.
+          Hardware or software flow offload through an nftables flowtable. The action must name a flowtable declared in the same table, and the flowtable list carries ze:backend kernel, so flow-offload is refused on VPP through the flowtable it names.
           - **flowtable** `string`: Flowtable name declared in this table.
             The value is the bare flowtable name, and verify refuses a name the same table does not declare. A leading @ is part of the nft command syntax and not part of this value.
         - **goto** `leafref`: Goto target chain (no return)
@@ -2847,8 +3059,8 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
             The number is a syslog severity, 0 for emerg through 7 for debug. An absent leaf leaves the kernel default in place. Ze holds the level as a pointer, so it tells an explicit 0 apart from an absent leaf and sets NFTA_LOG_LEVEL only for the explicit one.
           - **prefix** `string`: Log prefix string
             The kernel writes the string in front of each logged packet, so a search over the log finds the rule that wrote the line. The length is 0 to 127 characters. Ze sets the NFTA_LOG_PREFIX attribute only when the string is not empty.
-        - **mark-set** `container`: Write the kernel skb mark.
-          Write the kernel skb mark. Different backends carry per-packet metadata differently. The VPP classifier's equivalent uses opaque keys through ClassifyAddDelSession.
+        - **mark-set** `container`: Set the per-packet mark.
+          Set the per-packet mark. On the kernel backend this writes the kernel skb mark; on the vpp backend this programs a classify session in a filter chain through ClassifyAddDelSession (refused in a NAT chain or with IPv6 addresses, port ranges, or limit in the same term).
           - **value** `mark-value`: Mark value with optional mask
             With no mask Ze writes all 32 bits. With a mask Ze reads the current mark, clears the masked bits, puts the new value in and writes the mark back, so the bits outside the mask survive. The value is decimal or 0x-prefixed, and the mask follows a slash in the same form.
         - **masquerade** `container`: Masquerade, which is source NAT with the outgoing interface address.
@@ -2917,17 +3129,17 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
   - **set <name>** `list`: Named set
     A term matches against the set with @name in place of an address or a port. Ze applies the sets of a table before its chains, so a term can reference a set the same commit creates. A reference never crosses a table.
     - **element <value>** `list`: Static set elements, whose value form follows the set type.
-      Static set elements. The value form is interpreted per set type. ipv4 and ipv6 accept addresses, or prefixes when flags-interval is set. inet-service accepts port numbers. mark accepts a numeric or 0x-prefixed value. ether accepts aa:bb:cc:dd:ee:ff. ifname accepts an interface name.
+      Static set elements. The value form follows the set type. ipv4 and ipv6 accept bare addresses, or canonical CIDR prefixes when flags-interval is set. inet-service accepts port numbers. mark accepts a numeric or 0x-prefixed value. ether accepts aa:bb:cc:dd:ee:ff. ifname accepts an interface name.
       - **timeout** `uint32`: Per-element timeout in seconds, where 0 means no timeout.
-        The kernel deletes the element when the timeout runs out. The enclosing set MUST carry flags-timeout, and the timeout reaches the kernel only under that flag.
+        The kernel deletes the element when the timeout expires. The enclosing set MUST carry flags-timeout, and verify refuses a non-zero timeout when flags-timeout is absent. On a flags-interval set, Ze attaches the timeout to the interval start element.
     - **flags-constant** `container`: Immutable after creation
-      Ze programs the kernel set with the constant flag. The elements of a ze set come from config, and Ze writes no rule that adds one at runtime.
+      Ze programs the kernel set with the constant flag so the kernel keeps the set immutable after creation. Verify refuses combining flags-constant with flags-dynamic or flags-timeout. The elements of a ze set come from config, and Ze writes no rule that adds one at runtime.
     - **flags-dynamic** `container`: Dynamically populated
-      Ze programs the kernel set with the dynamic flag. Ze writes no rule that adds an element, so the elements still come from config.
+      Ze programs the kernel set with the dynamic flag. Verify refuses combining flags-dynamic with flags-constant. Ze writes no packet-triggered rule that adds an element today, so the elements still come from config.
     - **flags-interval** `container`: Enable interval ranges
-      Ze programs the kernel set with the interval flag. An element written in config still carries one value: Ze drops the length of a prefix written there and programs the bare address. The irr plugin is what fills an interval set with ranges today.
+      Ze programs the kernel set with the interval flag. For ipv4 and ipv6 sets, Ze expands canonical CIDR prefixes and bare host addresses into sorted half-open intervals in nftables. Verify refuses a CIDR prefix when this flag is absent, a prefix with host bits set, a wrong address family, or overlapping intervals.
     - **flags-timeout** `container`: Enable per-element timeouts
-      The flag MUST be set for a per-element timeout to reach the kernel. The netlink library writes the element timeout attribute only when the parent set carries the flag, so a timeout under a set without it is dropped on the way down.
+      Ze programs the kernel set with the timeout flag so elements can carry per-element timeouts. Verify refuses any element with a non-zero timeout when this flag is absent. Verify also refuses combining flags-timeout with flags-constant.
     - **type** `set-type`: Element data type
       The type decides the element form and which match can read the set. An address match reads an ipv4 or ipv6 set, and a port match reads an inet-service set. Verify refuses any other pairing. No match keyword reads an ether, mark or ifname set today, so Ze creates that set and no term uses it.
       - `ether`: Ethernet addresses
@@ -2997,14 +3209,14 @@ Flow export configuration. Ze exports interface counters to every collector. It 
 
 *Provided by `interface` ([ze-iface-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-api.yang), [ze-iface-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-cmd.yang), [ze-iface-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-conf.yang), [ze-iface-interface-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-interface-cmd.yang), [ze-iface-monitor-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-monitor-cmd.yang), [ze-iface-owned-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-owned-api.yang), [ze-iface-show-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/iface/yang/ze-iface-show-cmd.yang)); `vrrp` ([ze-vrrp-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/yang/ze-vrrp-cmd.yang), [ze-vrrp-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/yang/ze-vrrp-conf.yang))*
 
-Interface-level class-of-service profile bindings.
+Network interface configuration.
 
-This container merges profile references into ze-iface-conf. Removing the cos plugin removes these references; inline QoS maps remain owned by the interface component.
+An interface name must not be one of the CLI reserved keywords: brief, scan, type, errors, counters. Each of these collides with the 'show interface' and 'clear interface' command grammar. 'show interface counters' would be ambiguous if an interface were named counters. iface.ValidateIfaceName rejects a reserved name at apply time, with a clear error. The kernel does not enforce this on its own.
 
-- **backend** `string`: Interface management backend: netlink or vpp.
-  Ze loads the backend this name selects, and it refuses an unknown name with 'unknown backend' and the list of registered names. netlink drives the Linux kernel through rtnetlink. vpp drives the VPP data plane, and it is linked in only under the ze_vpp build tag.
+- **backend** `string`: Interface management backend: kernel or vpp.
+  Ze loads the backend this name selects, and it refuses an unknown name with 'unknown backend' and the list of registered names. kernel drives the Linux kernel through rtnetlink. vpp drives the VPP data plane, and it is linked in only under the ze_vpp build tag.
 - **bridge <name>** `list`: Linux bridge interface, which forwards Ethernet frames between member ports at L2.
-  The cos plugin adds the class-of-service leaf to a bridge interface. The leaf names an ieee-802.1p profile, and every unit of the interface inherits it. A unit that sets its own class-of-service keeps that one, and the value 'none' opts the unit out. Remove the cos plugin and the leaf disappears from the interface.
+  Ze creates the bridge when it does not exist. Ze enslaves the member interfaces at apply time.
   - **class-of-service** `string`: Name of a class-of-service ieee-802.1p profile, or 'none'.
     The value 'none' disables inheritance. When this leaf is set on the interface, every VLAN unit inherits the profile. A unit that sets its own profile keeps that one.
   - **description** `string`: Interface description
@@ -3043,8 +3255,8 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     When this leaf is omitted, ze uses the logical name as the OS device name, so every interface whose name already matches its kernel device resolves unchanged. Set the leaf to alias a readable interface name to a different kernel device. The iface resolver then maps the logical name to this OS device. ze init records the discovered OS name here.
   - **stp** `boolean`: Enable Spanning Tree Protocol
     Ze writes 1 or 0 to /sys/class/net/<bridge>/bridge/stp_state. The default false leaves the bridge with no loop protection, so it forwards a frame as soon as a port comes up. Set it true where two ports can reach the same L2 segment.
-  - **unit <name>** `list`: Logical interface unit.
-    The cos plugin adds a profile reference to the unit. Its value overrides the interface reference, and 'none' stops inheritance. Inline maps belong to ze-iface-conf and remain available without this plugin. A profile and an inline map cannot be used together, and both need vlan-id.
+  - **unit <name>** `list`: Logical interface unit
+    A unit holds the addresses, the VLAN tag and the sysctl settings of one logical subinterface. A unit with a vlan-id creates a kernel subinterface named <parent>.<vlan-id>. A unit without one puts its addresses on the parent device.
     - **class-of-service** `string`: Class-of-service profile of this unit.
       The value is the name of a profile. The value 'none' stops the unit from inheriting the profile of the parent interface.
     - **description** `string`: Unit description
@@ -3093,7 +3305,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -3127,11 +3339,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -3206,7 +3418,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend".
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -3230,7 +3442,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **vrid** `uint8`: Virtual Router Identifier (RFC 9568 Section 5.2.3).
             The VRID is unique per interface unit and per address family. The IPv4 VRID space and the IPv6 VRID space are independent.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -3250,7 +3462,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
 - **dhcp-auto** `boolean`: Auto-discover the first ethernet interface and run DHCP on it.
   Use this leaf when the interface name is not known at config time, for example on a gokrazy appliance. Ze ignores the leaf when any explicit DHCP config exists.
 - **dummy <name>** `list`: Dummy interface, which behaves like a loopback.
-  The cos plugin adds the class-of-service leaf to a dummy interface. The leaf names an ieee-802.1p profile, and every unit of the interface inherits it. A unit that sets its own class-of-service keeps that one, and the value 'none' opts the unit out. Remove the cos plugin and the leaf disappears from the interface.
+  Ze creates the interface when it does not exist. Use it to host a service address that is not tied to a physical link, for example a router-id or an anycast VIP.
   - **class-of-service** `string`: Name of a class-of-service ieee-802.1p profile, or 'none'.
     The value 'none' disables inheritance. When this leaf is set on the interface, every VLAN unit inherits the profile. A unit that sets its own profile keeps that one.
   - **description** `string`: Interface description
@@ -3285,8 +3497,8 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       TSO moves TCP segmentation to the NIC hardware, so the kernel hands off a TCP segment of up to 64 KB and the NIC splits it into MTU-sized frames on the wire. The feature needs NIC hardware support. Disable it when the interface passes traffic to VPP, or to a virtual switch that cannot handle an oversized frame. Ze applies it through the kernel ioctl ETHTOOL_STSO. It is equivalent to 'ethtool -K <dev> tso on|off'.
   - **os-name** `string`: OS device this logical interface name binds to.
     When this leaf is omitted, ze uses the logical name as the OS device name, so every interface whose name already matches its kernel device resolves unchanged. Set the leaf to alias a readable interface name to a different kernel device. The iface resolver then maps the logical name to this OS device. ze init records the discovered OS name here.
-  - **unit <name>** `list`: Logical interface unit.
-    The cos plugin adds a profile reference to the unit. Its value overrides the interface reference, and 'none' stops inheritance. Inline maps belong to ze-iface-conf and remain available without this plugin. A profile and an inline map cannot be used together, and both need vlan-id.
+  - **unit <name>** `list`: Logical interface unit
+    A unit holds the addresses, the VLAN tag and the sysctl settings of one logical subinterface. A unit with a vlan-id creates a kernel subinterface named <parent>.<vlan-id>. A unit without one puts its addresses on the parent device.
     - **class-of-service** `string`: Class-of-service profile of this unit.
       The value is the name of a profile. The value 'none' stops the unit from inheriting the profile of the parent interface.
     - **description** `string`: Unit description
@@ -3335,7 +3547,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -3369,11 +3581,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -3448,7 +3660,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend".
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -3472,7 +3684,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **vrid** `uint8`: Virtual Router Identifier (RFC 9568 Section 5.2.3).
             The VRID is unique per interface unit and per address family. The IPv4 VRID space and the IPv6 VRID space are independent.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -3490,7 +3702,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **vrf** `string`: Not implemented. Ze refuses a config that sets this leaf.
       Ze creates no VRF device and enslaves no interface, so a unit cannot use a routing table other than the main table. The leaf stays in the schema so that the refusal can say why. It becomes functional when VRF support ships.
 - **ethernet <name>** `list`: Physical or virtual Ethernet interface.
-  The cos plugin adds the class-of-service leaf to an ethernet interface. The leaf names an ieee-802.1p profile, and every unit of the interface inherits it. A unit that sets its own class-of-service keeps that one, and the value 'none' opts the unit out. Remove the cos plugin and the leaf disappears from the interface.
+  Ze manages the interface's addresses, MTU, offload settings and units. The interface must already exist in the OS, because ze does not create a physical interface.
   - **class-of-service** `string`: Name of a class-of-service ieee-802.1p profile, or 'none'.
     The value 'none' disables inheritance. When this leaf is set on the interface, every VLAN unit inherits the profile. A unit that sets its own profile keeps that one.
   - **description** `string`: Interface description
@@ -3525,8 +3737,8 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       TSO moves TCP segmentation to the NIC hardware, so the kernel hands off a TCP segment of up to 64 KB and the NIC splits it into MTU-sized frames on the wire. The feature needs NIC hardware support. Disable it when the interface passes traffic to VPP, or to a virtual switch that cannot handle an oversized frame. Ze applies it through the kernel ioctl ETHTOOL_STSO. It is equivalent to 'ethtool -K <dev> tso on|off'.
   - **os-name** `string`: OS device this logical interface name binds to.
     When this leaf is omitted, ze uses the logical name as the OS device name, so every interface whose name already matches its kernel device resolves unchanged. Set the leaf to alias a readable interface name to a different kernel device. The iface resolver then maps the logical name to this OS device. ze init records the discovered OS name here.
-  - **unit <name>** `list`: Logical interface unit.
-    The cos plugin adds a profile reference to the unit. Its value overrides the interface reference, and 'none' stops inheritance. Inline maps belong to ze-iface-conf and remain available without this plugin. A profile and an inline map cannot be used together, and both need vlan-id.
+  - **unit <name>** `list`: Logical interface unit
+    A unit holds the addresses, the VLAN tag and the sysctl settings of one logical subinterface. A unit with a vlan-id creates a kernel subinterface named <parent>.<vlan-id>. A unit without one puts its addresses on the parent device.
     - **class-of-service** `string`: Class-of-service profile of this unit.
       The value is the name of a profile. The value 'none' stops the unit from inheriting the profile of the parent interface.
     - **description** `string`: Unit description
@@ -3575,7 +3787,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -3609,11 +3821,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -3688,7 +3900,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend".
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -3712,7 +3924,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **vrid** `uint8`: Virtual Router Identifier (RFC 9568 Section 5.2.3).
             The VRID is unique per interface unit and per address family. The IPv4 VRID space and the IPv6 VRID space are independent.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -3773,11 +3985,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -3852,7 +4064,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -3890,9 +4102,9 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
   - **ipv6** `container`: IPv6 on the PPPoE session: IPv6CP, SLAAC, RA and DHCPv6 client.
     When enabled is true, the client negotiates IPv6CP (RFC 5072) beside IPCP and independently of it, and installs on the session device the link-local address formed from the negotiated interface identifier. An access concentrator that rejects or ignores IPv6CP leaves the IPv4 session up. Ze writes autoconf, accept-ra and forwarding to the session device each time a session creates it. Write accept-ra 2 with forwarding true for a router that learns its default route from the access concentrator's Router Advertisements. The DHCPv6 client runs on the session device and takes its DUID-LL from the source interface, because a PPP device has no hardware address.
     - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-      This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+      This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
     - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-      The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+      The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
     - **dhcpv6** `container`: DHCPv6 stateful client (RFC 8415).
       The client requests addresses, delegated prefixes, or both, from a DHCPv6 server. It runs alongside SLAAC when autoconf is also enabled.
       - **duid** `string`: Override the DHCPv6 Unique Identifier (RFC 9915 Section 11).
@@ -3956,37 +4168,37 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       - **gre** `case`: GRE over IPv4 (RFC 2784, key extension RFC 2890). L3.
         The case selects the Linux gre kind, which puts a GRE header between the outer IPv4 header and the inner packet. RFC 2890 adds the optional Key field, and the key leaf below sets it.
         - **gre** `container`: GRE-over-IPv4 parameters
-          Ze builds a netlink Gretun link over IPv4 endpoints. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused. Use the gretap kind where the tunnel must carry Ethernet frames.
+          Ze builds an rtnetlink Gretun link over IPv4 endpoints. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused. Use the gretap kind where the tunnel must carry Ethernet frames.
           - **key** `uint32`: 32-bit GRE key (RFC 2890). Symmetric: same value used for input and output
-            Ze writes the value into the netlink IKey field and the netlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
+            Ze writes the value into the rtnetlink IKey field and the rtnetlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
           - **local** `container`: Local IPv4 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
             - **ip** `ipv4-address`: Local IPv4 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
           - **no-pmtu-discovery** `empty`: Disable Path MTU Discovery on the outer header
             Ze sets the netlink field PMtuDisc to 0 when this leaf is present, and to 1 when it is absent. Path MTU Discovery is therefore on by default. Set the leaf where the underlay path drops the ICMP Fragmentation Needed message that discovery needs.
           - **remote** `container`: Remote IPv4 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv4-address`: Remote IPv4 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
           - **tos** `uint8`: Outer-header Type of Service. 0 = inherit
             Ze writes the value into the outer IPv4 Type of Service field, through the netlink field Tos. 0 makes the kernel copy the inner packet's own value, which carries a DSCP marking across the tunnel.
           - **ttl** `uint8`: Outer-header TTL. 0 = inherit from the inner packet
-            Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop. Only the netlink backend implements the leaf. The vpp tunnel API carries no outer TTL, so a commit that names a ttl on the vpp backend is refused by path.
+            Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop. Only the kernel backend implements the leaf. The vpp tunnel API carries no outer TTL, so a commit that names a ttl on the vpp backend is refused by path.
       - **gretap** `case`: GRE over IPv4, L2 (Ethernet over GRE, bridgeable). RFC 2784.
         The case selects the Linux gretap kind, which carries whole Ethernet frames over GRE. It is one of the two kinds ze counts as bridgeable. A unit on it can therefore carry a vlan-id, and the case carries its own mac container.
         - **gretap** `container`: GRETAP-over-IPv4 parameters
-          Ze builds a netlink Gretap link over IPv4 endpoints. The kernel selects the GRE protocol type 0x6558, Transparent Ethernet Bridging, from the link kind alone, so no leaf sets it.
+          Ze builds an rtnetlink Gretap link over IPv4 endpoints. The kernel selects the GRE protocol type 0x6558, Transparent Ethernet Bridging, from the link kind alone, so no leaf sets it.
           - **key** `uint32`: 32-bit GRE key (RFC 2890)
-            Ze writes the value into the netlink IKey field and the netlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
+            Ze writes the value into the rtnetlink IKey field and the rtnetlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
           - **local** `container`: Local IPv4 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
             - **ip** `ipv4-address`: Local IPv4 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
           - **mac** `container`: Hardware MAC settings (L2 tunnel kinds only)
             An L2 tunnel kind carries its MAC leaf here rather than in the shared interface-l2 grouping, because an L3 kind has no MAC at all. Ze reads the container for the gretap kind and the ip6gretap kind only.
             - **address** `string`: Hardware MAC address (L2 tunnel kinds only)
@@ -3996,45 +4208,45 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **remote** `container`: Remote IPv4 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv4-address`: Remote IPv4 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
           - **tos** `uint8`: Outer-header Type of Service. 0 = inherit
             Ze writes the value into the outer IPv4 Type of Service field, through the netlink field Tos. 0 makes the kernel copy the inner packet's own value, which carries a DSCP marking across the tunnel.
           - **ttl** `uint8`: Outer-header TTL. 0 = inherit from the inner packet
-            Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop. Only the netlink backend implements the leaf. The vpp tunnel API carries no outer TTL, so a commit that names a ttl on the vpp backend is refused by path.
+            Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop. Only the kernel backend implements the leaf. The vpp tunnel API carries no outer TTL, so a commit that names a ttl on the vpp backend is refused by path.
       - **ip6gre** `case`: GRE over IPv6 (RFC 2784, key extension RFC 2890). L3.
-        The case selects the Linux ip6gre kind, which puts the GRE header in an outer IPv6 header. Ze builds it from the same netlink Gretun type as gre, and the endpoint family selects the kernel kind.
+        The case selects the Linux ip6gre kind, which puts the GRE header in an outer IPv6 header. Ze builds it from the same rtnetlink Gretun type as gre, and the endpoint family selects the kernel kind.
         - **ip6gre** `container`: GRE-over-IPv6 parameters
           The endpoints are IPv6, so this container carries hoplimit and tclass where an IPv4 kind carries ttl and tos. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused.
           - **hoplimit** `uint8`: Outer IPv6 hop limit (RFC 2473 Section 6.3)
             Ze writes the value into the outer IPv6 Hop Limit field, through the netlink field Ttl. The field limits how many underlay routers the encapsulated packet can cross before one of them drops it.
           - **key** `uint32`: 32-bit GRE key (RFC 2890)
-            Ze writes the value into the netlink IKey field and the netlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
+            Ze writes the value into the rtnetlink IKey field and the rtnetlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
           - **local** `container`: Local IPv6 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
             - **ip** `ipv6-address`: Local IPv6 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
           - **remote** `container`: Remote IPv6 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv6-address`: Remote IPv6 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv6 header.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv6 header.
           - **tclass** `uint8`: Outer IPv6 traffic class (RFC 2473 Section 6.4)
             Ze writes the value into the outer IPv6 Traffic Class field, through the netlink field Tos. The field carries the DSCP marking of the encapsulated packet across the underlay.
       - **ip6gretap** `case`: GRE over IPv6, L2 (Ethernet over GRE bridgeable). RFC 2784.
         The case selects the Linux ip6gretap kind, which carries whole Ethernet frames over GRE in an outer IPv6 header. It is the second of the two kinds ze counts as bridgeable.
         - **ip6gretap** `container`: GRETAP-over-IPv6 parameters
-          Ze builds a netlink Gretap link over IPv6 endpoints. The endpoints are IPv6, so the container carries hoplimit and tclass where the gretap case carries ttl and tos.
+          Ze builds an rtnetlink Gretap link over IPv6 endpoints. The endpoints are IPv6, so the container carries hoplimit and tclass where the gretap case carries ttl and tos.
           - **hoplimit** `uint8`: Outer IPv6 hop limit
             Ze writes the value into the outer IPv6 Hop Limit field, through the netlink field Ttl. The field limits how many underlay routers the encapsulated packet can cross before one of them drops it.
           - **key** `uint32`: 32-bit GRE key (RFC 2890)
-            Ze writes the value into the netlink IKey field and the netlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
+            Ze writes the value into the rtnetlink IKey field and the rtnetlink OKey field, so one key covers the input direction and the output direction. The value 0 cannot be set, because the netlink library reads 0 as no key and leaves the GRE Key flag clear.
           - **local** `container`: Local IPv6 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
             - **ip** `ipv6-address`: Local IPv6 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
           - **mac** `container`: Hardware MAC settings (L2 tunnel kinds only)
             An L2 tunnel kind carries its MAC leaf here rather than in the shared interface-l2 grouping, because an L3 kind has no MAC at all. Ze reads the container for the gretap kind and the ip6gretap kind only.
             - **address** `string`: Hardware MAC address (L2 tunnel kinds only)
@@ -4042,13 +4254,13 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **remote** `container`: Remote IPv6 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv6-address`: Remote IPv6 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv6 header.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv6 header.
           - **tclass** `uint8`: Outer IPv6 traffic class
             Ze writes the value into the outer IPv6 Traffic Class field, through the netlink field Tos. The field carries the DSCP marking of the encapsulated packet across the underlay.
       - **ip6tnl** `case`: IPv6 in IPv6 (RFC 2473). Also covers ip6ip6. L3.
         The case selects the Linux ip6tnl kind, and ze sets the netlink field Proto to IPPROTO_IPV6, which is 41. The same kernel kind serves the ipip6 case, and the inner protocol number is the only thing that separates the two.
         - **ip6tnl** `container`: IPv6-in-IPv6 tunnel parameters (RFC 2473). Also handles ip6ip6 encapsulation.
-          Ze builds a netlink Ip6tnl link over IPv6 endpoints. A read-back of an existing device reports the kind as ip6tnl for this case and for ipip6, because the kernel drops the inner protocol number. Ze therefore cannot separate the two from kernel state alone.
+          Ze builds an rtnetlink Ip6tnl link over IPv6 endpoints. A read-back of an existing device reports the kind as ip6tnl for this case and for ipip6, because the kernel drops the inner protocol number. Ze therefore cannot separate the two from kernel state alone.
           - **encaplimit** `uint8`: Tunnel encapsulation limit (RFC 2473 Section 4.1.1)
             RFC 2473 Section 4.1.1 defines the value as how many further levels of encapsulation are permitted for the packet. Ze writes it into the netlink field EncapLimit, and the kernel sends it as an IPv6 destination option.
           - **hoplimit** `uint8`: Outer IPv6 hop limit (RFC 2473 Section 6.3)
@@ -4056,39 +4268,39 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **local** `container`: Local IPv6 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
             - **ip** `ipv6-address`: Local IPv6 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
           - **remote** `container`: Remote IPv6 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv6-address`: Remote IPv6 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv6 header.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv6 header.
           - **tclass** `uint8`: Outer IPv6 traffic class (RFC 2473 Section 6.4)
             Ze writes the value into the outer IPv6 Traffic Class field, through the netlink field Tos. The field carries the DSCP marking of the encapsulated packet across the underlay.
       - **ipip** `case`: IPv4 in IPv4 (RFC 2003). No GRE header, no key. L3.
         The case selects the Linux ipip kind, which puts an IPv4 packet directly in an outer IPv4 header with Protocol 4. There is no GRE header, so no key can separate two tunnels between the same endpoint pair.
         - **ipip** `container`: IPv4-in-IPv4 tunnel parameters (RFC 2003). Minimal overhead, no key support.
-          Ze builds a netlink Iptun link and sets Proto to IPPROTO_IPIP. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused at parse time.
+          Ze builds an rtnetlink Iptun link and sets Proto to IPPROTO_IPIP. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused at parse time.
           - **local** `container`: Local IPv4 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
             - **ip** `ipv4-address`: Local IPv4 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
           - **no-pmtu-discovery** `empty`: Disable Path MTU Discovery on the outer header
             Ze sets the netlink field PMtuDisc to 0 when this leaf is present, and to 1 when it is absent. Path MTU Discovery is therefore on by default. Set the leaf where the underlay path drops the ICMP Fragmentation Needed message that discovery needs.
           - **remote** `container`: Remote IPv4 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv4-address`: Remote IPv4 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
           - **tos** `uint8`: Outer-header Type of Service. 0 = inherit
             Ze writes the value into the outer IPv4 Type of Service field, through the netlink field Tos. 0 makes the kernel copy the inner packet's own value, which carries a DSCP marking across the tunnel.
           - **ttl** `uint8`: Outer-header TTL. 0 = inherit from the inner packet
-            Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop. Only the netlink backend implements the leaf. The vpp tunnel API carries no outer TTL, so a commit that names a ttl on the vpp backend is refused by path.
+            Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop. Only the kernel backend implements the leaf. The vpp tunnel API carries no outer TTL, so a commit that names a ttl on the vpp backend is refused by path.
       - **ipip6** `case`: IPv4 in IPv6 (RFC 2473 with Next Header = 4). L3.
         Ze implements this case through the ip6tnl Linux kind, with Proto=IPPROTO_IPIP.
         - **ipip6** `container`: IPv4-in-IPv6 tunnel parameters (RFC 2473, Next Header = 4). Uses the ip6tnl kernel kind.
-          Ze builds the same netlink Ip6tnl link as the ip6tnl case, and it sets Proto to IPPROTO_IPIP, which is 4. The endpoints are IPv6 and the payload is IPv4. The kernel reports the device kind as ip6tnl either way.
+          Ze builds the same rtnetlink Ip6tnl link as the ip6tnl case, and it sets Proto to IPPROTO_IPIP, which is 4. The endpoints are IPv6 and the payload is IPv4. The kernel reports the device kind as ip6tnl either way.
           - **encaplimit** `uint8`: Tunnel encapsulation limit
             RFC 2473 Section 4.1.1 defines the value as how many further levels of encapsulation are permitted for the packet. Ze writes it into the netlink field EncapLimit, and the kernel sends it as an IPv6 destination option.
           - **hoplimit** `uint8`: Outer IPv6 hop limit
@@ -4096,53 +4308,53 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **local** `container`: Local IPv6 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay.
             - **ip** `ipv6-address`: Local IPv6 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv6 header. Use interface instead where the underlay address is learned by a Router Advertisement and can change.
           - **remote** `container`: Remote IPv6 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv6-address`: Remote IPv6 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv6 header.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv6 header.
           - **tclass** `uint8`: Outer IPv6 traffic class
             Ze writes the value into the outer IPv6 Traffic Class field, through the netlink field Tos. The field carries the DSCP marking of the encapsulated packet across the underlay.
       - **sit** `case`: IPv6 in IPv4 (6in4, RFC 4213 Section 3). L3.
         The case selects the Linux sit kind, which carries IPv6 in an outer IPv4 header with Protocol 41. Ze sets the netlink field Proto to IPPROTO_IPV6. Use the kind to reach an IPv6 network over an IPv4-only underlay.
         - **sit** `container`: SIT (6in4) parameters
-          Ze builds a netlink Sittun link. The endpoints are IPv4 and the payload is IPv6, so the container carries no key leaf. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused.
+          Ze builds an rtnetlink Sittun link. The endpoints are IPv4 and the payload is IPv6, so the container carries no key leaf. The kind is L3, so a unit that carries a vlan-id on this tunnel is refused.
           - **local** `container`: Local IPv4 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
             - **ip** `ipv4-address`: Local IPv4 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
           - **no-pmtu-discovery** `empty`: Disable Path MTU Discovery on the outer header
             Ze sets the netlink field PMtuDisc to 0 when this leaf is present, and to 1 when it is absent. Path MTU Discovery is therefore on by default. Set the leaf where the underlay path drops the ICMP Fragmentation Needed message that discovery needs.
           - **remote** `container`: Remote IPv4 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv4-address`: Remote IPv4 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
           - **tos** `uint8`: Outer-header Type of Service. 0 = inherit
             Ze writes the value into the outer IPv4 Type of Service field, through the netlink field Tos. 0 makes the kernel copy the inner packet's own value, which carries a DSCP marking across the tunnel.
           - **ttl** `uint8`: Outer-header TTL. 0 = inherit from the inner packet
             Ze writes the value into the outer IPv4 TTL field, through the netlink field Ttl. The default 64 gives the encapsulated packet its own budget of underlay hops, and it matches the hoplimit default of the IPv6-underlay kinds. 0 makes the kernel take the value from the inner packet instead, which drops the packet early when the inner TTL is small or the underlay is more than one hop.
       - **vxlan** `case`: VXLAN overlay: L2 Ethernet frames over a UDP/IPv4 underlay, keyed by a 24-bit VNI.
-        The case is implemented in the netlink backend and in the VPP backend.
+        The case is implemented in the kernel backend and in the VPP backend.
         - **vxlan** `container`: VXLAN parameters. local ip is the tunnel source, remote ip the (unicast) VTEP destination.
-          Ze builds a netlink Vxlan link, and it refuses a local interface source, so the local endpoint must be an ip. The VPP backend implements the same kind through VxlanAddDelTunnelV3. A unit that carries a vlan-id on this tunnel is refused, because ze counts only gretap and ip6gretap as bridgeable.
+          Ze builds an rtnetlink Vxlan link, and it refuses a local interface source, so the local endpoint must be an ip. The VPP backend implements the same kind through VxlanAddDelTunnelV3. A unit that carries a vlan-id on this tunnel is refused, because ze counts only gretap and ip6gretap as bridgeable.
           - **local** `container`: Local IPv4 endpoint or source interface (one of ip or interface)
             Set exactly one of ip and interface. Ze refuses both together with 'local ip and local interface are mutually exclusive', and it refuses neither with 'local ip or local interface required'.
             - **interface** `string`: Local interface to take the source address from
-              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the netlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
+              The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves it through the selector map, so an uplink bound by mac/match or aliased by os-name gives its own device, and passes that device's kernel index as the rtnetlink parent field, so the kernel takes the source address from it. A declared name whose selector finds no device fails the apply, naming the entry, because the tunnel has no underlay. The vxlan case refuses this leaf and needs a local ip.
             - **ip** `ipv4-address`: Local IPv4 endpoint
-              Ze writes the address into the netlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
+              Ze writes the address into the rtnetlink Local field, so it becomes the source address of the outer IPv4 header. Use interface instead where the underlay address is learned by DHCP and can change.
           - **port** `port`: UDP destination port (IANA-assigned default 4789)
-            4789 is the port IANA assigns to VXLAN. Ze sends the value as the netlink destination port, and 0 selects 4789. Change it only where an underlay device or a firewall expects another port.
+            4789 is the port IANA assigns to VXLAN. Ze sends the value as the rtnetlink destination port, and 0 selects 4789. Change it only where an underlay device or a firewall expects another port.
           - **remote** `container`: Remote IPv4 endpoint
             The remote endpoint is mandatory, so ze builds no unnumbered tunnel and no multipoint tunnel. One tunnel interface reaches one remote endpoint.
             - **ip** `ipv4-address`: Remote IPv4 endpoint
-              Ze writes the address into the netlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
+              Ze writes the address into the rtnetlink Remote field, so it becomes the destination address of the outer IPv4 header. For a vxlan tunnel this address is the remote VTEP.
           - **vni** `uint32`: VXLAN Network Identifier (24-bit, 1..16777215)
-            The VNI separates overlays that share one underlay, so two VXLAN tunnels between the same endpoints need different values. Ze refuses 0 and any value more than 16777215, in the netlink backend and in the VPP backend.
+            The VNI separates overlays that share one underlay, so two VXLAN tunnels between the same endpoints need different values. Ze refuses 0 and any value more than 16777215, in the kernel backend and in the VPP backend.
   - **mtu** `uint16`: Maximum transmission unit
     The range is 68 to 16000 bytes. Ze applies the value with the netlink call LinkSetMTU after it creates the interface. Ze restores the previous value when a later step of the same apply fails. When the leaf is omitted, ze makes no MTU call and the device keeps its current MTU. For a device ze creates that is the kernel's default for the kind: 1500 for a dummy, veth or bridge, 1420 for wireguard, and the underlay MTU less the encapsulation for a tunnel. Each kind has its own value, so the schema declares no single default.
   - **os-name** `string`: OS device this logical interface name binds to.
@@ -4189,11 +4401,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -4268,7 +4480,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -4286,7 +4498,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **vrf** `string`: Not implemented. Ze refuses a config that sets this leaf.
       Ze creates no VRF device and enslaves no interface, so a unit cannot use a routing table other than the main table. The leaf stays in the schema so that the refusal can say why. It becomes functional when VRF support ships.
 - **veth <name>** `list`: Virtual ethernet pair interface
-  The cos plugin adds the class-of-service leaf to a veth interface. The leaf names an ieee-802.1p profile, and every unit of the interface inherits it. A unit that sets its own class-of-service keeps that one, and the value 'none' opts the unit out. Remove the cos plugin and the leaf disappears from the interface.
+  A veth is a pair of connected devices, and a packet that enters one end leaves the other. Ze creates both ends in one netlink call and sets both up. The pair exists only while ze manages it, so ze deletes it when the entry leaves the config.
   - **class-of-service** `string`: Name of a class-of-service ieee-802.1p profile, or 'none'.
     The value 'none' disables inheritance. When this leaf is set on the interface, every VLAN unit inherits the profile. A unit that sets its own profile keeps that one.
   - **description** `string`: Interface description
@@ -4323,8 +4535,8 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     When this leaf is omitted, ze uses the logical name as the OS device name, so every interface whose name already matches its kernel device resolves unchanged. Set the leaf to alias a readable interface name to a different kernel device. The iface resolver then maps the logical name to this OS device. ze init records the discovered OS name here.
   - **peer** `string`: Veth peer name
     Ze validates the peer name with the same rules as name. Ze sets the peer link state to up right after it creates the pair. The schema gives the peer end no units, so ze puts no address on it.
-  - **unit <name>** `list`: Logical interface unit.
-    The cos plugin adds a profile reference to the unit. Its value overrides the interface reference, and 'none' stops inheritance. Inline maps belong to ze-iface-conf and remain available without this plugin. A profile and an inline map cannot be used together, and both need vlan-id.
+  - **unit <name>** `list`: Logical interface unit
+    A unit holds the addresses, the VLAN tag and the sysctl settings of one logical subinterface. A unit with a vlan-id creates a kernel subinterface named <parent>.<vlan-id>. A unit without one puts its addresses on the parent device.
     - **class-of-service** `string`: Class-of-service profile of this unit.
       The value is the name of a profile. The value 'none' stops the unit from inheriting the profile of the parent interface.
     - **description** `string`: Unit description
@@ -4373,7 +4585,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -4407,11 +4619,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -4486,7 +4698,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend netlink, so a tree with interface backend vpp is refused at verify with "VRRP requires the netlink interface backend".
+        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -4510,7 +4722,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
           - **vrid** `uint8`: Virtual Router Identifier (RFC 9568 Section 5.2.3).
             The VRID is unique per interface unit and per address family. The IPv4 VRID space and the IPv6 VRID space are independent.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -4603,11 +4815,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -4682,7 +4894,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -4755,11 +4967,11 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     - **ipv6** `container`: IPv6 addressing, forwarding, autoconfiguration, and DHCPv6 client for this unit.
       The container holds one unit's IPv6 state. Ze installs the addresses through netlink. Ze turns autoconf, accept-ra and forwarding into net.ipv6.conf.<iface> sysctl writes, which it emits on the event bus for the sysctl plugin to perform.
       - **accept-ra** `uint8`: Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.
-        This leaf needs the netlink backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
+        This leaf needs the kernel backend, for the same reason as autoconf: the two leaves describe one behavior. Above 0 it also makes the device's RDNSS options (RFC 8106) an ra record of the router's received DNS servers, on a unit and on a pppoe-client session alike.
       - **address** `string[]`: IPv6 addresses in CIDR notation (e.g., fd00::1/64)
         Ze installs each address on the unit's OS device through netlink. An address that leaves the list is removed on the next apply, because ze reconciles the whole set rather than adding to it.
       - **autoconf** `boolean`: Enable IPv6 stateless autoconfiguration.
-        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the netlink backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
+        The kernel learns an address only when a Router Advertisement reaches the device it owns, so this leaf needs the kernel backend. On the vpp backend, the NIC belongs to VPP, and no advertisement reaches the Linux Control Plane tap.
       - **delegated-prefix <source>** `list`: Number this unit from a prefix delegated to a pppoe-client.
         Ze takes one /64 for this unit out of the prefix the named pppoe-client leases through DHCPv6 prefix delegation (RFC 7084 L-2): the delegated prefix plus subnet-id, shifted into the bits between the delegated length and 64. The unit's address is that /64 plus interface-identifier, and its preferred and valid lifetimes never exceed what remains of the delegation (RFC 9915 Section 6.3). With router-advertisement enabled, the unit advertises the /64 in a Prefix Information option and the delegated prefix in a Route Information option. Ze refuses a source that is not a pppoe-client requesting a delegated prefix, a subnet-id the pd length cannot hold, and two units taking the same subnet-id from one source.
         - **interface-identifier** `ipv6-address`: The host part of the unit's address in the /64 (default ::1).
@@ -4834,7 +5046,7 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through this interface.
     - **mirror** `container`: Traffic mirroring for this interface.
-      The netlink backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
+      The kernel backend mirrors through tc mirred. The vpp backend programs SPAN, through sw_interface_span_enable_disable, and it maps the ingress direction and the egress direction onto the RX SPAN state and the TX SPAN state, as a device-level port mirror.
       - **egress** `string`: Mirror egress traffic to this interface
         Ze installs a tc mirred filter that copies each transmitted frame toward the named interface. The name must be an interface this config declares, or a VLAN unit written <interface>.<vlan-id>, and the commit refuses any other name. Ze resolves the name through the same selector map as the source, so a capture port bound by mac/match or aliased by os-name works. A declared name whose selector finds no device installs no mirror.
       - **ingress** `string`: Mirror ingress traffic to this interface
@@ -5000,7 +5212,7 @@ The container carries no leaf, so writing it is the whole configuration. The plu
 
 *Provided by `l2tp-auth-local` ([ze-l2tp-auth-local-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/yang/ze-l2tp-auth-local-conf.yang)); `l2tp-auth-radius` ([ze-l2tp-auth-radius-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang)); `l2tp-pool` ([ze-l2tp-pool-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang)); `l2tp-shaper` ([ze-l2tp-shaper-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang))*
 
-L2TPv2 tunnel subsystem settings (RFC 2661).
+L2TPv2 tunnel and subscriber settings (RFC 2661).
 
 L2TPv2 tunnel subsystem settings (RFC 2661). Presence of this block with any content implies the subsystem is enabled. Use 'enabled false' to disable it explicitly, or 'enabled true' as a filler when no other settings are needed.
 
@@ -6301,59 +6513,6 @@ PKI certificate and key store. Presence of this block enables certificate-based 
     - **key** `string`: Private key, as a PEM document or as base64-encoded DER.
       Private key, as a PEM document or as base64-encoded DER. The config file stores it as $9$, and Ze decodes it on load. The supported encodings are PKCS8, SEC1 (ECDSA), and PKCS1 (RSA).
 
-## plugin
-
-Plugin configuration
-
-Declares the plugins this daemon runs, and the hub transport they connect back over. A built-in plugin that claims a configured address family starts with no block here, because the engine loads it for that family. Declare an internal block to run a built-in plugin under a name you choose. Declare an external block to run a program of your own. Declare a hub block to set the TLS listener and its secrets. The name of an internal or external block is the name a peer's 'attach process' binding refers to.
-
-- **external <name>** `list`: External plugin process
-  Runs a plugin as a separate process. The engine starts the run command with '/bin/sh -c'. The child connects back to the hub listener over TLS. It reads the address, the certificate authority root and its token from its environment. A block that sets use instead of run runs a built-in plugin in this process, with no fork. The block name is the name a peer's 'attach process' binding refers to, and the name the hub binds the connect-back token to.
-  - **encoder** `enumeration`: Event encoding format
-    Chooses how the engine encodes the events it sends this plugin: 'json' for JSON objects, 'text' for the line format ExaBGP plugins read. 'text' also makes the engine forward every received BGP UPDATE to the plugin. A peer's 'attach process' binding can set an encoding of its own, and that value wins over this one. With no value here and none on the binding, the engine uses 'text'.
-    - `json`: JSON encoding
-    - `text`: Human-readable text encoding
-  - **respawn** `boolean`: Respawn on exit
-    States what you expect ze to do when this plugin's process exits. The plugin itself declares whether it may be started again, and this leaf is a request inside that declaration. With no leaf here the plugin's own declaration decides. With 'false' the plugin is left stopped even when it would have been started again. With 'true' against a plugin that declares it must not be restarted, ze refuses to start, and the error names the plugin and the policy it declared: ze honors neither side in silence. The spelling comes from ExaBGP, whose process block carries the same leaf. A restart is bounded at 5 in 60 seconds and 20 in the life of the daemon, after which the plugin is disabled and 'show health' reports doctor-plugin-stopped.
-  - **run** `string`: Command to execute plugin as external process (with args)
-    The command line that starts the plugin. The engine runs it with '/bin/sh -c', so arguments, quoting and a PATH lookup work as they do in a shell. The directory of the running ze binary is added to PATH as a fallback, so 'ze plugin <name>' finds the binary in a development tree. The child reads ZE_PLUGIN_HUB_HOST, ZE_PLUGIN_HUB_PORT, ZE_PLUGIN_HUB_TOKEN, ZE_PLUGIN_CA_PEM and ZE_PLUGIN_NAME from its environment, and connects back over TLS. A value of the form 'ze.<plugin>' names a built-in plugin, which the engine then runs in this process rather than as a fork. run and use are mutually exclusive, and a block that sets both is refused.
-  - **timeout** `string`: Startup timeout (e.g., 10s, 1m)
-    Bounds a stall in the plugin startup handshake, and does not bound the handshake itself. The handshake runs in stages across every plugin that starts together. The timer expires only when no plugin of that group completes a stage for this long. Write a duration with a unit, such as 10s or 1m: a value with no unit is refused, and so is a negative value. With no value the engine uses the ze.plugin.stage.timeout environment variable, which defaults to 5s. Raise it for a plugin that needs longer to reach its first stage.
-  - **use** `string`: Name of a built-in plugin to run in-process (mutually exclusive with run)
-    Names a built-in plugin to run in this process instead of a command. The block then behaves like an internal block: no fork, no TLS connect-back, and an in-memory pipe between the engine and the plugin. run and use are mutually exclusive, and a block that sets both is refused. The use leaf of an internal block is checked against the registered plugin names, and this one is not. An unknown name here fails at startup with 'unknown internal plugin'.
-- **hub** `container`: Plugin transport and auth configuration
-  Sets the TLS listener that plugin processes connect back to, and the outbound connection this daemon makes to a remote hub for its config. With no server block the daemon opens one on 127.0.0.1, with a kernel-chosen port and a random secret. Each plugin process reads that address and a per-plugin token from its environment. Declare a server block when a process the daemon did not start must connect, such as the plugin CLI or a remote managed client. Declare a client block when this daemon takes its config from a remote hub.
-  - **client <name>** `list`: Outbound hub connections (managed client mode)
-    Each block is an outbound connection to the hub that holds this daemon's config. The daemon dials the first block only, and never dials a second block. The client validates the hub certificate, sends its name and secret, then fetches its config and commits it. A heartbeat every 30 seconds holds the connection open. It reconnects with a delay that grows from 1 second to 60 seconds, and it stops when this instance is no longer marked as managed. The daemon dials nothing here unless it runs as a managed instance with blob-backed config storage.
-    - **ca** `string`: Name of the pki ca entry holding the hub certificate authority root.
-      Name of a pki ca entry holding the certificate authority root of the hub this client connects to. The client validates the hub certificate chain against that root and refuses any other chain, so it sends no token to a hub it did not authenticate. Export the root from the hub and paste it into a pki ca block on this client. A leaf the hub reissues still validates, because the root is the anchor and not the certificate.
-    - **host** `string`: Remote hub address
-      The address of the remote hub, as an IP address or a hostname. It joins the port leaf into the dial address, and it also sets the TLS server name the client verifies. The value MUST therefore appear in the hub certificate. A certificate that names a different host is refused, and the client sends its secret to no such hub.
-    - **port** `uint16`: Remote hub port
-      The TCP port of the remote hub. It MUST equal the port of the hub server block that carries this client's entry. There is no default: a block with no port dials port 0, and no hub listens there.
-    - **secret** `string`: Auth token (min 32 chars)
-      The token this daemon sends to the hub at authentication. It holds at least 32 characters and the config is refused below that length. It MUST equal the secret of the matching client entry in the hub's server block, so rotate both sides in one change. The CLI masks the value on display, and the committed config file holds it in the clear.
-    - **source-address** `ip-address`: Source IP address for outbound hub connections.
-      Binds the outbound hub connection to this local IP address. Set it when the route to the hub leaves an interface whose address the hub does not expect. One example is a hub that accepts one management address only. The address MUST exist on this host, because the connection fails when the kernel cannot bind it. With no value the kernel picks the source address of the outgoing route. 'ze doctor' probes the hub through the same source address, so its verdict matches what the daemon does.
-  - **server <name>** `list`: Named hub server instances (TLS listeners)
-    Each block is one TLS listener. The plugin acceptor binds the first block in configuration order and no other, so a second block exists for the managed clients it names. Every block that carries client entries also starts the managed config server, which needs blob-backed config storage. Give such a block a port of its own. A block whose address the plugin acceptor already binds fails to listen, and 'ze doctor' reports that collision. Set ip and port to the listen address, and secret to the token a connection presents.
-    - **certificate** `string`: Name of the pki certificate the managed-client listener on this block serves.
-      Name of a pki certificate the managed-client listener on this block serves. An empty name serves a certificate this daemon's own certificate authority issues, and reissues as it ages. Export that authority root with 'show pki local-ca pem' and name it in each client's pki ca block, so a client validates the chain rather than one certificate.
-    - **client <name>** `list`: Accepted remote managed clients
-      Each entry names a managed client this hub accepts, and the token that client presents. One entry turns the block into a managed config listener. That listener answers a config fetch. It pushes a change notice when the client's stored config is written. The config it serves is the stored file 'client-<name>.conf', so the entry name is what routes a config to a client. Every server block that carries client entries serves one certificate, and a config that names two different ones is refused.
-      - **secret** `string`: Per-client auth token (min 32 chars)
-        The token this named client presents at authentication. It holds at least 32 characters, and the config is refused below that length with the client name in the error. An entry with no secret is refused as well. Write the same value in the secret leaf of the client block on the remote daemon. This per-client token is checked before the block secret. The CLI masks the value on display, and the committed config file holds it in the clear.
-    - **ip** `ip-address`: Listen IP address
-      The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
-    - **port** `listener-port`: Listen TCP port; 0 means OS-assigned
-      The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
-    - **secret** `string`: Auth token for plugin connections (min 32 chars)
-      The token this listener accepts from a connection whose name matches no plugin this daemon started and no client entry in this block. A plugin the daemon starts receives a random per-name token in its environment instead, so no operator copies this value into a plugin. It holds at least 32 characters and the config is refused below that length. With no server block the daemon generates a random secret at each start, which no process outside it can know. The CLI masks the value on display, and the committed config file holds it in the clear.
-- **internal <name>** `list`: Built-in plugin running in-process
-  Runs a plugin that ships inside the ze binary as a goroutine of this process. There is no fork, no TLS connect-back and no shell command: the engine and the plugin exchange messages over an in-memory pipe. Each block needs a use leaf naming the built-in plugin, and a block that also sets run is refused. Declare a block here to bind a built-in plugin to a peer with 'attach process', or to run one under a name of your own. A plugin that claims a configured address family loads without a block.
-  - **use** `string`: Name of a built-in plugin to run in-process
-    Names the built-in plugin this block runs. The value MUST be a plugin registered in this binary. A value that is not registered is refused, and the error prints the registered names. Command completion offers that same list. The leaf is required, and a block with no use is refused with 'internal plugin requires use'.
-
 ## policy
 
 *Provided by `policy` ([ze-policy-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/policy/yang/ze-policy-conf.yang))*
@@ -6500,8 +6659,8 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
       OSPF carries the external route tag and static carries its tag leaf. IS-IS carries no administrative tag in Ze, so a filter reading tag is refused on an IS-IS chain.
   - **set** `container`: Attributes Ze sets on a matching route.
     Ze applies only the leaves that are present in this container, and keeps every other attribute unchanged.
-    - **as-path-prepend** `uint8`: Prepend the local AS to AS_PATH this many times.
-      Ze prepends the local-as of the peer, which the session config holds. The range 1 to 32 stops the path from growing without a limit.
+    - **as-path-prepend** `uint8`: Prepend local AS to AS_PATH N times (refused on import for rs-client or no-prepend).
+      Ze prepends the local-as of the peer, which the session config holds. The range 1 to 32 stops the path from growing without a limit. On a BGP import chain, Ze refuses a modifier carrying as-path-prepend at config load when attached to a route-server client (session rs-client true, RFC 7947 Section 2.2.2.1) or to a peer declaring session asn local-options no-prepend.
     - **community-add** `string[]`: Standard community values to add (ASN:VAL format).
       Ze adds the values to the COMMUNITIES attribute of RFC 1997 and keeps every community already on the route. Ze reads each value at config load, and refuses the modifier when one does not parse.
     - **community-remove** `string[]`: Standard community values to remove (ASN:VAL format).
@@ -6526,8 +6685,11 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
       RFC 2328 section 2.3 states that a Type 1 external metric is in the same units as the OSPF cost, and a Type 2 metric is larger than any internal path. An OSPF export chain only. A route no filter sets takes type-2.
       - `type-1`: External metric in OSPF cost units, added to the internal distance.
       - `type-2`: External metric larger than any internal path, compared alone.
-    - **next-hop** `ip-address`: Set the NEXT_HOP attribute of the route.
-      NEXT_HOP is RFC 4271 type 3, and it carries an IPv4 address only. An IPv6 next-hop travels in the MP_REACH attribute instead, which this leaf does not set, so an IPv6 address here is refused when the config is read.
+    - **next-hop** `union`: Set the route next-hop to an IPv4/global-IPv6 address, or self/unchanged/auto (export only).
+      Sets the route's next hop. An explicit IPv4 address writes the NEXT_HOP attribute (RFC 4271 type 3), and an explicit global IPv6 address writes the MP_REACH_NLRI next-hop field (RFC 2545 Section 3); explicit addresses apply on both import and export chains, while link-local, unspecified, multicast, IPv4-mapped, and zoned addresses are refused at config load. The rewriting modes self, unchanged, and auto apply on export chains only and are refused on import chains at config load.
+      - `auto`: On export, use self for ordinary eBGP and preserve next hop for iBGP and RS clients (RFC 4271).
+      - `self`: Rewrite next-hop to this session's local address (export only).
+      - `unchanged`: Preserve the received next-hop without rewriting (export only).
     - **origin** `enumeration`: Set ORIGIN attribute (RFC 4271 type 1).
       The decision process reads the attribute at step 3, after LOCAL_PREF and the AS_PATH length. igp wins over egp, and egp wins over incomplete. Ze replaces whatever the route carried.
       - `egp`: The route came from the retired EGP protocol.
@@ -6693,7 +6855,7 @@ Each destination protocol has its own container that holds the import rules. To 
 
 System RIB configuration.
 
-The system RIB takes the best route each protocol offers and selects one system best for each prefix. The FIB plugins program that winner into the kernel with netlink, into VPP, or into a P4 switch. The kernel FIB carries no administrative distance field, so the ranking happens here and only the winner reaches netlink. The distance container below is the one declaration of every protocol's administrative distance. The fib-withhold leaf-list beside it names the protocols whose winners are not programmed. Routes reach the system RIB from the protocols, never from this block.
+The system RIB takes the best route each protocol offers and selects one system best for each prefix. The FIB plugins program that winner into the kernel through the netlink socket, into VPP, or into a P4 switch. The kernel FIB carries no administrative distance field, so the ranking happens here and only the winner reaches the netlink socket. The distance container below is the one declaration of every protocol's administrative distance. The fib-withhold leaf-list beside it names the protocols whose winners are not programmed. Routes reach the system RIB from the protocols, never from this block.
 
 - **distance** `container`: Administrative distance per protocol.
   Administrative distance ranks one protocol against another for the same prefix, and the lower value wins. It is NOT an IGP metric and NOT the IGP distance to a next hop: those measure a path, this ranks the protocol that offered it. RFC 4271 mandates no values; these follow the Cisco and Juniper convention. This container is the only place any protocol's distance is declared, and every protocol takes its value from here whether or not you write the block.
@@ -6824,9 +6986,9 @@ RSVP-TE traffic engineering configuration. Signaling is IPv4 only. Without a rou
 
 *Provided by `as112` ([ze-as112-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/yang/ze-as112-cmd.yang), [ze-as112-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/yang/ze-as112-conf.yang)); `dhcpserver` ([ze-dhcp-server-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang)); `dnsresolver` ([ze-dns-resolver-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/yang/ze-dns-resolver-cmd.yang), [ze-dns-resolver-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang)); `geodns` ([ze-geodns-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/yang/ze-geodns-cmd.yang), [ze-geodns-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/yang/ze-geodns-conf.yang)); `imageserver` ([ze-image-server-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/imageserver/yang/ze-image-server-conf.yang)); `tftpserver` ([ze-tftp-server-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/yang/ze-tftp-server-conf.yang))*
 
-Service settings.
+Network services hosted by Ze.
 
-The container holds the settings of each service Ze runs, and the as112 container under it configures the AS112 node.
+The settings of the network services that Ze hosts. Each service module adds its own configuration here.
 
 - **as112** `container`: AS112 anycast DNS node.
   The container holds the enable switch, the address family, the node identification strings, the access list, the BGP settings and the secure listeners.
@@ -7236,9 +7398,9 @@ A setting entry applies to the host, and a profile entry applies to the interfac
 
 ## system
 
-System-level settings
+System-wide settings for identity, access control, DNS, and host management.
 
-The container holds the system-wide settings. This module attaches the local user accounts under authentication, and the command authorization profiles under authorization.
+The container holds the host and domain names, authentication and authorization, DNS settings, PeeringDB settings, RIR delegation sources, hardware tuning, console devices, conntrack settings, the update check and config archives.
 
 - **archive <name>** `list`: Named config archive destinations.
   Each entry names one destination, and Ze writes a copy of the config to every entry its trigger fires for.
@@ -7268,6 +7430,8 @@ The container holds the system-wide settings. This module attaches the local use
       - `pap`: Send the password in a User-Password attribute, hidden with the shared secret.
     - **default-profile** `string[]`: Ze authorization profiles used when the Access-Accept carries no profile-attribute.
       This leaf is optional. Leave it unset when the RADIUS server always names a profile through profile-attribute. When the server does not name one, and no default is set here, the login names no profile and is denied. Ze never authorizes a user it cannot attach a profile to.
+    - **login-service** `leafref`: Named login-service set restricting which doors RADIUS logins may use
+      Optional named login-service set restricting which login doors a RADIUS-authenticated operator may use. A commit rejects a name that no login-service under system authorization defines, naming the sets that exist, and rejects a reserved name. When absent, a RADIUS-authenticated operator is admitted on every login service.
     - **profile-attribute** `enumeration`: Access-Accept reply attribute that names the user's ze authorization profiles.
       Filter-Id is the only value. RFC 2865 Section 5.25 says of Class that 'the client MUST NOT interpret the attribute locally', so ze cannot read a profile name out of Class.
       - `filter-id`: RADIUS Filter-Id (11), RFC 2865 Section 5.11
@@ -7305,10 +7469,14 @@ The container holds the system-wide settings. This module attaches the local use
       The value independently bounds a TCP connect and one request/reply exchange for each server. Servers are tried in order; a dead reused connection also permits one fresh connection attempt. Waiting for another exchange on a shared connection can add to this time.
   - **tacacs-profile <level>** `list`: Maps TACACS+ privilege level to ze authorization profile
     The list turns the privilege level Ze resolves for a session into the ze authorization profiles of that session. A level with no entry here denies the login, so this mapping is what grants access, and not the PASS from the server. Ze also removes a reserved profile name from the set, and a level that then resolves to nothing denies the login too.
+    - **login-service** `leafref`: Named login-service set restricting which doors this privilege level may use
+      Optional named login-service set restricting which login doors a TACACS+ session at this privilege level may use. A commit rejects a name that no login-service under system authorization defines, naming the sets that exist, and rejects a reserved name. When absent, the session is admitted on every login service.
     - **profile** `leafref[]`: Ze authorization profiles for this privilege level. At least one is required.
-      These local profiles govern the authenticated session. A commit rejects a name that no profile under system authorization defines, naming the profiles that exist. The path is absolute because the profile list lives in the ze-authz-conf module's system container, not this module's. A missing, empty or all-reserved profile mapping denies login. To deny a privilege level, omit its mapping. Local command authorization denies when none of the named profiles exists in the local policy store.
+      These local profiles govern the authenticated session. A commit rejects a name that no profile under system authorization defines, naming the profiles that exist. The absolute reference names the system root in ze-system-conf and the authorization profile in ze-authz-conf. A missing, empty or all-reserved profile mapping denies login. To deny a privilege level, omit its mapping. Local command authorization denies when none of the named profiles exists in the local policy store.
   - **user <name>** `list`: Authenticated user (local)
     Authenticated user (local). Each entry is one local account. password carries the password hash the login compares against, and profile names the authorization profiles the account carries. A commit rejects an entry whose name is reserved for a built-in identity.
+    - **login-service** `leafref`: Named login-service set restricting which doors this user may use
+      Named login-service set restricting which login doors this user may use. A commit rejects a name that no login-service under system authorization defines, naming the sets that exist, and rejects a reserved name. When absent, this user may authenticate on every login service.
     - **password** `string`: Password hash: bcrypt, or a SHA-crypt $6$ or $5$ hash kept from another system
       The stored password hash. Ze writes bcrypt, whose canonical form carries a cost prefix, for example $2a$10$ before the salt and the digest. A SHA-crypt hash ($6$ for SHA-512 or $5$ for SHA-256, with an optional rounds=N$ field) copied from another system is also accepted and stored as given, so a migrated account keeps its password. Write a new plaintext password to plaintext-password. On commit, ze hashes that value with bcrypt into this leaf and then discards the plaintext.
     - **plaintext-password** `string`: Write-only plaintext password.
@@ -7328,6 +7496,10 @@ The container holds the system-wide settings. This module attaches the local use
         - `ssh-rsa`: An RSA key.
 - **authorization** `container`: Profile-based command authorization
   Profile-based command authorization. Ze builds the authorization store only when this container holds at least one profile. With no profile written, no store exists and every authenticated user runs every command. The first profile therefore changes the answer for every user, and a user with no profile assigned is denied from that point. A backend that FAILS TO BUILD is dropped and the chain composes without it, so these profiles still govern where the local backend survived. Where every backend fails, nothing authenticates and every command is refused.
+  - **login-service <name>** `list`: Named set of login services an account may authenticate on
+    Named set of registered login services an account may authenticate on. An account referencing a login-service set is admitted only on the doors listed in its service leaf-list. A set with no service entries denies every gated door, while omitting the login-service reference on an account admits every door.
+    - **service** `string[]`: Registered login service name(s) admitted by this set
+      Registered login service names admitted by this set (for example ssh, web, rest, grpc, mcp). Each name is validated against the login services registered in this build; compiling out a surface removes its name from validation and completion. Leaving this list empty denies every gated door.
   - **profile <name>** `list`: Named authorization profile with run and edit sections
     Named authorization profile with a run section and an edit section. A user can carry several profiles. Ze takes the action of the first profile that holds a matching entry. When no entry of any profile matches, the section default of the first profile applies.
     - **edit** `container`: Configuration command authorization (write commands)
@@ -7383,7 +7555,7 @@ The container holds the system-wide settings. This module attaches the local use
     - `tcp`: Log invalid TCP packets.
     - `udp`: Log invalid UDP packets.
   - **module** `enumeration[]`: Conntrack helpers (ALGs) to assign to new connections.
-    Each listed helper gets an nft ct helper object, and new connections to its ports are assigned to it, in prerouting and output at priority -5. A helper the kernel registers for IPv4 only is assigned in IPv4 alone. The list is empty by default, so no ALG runs unless listed (RFC 4787 REQ-10). Removing a helper removes its assignment on the next commit.
+    Each listed helper gets an nftables ct helper object, and new connections to its ports are assigned to it, in prerouting and output at priority -5. A helper the kernel registers for IPv4 only is assigned in IPv4 alone. The list is empty by default, so no ALG runs unless listed (RFC 4787 REQ-10). Removing a helper removes its assignment on the next commit.
     - `amanda`: Amanda helper (nf_conntrack_amanda).
     - `ftp`: FTP helper (nf_conntrack_ftp).
     - `h323`: H.323 helper (nf_conntrack_h323).
@@ -7678,7 +7850,7 @@ Two subtrees sit under it, and they are independent. control programs the queuei
   *Provided by `traffic` ([ze-traffic-control-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/traffic/yang/ze-traffic-control-conf.yang))*
   One entry exists for each interface Ze programs. The backend leaf names the program that applies the entries.
   - **backend** `string`: Traffic control backend that programs the queueing disciplines.
-    The default backend is tc, the queueing disciplines of Linux iproute2. Another backend declares itself through traffic.RegisterBackend. The ze:backend YANG extension on a feature node declares which backend supports that feature. The commit-time gate reads that extension and rejects a config that names a qdisc or a filter type the backend does not support.
+    The default backend is kernel, the queueing disciplines of Linux iproute2. Another backend declares itself through traffic.RegisterBackend. The ze:backend YANG extension on a feature node declares which backend supports that feature. The commit-time gate reads that extension and rejects a config that names a qdisc or a filter type the backend does not support.
   - **interface <name>** `list`: Traffic control of one named interface.
     The list key is the interface name.
     - **qdisc** `container`: The root queueing discipline of the interface.
@@ -7698,7 +7870,7 @@ Two subtrees sit under it, and they are independent. control programs the queuei
       - **default-class** `leafref`: Name of the class that takes the unclassified traffic.
         The value is the name of a class in the class list of this qdisc. The leafref refuses a name no class of this qdisc carries.
       - **rate** `rate-bps`: Rate of the classless TBF root.
-        Root TBF rate. Required by backend tc for tbf, which has no configurable classes. The backend refuses a rate it cannot represent without truncation. VPP uses class policers instead and refuses this leaf.
+        Root TBF rate. Required by backend kernel for tbf, which has no configurable classes. The backend refuses a rate it cannot represent without truncation. VPP uses class policers instead and refuses this leaf.
       - **type** `qdisc-type`: Type of the queueing discipline.
         The commit-time gate rejects a type the configured backend does not support.
         - `fq`: The Fair Queue qdisc.
@@ -7711,7 +7883,7 @@ Two subtrees sit under it, and they are independent. control programs the queuei
         - `tbf`: The Token Bucket Filter qdisc.
 - **usage** `container`: Per-interface eBPF TCX byte accounting (port/protocol always; per-IP via track-ip).
   *Provided by `traffic-usage` ([ze-traffic-usage-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/trafficusage/yang/ze-traffic-usage-cmd.yang), [ze-traffic-usage-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/trafficusage/yang/ze-traffic-usage-conf.yang))*
-  Ze attaches two eBPF programs to each accounted interface with TCX, one on ingress and one on egress. They count bytes into per-interface LRU hash maps, keyed by L4 port and protocol. Where track-ip is true they also key by IPv4 address. One poll loop reads the maps and publishes the counts as metric series. The programs count only: they drop no packet and they change none.
+  Ze attaches two eBPF programs to each accounted interface with TCX, one on ingress and one on egress. They count bytes into per-interface LRU hash maps, keyed by L4 port and protocol. Where track-ip is true they also key by IPv4 and IPv6 address. One poll loop reads the maps and publishes the counts as metric series. The programs count only: they drop no packet and they change none.
   - **enabled** `boolean`: Enable traffic-usage accounting.
     The default false attaches nothing and starts no poll loop. Set it true and the config also needs one enabled interface or more under interfaces. Without one, the commit is refused and the error names the missing interface list. An accounting that would report nothing never reaches the kernel.
   - **interfaces** `container`: Interfaces to account on.
@@ -7725,14 +7897,14 @@ Two subtrees sit under it, and they are independent. control programs the queuei
       - **stale-timeout** `uint32`: Override the global stale-timeout for this interface, in milliseconds.
         0 disables the cleanup for this interface. When the leaf is unset, this interface inherits the global stale-timeout.
       - **track-ip** `boolean`: Override the global track-ip for this interface (inherits the global value when unset).
-        The leaf overrides the track-ip leaf under usage for this interface alone, and an unset leaf takes the global value. True adds two more LRU maps to this interface, one for ingress and one for egress, keyed by IPv4 address. A change makes Ze attach the eBPF programs again, because the map set changes.
+        The leaf overrides the track-ip leaf under usage for this interface alone, and an unset leaf takes the global value. True adds four more LRU maps to this interface, ingress and egress for IPv4 and ingress and egress for IPv6. A change makes Ze attach the eBPF programs again, because the map set changes.
   - **interval** `uint32`: Map poll interval in milliseconds (100ms..1h).
     One poll loop reads every map of every accounted interface at this period, so the value sets how fresh a metric series is. The default 1000 reads once a second. A value outside 100 milliseconds to 1 hour is refused at commit. The eBPF programs count at line rate whatever this value is, so a longer interval loses no bytes.
   - **max-entries** `uint32`: Per-map LRU capacity; least-recently-used entries are evicted beyond this, keeping top talkers.
-    The value is the capacity of each LRU map, and an interface takes it unless its own max-entries leaf overrides it. Ze creates two maps for each accounted interface, and two more where track-ip is true, so the value sets the memory the accounting costs. Beyond the capacity the kernel evicts the least recently used entry, which keeps the top talkers and loses the quiet ones.
+    The value is the capacity of each LRU map, and an interface takes it unless its own max-entries leaf overrides it. Ze creates two port maps for each accounted interface, plus four IPv4 and IPv6 maps when track-ip is true. The value sets the memory those maps cost. Beyond the capacity the kernel evicts the least recently used entry, which keeps the top talkers and loses the quiet ones.
   - **stale-timeout** `uint32`: Remove a metric series unseen within this many milliseconds; 0 disables cleanup.
     Ze removes a metric series it has not seen within this time, which stops the series of a talker that left from staying forever. The value 0 disables the cleanup, so every series stays until the plugin stops. An interface can override the value with its own stale-timeout leaf. An interface value that is not 0 and less than 1 second is refused at commit.
-  - **track-ip** `boolean`: Account bytes per IPv4 address as well as per interface.
+  - **track-ip** `boolean`: Account bytes per IP address (IPv4 and IPv6) as well as per port and protocol.
     The address is the source address on ingress and the destination address on egress. The default is false, which limits the number of metric series.
 
 ## vpn
@@ -7753,6 +7925,10 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
     Number of half-open IKE SAs tolerated before an inbound IKE_SA_INIT must answer a COOKIE challenge. RFC 7296 Section 2.6 makes the challenge the answer to state and CPU exhaustion from forged source addresses. The default of 0 challenges every inbound initiation, which costs one extra round trip and stops a single spoofed datagram taking a peer's only half-open handshake slot. Raise it to tolerate that many half-open handshakes before challenging.
   - **esp-group <name>** `list`: ESP (Encapsulating Security Payload) group.
     The group carries the ESP proposals a peer offers for its Child SAs and the lifetime those SAs run under. A group MUST hold at least one proposal, and commit refuses an empty one. One group holds at most 255 proposals.
+    - **life-bytes** `uint64`: Child SA byte lifetime before rekey and expiry. 0 disables.
+      Maximum encrypted bytes per direction before the Child SA is torn down unconditionally (RFC 7296 Section 2.8, RFC 4301 Section 4.4.2.1). Ze reads 64-bit inbound and outbound SA byte counters from the dataplane on its 1-second tick, takes the larger of the two directions, and initiates a make-before-break CREATE_CHILD_SA rekey at a randomized soft threshold 5 to 10 percent below this ceiling. Active simultaneously with lifetime and life-packets; whichever limit expires first takes precedence. The minimum non-zero value is 65536 bytes (64 KiB) to prevent rekey storms. The value 0 disables byte-based expiry. Commit refuses non-zero values on dataplane backends that do not expose SA counters (such as VPP).
+    - **life-packets** `uint64`: Child SA packet lifetime before rekey and expiry. 0 disables.
+      Maximum encrypted packets per direction before the Child SA is torn down unconditionally (RFC 7296 Section 2.8, RFC 4301 Section 4.4.2.1). Ze reads 64-bit inbound and outbound SA packet counters from the dataplane on its 1-second tick, takes the larger of the two directions, and initiates a make-before-break CREATE_CHILD_SA rekey at a randomized soft threshold 5 to 10 percent below this ceiling. Active simultaneously with lifetime and life-bytes; whichever limit expires first takes precedence. The minimum non-zero value is 100 packets to prevent rekey storms. The value 0 disables packet-based expiry. Commit refuses non-zero values on dataplane backends that do not expose SA counters (such as VPP).
     - **lifetime** `uint32`: SA lifetime in seconds. 0 disables expiry.
       The Child SA rekey trigger sits ahead of the lifetime by the larger of a random 10 percent and one retransmit budget. That lead is capped at half the lifetime. RFC 7296 Section 2.8 states the rule. 'When the lifetime of a Security Association expires, the Security Association MUST NOT be used.' Ze therefore tears the SA down at that point, even when a rekey is still in flight. The value 0 starts no rekey and no expiry.
     - **pfs** `enumeration`: Perfect Forward Secrecy for Child SA rekeying.
@@ -7909,6 +8085,8 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
       Ze runs one session for each peer. A configuration reload stops and restarts only the peers whose own configuration changed, so a peer left untouched keeps its Child SAs up. A peer MUST reference one IKE group and one ESP group.
       - **authentication** `container`: Peer authentication settings.
         The mode leaf decides which leaf below it Ze reads. A pre-shared-secret peer and an EAP password mode read pre-shared-secret. X.509 and every EAP mode read certificate and ca-certificate, and commit refuses a peer that leaves either of those empty.
+        - **allowed-identities** `string[]`: Authorized client certificate identities for an EAP-TLS responder.
+          Client certificate identities authorized for an EAP-TLS responder peer (connection-type respond, RFC 5216 Section 5.3). Each entry is an exact DNS name, a single-label DNS wildcard ('*.branch.example.com' with at least two suffix labels), an exact NAI/email ('alice@example.com'), an NAI realm ('@example.com'), an exact IPv4 or IPv6 literal, an exact URI, or an explicit lone '*' to accept any valid CA-signed client certificate carrying a non-empty identity. Identities are matched against the certificate's subjectAltName extension when present, falling back to Subject Common Name only when no subjectAltName extension exists (RFC 5216 Section 5.2, RFC 2818 Section 3.1). Required for connection-type respond in eap-tls mode: validation, commit, and reload fail closed when omitted. Refused on connection-type initiate and on every non-eap-tls mode. Mixing '*' with specific entries is refused.
         - **ca-certificate** `string`: Name of the CA certificate in the PKI store.
           Name of the CA certificate in the PKI store. Required for every EAP mode and for X.509. It is the trust anchor the remote certificate must chain to, through any intermediate certificates the peer sends. Without it any self-signed certificate would authenticate. The remote certificate must also carry the remote-id identity in a subject alternative name. Ze reads the subject common name only when the certificate has no such extension.
         - **certificate** `string`: Name of the device certificate in the PKI store.
@@ -7992,6 +8170,8 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
               The encoding is stated here and never guessed from the value, as for the first round. A hex value with an odd length or a non-hexadecimal character is refused at commit rather than read as ASCII.
               - `ascii`: Read the secret as ASCII text, one octet for each character.
               - `hex`: Read the secret as hexadecimal digit pairs, two digits for each octet.
+        - **server-identity** `string`: Expected server certificate identity for an EAP-TLS initiator.
+          Expected server certificate identity for an EAP-TLS initiator peer (connection-type initiate, RFC 5216 Section 5.3 and RFC 2818 Section 3.1). Accepts an IPv4/IPv6 address literal, a DNS hostname/FQDN, or an exact user@realm NAI. Wildcards are not permitted here. When omitted on connection-type initiate in eap-tls mode, Ze derives the expected server identity from remote-address only when remote-address is an unambiguous multi-label FQDN; otherwise validation, commit, and reload fail closed. Refused on connection-type respond and on every non-eap-tls mode.
         - **session-resumption** `boolean`: Let an EAP-TLS exchange with this peer resume an earlier one.
           RFC 9190 Section 2.1.3 leaves resumption to each end: 'It is up to the EAP-TLS peer to use resumption', and 'the EAP-TLS server MAY choose to require a full handshake'. This leaf is that choice, and it covers both roles of this peer. With it true, an authentication that follows an earlier one skips the certificate exchange and reuses the session the ticket carries. Ze still checks the cached chain against the current ca-certificate and crl before it accepts the session, on both roles, so a revoked or expired certificate is refused on a resumed authentication as it is on a full one. With it false every authentication runs a full handshake. Ze still SENDS a session ticket, because RFC 9190 Section 2.1.2 makes that a MUST with no condition on it; the ticket is simply never accepted back. Changing this leaf, the certificate, the ca-certificate or the crl discards every ticket ze holds for this peer.
         - **x509** `container`: X.509 certificate references, deprecated in favor of the direct leaves.

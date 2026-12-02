@@ -176,7 +176,7 @@ configs.</p>
 </code></pre>
 <p>Each identity's token is compared constant-time. The matching entry's name and
 scopes become the authenticated identity for that one request. When an identity
-declares one or more <code>scope</code> entries, Ze enforces them on <code>tools/call</code> before
+declares one or more <code>scope</code> entries, Ze enforces them on requests with <code>"method": "tools/call"</code> before
 running any command or starting a background task: <code>mcp.read</code> authorizes
 read-only tools and commands, <code>mcp.write</code> authorizes mutating tools and
 commands, and <code>mcp.admin</code> authorizes both. A call lacking the required scope
@@ -231,13 +231,17 @@ signed metadata, use token introspection, or act as an authorization server.
 The discovery suffix is fixed at <code>/.well-known/oauth-authorization-server</code>,
 inserted before the issuer's path. An OpenID Connect-only server that publishes
 only the older appended discovery path cannot be used with this configuration.</p>
-<p><code>ze config validate</code> rejects internally inconsistent configurations (<code>bearer</code>,
-<code>bearer-list</code>, or <code>oauth</code> without TLS on a remote bind, <code>oauth</code> without
-<code>authorization-server</code>, <code>bind-remote</code> without auth, etc.) before the daemon
-starts. A remote listener without authentication or TLS also refuses daemon
-start, with the same message, whatever supplied its address
-(<a href="../../authentication/#remote-management-listener-guard">Remote management listener guard</a>). See <a href="https://github.com/ze-software/ze/blob/main/ai/rules/protocol.md" target="_blank" rel="noopener"><code>rules/exact-or-reject.md</code></a> for the
-contract.</p>
+<p><code>ze config validate</code> and config reloads refuse inconsistent MCP configurations
+(<code>bearer</code>, <code>bearer-list</code>, or <code>oauth</code> without TLS on a remote bind, <code>oauth</code>
+without <code>authorization-server</code>, or <code>bind-remote</code> without authentication). At
+<code>ze start</code>, an unparseable <code>ze.mcp.listen</code> or an inconsistent <code>environment mcp</code>
+block leaves only MCP down while Ze and its other services keep running. A
+non-loopback listener without authentication or TLS leaves only the breaching
+address down, whatever supplied its address
+(<a href="../../authentication/#remote-management-listener-guard">Remote management listener guard</a>).
+In each case, Ze logs an error with the fix and reports it in <code>ze doctor</code> under
+<code>doctor-service-not-started</code>. See <a href="https://github.com/ze-software/ze/blob/main/ai/rules/protocol.md" target="_blank" rel="noopener"><code>ai/rules/protocol.md</code></a>
+for the exact-or-reject contract.</p>
 <p>RFC 9728 metadata: when <code>auth-mode oauth</code>, the server publishes a document
 listing the authorization server(s) and supported scopes. Its path is the
 well-known suffix inserted between the host and the path of the resource
@@ -465,6 +469,11 @@ re-fetching it every turn:</p>
 </thead>
 <tbody>
 <tr>
+<td><code>resources/read</code> (URIs). <span class="ev-src"><span class="ev-ref"><code>ze://</code></span></span></td>
+<td><code>5000</code> (5 s)</td>
+<td><code>private</code></td>
+</tr>
+<tr>
 <td><code>tools/list</code></td>
 <td><code>60000</code> (60 s)</td>
 <td><code>private</code></td>
@@ -480,7 +489,7 @@ re-fetching it every turn:</p>
 <td><code>private</code></td>
 </tr>
 <tr>
-<td><code>resources/read</code></td>
+<td><code>resources/read</code> (URIs). <span class="ev-src"><span class="ev-ref"><code>ui://</code></span></span></td>
 <td><code>3600000</code> (1 h)</td>
 <td><code>private</code></td>
 </tr>
@@ -902,7 +911,7 @@ keeps naming the taskId that <code>task-call</code> produced.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

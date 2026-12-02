@@ -296,7 +296,13 @@ warnings in the viewport, with line numbers referring to the hierarchical
 configuration view. After a repair, run it again: the list reflects the candidate
 now, not the validation hints cached before your edit. It applies nothing and
 keeps pending changes.
+
+If the daemon refuses a reload from your terminal editor, `show | errors`
+also shows the cause under `Reload errors:`, including any error clearing
+the rejected candidate. You can inspect it after other commands. The next
+successful reload in that editor clears it.
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdErrors, formatIssueList -->
+<!-- source: internal/component/cli/editor.go -- notifyReload -->
 
 `show | changes` keeps each setting's `inactive:` spelling in the candidate
 view, including a deactivated leaf whose value is unchanged. A change between
@@ -726,10 +732,12 @@ Use `request config artifact import artifact <id> name <name> transfer <token>`
 to import complete source bytes under a new or existing configuration basename.
 Import retains raw input, including input that is not yet valid configuration;
 use the editor's validation and replacement operations when validation is needed.
-To apply a selected configuration through the device's normal reload, use
+To apply a selected configuration and its required saved filter inputs, use
 `request config artifact restore config artifact <id> name <source-name>`.
 Omitting `name` uses ordinary restore selection and refuses an ambiguous source.
 An optional `client <client-name>` selects a managed client this hub serves.
+The hub accepts that target only when the configuration requires no saved
+filter inputs.
 <!-- source: internal/component/config/cli/artifact_import.go -- artifactImport -->
 <!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
 The same page's **Check or repair a data file** form opens damaged or arbitrary

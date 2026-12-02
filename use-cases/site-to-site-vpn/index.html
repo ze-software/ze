@@ -210,7 +210,7 @@ show static
 <h2 id="current-limits">Current limits</h2>
 <ul>
 <li><strong>Experimental status:</strong> Ze's native IPsec engine is currently marked Experimental / Pre-Alpha.</li>
-<li><strong>Linux netlink only for XFRM:</strong> <code>interface { xfrm }</code> requires Linux with <code>backend netlink</code>. Establishing an IKE and Child SA does not install routes automatically; add a static route or run a routing protocol over the XFRM interface.</li>
+<li><strong>Linux kernel backend only for XFRM:</strong> <code>interface { xfrm }</code> requires Linux with <code>backend kernel</code>. Establishing an IKE and Child SA does not install routes automatically; add a static route or run a routing protocol over the XFRM interface.</li>
 <li><strong>MOBIKE kernel requirement:</strong> MOBIKE address migration requires Linux 7.2's <code>XFRM_MSG_MIGRATE_STATE</code> API (<code>CONFIG_XFRM_MIGRATE</code>).</li>
 <li><strong>WireGuard constraints:</strong> <code>endpoint.ip</code> accepts a numeric IP address only (no DNS resolution). <code>$9$</code> values in configuration files are reversible obfuscation rather than encryption. VPP WireGuard device creation is not wired, and interface-only static next-hops (<code>next { interface wg0 {} }</code>) do not support BFD.</li>
 </ul>
@@ -257,7 +257,7 @@ show static
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

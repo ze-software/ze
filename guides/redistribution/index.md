@@ -460,13 +460,13 @@ still running.
 <!-- source: internal/plugins/ospf/redistribute/consumer.go -- Rejudge -->
 <!-- source: internal/plugins/isis/register.go -- init, MustRegisterRouteAttachment exportAttachment -->
 
-That block is the whole configuration. It needs no `plugin` block and no
-`attach process` block. The orchestrator that dispatches the routes auto-loads
+That block is the whole configuration. It needs no `bus` endpoint block and no
+per-peer `bus` wiring. The orchestrator that dispatches the routes auto-loads
 because the `redistribute` root is present, and it installs the rules from that
 root itself. It needs no `bgp` block either: a router that runs IS-IS or OSPF
 without BGP redistributes static, connected and IGP routes between them. When a
-rule names BGP, BGP must be configured (below). The two peer bindings the rules
-depend on are derived from the rules (below).
+rule names BGP, BGP must be configured (below). The bus delivery the rules
+depend on comes from the registered defaults (below).
 
 <!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- redistribute container -->
 <!-- source: internal/component/config/loader_redistribute.go -- ExtractRedistributeRules -->
@@ -491,15 +491,27 @@ token first.
 | `ipsec` | the IKE engine | every remote traffic selector of each established Child SA, one route per selector: a Child SA that negotiated an IPv4 pair and an IPv6 pair contributes both prefixes, and withdraws both when it goes. A Child SA rekey that changes the set withdraws only the prefixes it dropped and announces only the ones it added; a prefix kept across the rekey is not withdrawn and re-announced <!-- source: internal/component/ike/engine/redistribute.go -- emitRouteAdd, emitRouteRemove, rekeyTunnelRoutes --> |
 
 `connected` needs an active interface provider to learn interface addresses.
-An empty `interface { }` root starts the configured backend's monitor, including
-addresses already present on the host. When connected starts or restarts, it
-subscribes before requesting that inventory, so addresses need no new change
-to reach the Loc-RIB and redistribution. The same path serves internal and
-external connected plugins. The request does not start an absent provider:
-without one, connected has no initial address inventory and continues without
-waiting for a reply.
+It declares `interface` as an unconditional optional dependency, so loading
+`connected { }` pulls the interface plugin and starts the configured backend's
+monitor ahead of `connected`, even without an `interface { }` stanza. When
+connected starts or restarts, it subscribes before requesting that inventory,
+so addresses already present on the host need no new change to reach the
+Loc-RIB and redistribution. The same path serves internal and external
+connected plugins. The replay request itself does not start an absent provider:
+in a build without the interface plugin, or if the provider is not running,
+connected has no initial address inventory and continues without waiting for a
+reply.
+<!-- source: internal/plugins/connected/register.go -- init -->
 <!-- source: internal/component/iface/register.go -- runEngine, OnConfigure -->
 <!-- source: internal/plugins/connected/eventbus.go -- followInterfaceAddresses, handleEvent -->
+
+On Linux a config that holds BGP loads `connected` the same way, with no
+`connected { }` block. The BGP RIB declares it as an unconditional optional
+dependency, so that a received next hop on a directly connected subnet resolves
+and the route can be selected (`docs/architecture/route-selection.md`, "Phase 2:
+Best-Path Selection"). Loading it redistributes nothing: connected prefixes
+reach BGP peers only through an `import connected` rule.
+<!-- source: internal/component/bgp/plugins/rib/register_connected_linux.go -- ribOptionalDependencies -->
 
 When the internal connected plugin stops, it removes its paths from the
 Loc-RIB and preserves paths that other protocols hold for the same prefixes.
@@ -571,23 +583,23 @@ dispatch fan-out and the replay all ask one predicate.
 
 ### What the Rules Wire For You
 
-A `redistribute` rule needs no `attach process` block. Ze derives the two it
-implies, and each one only when a rule implies it.
+A `redistribute` rule needs no per-peer `bus` block. Registered bus defaults
+cover both paths automatically, and each applies only when a rule uses it.
 
-| You write | Ze grants every peer | Because |
-|-----------|----------------------|---------|
-| `import bgp` (or `ibgp`, `ebgp`) | `receive [ update state refresh ]` toward `bgp-rib` | the source is the daemon's own Loc-RIB, and a plugin sees a peer's UPDATEs only where that peer grants them |
-| `destination bgp` | `receive [ state ]` and `send [ update ]` toward `redistribute-orchestrator` | that plugin puts the route on the peer's wire, and `send` is the permission to do so |
+| You write | Effective bus delivery | Because |
+|-----------|------------------------|---------|
+| `import bgp` (or `ibgp`, `ebgp`) | peers deliver `bgp:update`, `bgp:state`, and `bgp:refresh` to `bgp-rib` | the source is the daemon's own Loc-RIB, fed by peers on the bus |
+| `destination bgp` | `redistribute-orchestrator` receives `bgp:state` and sends `bgp:update` to peers | that plugin puts the redistributed route on the peer's wire |
 
 Two things follow, and both are deliberate:
 
-- A peer that already names one of those processes keeps its own binding,
-  exactly as written. A narrower grant you typed stays narrow, and you never get
-  a second binding for one process.
-- A rule implies only its own binding. A router that only imports IS-IS into
-  OSPF gains neither.
+- A peer or endpoint whose own `bus` block narrows delivery keeps its override.
+  Configuration validation refuses a missing required edge and names the filter to correct on peers that
+  participate in BGP redistribution.
+- A rule loads only what it needs. A router that only imports IS-IS into OSPF
+  requires no BGP participants at all.
 
-<!-- source: internal/component/bgp/config/redistribute_binding.go -- wireRedistributeDelivery, processNameFor -->
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements, requirePeerFeedsEndpoint -->
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend -->
 
 ### Startup Order Does Not Decide the Outcome
@@ -666,14 +678,17 @@ ze doctor
 If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record `doctor-bgp-redistribution`. `ze show errors`
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run `ze show bgp peers`, restore the named
+peer selector and original cause. Run `ze show bgp peer list`, restore the named
 session, negotiated family or `send [ update ]` grant, then retry the source
 change or its replay. These are bounded incident records; later success does
-not rewrite an earlier failed operation. An accepted retained loser with zero
+not rewrite an earlier failed operation. When an announcement reaches no peer
+and BGP retains no candidate, the incident includes the warnings BGP returned.
+An accepted retained loser with zero
 announcements is not reported as a delivery failure. A withdrawal BGP did not
 confirm keeps the route's original admission at the BGP instance that
 accepted it, and the orchestrator also records
 `doctor-redistribute-withdrawal-unconfirmed`: the next removal of the route or
 reload of the rules withdraws it there again under the same admission.
 <!-- source: internal/component/bgp/redistribute/consumer_diagnostic.go -- reportFailure -->
+<!-- test: internal/component/bgp/redistribute/consumer_no_peer_doctor_test.go TestBGPConsumerNoPeerRaisesRedistribution -->
 <!-- source: internal/component/bgp/redistribute/register.go -- redistribution event-code ownership -->

@@ -138,7 +138,9 @@ function fillRepoStats(scope){
 if(!scope||!window.fetch)return;
 var nodes=slice(scope.querySelectorAll("[data-ze-stat]"));
 var bars=slice(scope.querySelectorAll("[data-ze-stat-width]"));
-if(!nodes.length&&!bars.length)return;
+var conditional=slice(scope.querySelectorAll("[data-ze-stat-nonzero]"));
+var report=scope.querySelector('[data-ze-stat-href="rfc.report_url"]');
+if(!nodes.length&&!bars.length&&!conditional.length&&!report)return;
 loadSiteFacts().then(function(facts){
 if(!facts)return;
 nodes.forEach(function(node){
@@ -146,18 +148,126 @@ var key=node.getAttribute("data-ze-stat");
 var value=lookupFact(facts,key);
 if(value!==null&&value!==undefined){
 node.textContent=String(value);
-if(key==="rfc.not_walked_display"&&String(value).trim()==="0"){
-var holder=node.closest(".index4-small-figures > div");
-if(holder)holder.hidden=true;
-}
 }
 });
+conditional.forEach(function(node){
+var value=lookupFact(facts,node.getAttribute("data-ze-stat-nonzero"));
+if(value===null||value===undefined)return;
+node.hidden=String(value)==="0";
+if(node.hidden)node.setAttribute("aria-hidden","true");
+else node.removeAttribute("aria-hidden");
+});
+if(report){
+var href=lookupFact(facts,"rfc.report_url");
+if(typeof href==="string"&&href.startsWith("quality/rfc-compliance/?rfc=")){
+report.setAttribute("href",href);
+}
+}
 bars.forEach(function(bar){
 var value=lookupFact(facts,bar.getAttribute("data-ze-stat-width"));
 if(value===null||value===undefined||String(value).trim()==="")return;
 var percent=Number(value);
 if(!isFinite(percent)||percent<0||percent>100)return;
 bar.style.width=percent+"%";
+});
+});
+}
+var historyViewPromises={};
+var historyMarker="data-ze-history";
+function loadHistoryView(file){
+if(historyViewPromises[file])return historyViewPromises[file];
+historyViewPromises[file]=fetch(siteRootFromScript()+file)
+.then(function(response){
+if(!response.ok)throw new Error("history view");
+return response.json();
+})
+.then(function(data){
+return data&&typeof data.view==="object"?data.view:null;
+})
+.catch(function(){
+return null;
+});
+return historyViewPromises[file];
+}
+function historyViewNode(view,subject){
+var node=view;
+String(subject||"").split(".").forEach(function(part){
+if(node!==null&&typeof node==="object"&&Object.prototype.hasOwnProperty.call(node,part)){
+node=node[part];
+}else{
+node=undefined;
+}
+});
+return node;
+}
+function historyViewValue(view,mark){
+var at=String(mark||"").indexOf(":");
+if(at<0)return null;
+var group=historyViewNode(view,mark.slice(0,at));
+if(group===null||typeof group!=="object")return null;
+var value=group[mark.slice(at+1)];
+return typeof value==="string"?value:null;
+}
+function renameHistoryRow(root,from,to){
+slice(root.querySelectorAll("*")).forEach(function(node){
+slice(node.attributes).forEach(function(attribute){
+if(attribute.name.indexOf(historyMarker)!==0)return;
+if(attribute.value.indexOf(from)!==0)return;
+node.setAttribute(attribute.name,to+attribute.value.slice(from.length));
+});
+if(node.content)renameHistoryRow(node.content,from,to);
+});
+}
+function expandHistoryList(list,view){
+var subject=list.getAttribute(historyMarker+"-list");
+var entries=historyViewNode(view,subject);
+var template=list.firstElementChild;
+if(!Array.isArray(entries)||!template||!template.content)return;
+var rows=document.createDocumentFragment();
+entries.forEach(function(entry,index){
+var row=template.content.cloneNode(true);
+renameHistoryRow(row,subject+".#",subject+"."+index);
+rows.appendChild(row);
+});
+while(template.nextSibling)list.removeChild(template.nextSibling);
+list.appendChild(rows);
+expandHistoryLists(list,view);
+}
+function expandHistoryLists(root,view){
+slice(root.querySelectorAll("["+historyMarker+"-list]")).forEach(function(list){
+var outer=list.parentElement?list.parentElement.closest("["+historyMarker+"-list]"):null;
+if(outer&&outer!==root&&root.contains(outer))return;
+expandHistoryList(list,view);
+});
+}
+function placeHistoryValues(holder,view){
+slice(holder.querySelectorAll("*")).forEach(function(node){
+slice(node.attributes).forEach(function(attribute){
+var name=attribute.name;
+if(name.indexOf(historyMarker)!==0)return;
+if(name===historyMarker+"-list"||name===historyMarker+"-file")return;
+if(name===historyMarker+"-state")return;
+var value=historyViewValue(view,attribute.value);
+if(value===null)return;
+if(name===historyMarker){
+node.textContent=value;
+}else{
+node.setAttribute(name.slice(historyMarker.length+1),value);
+}
+});
+});
+}
+function fillHistoryViews(scope){
+if(!scope||!window.fetch)return;
+slice(scope.querySelectorAll("["+historyMarker+"-file]")).forEach(function(holder){
+loadHistoryView(holder.getAttribute(historyMarker+"-file")).then(function(view){
+if(!view){
+holder.setAttribute(historyMarker+"-state","kept");
+return;
+}
+expandHistoryLists(holder,view);
+placeHistoryValues(holder,view);
+holder.setAttribute(historyMarker+"-state","filled");
 });
 });
 }
@@ -1921,4 +2031,5 @@ initSourceLinks();
 initCodeCopyButtons();
 initFAQDeepLinks();
 fillRepoStats(document);
+fillHistoryViews(document);
 });

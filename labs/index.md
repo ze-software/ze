@@ -13,7 +13,7 @@ Labs run against real third-party daemons (xl2tpd, accel-ppp, strongSwan), or bo
 `Daemon` `Docker`
 
 - BGP sessions with **FRR, BIRD, and GoBGP**
-- 425 scenarios across core protocol and **extensions**
+- 441 scenarios across core protocol and **extensions**
 
 ### [netlab Topology Lab](https://ze-software.net/labs/netlab/)
 
@@ -69,4 +69,4 @@ Labs run against real third-party daemons (xl2tpd, accel-ppp, strongSwan), or bo
 `Daemon` `Docker`
 
 - Ze programs **FIB, traffic, and firewall** into a real VPP daemon
-- Backs the production numbers in the **VPP guide**
+- VPP works but is **not supported in the first release**

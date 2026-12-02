@@ -215,6 +215,14 @@ what <code>show | blame</code> reports for the changes the console commits.</p>
 <td>Show the routes whose AS path matches the pattern: AS numbers joined by commas, with <code>^</code> first to tie them to the start of the path and <code>$</code> last to tie them to its end</td>
 </tr>
 <tr>
+<td><code>show bgp rib | regexp &lt;expression&gt;</code></td>
+<td>Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary</td>
+</tr>
+<tr>
+<td><code>show bgp rib | cidr-only</code></td>
+<td>Show IPv4 unicast prefixes with a non-classful mask</td>
+</tr>
+<tr>
 <td><code>clear bgp rib in &lt;selector&gt;</code></td>
 <td>Clear Adj-RIB-In (<code>*</code> for all peers)</td>
 </tr>
@@ -673,7 +681,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

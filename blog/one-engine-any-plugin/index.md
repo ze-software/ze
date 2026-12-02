@@ -4,6 +4,8 @@
 
 A remote configuration change needs a way back even after the SSH session drops.
 
+![Three-stage configuration pipeline showing shared YANG validation, ordered cross-plugin apply, and automatic rollback via commit confirmed.](../../assets/blog/one-engine-any-plugin.svg)
+
 When you change a router over SSH, the network carrying the session may be the one you’re changing. The proposed configuration can pass validation and still cut off the connection you need to undo it.
 
 *This article was drafted with Gemini and revised with Sol. The architecture and design decisions are mine.*

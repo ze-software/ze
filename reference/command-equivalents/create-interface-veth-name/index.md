@@ -8,7 +8,7 @@ Create a veth pair \(two linked virtual Ethernet interfaces\)\.
 - Usage: `create interface veth name <name> <peer>`
 - Mode: Daemon
 - Wire method: `ze-iface:interface-create-veth`
-- Backends: `netlink`
+- Backends: `kernel`
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared

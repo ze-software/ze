@@ -71,29 +71,6 @@
 </aside>
 <div class="feature-results">
                 <p id="feature-filter-status" class="feature-filter-status search-status" aria-live="polite"></p>
-            <section id="core" aria-labelledby="core-title" data-cards>
-                <div class="section-head reveal">
-                    <h2 id="core-title">Built for demanding operators.</h2>
-                    <p>Ze starts with a configuration and protocol engine. The shipped network operating system adds BGP, interface management, FIB programming, plugins, operator tools, a minimal appliance runtime, and diagnostics as one product.</p>
-                </div>
-                <div class="cards feature-grid reveal">
-                    <article class="card feature-card cat-services" data-cat="services" data-maturity="supported">
-                    <span class="cat">Services</span>
-                    <span class="status">Shipped in current code</span>
-                    <h3><a href="../guides/policy-routing/">Policy Routing</a></h3>
-                    <div class="chips">
-                    <span class="chip concept-software">nftables</span>
-                    <span class="chip">PBR</span>
-                    </div>
-                    <ul>
-                    <li><strong>L3/L4 match</strong> criteria</li>
-                    <li>Select routing tables and <strong>next hops</strong></li>
-                    <li>TCP-MSS clamping, <strong>interface</strong> wildcards</li>
-                    </ul>
-                    </article>
-                </div>
-            </section>
-
             <section id="experimental" aria-labelledby="experimental-title" data-cards>
                 <div class="section-head reveal">
                     <h2 id="experimental-title">Experimental and growing.</h2>
@@ -245,7 +222,7 @@
                     </div>
                     <ul>
                     <li><strong>Access concentrator</strong> with PPPoE discovery</li>
-                    <li>Kernel or <strong>VPP</strong> session data plane</li>
+                    <li>Kernel session data plane; <strong>VPP</strong> works but is not supported in the first release</li>
                     <li>Shared <strong>PPP driver</strong> with L2TP</li>
                     <li><strong>PAP</strong>, <strong>CHAP-MD5</strong>, and <strong>MS-CHAPv2</strong> authentication</li>
                     </ul>
@@ -255,7 +232,7 @@
                     <span class="status">Experimental</span>
                     <h3><a href="../features/interfaces/">Interface Management</a></h3>
                     <div class="chips">
-                    <span class="chip">Netlink</span>
+                    <span class="chip">Kernel</span>
                     <span class="chip">DHCP</span>
                     </div>
                     <ul>
@@ -283,12 +260,27 @@
                     <article class="card feature-card experimental cat-services" data-cat="services" data-maturity="experimental">
                     <span class="cat">Services</span>
                     <span class="status">Experimental</span>
+                    <h3><a href="../guides/policy-routing/">Policy Routing</a></h3>
+                    <div class="chips">
+                    <span class="chip concept-software">nftables</span>
+                    <span class="chip">PBR</span>
+                    </div>
+                    <ul>
+                    <li><strong>L3/L4 match</strong> criteria</li>
+                    <li>Select routing tables and <strong>next hops</strong></li>
+                    <li>TCP-MSS clamping, <strong>interface</strong> wildcards</li>
+                    </ul>
+                    </article>
+                    <article class="card feature-card experimental cat-services" data-cat="services" data-maturity="experimental">
+                    <span class="cat">Services</span>
+                    <span class="status">Experimental</span>
                     <h3><a href="../guides/vpp/">VPP Data Plane</a></h3>
                     <div class="chips">
                     <span class="chip concept-software">DPDK</span>
                     <span class="chip concept-software">GoVPP</span>
                     </div>
                     <ul>
+                    <li><strong>Works, but not supported in the first release</strong>, which forwards through the Linux kernel</li>
                     <li><strong>FIB</strong> programming via GoVPP</li>
                     <li>MPLS <strong>label</strong> operations</li>
                     <li>Per-interface <strong>Prometheus</strong> metrics</li>
@@ -712,7 +704,7 @@
                     <ul>
                     <li><strong>/health</strong> HTTP endpoint</li>
                     <li>Per-component <strong>status</strong> checks</li>
-                    <li>BGP, FIB, IPsec, L2TP, <strong>VPP</strong></li>
+                    <li>BGP, FIB, IPsec, L2TP</li>
                     </ul>
                     </article>
                     <article class="card feature-card experimental cat-observe" data-cat="observe" data-maturity="experimental">
@@ -889,7 +881,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:15 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -49,7 +49,7 @@
     <h1 id="dependencies-title">Dependencies</h1>
     <p>Ze uses 66 direct Go dependencies. The list and versions come from <code>go.mod</code>, and each entry explains how Ze uses that dependency, with references to the code that imports it.</p>
 </div>
-                <input id="dep-search" type="search" placeholder="Filter dependencies (e.g. netlink, ssh, prometheus)..." aria-label="Filter dependencies" />
+                <input id="dep-search" type="search" placeholder="Filter dependencies (e.g. nftables, ssh, prometheus)..." aria-label="Filter dependencies" />
 <details class="dep-group" open>
 <summary>Terminal, Web &amp; SSH Interfaces <span class="dep-group-count">11</span></summary>
 <table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
@@ -71,7 +71,7 @@
 <tr><td><code class="concept-software">github.com/miekg/dns</code></td><td><code>v1.1.73</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors, Miek Gieben</td><td>DNS message parsing and serving underneath Ze&#39;s DNS server engine, the AS112 blackhole plugin, and GeoDNS. It&#39;s the library underpinning CoreDNS.</td></tr>
 <tr><td><code class="concept-software">github.com/insomniacslk/dhcp</code></td><td><code>v0.0.0-20261014062924-c6bb46ad3f3a</code></td><td><code>BSD-3-Clause</code></td><td>Andrea Barberio</td><td>DHCPv4/DHCPv6 client used for interface lease handling and the installer&#39;s disk-provisioning DHCP client.</td></tr>
 <tr><td><code class="concept-software">github.com/beevik/ntp</code></td><td><code>v1.6.0</code></td><td><code>BSD-2-Clause</code></td><td>Brett Vickers</td><td>NTP client queries used by the ntp plugin.</td></tr>
-<tr><td><code class="concept-software">golang.zx2c4.com/wireguard/wgctrl</code></td><td><code>v0.0.0-20241231184526-a9ab2273dd10</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Creates and configures WireGuard interfaces and peers from the interface netlink backend.</td></tr>
+<tr><td><code class="concept-software">golang.zx2c4.com/wireguard/wgctrl</code></td><td><code>v0.0.0-20241231184526-a9ab2273dd10</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Creates and configures WireGuard interfaces and peers from the interface kernel backend.</td></tr>
 <tr><td><code class="concept-software">github.com/mdlayher/packet</code></td><td><code>v1.2.0</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Raw AF_PACKET sockets behind the <code>diag capture</code> CLI command.</td></tr>
 <tr><td><code class="concept-software">github.com/packetcap/go-pcap</code></td><td><code>v0.0.0-20260731105150-c86974bbfbcd</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Only its filter subpackage: parses tcpdump/BPF-style filter expressions for <code>diag capture</code>. Packet capture itself goes through mdlayher/packet instead.</td></tr>
 <tr><td><code class="concept-software">github.com/cloudflare/circl</code></td><td><code>v1.6.5</code></td><td><code>BSD-3-Clause</code></td><td>Cloudflare, The Go Authors</td><td>Only its Ed448 package: Ed448 signatures for IKEv2 authentication (RFC 8420).</td></tr>
@@ -80,7 +80,7 @@
 <summary>Linux Kernel Interfaces <span class="dep-group-count">12</span></summary>
 <table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
 <tr><td><code class="concept-software">github.com/vishvananda/netlink</code></td><td><code>v1.3.1</code></td><td><code>Apache-2.0</code></td><td>Vishvananda Ishaya, Docker, Inc.</td><td>The main library for configuring the Linux network stack: links, addresses, routes, neighbors, bridges, VLANs, tunnels, IPsec, QoS. Used across interfaces, traffic, FIB, OSPF, ISIS, and MPLS.</td></tr>
-<tr><td><code class="concept-software">github.com/vishvananda/netns</code></td><td><code>v0.0.5</code></td><td><code>Apache-2.0</code></td><td>Vishvananda Ishaya, Docker, Inc.</td><td>Linux network-namespace handles, used alongside netlink for namespace-scoped route watching.</td></tr>
+<tr><td><code class="concept-software">github.com/vishvananda/netns</code></td><td><code>v0.0.5</code></td><td><code>Apache-2.0</code></td><td>Vishvananda Ishaya, Docker, Inc.</td><td>Linux network-namespace handles, used alongside netlink sockets for namespace-scoped route watching.</td></tr>
 <tr><td><code class="concept-software">github.com/google/nftables</code></td><td><code>v0.3.0</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Programs the kernel&#39;s nftables firewall (tables, chains, rules, sets) over netlink.</td></tr>
 <tr><td><code class="concept-software">github.com/mdlayher/netlink</code></td><td><code>v1.11.2</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Low-level generic netlink sockets, used to flush conntrack flow entries for flow export.</td></tr>
 <tr><td><code class="concept-software">github.com/mdlayher/genetlink</code></td><td><code>v1.4.0</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Generic netlink family dialing, used to attach to the kernel&#39;s psample subsystem for sampled flow export.</td></tr>
@@ -276,7 +276,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

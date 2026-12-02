@@ -66,6 +66,7 @@
 <li><a href="#aigp-session-policy">AIGP session policy</a></li>
 <li><a href="#complete-reason-table">Complete Reason Table</a></li>
 <li><a href="#implementation-notes">Implementation Notes</a></li>
+<li><a href="#design-decisions">Design decisions</a></li>
 <li><a href="#related-documentation">Related Documentation</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="overview">Overview</h2>
@@ -82,10 +83,13 @@ rather than unified into one <code>uint8</code> field on <code>storage.RouteEntr
 <ul>
 <li><strong>Phase 2 ranking losses</strong> are reported by <code>show bgp rib best | reason</code> through
 <code>BestStep</code> (<code>SelectBestExplain</code>).</li>
-<li><strong>Pre-ranking unresolved next-hop exclusions</strong> are annotated on <code>show bgp rib</code>
-received rows (<code>"next-hop-resolvable": false</code>,
-<code>"ineligible-reason": "next-hop-unresolvable"</code>) and tracked in memory by
-<code>unresolvedNextHopTracker</code> for runtime doctor reporting.</li>
+<li><strong>Pre-ranking unresolved forwarding exclusions</strong> are annotated on <code>show bgp rib</code>
+received rows (<code>"next-hop-resolvable": false</code> with
+<code>"ineligible-reason": "next-hop-unresolvable"</code> for RFC 4271 Section 9.1.2
+next-hop failures, and <code>"srv6-sid-resolvable": false</code> with
+<code>"ineligible-reason": "srv6-sid-unresolvable"</code> for RFC 9252 Sections 5 and 6
+SRv6 Service SID reachability failures) and tracked in memory by
+<code>unresolvedNextHopTracker</code> instances for runtime doctor reporting.</li>
 </ul>
 <h2 id="phase-1-validation">Phase 1: Validation</h2>
 <p>Routes that fail validation never enter best-path selection.</p>
@@ -288,6 +292,47 @@ administrative distance and selection rules without storing a path or publishing
 an event. A more-specific interior route and a preferred same-prefix connected
 or static route remain available; a candidate that would capture its own
 resolution chain is excluded.</p>
+<p>A next hop resolves through the routes that interior sources publish into the
+shared Loc-RIB: connected, static, IS-IS, OSPF and the route-install RPC. The
+BGP RIB names the connected routes plugin in its own registration, as an
+optional dependency with no config need. A config that holds BGP therefore
+loads connected without a <code>connected { }</code> block, and a next hop on a directly
+connected subnet resolves (RFC 4271 Section 3.2 and Section 9.1.2.1). A written
+<code>connected { }</code> block selects the same single instance.</p>
+<p><code>| implied</code> lists <code>connected</code> as implied by <code>bgp-rib</code>, whether the <code>bgp</code> root
+loads the BGP RIB or the config names it as a <code>bus</code> endpoint. A dependency that
+a written endpoint pulls is loaded with the written endpoints
+(<code>config.ExpandDependencies</code>), marked as one the operator did not write, and
+listed like any other implied plugin, by the daemon and offline.</p>
+<p>The dependency is declared on Linux only. Connected learns addresses from the
+interface component, which has an OS backend on Linux alone. On another system
+the BGP RIB pulls nothing, and a next hop resolves only through a route
+installed another way.</p>
+<p>A reload that removes a written <code>connected { }</code> block keeps the connected
+plugin running while the BGP RIB runs, and its routes stay in the Loc-RIB. A
+reload stops the owner of a removed root only when no plugin that keeps running
+pulls it as a dependency; a kept owner is listed from then on as implied by the
+plugin that requires it, and a later reload that removes the last running
+plugin requiring it stops it. Writing the block again, in the same reload that
+removes BGP or a later one, keeps connected running for its own section.</p>
+<!-- test: test/plugin/bgp-rib-written-endpoint-implies-connected.ci -->
+<!-- test: test/reload/connected-block-removal-keeps-connected.ci -->
+<p>Beside next-hop admission, <code>candidateSRv6SIDResolved</code> enforces RFC 9252 Section
+5 (and Section 6 for EVPN) SRv6 Service SID resolvability on every forwarding
+candidate carrying a valid SRv6 Service SID across IPv4/IPv6 unicast,
+IPv4/IPv6 VPN, and EVPN. It reconstructs the merged 128-bit Service SID via
+<code>entrySRv6SID</code> (applying VPN transposition bits before lookup so overlapping
+locator bits resolve the actual Service SID) and evaluates reachability through
+the same <code>nextHopResolved</code> path (<code>igpcost.ResolveProspective</code> for CIDR routes,
+<code>igpcost.Lookup</code> for non-CIDR routes, and the engine <code>route-metrics</code> RPC in
+forked placement). Paths carrying no Prefix-SID attribute skip the check on the
+<code>!HasOtherAttrs()</code> fast path. Operators may bypass SRv6 Service SID reachability
+checking per peer or per family via <code>srv6-sid-resolvability { ignore true|false; family &lt;name&gt; { ignore true|false; } }</code> at <code>bgp</code>, <code>group</code>, <code>peer</code>, or
+<code>group/peer</code> scope (most-specific wins; absent everywhere enforces strict
+resolvability). The bypass never skips RFC 9252 Section 7 semantic SID validity
+(<code>isSRv6Ineligible</code>) or RFC 4271 Section 9.1.2 <code>NEXT_HOP</code> resolvability. Each
+pre-ranking SRv6 Service SID exclusion increments
+<code>ze_rib_srv6_sid_unresolvable_exclusions_total</code>.</p>
 <p>This admission belongs to the forwarding election. The existing source-owned
 Adj-RIB-Out recovery query instead ranks retained received paths for another
 peer's wire; it does not propose a local forwarding-table installation. Its
@@ -316,16 +361,20 @@ closing the plugin, retaining the feed's mandatory-dependency behavior.</p>
 <ul>
 <li><strong><code>show bgp rib</code> received rows:</strong> When serializing stored received routes
 without holding write locks, <code>markNextHopFacts</code>, <code>entryNextHopResolvedForShow</code>,
-and <code>writeNextHopIneligible</code> annotate non-best rows whose address next hop
-fails forwarding admission (unresolved or prospectively self-capturing) with
+<code>entrySRv6SIDResolvedForShow</code>, <code>writeNextHopIneligible</code>, and
+<code>writeSRv6SIDIneligible</code> annotate non-best rows whose address next hop fails
+forwarding admission (unresolved or prospectively self-capturing) with
 <code>"next-hop-resolvable": false</code> and
-<code>"ineligible-reason": "next-hop-unresolvable"</code>. Resolvable rows and routes
-with no address next hop omit both keys. During an active forked
-<code>route-metrics</code> outage (<code>metricFailureActive</code>), <code>entryNextHopResolvedForShow</code>
-reads cached results fail-closed (<code>prospectiveDistanceCached</code>,
-<code>igpDistanceCached</code>) without issuing blocking per-row RPCs. Operators filter
-excluded routes through existing pipes
-(<code>show bgp rib | match next-hop-unresolvable</code>).</li>
+<code>"ineligible-reason": "next-hop-unresolvable"</code>, and annotate non-best rows
+whose reconstructed SRv6 Service SID fails forwarding admission with
+<code>"srv6-sid-resolvable": false</code> and
+<code>"ineligible-reason": "srv6-sid-unresolvable"</code>. Resolvable, bypassed, and
+non-SRv6 rows omit those keys. During an active forked <code>route-metrics</code> outage
+(<code>metricFailureActive</code>), both show helpers read cached results fail-closed
+(<code>prospectiveDistanceCached</code>, <code>igpDistanceCached</code>) without issuing blocking
+per-row RPCs. Operators filter excluded routes through existing pipes
+(<code>show bgp rib | match next-hop-unresolvable</code>,
+<code>show bgp rib | match srv6-sid-unresolvable</code>).</li>
 <li><strong><code>request bgp rib inject</code>:</strong> An inject naming an unresolvable next hop
 retains the route in Adj-RIB-In so later interior reachability selects it
 automatically, returns <code>"next-hop-resolvable": false</code> alongside <code>"warning"</code>
@@ -333,13 +382,16 @@ naming the next hop and remedy (<code>ze show rib</code> /
 <code>ze show bgp rib | match next-hop-unresolvable</code>), and writes one <code>WARN</code> log
 carrying <code>doctor-bgp-next-hop-unresolvable</code>.</li>
 <li><strong>Runtime doctor checks:</strong> <code>bgp-rib</code> tracks unresolved forwarding exclusions
-in a bounded per-RIB <code>unresolvedNextHopTracker</code>
+in bounded per-RIB <code>unresolvedNextHopTracker</code> instances
 (<code>maxTrackedUnresolvedNextHops = 4096</code>, cleared on resolution, withdrawal, or
-peer teardown) and declares two <code>runtime</code>-phase checks in Stage 1
+peer teardown) and declares three <code>runtime</code>-phase checks in Stage 1
 <code>sdk.Registration.DoctorChecks</code> answered by <code>OnDoctorCheck</code> in both internal
 and forked placements: <code>bgp-rib-unresolved-next-hop</code>
-(<code>doctor-bgp-next-hop-unresolvable</code>, warning) and <code>bgp-rib-next-hop-metrics</code>
-(<code>doctor-bgp-next-hop-metrics</code>, warning over live <code>metricFailureActive</code>).</li>
+(<code>doctor-bgp-next-hop-unresolvable</code>, warning),
+<code>bgp-rib-unresolved-srv6-sid</code> (<code>doctor-bgp-srv6-sid-unresolvable</code>, warning,
+fix <code>ze show bgp rib | match srv6-sid-unresolvable</code>), and
+<code>bgp-rib-next-hop-metrics</code> (<code>doctor-bgp-next-hop-metrics</code>, warning over live
+<code>metricFailureActive</code>).</li>
 </ul>
 <p>The promoted internal and forked Linux tests (<code>rfc4271-next-hop-kernel*.ci</code> and
 <code>rfc4271-prospective-next-hop-kernel*.ci</code>) verify ordinary reachability,
@@ -592,7 +644,8 @@ every retained route after each change, coalescing bursts into one pending
 scan. A change of interior cost alone, with no BGP UPDATE, therefore moves the
 best path, whether or not the candidates carry AIGP.</p>
 <p>The same walk runs when a config reload changes a selection rule
-(<code>maximum-paths</code>, <code>relax-as-path</code>, or the blackhole honoring rules). The RIB
+(<code>maximum-paths</code>, <code>relax-as-path</code>, <code>srv6-sid-resolvability</code>, or the blackhole
+honoring rules). The RIB
 installs the new rules in the commit's apply phase and reselects there, so a
 prefix that receives no further UPDATE still answers under the new rule. A
 rollback installs the previous rules the same way and reselects again. The walk
@@ -609,14 +662,18 @@ The subprocess remembers the last path it sent for each route. It skips a path
 the engine Loc-RIB would treat as unchanged, so an UPDATE that keeps the same
 best path sends no RPC.
 Failure of the mandatory metric feed terminates the subprocess connection.
-AIGP derives received-UPDATE and state delivery to the RIB from every peer.
-An explicit binding that omits these inputs is refused; no Adj-RIB-In replay
-plugin or forwarding permission is added. A reload that adds or removes this
-derived delivery does not restart the running sessions: the RIB catches up
-with a ROUTE-REFRESH, or a session restarts when its peer cannot re-send
-(<code>docs/architecture/core-design.md</code>, "BGP Peer Reload: Swap or Restart"). The feature-only binding grants
-neither sent-UPDATE nor refresh delivery. BGP-source redistribution and explicit
-peer bindings retain their separate grants.</p>
+Derived bindings are deleted. With nothing written, <code>bgp-rib</code> receives
+<code>bgp:update</code> and <code>bgp:state</code> from every peer by its registered participant
+defaults. Only an explicitly written <code>aigp</code> configuration activates the
+declared bus requirement (<code>bgp-rib</code> receiving <code>bgp:update</code> and <code>bgp:state</code>); an
+operator's <code>bus</code> override that removes those inputs when <code>aigp</code> is explicitly
+configured is refused at commit naming the completing bus line. Default iBGP
+AIGP (where <code>aigp</code> is not written) activates no bus requirement and does not
+refuse cutting <code>bgp-rib</code> on a peer, while default best-path selection still
+compares AIGP. A reload that adds or removes <code>bgp-rib</code> receive delivery does
+not restart the running sessions: the RIB catches up with a ROUTE-REFRESH, or a
+session restarts when its peer cannot re-send
+(<code>docs/architecture/core-design.md</code>, "BGP Peer Reload: Swap or Restart").</p>
 <p>Origination uses configured metrics only. Ze does not automatically derive
 origination policy from redistribution. ACCEPT_OWN re-import is disabled;
 non-RD families still discard the community and all normal loop checks apply.</p>
@@ -774,6 +831,25 @@ reason: why the route is not the best.</li>
 <li><strong>Cost:</strong> One byte per route entry. Set once during validation or selection, never
 updated after.</li>
 </ul>
+<h2 id="design-decisions">Design decisions</h2>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>It forbids</th>
+<th>Source</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The BGP RIB resolves next hops against directly connected networks without the operator writing a <code>connected { }</code> block. It loads the connected routes source itself, as a dependency its own registration declares, and the load is shown as implied. A written <code>connected { }</code> block keeps working and never starts a second instance.</td>
+<td>Requiring a <code>connected { }</code> block before a next hop on a directly connected subnet resolves. Answering that gap with a warning alone. Naming the connected plugin or the BGP RIB in engine or config code to make the load happen. Running a second connected instance beside a configured one.</td>
+<td>plan/records/ruling-bgp-rib-loads-connected.md</td>
+<td>2026-11-28</td>
+</tr>
+</tbody>
+</table>
 <h2 id="related-documentation">Related Documentation</h2>
 <ul>
 <li><code>docs/architecture/route-types.md</code> -- route struct inventory and data flow</li>
@@ -797,7 +873,7 @@ updated after.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

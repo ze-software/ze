@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>2026-11-23 – 2026-11-30 (8 days) - Ze</title>
+        <meta name="description" content="2026-11-23 – 2026-11-30 (8 days). A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run `ze config validate` before upgrading. There " />
+        <meta property="og:title" content="2026-11-23 – 2026-11-30 (8 days) - Ze" />
+        <meta property="og:description" content="2026-11-23 – 2026-11-30 (8 days). A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run `ze config validate` before upgrading. There " />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="2026-11-23 – 2026-11-30 (8 days) - Ze" />
+        <meta name="twitter:description" content="2026-11-23 – 2026-11-30 (8 days). A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run `ze config validate` before upgrading. There " />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/project/changes/2026-11-23/" />
+        <meta property="og:url" content="https://ze-software.net/project/changes/2026-11-23/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="alternate" type="application/rss+xml" title="Ze update reports" href="../feed.xml" />
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="blog-post" aria-labelledby="post-title">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Update report · 8 days</span>
+    <h1 id="post-title">2026-11-23 – 2026-11-30 (8 days)</h1>
+    <p>A lot of configuration changed this week, starting with how plugins are set up, so please read the changes below and run <code>ze config validate</code> before upgrading.</p>
+<p>There are 199 things left to do before the first release, down from 307 last week. Most of that drop comes from 83 items moved to after the release, since they can wait. 46 others were completed or dropped, and 20 new ones were added. That leaves 484 items planned for after the release. These numbers compare the list at the start and the end of the week, so anything added and finished within the week does not appear. The full list is on the roadmap: https://ze-software.net/project/roadmap/</p>
+</div>
+                <p class="post-back"><a href="../">&larr; All update reports</a></p>
+            </section>
+            <section class="blog-post reveal">
+                <div class="blog-grid">
+                    <div class="blog-block" aria-label="⚠️ Changes to check: configuration">
+                        <div class="md-content">
+                            <h2>⚠️ Changes to check: configuration</h2>
+                            <ul>
+<li>Plugins are now set up under <code>bus</code>, one endpoint each, internal or external. The old <code>plugin</code>, <code>process</code>, <code>attach</code> and <code>exabgp</code> blocks are refused, and <code>ze exabgp migrate</code> writes the new form:</li>
+</ul>
+<pre><code>bus {
+    endpoint rib {
+        internal bgp-rib;
+    }
+    endpoint my-script {
+        external {
+            run "/usr/local/bin/my-script";
+        }
+    }
+}
+</code></pre>
+<ul>
+<li>A route server now sends routes only to peers with <code>rs-client true</code> in their <code>session</code>. Clients without it receive nothing.</li>
+<li>The interface, firewall and traffic control backends are now all called <code>kernel</code>, which is the default. The old names <code>netlink</code>, <code>nft</code> and <code>tc</code> are refused.</li>
+<li>The looking glass <code>tls</code> setting now lives in each <code>server</code> entry, so one looking glass can serve HTTP and HTTPS at the same time. The setting for the whole block and the <code>ze.looking-glass.tls</code> variable are gone.</li>
+<li><code>show reload-status</code> is now <code>show system reload status</code>.</li>
+<li>The old <code>host-name</code> and <code>domain-name</code> settings under a peer's <code>session</code> are refused. They now go under <code>capability</code>:</li>
+</ul>
+<pre><code>session {
+    capability {
+        hostname {
+            host router1;
+            domain example.net;
+        }
+    }
+}
+</code></pre>
+<ul>
+<li>When a management service can not start, for example because its certificate is missing or its address is not allowed, Ze still starts. That service stays down, and the log and <code>ze doctor</code> explain why. A commit or a reload with the same problem is still refused.</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="⚠️ Changes to check: BGP">
+                        <div class="md-content">
+                            <h2>⚠️ Changes to check: BGP</h2>
+                            <ul>
+<li><code>next-hop</code> under <code>session</code> is refused. The next hop is now set by an export filter, <code>next-hop:self</code> or <code>next-hop:unchanged</code>, and <code>next-hop:auto</code> ends the chain when neither is written:</li>
+</ul>
+<pre><code>filter {
+    export {
+        filters [ next-hop:self ];
+    }
+}
+</code></pre>
+<ul>
+<li>The 9 November update said that by default Ze sets itself as next hop on routes sent to eBGP peers. Routes it forwarded from other peers still kept their original next hop, which an eBGP peer could reject as unreachable. Those routes now carry Ze's address too.</li>
+<li>An import <code>as-path-prepend</code> is now refused on a route server client (RFC 7947 Section 2.2.2.1) and on a peer with <code>no-prepend</code> in its <code>local-options</code>.</li>
+<li>Ze no longer sends the Origin Validation State community to eBGP peers (RFC 8097 Section 2). To send it to a peer you trust, set <code>send-origin-validation-state true</code> in its <code>session</code>.</li>
+<li>FlowSpec routes are now sent with an empty next hop, including those that redirect to an IP address (RFC 8955 Section 4). <code>flowspec-redirect-next-hop true</code> in the peer's <code>session</code> brings back the older behaviour from the draft, and <code>ze exabgp migrate</code> sets it when a migrated config needs it.</li>
+<li>A path is no longer selected when its SRv6 Service SID can not be reached (RFC 9252 Section 5). <code>show bgp rib | match srv6-sid-unresolvable</code> lists these paths, and <code>ignore true</code> under <code>srv6-sid-resolvability</code> keeps the old behaviour.</li>
+<li>The prefix-count metrics now carry a <code>mode</code> label, <code>offered</code> or <code>installed</code>, which dashboards that add them up should allow for.</li>
+</ul>
+<p>Before moving to the new build, <code>ze config validate</code> lists every refused setting with its fix.</p>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="🔒 Security">
+                        <div class="md-content">
+                            <h2>🔒 Security</h2>
+                            <ul>
+<li>Plugins: any plugin, external ones included, could run any CLI command whatever the authorization profiles said. Each plugin is now checked against its own identity. A config without external plugins was not open to outside code.</li>
+<li>IKEv2 EAP-TLS: any certificate signed by the configured CA could connect as any client, or pretend to be the server. Ze now checks the identity in the certificate. A responder lists the identities it accepts with <code>authentication allowed-identities</code>, and an existing responder is refused until it has one. An initiator can name the server with <code>authentication server-identity</code>. PSK, x509, EAP-MSCHAPv2 and EAP-MD5 peers were not exposed.</li>
+<li><code>show pki certificate name &lt;name&gt; bundle pem</code> showed the device's private key to read-only users. It now needs <code>confirm</code> and a specific permission, and every use goes into the audit log.</li>
+<li>PPPoE ignored a RADIUS request to disconnect a subscriber, and ignored Session-Timeout and Idle-Timeout, so subscribers stayed connected longer than RADIUS allowed. All three now end the session. L2TP was not affected.</li>
+<li>Anomaly shaping in <code>mode armed</code> with <code>action limit</code>, the default action, counted the excess traffic but never dropped it. It now drops it. <code>mode shadow</code> and <code>action drop</code> were not affected.</li>
+<li>New: a login service sets which ways in an account may use, and is given to a local user, a TACACS+ profile or RADIUS with <code>login-service</code>:</li>
+</ul>
+<pre><code>system {
+    authorization {
+        login-service operators {
+            service [ ssh web ];
+        }
+    }
+}
+</code></pre>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="🌐 Fleet (experimental)">
+                        <div class="md-content">
+                            <h2>🌐 Fleet (experimental)</h2>
+                            <ul>
+<li>New: the hub keeps the last inventory and health report of every device, even while it is offline. <code>show fleet devices</code>, <code>show fleet device inventory</code>, <code>show fleet device health</code> and <code>show fleet health</code> show them.</li>
+<li>New: <code>show fleet sample</code> keeps up to seven days of CPU, memory, traffic, BGP and subscriber figures for each device, sized under <code>history</code> in the hub's <code>bus</code> settings.</li>
+<li>New: <code>show fleet alarm</code> lists the alarms and their history, and marks those caused by a device going offline. <code>show fleet audit</code> records device connections and configuration pushes.</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="📡 Access and VPN">
+                        <div class="md-content">
+                            <h2>📡 Access and VPN</h2>
+                            <p>New:</p>
+<ul>
+<li>PPPoE now sends RADIUS accounting, repeats each Class attribute in every record (RFC 2865 Section 5.25), and applies a CoA change of rate or class of service on the kernel data plane.</li>
+<li>IPsec can limit an SA by volume with <code>vpn ipsec esp-group &lt;name&gt; life-bytes</code> and <code>life-packets</code>. Ze rekeys a little before the limit and closes the SA when it is reached. This has not yet been tested against another implementation.</li>
+</ul>
+<p>Fixed:</p>
+<ul>
+<li>Idle-Timeout could end a session up to twice as late as set, or end an active session when its traffic counter could not be read.</li>
+<li>A firewall set using <code>flags-interval</code> matched only the first address of each prefix.</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="🛰️ Routing">
+                        <div class="md-content">
+                            <h2>🛰️ Routing</h2>
+                            <p>New:</p>
+<ul>
+<li><code>fib { dummy { } }</code> is for route reflectors and route servers: routes are selected and kept, but nothing is installed in a forwarding table.</li>
+</ul>
+<p>Fixed:</p>
+<ul>
+<li>When the import policy refuses a peer's new route, the route it replaced is now withdrawn (RFC 4271 Section 9). Before, the old route stayed and could still be selected.</li>
+<li>The 9 November update said that after a restart, route selection waits for End-of-RIB from the peers that are restarting. It waits for the peers that are not restarting (RFC 4724 Section 4.1), and only when <code>bgp update-delay max-delay</code> is set.</li>
+</ul>
+                        </div>
+                    </div>
+                    <div class="blog-block" aria-label="📚 Closing the RFC gap">
+                        <div class="md-content">
+                            <h2>📚 Closing the RFC gap</h2>
+                            <p>Each MUST in the RFCs Ze implements gets a test. When the test is written, the code behind it is broken on purpose to see the test fail, and that check is repeated only when the test itself changes.</p>
+<ul>
+<li>57.0% of all the MUSTs have a test checked this way (2,696 of 4,726). This counts every MUST of every RFC Ze implements, including the 1,348 for parts of an RFC Ze does not build today, which need no test until they are built.</li>
+<li>79.8% of the MUSTs for what Ze builds have a test checked this way. This leaves those 1,348 out, so it shows how well the features Ze ships are tested.</li>
+</ul>
+<p>Most of this week's new tests are for EAP-TLS (RFC 5216), followed by IPsec (RFC 4301) and IPv6 over PPP (RFC 5072): https://ze-software.net/quality/rfc-compliance/</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Change note</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>More context</h2>
+                    <a class="page-sidebar-link" href="../../../project/changes/">
+                        <span class="page-sidebar-link-label">All changes</span>
+                        <small>Return to the update report index.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/milestones/">
+                        <span class="page-sidebar-link-label">Milestones</span>
+                        <small>See which changes became landmarks.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/roadmap/">
+                        <span class="page-sidebar-link-label">Roadmap</span>
+                        <small>Map this week to the release plan.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/activity/">
+                        <span class="page-sidebar-link-label">Activity</span>
+                        <small>View commit cadence around this week.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

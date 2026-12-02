@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-ls.json](../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 92, Tests awaiting verification 8, Not built 20
-- **Overview bar**: Ze MUST verified 92, SHOULD verified 9, Not owed 5, Tests awaiting verification 8, Not assessed 62, Not built 22
+- **MUST bar**: Ze verified 102, Not built 18
+- **Overview bar**: Ze MUST verified 102, SHOULD verified 9, Not owed 5, Not assessed 62, Not built 20
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-ls.json](../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 125 |
 | MUST rows kept (the MUST bar) | 120 |
-| Ze verified | 92 |
+| Ze verified | 102 |
 | OS verified | 0 |
-| Tests awaiting verification | 8 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 20 |
+| Not built | 18 |
 | MUST rows not owed | 5 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,13 +52,13 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9552](../../rfc9552/) | Distribution of Link-State and Traffic Engineering Information Using BGP | Ze verified 44, Tests awaiting verification 7, Not built 5 | Ze MUST verified 44, SHOULD verified 1, Not owed 3, Tests awaiting verification 7, Not assessed 28, Not built 6 |
+| [RFC 9552](../../rfc9552/) | Distribution of Link-State and Traffic Engineering Information Using BGP | Ze verified 51, Not built 5 | Ze MUST verified 51, SHOULD verified 1, Not owed 3, Not assessed 28, Not built 6 |
 
 ### Level 13
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 7752](../../rfc7752/) | North-Bound Distribution of Link-State and Traffic Engineering (TE) Information Using BGP | Ze verified 17, Tests awaiting verification 1, Not built 6 | Ze MUST verified 17, SHOULD verified 5, Not owed 2, Tests awaiting verification 1, Not assessed 20, Not built 7 |
+| [RFC 7752](../../rfc7752/) | North-Bound Distribution of Link-State and Traffic Engineering (TE) Information Using BGP | Ze verified 20, Not built 4 | Ze MUST verified 20, SHOULD verified 5, Not owed 2, Not assessed 20, Not built 5 |
 | [RFC 8571](../../rfc8571/) | BGP - Link State (BGP-LS) Advertisement of IGP Traffic Engineering Performance Metric Extensions | no rows | no rows |
 
 ### Level 14

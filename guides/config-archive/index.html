@@ -75,6 +75,7 @@
 <li><a href="#multiple-destinations">Multiple destinations</a></li>
 <li><a href="#http-receiver">HTTP receiver</a></li>
 </ol></li>
+<li><a href="#facts">Facts</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="configuration">Configuration</h2>
 <p>Archive destinations are named blocks under <code>system { archive { } }</code>. Each block defines one destination with its own trigger, filename format, and timeout.</p>
@@ -463,6 +464,39 @@ file you name in the same shape, such as <code>20260101.conf</code> beside the f
 </tbody>
 </table>
 <p>The body is the raw config file content. Any HTTP 2xx response is treated as success. A 3xx redirect is a failure, never followed (see "Location Schemes"), so the receiver answers at the URL the archive block names.</p>
+<h2 id="facts">Facts</h2>
+<p>What the libraries and the other implementations the archive design rests on
+do, read at the versions named.</p>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Source</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go's HTTP client sends the userinfo of a request URL as HTTP Basic authentication: when <code>req.URL.User</code> is set and the request has no <code>Authorization</code> header, <code>send</code> sets <code>Authorization: Basic</code> from the URL's username and password. An archive <code>location</code> with userinfo therefore puts its credentials on the wire as a Basic header, and a header set with <code>Request.SetBasicAuth</code> takes precedence over the URL.</td>
+<td>Go 1.27.4 (the <code>go</code> directive of) <code>send</code> and <code>basicAuth</code>. <span class="ev-src"><span class="ev-ref"><code>go.mod</code></span><span class="ev-ref"><code>src/net/http/client.go</code></span></span></td>
+<td>verified: read the <code>req.URL.User</code> branch of <code>send</code> and <code>basicAuth</code> in the go1.27.4 toolchain source</td>
+<td>2026-11-29</td>
+</tr>
+<tr>
+<td>VyOS T6304 (vyos-1x commit <code>575f265da</code>, 2026-09-25) replaces the free-form <code>commit-archive location &lt;url&gt;</code> with a named location per destination that selects one protocol, and nests the credentials in an <code>authentication</code> node under it, with <code>username</code> and <code>password</code> leaves as its children: they are not flat leaves of the location. The commit verify requires <code>username</code> whenever <code>authentication</code> is present, except for <code>ftp</code> and <code>ftps</code>, and leaves <code>password</code> optional. Its <code>username</code> constraint is <code>[[:ascii:]]{1,128}</code>, which refuses no colon and no control character.</td>
+<td>vyos-1x <code>575f265da</code>. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/include/config-management/remote-auth.xml.i</code></span><span class="ev-ref"><code>interface-definitions/include/generic-username.xml.i</code></span><span class="ev-ref"><code>src/conf_mode/system_config-management.py</code></span></span></td>
+<td>verified: read the three files at <code>575f265da</code></td>
+<td>2026-11-29</td>
+</tr>
+<tr>
+<td>From Go 1.27, <code>crypto/x509</code> on macOS honours <code>SSL_CERT_FILE</code> and <code>SSL_CERT_DIR</code>: when either is set, <code>loadSystemRoots</code> loads the roots from disk and the platform verifier is not used, unless <code>GODEBUG=x509sslcertoverrideplatform=0</code> restores the old behavior. Before Go 1.27 macOS ignored both variables. Ze's <code>go 1.27.4</code> and sets no <code>godebug</code>, so a test CA named by <code>SSL_CERT_FILE</code> is trusted on macOS as on Linux. <span class="ev-src"><span class="ev-ref"><code>go.mod</code></span></span></td>
+<td>Go 1.27.4 <code>loadSystemRoots</code>, <code>SystemCertPool</code> doc comment ("This changed in Go 1.27"). <span class="ev-src"><span class="ev-ref"><code>src/crypto/x509/root.go</code></span><span class="ev-ref"><code>src/crypto/x509/cert_pool.go</code></span><span class="ev-ref"><code>src/crypto/x509/root_darwin.go</code></span></span></td>
+<td>verified: read <code>loadSystemRoots</code> and the <code>SystemCertPool</code> comment in the go1.27.4 toolchain source; not run on a macOS host</td>
+<td>2026-11-29</td>
+</tr>
+</tbody>
+</table>
 </div>
 </div>
             </section>
@@ -512,7 +546,7 @@ file you name in the same shape, such as <code>20260101.conf</code> beside the f
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

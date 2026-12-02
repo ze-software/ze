@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 14 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 14 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 14 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 20 | 20 of 24 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 21 | 21 of 24 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 24 |
 | Tests linked to requirements | 24 |
 | Recorded audit verdicts | 9 |
-| Fault test records | 20 |
+| Fault test records | 21 |
 | Summary | `rfc/short/rfc5305.md` |
 | Requirement table | `rfc/requirements/rfc5305.md` |
 | RFC text | `rfc/full/rfc5305.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: IS-IS Extensions for Traffic Engineering (TLV 22 e
 
 **Area:** IS-IS wide metrics and TE TLVs
 
-**Test verification:** 8 of 14 MUST proven
+**Test verification:** 9 of 14 MUST proven
 
-**Evidence:** unit 8
+**Evidence:** unit 9
 
 **Unmet:** RFC5305-3.2-2, RFC5305-3.3-2, RFC5305-3.7-1, RFC5305-4.1-3, RFC5305-4.3-1
 
@@ -120,8 +120,8 @@ Included in automatic checks: IS-IS Extensions for Traffic Engineering (TLV 22 e
 
 ## Figures
 
-- **MUST bar**: Ze verified 8, Tests awaiting verification 1, Not built 5
-- **Overview bar**: Ze MUST verified 8, Tests awaiting verification 1, Not assessed 8, Not built 5
+- **MUST bar**: Ze verified 9, Not built 5
+- **Overview bar**: Ze MUST verified 9, Not assessed 8, Not built 5
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: IS-IS Extensions for Traffic Engineering (TLV 22 e
 | Mandatory requirements complete | not complete |
 | MUST rows | 14 |
 | MUST rows kept (the MUST bar) | 14 |
-| Ze verified | 8 |
+| Ze verified | 9 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -179,7 +179,7 @@ Source: [data/rfc/rfc5305.json](../../../data/rfc/rfc5305.json).
 | `RFC5305-3.6-2` | This sub-TLV is optional. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.6) | SHOULD | 3.6 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-3.7-2` | This sub-TLV is optional. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.7) | SHOULD | 3.7 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-4.3-1` | If a router implements traffic engineering, it MUST include this TLV in its LSP. (§4.3) | MUST | 4.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze implements traffic engineering: its RSVP-TE plugin (internal/plugins/rsvpte) signals TE LSPs, yet its IS-IS LSP carries no TLV 134, which is absent from the TLV type set in internal/plugins/isis/packet/tlv.go, so the condition holds for ze and the TLV is not sent |
-| `RFC5305-2-1` | Unknown sub-TLVs are to be ignored and skipped upon receipt. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185). **positive:** `unit/verify` [`TestISISTLVIPv4RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81). **negative:** `unit/verify` [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L205) |
+| `RFC5305-2-1` | Unknown sub-TLVs are to be ignored and skipped upon receipt. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185). **positive:** `unit/verify` [`TestISISTLVIPv4RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81). **negative:** `unit/verify` [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L230) |
 | `RFC5305-3.1-1` | This sub-TLV is OPTIONAL. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.1) | SHOULD | 3.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-4.3-2` | This TLV SHOULD not be included more than once in an LSP. (§4.3) | SHOULD NOT | 4.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-3.6-1` | For stability reasons, rapid changes in the values in this sub-TLV SHOULD NOT cause rapid generation of LSPs. (§3.6) | SHOULD NOT | 3.6 | **positive:** no positive test. **negative:** no negative test |
@@ -336,12 +336,12 @@ No test carries RFC5305-4.3-1, so there is no linked test.
 
 Unknown sub-TLVs are to be ignored and skipped upon receipt. (§2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Unchanged on re-read: TestISISTLVIPv4RoundTrip lost only its RFC1195-5.2-4 comment tag. Forbidden behaviour: rejecting a TLV that carries unknown sub-TLVs, or not skipping them so the next entry misparses. TestISISTLV22RoundTrip (tlv_core_test.go) keeps entry0's three uninterpreted sub-TLVs opaque and then asserts entry1's metric equals types.MaxMetric, which goes red on a wrong skip; TestISISTLVIPv4RoundTrip (with-subtlv) goes red if a type-1 sub-TLV is rejected. Negative TestISISTLV22Truncated proves an overrunning length is not skipped as absent.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. The extended IS reachability wire fixture now substitutes unknown type 250 for the first sub-TLV, keeping its length and the next entry intact. Parsing must still yield the following neighbor and metric. The original round trip, malformed-length rejection and IPv4 reachability cases remain. Rejecting the enclosing TLV or losing synchronization on the unknown field contradicts RFC 5305 section 2.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L205) | unit/verify | not verified |
-| positive | [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185) | unit/verify | not verified |
+| negative | [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L230) | unit/verify | not verified |
+| positive | [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185) | unit/verify | mutant, verified |
 | positive | [`TestISISTLVIPv4RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81) | unit/verify | not verified |
 
 ## Requirement list review

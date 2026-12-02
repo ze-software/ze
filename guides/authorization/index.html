@@ -78,6 +78,7 @@ commands.</p>
 <li><a href="#defining-profiles">Defining profiles</a></li>
 <li><a href="#assigning-profiles-to-users">Assigning profiles to users</a></li>
 <li><a href="#tacacs-profile-mapping">TACACS+ profile mapping</a></li>
+<li><a href="#login-service-sets">Login-service sets</a></li>
 </ol></li>
 <li><a href="#built-in-profiles">Built-in profiles</a>
 <ol>
@@ -92,14 +93,18 @@ commands.</p>
 <li><a href="#restrict-sub-commands-with-regex">Restrict sub-commands with regex</a></li>
 <li><a href="#multiple-profiles">Multiple profiles</a></li>
 </ol></li>
-<li><a href="#fail-closed-behaviour">Fail-closed behaviour</a></li>
+<li><a href="#fail-closed-behaviour">Fail-closed behaviour</a>
+<ol>
+<li><a href="#explicit-grant-commands-default-deny">Explicit-grant commands (default-deny)</a></li>
+</ol></li>
 <li><a href="#validation">Validation</a></li>
 <li><a href="#things-that-do-not-work">Things that do NOT work</a></li>
 <li><a href="#reference">Reference</a></li>
 </ol></details></nav><div class="doc-body">
 <p>Authorization is separate from authentication. Authentication (covered
 in <code>authentication.md</code>) decides <em>who the user is</em>. Authorization decides
-<em>what they can do</em>.</p>
+<em>what they can do</em>. Named <code>login-service</code> sets under <code>system authorization</code>
+sit beside <code>profile</code> and decide <em>which login doors</em> an account can enter.</p>
 <h2 id="concepts">Concepts</h2>
 <h3 id="profiles">Profiles</h3>
 <p>A profile is a named set of authorization rules. Each profile has two
@@ -452,6 +457,47 @@ level using <code>tacacs-profile</code>:</p>
 }
 </code></pre>
 <p>See <code>tacacs.md</code> for full TACACS+ configuration.</p>
+<h3 id="login-service-sets">Login-service sets</h3>
+<p>Define named login-service sets under <code>system authorization login-service</code> beside <code>profile</code>. Each set lists the registered login doors (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>) that an account can authenticate through.</p>
+<pre><code>system {
+    authorization {
+        login-service ops-ssh-web {
+            service [ ssh web ]
+        }
+        login-service api-only {
+            service [ rest grpc ]
+        }
+        login-service no-login {
+        }
+    }
+    authentication {
+        user alice {
+            password "$2a$10$..."
+            profile [ admin ]
+            login-service ops-ssh-web
+        }
+        user grafana {
+            password "$2a$10$..."
+            profile [ monitoring ]
+            login-service api-only
+        }
+        tacacs-profile 15 {
+            profile [ admin ]
+            login-service ops-ssh-web
+        }
+        radius {
+            server 10.0.0.1 {
+                port 1812
+                key "$9$encrypted-key"
+            }
+            default-profile [ read-only ]
+            login-service ops-ssh-web
+        }
+    }
+}
+</code></pre>
+<p>The <code>login-service</code> leaf on <code>user</code>, <code>tacacs-profile</code>, and <code>radius</code> is a YANG leafref to <code>system authorization login-service</code> with <code>require-instance true</code>. Commit and <code>ze config validate</code> reject any reference to an undefined set and list the defined sets. Each <code>service</code> value is validated against the login services registered in this build.</p>
+<p>Omitting <code>login-service</code> on an account or remote mapping admits that account on every door. Assigning a <code>login-service</code> set with an empty <code>service</code> list (<code>no-login</code> above) denies every checked door. Refer to <a href="../authentication/#login-service-authorization">Authentication</a> for surface coverage, reload behavior, and the recovery account rule.</p>
 <h2 id="built-in-profiles">Built-in profiles</h2>
 <p>Ze provides two built-in profiles that can be referenced without
 defining them in the configuration. If you define a profile with the
@@ -632,6 +678,52 @@ deployments that do not use authorization.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="explicit-grant-commands-default-deny">Explicit-grant commands (default-deny)</h3>
+<p>Sensitive commands that expose secret material register <code>RequireExplicitAuthz</code>
+and <code>NotReadOnly</code>. Today <code>show pki certificate name &lt;name&gt; bundle pem confirm</code>
+uses this gate.</p>
+<p>An explicit-grant command always defaults to deny. It refuses unconfigured
+RBAC, <code>default-action allow</code> (including <code>admin</code>), <code>read-only</code>, and the recovery
+account. It also refuses shared or unauthenticated API callers, internal RPC,
+and plugin endpoints without an explicit compiled bus grant. Broad prefixes
+(such as <code>show</code> or <code>show pki</code>) and wildcard regexes (such as <code>.*</code>) do not grant
+access.</p>
+<p>To allow private-key bundle export, add an explicit <code>allow</code> entry in the
+profile's <code>edit</code> section. Write either the canonical command path (for all
+certificates) or the certificate-scoped form (for one certificate):</p>
+<pre><code>system {
+    authorization {
+        profile pki-exporter {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show pki certificate name bundle pem"
+                }
+            }
+        }
+        profile pki-dev1-only {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show pki certificate name dev-1 bundle pem"
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>A <code>deny</code> entry with a lower sequence number overrides a later <code>allow</code> entry.
+When TACACS+ command authorization is enabled, Ze sends the command tokens over
+RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
+only to local explicit-grant evaluation.</p>
 <h2 id="validation">Validation</h2>
 <p><code>ze config validate</code> checks that:</p>
 <ul>
@@ -676,6 +768,11 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 <td>Commit and <code>ze config validate</code> refuse it, naming the profiles that exist: a user's <code>profile</code> and a <code>tacacs-profile</code>'s <code>profile</code> are leafrefs to <code>system authorization profile</code></td>
 <td>Define the profile in the same commit, or name one that exists</td>
 </tr>
+<tr>
+<td>Referencing an undefined <code>login-service</code> set or unregistered service name</td>
+<td>Commit and <code>ze config validate</code> refuse undefined set references through the leafref. They also reject unregistered or compiled-out service names and list offered services</td>
+<td>Define the set under <code>system authorization login-service</code> and use only services offered by this build</td>
+</tr>
 </tbody>
 </table>
 <h2 id="reference">Reference</h2>
@@ -705,7 +802,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 </tr>
 <tr>
 <td>Canonical command builder</td>
-<td><span class="ev-src"><span class="ev-ref"><code>internal/component/aaa/command_args.go</code></span></span></td>
+<td>(<code>CanonicalCommand</code>, <code>ExplicitAuthorizer</code>, <code>AuthorizeExplicit</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/aaa/command_args.go</code></span></span></td>
 </tr>
 <tr>
 <td>Read-only verb classification</td>
@@ -713,7 +810,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 </tr>
 <tr>
 <td>Dispatcher authorization check</td>
-<td>(<code>isAuthorized</code>, <code>isAuthorizedCommandArgs</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/plugin/server/command.go</code></span></span></td>
+<td>(<code>isAuthorized</code>, <code>isAuthorizedExplicit</code>, <code>isAuthorizedCommandArgs</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/plugin/server/command.go</code></span></span></td>
 </tr>
 <tr>
 <td>Configuration-mode permission table</td>
@@ -730,6 +827,18 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 <tr>
 <td>Built-in read-only profile</td>
 <td>(<code>builtinReadOnlyProfile</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/authz/authz.go</code></span></span></td>
+</tr>
+<tr>
+<td>Login-service registry</td>
+<td>(<code>Register</code>, <code>MustRegister</code>, <code>Names</code>, <code>Registered</code>, <code>Lookup</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/config/loginservice/registry.go</code></span></span></td>
+</tr>
+<tr>
+<td>Login-service validator</td>
+<td>(<code>LoginServiceValidator</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/config/validators.go</code></span></span></td>
+</tr>
+<tr>
+<td>Login-service gate</td>
+<td>(<code>CheckLoginService</code>, <code>CheckLoginSet</code>, <code>SetAcceptedLoginSets</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/aaa/login_profiles.go</code></span></span></td>
 </tr>
 </tbody>
 </table>
@@ -782,7 +891,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

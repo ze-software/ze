@@ -53,6 +53,8 @@
 extracts SRv6 SIDs, validates them, and programs Linux or VPP ingress
 encapsulation. VPP creates an encapsulation policy before prefix steering,
 using a distinct local binding SID (BSID), not the advertised egress Service SID.
+VPP works, but it is not supported in the first release, which programs Linux
+only.
 Static route configuration and <code>update text</code> can advertise an explicit Service
 SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
 </div>
@@ -60,6 +62,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#configuration">Configuration</a>
 <ol>
+<li><a href="#srv6-service-sid-resolvability-policy-srv6-sid-resolvability">SRv6 Service SID resolvability policy (srv6-sid-resolvability)</a></li>
 <li><a href="#explicit-service-sid-advertisement">Explicit Service SID advertisement</a></li>
 <li><a href="#per-neighbor-service-export">Per-neighbor service export</a></li>
 </ol></li>
@@ -110,7 +113,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
 </tr>
 <tr>
 <td>SID resolvability</td>
-<td>SRv6 SID must have a covering route in Loc-RIB before FIB installation</td>
+<td>Reconstructed SRv6 Service SID must have a resolving route in Loc-RIB before BGP best-path selection (RFC 9252 Sections 5 and 6), with optional per-peer/per-family <code>srv6-sid-resolvability</code> local-policy bypass; <code>sysrib</code> keeps a FIB-time guard as defense-in-depth</td>
 </tr>
 <tr>
 <td>EBGP filtering</td>
@@ -212,6 +215,50 @@ Ordinary-route cleanup ownership survives restart as confirmed installation
 history, not adoption of matching live routes. VPP cannot expose every hidden
 API-source route through its winning-source dump, so external writers must not
 replace those owned entries.</p>
+<h3 id="srv6-service-sid-resolvability-policy-srv6-sid-resolvability">SRv6 Service SID resolvability policy (<code>srv6-sid-resolvability</code>)</h3>
+<p>By default Ze enforces RFC 9252 Section 5 (and Section 6 for EVPN) strictly:
+every received path carrying a valid SRv6 Service SID must resolve its
+reconstructed 128-bit Service SID in the Loc-RIB before competing in BGP
+best-path selection. Unresolvable paths stay retained in Adj-RIB-In, appear in
+<code>show bgp rib | match srv6-sid-unresolvable</code> with <code>"srv6-sid-resolvable": false</code>
+and <code>"ineligible-reason": "srv6-sid-unresolvable"</code>, raise the
+<code>doctor-bgp-srv6-sid-unresolvable</code> warning in <code>show doctor</code>, and automatically
+re-enter selection when a covering IPv6 locator route appears.</p>
+<p>Per the RFC 9252 Section 5 local-policy clause, operators can bypass BGP
+pre-selection Service SID reachability checking at <code>bgp</code>, <code>group</code>, <code>peer</code>, or
+<code>group/peer</code> scope (globally or per address family):</p>
+<pre><code>bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    group rr-clients {
+        srv6-sid-resolvability {
+            ignore true;
+            family ipv4/mpls-vpn {
+                ignore false;
+            }
+        }
+        peer pe1 {
+            srv6-sid-resolvability {
+                family ipv4/mpls-vpn {
+                    ignore true;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Precedence is strictly most-specific wins: peer family &gt; peer &gt; group family &gt;
+group &gt; global <code>bgp</code> family &gt; global <code>bgp</code> &gt; strict default (<code>false</code>). Reload
+and rollback re-evaluate retained routes immediately without waiting for a new
+BGP UPDATE. Enabling <code>ignore true</code> bypasses only the BGP pre-selection Service
+SID reachability check (for example on a route reflector or when an alternate
+steering mechanism reaches the egress PE): <code>sysrib</code> still guards single-SID
+SEG6/VPP FIB installation as defense-in-depth, and neither RFC 9252 Section 7
+semantic SID validity nor RFC 4271 <code>NEXT_HOP</code> resolvability is bypassed.</p>
 <h3 id="explicit-service-sid-advertisement">Explicit Service SID advertisement</h3>
 <p>The <code>bgp-prefix-sid-srv6</code> route attribute accepts an IPv6 Service SID, an optional
 endpoint behavior, and an optional SID structure:</p>
@@ -283,15 +330,19 @@ RFC 7606 validator: checks TLV structure, rejects malformed
 EBGP filter: discards attr 40 unless accept-srv6-prefix-sid is set
   |
   v
-RIB best-path: isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family
+RIB pre-selection admission:
+  |  isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family (RFC 9252 S7)
+  |  candidateSRv6SIDResolved checks merged Service SID reachability in Loc-RIB / route-metrics (RFC 9252 S5/S6)
+  |    unresolvable paths stay in Adj-RIB-In (show bgp rib, show doctor) and re-elect on Loc-RIB / config changes
+  |    srv6-sid-resolvability { ignore true; } may bypass reachability per peer or per family
   |
   v
-Best-path emission: storedPathSRv6SID() extracts SID from the winner's OtherAttrs
+Best-path selection &amp; emission: entrySRv6SID() extracts SID from the winner's OtherAttrs
   |  For VPN/EVPN: applies transposition (label bits -&gt; SID function)
   |
   v
-sysrib: stores srv6SID on protocolRoute, tracks SID for resolution
-  |  Suppresses FIB emission if SID has no covering route in Loc-RIB
+sysrib (defense-in-depth): stores srv6SID on protocolRoute, tracks SID for resolution
+  |  Still withholds single-SID FIB emission if SID has no covering route in Loc-RIB
   |  Cascade re-evaluates when SID reachability changes
   |
   v
@@ -533,18 +584,21 @@ the VPP dispatch logic.</p>
 </tr>
 <tr>
 <td>SID resolvability before best-path selection</td>
-<td>5</td>
-<td class="cell-partial">∿</td>
+<td>5, 6</td>
+<td>Implemented: <code>candidateSRv6SIDResolved</code> verifies merged Service SID reachability via <code>nextHopResolved</code> (<code>igpcost</code> / forked <code>route-metrics</code>) before Phase 2 ranking across unicast, VPN, and EVPN, with optional <code>srv6-sid-resolvability</code> local-policy bypass, <code>show bgp rib</code> (<code>srv6-sid-unresolvable</code>), <code>show doctor</code> (<code>doctor-bgp-srv6-sid-unresolvable</code>), and <code>sysrib</code> defense-in-depth</td>
 </tr>
 </tbody>
 </table>
 <h2 id="limitations">Limitations</h2>
 <ul>
 <li>
-<p><strong>SID reachability is a FIB guard, not a BGP selection filter.</strong> Losing the
-covering route withdraws the installed service route; restoring reachability
-permits installation again. The guard runs after BGP selects a path, so it
-cannot choose a reachable alternative over an unreachable selected SID.</p>
+<p><strong>Single Loc-RIB and FIB defense-in-depth under <code>ignore true</code>.</strong> RFC 9252
+Section 5's multi-table selection rule ("if the SRv6 SID is reachable via more
+than one forwarding table") awaits VRF forwarding-table plumbing. When an
+operator configures <code>srv6-sid-resolvability { ignore true; }</code> without an
+underlay route covering the Service SID, BGP selects and propagates the route
+while <code>sysrib</code> continues withholding single-SID SEG6/VPP FIB installation
+until SR Policy steering exists.</p>
 </li>
 <li>
 <p><strong>No local SID allocation or endpoint installation.</strong> Ze can advertise an
@@ -598,7 +652,7 @@ propagates without negotiation. Ze does not signal SRv6 support via capabilities
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 01:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

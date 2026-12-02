@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 4 | of 9 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 9 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 9 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 21 | 21 of 25 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 23 | 23 of 25 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 25 |
 | Tests linked to requirements | 25 |
 | Recorded audit verdicts | 8 |
-| Fault test records | 21 |
+| Fault test records | 23 |
 | Summary | `rfc/short/rfc5310.md` |
 | Requirement table | `rfc/requirements/rfc5310.md` |
 | RFC text | `rfc/full/rfc5310.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: IS-IS Generic Cryptographic Authentication (HMAC-S
 
 **Area:** IS-IS generic crypto authentication
 
-**Test verification:** 6 of 9 MUST proven
+**Test verification:** 8 of 9 MUST proven
 
-**Evidence:** unit 6
+**Evidence:** unit 8
 
 **Unmet:** RFC5310-3.2-6
 
@@ -119,8 +119,8 @@ Included in automatic checks: IS-IS Generic Cryptographic Authentication (HMAC-S
 
 ## Figures
 
-- **MUST bar**: Ze verified 6, Tests awaiting verification 2, Not built 1
-- **Overview bar**: Ze MUST verified 6, SHOULD verified 1, Tests awaiting verification 2, Not assessed 2, Not built 1
+- **MUST bar**: Ze verified 8, Not built 1
+- **Overview bar**: Ze MUST verified 8, SHOULD verified 1, Not assessed 2, Not built 1
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: IS-IS Generic Cryptographic Authentication (HMAC-S
 | Mandatory requirements complete | not complete |
 | MUST rows | 9 |
 | MUST rows kept (the MUST bar) | 9 |
-| Ze verified | 6 |
+| Ze verified | 8 |
 | OS verified | 0 |
-| Tests awaiting verification | 2 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -162,7 +162,7 @@ Source: [data/rfc/rfc5310.json](../../../data/rfc/rfc5310.json).
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
 | `RFC5310-3.2-1` | When calculating the CRYPTO_AUTH result for Sequence Number PDUs, Level 1 Sequence Number PDUs SHALL use the Area Authentication string, as in Level 1 Link State PDUs. (§3.2) | SHALL | 3.2 | **positive:** `unit/verify` [`TestRFC5310Level1SNPUsesAreaString`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L49). **negative:** `unit/verify` [`TestRFC5310Level1SNPRefusesOtherStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L66) |
-| `RFC5310-3.2-2` | Level 2 Sequence Number PDUs shall use the domain authentication string, as in Level 2 Link State PDUs (§3.2) | SHALL | 3.2 | **positive:** `unit/verify` [`TestISISAuthEngineSignLevel`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L112). **negative:** `unit/verify` [`TestISISAuthLevelChainCrossUseL2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L270) |
+| `RFC5310-3.2-2` | Level 2 Sequence Number PDUs shall use the domain authentication string, as in Level 2 Link State PDUs (§3.2) | SHALL | 3.2 | **positive:** `unit/verify` [`TestISISAuthEngineSignLevel`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L112). **negative:** `unit/verify` [`TestISISAuthLevelChainCrossUseL2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L317) |
 | `RFC5310-3.2-3` | IS-IS HELLO PDUs SHALL use the Link Level Authentication string (§3.2) | SHALL | 3.2 | **positive:** `unit/verify` [`TestRFC5310HelloUsesLinkString`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L86). **negative:** `unit/verify` [`TestRFC5310HelloRefusesAreaAndDomainStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L103) |
 | `RFC5310-3.2-5` | The CRYPTO_AUTH result for the IS-IS HELLO PDUs SHALL be calculated after the PDU is padded to the MTU size, if padding is not disabled. (§3.2) | SHALL | 3.2 | **positive:** `unit/verify` [`TestISISHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/runtime_test.go#L72). **positive:** `unit/verify` [`TestRFC5310P2PHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L159). **negative:** no negative test. **{single-polarity}:** ze always pads the IIH before signing it (circuit/runtime.go:273-276 for LAN, :293-304 for P2P), so there is no sign-before-pad code path and no negative (unpadded-sign) behavior to assert. The positive is proven in TestISISHelloSignedOverPaddedPDU: the bytes handed to the signer are already padded to MTU-LLC and carry Padding TLV 8 |
 | `RFC5310-3.2-6` | Implementations that support the optional checksum for the Sequence Number PDUs and IS-IS HELLO PDUs MUST NOT include the Checksum TLV. (§3.2) | MUST NOT | 3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/plugins/isis/packet/tlv.go meets it, since ze implements no optional Checksum TLV (TLV 12) codec, so no SNP or IIH it builds carries one; no test asserts it |
@@ -203,8 +203,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISAuthLevelChainCrossUseL2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L270) | unit/verify | not verified |
-| positive | [`TestISISAuthEngineSignLevel`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L112) | unit/verify | not verified |
+| negative | [`TestISISAuthLevelChainCrossUseL2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L317) | unit/verify | not verified |
+| positive | [`TestISISAuthEngineSignLevel`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_wiring_test.go#L112) | unit/verify | mutant, verified |
 
 ### [`RFC5310-3.2-3`](#rfc5310-3.2-3)
 
@@ -244,7 +244,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestISISAuthHMACSHAApadPreimage`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L234) | unit/verify | not verified |
+| positive | [`TestISISAuthHMACSHAApadPreimage`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L234) | unit/verify | mutant, verified |
 | positive | [`TestISISAuthSignVerifyHMACSHA256`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L161) | unit/verify | not verified |
 
 ### [`RFC5310-3.4-2`](#rfc5310-3.4-2)

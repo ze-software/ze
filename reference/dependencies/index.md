@@ -25,7 +25,7 @@ Ze uses 66 direct Go dependencies. The list and versions come from `go.mod`, and
 | `github.com/miekg/dns` | `v1.1.73` | `BSD-3-Clause` | The Go Authors, Miek Gieben | DNS message parsing and serving underneath Ze's DNS server engine, the AS112 blackhole plugin, and GeoDNS. It's the library underpinning CoreDNS. |
 | `github.com/insomniacslk/dhcp` | `v0.0.0-20261014062924-c6bb46ad3f3a` | `BSD-3-Clause` | Andrea Barberio | DHCPv4/DHCPv6 client used for interface lease handling and the installer's disk-provisioning DHCP client. |
 | `github.com/beevik/ntp` | `v1.6.0` | `BSD-2-Clause` | Brett Vickers | NTP client queries used by the ntp plugin. |
-| `golang.zx2c4.com/wireguard/wgctrl` | `v0.0.0-20241231184526-a9ab2273dd10` | `MIT` | Matt Layher | Creates and configures WireGuard interfaces and peers from the interface netlink backend. |
+| `golang.zx2c4.com/wireguard/wgctrl` | `v0.0.0-20241231184526-a9ab2273dd10` | `MIT` | Matt Layher | Creates and configures WireGuard interfaces and peers from the interface kernel backend. |
 | `github.com/mdlayher/packet` | `v1.2.0` | `MIT` | Matt Layher | Raw AF_PACKET sockets behind the `diag capture` CLI command. |
 | `github.com/packetcap/go-pcap` | `v0.0.0-20260731105150-c86974bbfbcd` | `Apache-2.0` | No copyright holder stated | Only its filter subpackage: parses tcpdump/BPF-style filter expressions for `diag capture`. Packet capture itself goes through mdlayher/packet instead. |
 | `github.com/cloudflare/circl` | `v1.6.5` | `BSD-3-Clause` | Cloudflare, The Go Authors | Only its Ed448 package: Ed448 signatures for IKEv2 authentication (RFC 8420). |
@@ -35,7 +35,7 @@ Ze uses 66 direct Go dependencies. The list and versions come from `go.mod`, and
 | Module | Version | Licence | Copyright | Why we use it |
 | --- | --- | --- | --- | --- |
 | `github.com/vishvananda/netlink` | `v1.3.1` | `Apache-2.0` | Vishvananda Ishaya, Docker, Inc. | The main library for configuring the Linux network stack: links, addresses, routes, neighbors, bridges, VLANs, tunnels, IPsec, QoS. Used across interfaces, traffic, FIB, OSPF, ISIS, and MPLS. |
-| `github.com/vishvananda/netns` | `v0.0.5` | `Apache-2.0` | Vishvananda Ishaya, Docker, Inc. | Linux network-namespace handles, used alongside netlink for namespace-scoped route watching. |
+| `github.com/vishvananda/netns` | `v0.0.5` | `Apache-2.0` | Vishvananda Ishaya, Docker, Inc. | Linux network-namespace handles, used alongside netlink sockets for namespace-scoped route watching. |
 | `github.com/google/nftables` | `v0.3.0` | `Apache-2.0` | Google LLC | Programs the kernel's nftables firewall (tables, chains, rules, sets) over netlink. |
 | `github.com/mdlayher/netlink` | `v1.11.2` | `MIT` | Matt Layher | Low-level generic netlink sockets, used to flush conntrack flow entries for flow export. |
 | `github.com/mdlayher/genetlink` | `v1.4.0` | `MIT` | Matt Layher | Generic netlink family dialing, used to attach to the kernel's psample subsystem for sampled flow export. |

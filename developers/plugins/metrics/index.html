@@ -171,6 +171,14 @@ skip. Otherwise update the metric.</p>
 </tr>
 </tbody>
 </table>
+<p><strong>Raw cumulative OS/kernel counters (<code>GaugeVec</code> with <code>_total</code>):</strong> Counters read
+from the OS kernel (<code>ze_interface_*_total</code>, <code>ze_traffic_qdisc_*_total</code>, and
+<code>ze_traffic_class_*_total</code>) can reset to zero on link bounce or qdisc replace
+and can wrap at <code>uint32</code>. Prometheus <code>Counter</code> values must increase
+monotonically within a process. Ze therefore exports raw kernel counters as
+<code>GaugeVec</code> with the <code>_total</code> suffix so resets do not panic. Instantaneous queue
+depth and byte-backlog gauges (<code>qlen</code>, <code>backlog_bytes</code>) carry no <code>_total</code>
+suffix.</p>
 <h3 id="subject-rules">Subject Rules</h3>
 <p>The subject is always a <strong>singular noun</strong> describing the category of thing measured.
 When the metric counts a quantity of that noun, the grammatical plural appears
@@ -265,6 +273,11 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td><code>bgp</code> prefix redundant; hyphens stripped</td>
 </tr>
 <tr>
+<td><code>bgp-bmp</code></td>
+<td><code>bmp</code></td>
+<td><code>bgp</code> prefix redundant</td>
+</tr>
+<tr>
 <td><code>bgp-gr</code></td>
 <td><code>gr</code></td>
 <td>Established</td>
@@ -272,6 +285,11 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>fib-kernel</code></td>
 <td><code>fibkernel</code></td>
+<td>Hyphen stripped</td>
+</tr>
+<tr>
+<td><code>fib-dummy</code></td>
+<td><code>fibdummy</code></td>
 <td>Hyphen stripped</td>
 </tr>
 <tr>
@@ -364,6 +382,24 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>GaugeVec</td>
 <td>peer</td>
 <td>bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1)</td>
+</tr>
+<tr>
+<td><code>ze_adjribin_nlri_key_errors_total</code></td>
+<td>CounterVec</td>
+<td>peer, family, operation</td>
+<td>bgp-adj-rib-in: complex NLRI announcements (<code>install</code>) or withdrawals (<code>remove</code>) whose route key failed. Warnings are rate-limited per peer, family, and operation under <code>doctor-bgp-adj-rib-in-nlri-key-failed</code></td>
+</tr>
+<tr>
+<td><code>ze_bmp_route_inject_errors_total</code></td>
+<td>CounterVec</td>
+<td>peer</td>
+<td>bgp-bmp: BMP receiver Route Monitoring UPDATEs that failed injection into the BGP RIB. Warnings are rate-limited per peer key under <code>doctor-bmp-rib-sync-failed</code></td>
+</tr>
+<tr>
+<td><code>ze_bmp_message_drops_total</code></td>
+<td>CounterVec</td>
+<td>collector, message, reason</td>
+<td>bgp-bmp: BMP sender messages dropped because collector delivery failed (<code>disconnected</code>, <code>queue-overflow</code>, or <code>write-error</code>). Warnings are rate-limited per collector and message kind under <code>doctor-bmp-sender-delivery-failed</code>; a <code>disconnected</code> drop (the collector is not connected yet) is counted with no warning</td>
 </tr>
 <tr>
 <td><code>ze_attr_pool_intern_total</code></td>
@@ -496,6 +532,36 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>CounterVec</td>
 <td>operation</td>
 <td>fib-kernel</td>
+</tr>
+<tr>
+<td><code>ze_fibdummy_routes_held</code></td>
+<td>Gauge</td>
+<td></td>
+<td>fib-dummy</td>
+</tr>
+<tr>
+<td><code>ze_fibdummy_route_installs_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>fib-dummy</td>
+</tr>
+<tr>
+<td><code>ze_fibdummy_route_replaces_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>fib-dummy</td>
+</tr>
+<tr>
+<td><code>ze_fibdummy_route_removals_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>fib-dummy</td>
+</tr>
+<tr>
+<td><code>ze_fibdummy_label_entries_refused_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>fib-dummy</td>
 </tr>
 <tr>
 <td><code>ze_systemrib_routes_best</code></td>
@@ -999,37 +1065,133 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td><code>ze_traffic_usage_ingress_port_bytes_total</code></td>
 <td>GaugeVec</td>
 <td>interface, dst_port, protocol</td>
-<td>traffic-usage</td>
+<td>traffic-usage (IPv4 and IPv6)</td>
 </tr>
 <tr>
 <td><code>ze_traffic_usage_egress_port_bytes_total</code></td>
 <td>GaugeVec</td>
 <td>interface, src_port, protocol</td>
-<td>traffic-usage</td>
+<td>traffic-usage (IPv4 and IPv6)</td>
 </tr>
 <tr>
 <td><code>ze_traffic_usage_ingress_bytes_total</code></td>
 <td>GaugeVec</td>
 <td>interface, src_ip</td>
-<td>traffic-usage (track-ip)</td>
+<td>traffic-usage (track-ip, IPv4 and IPv6)</td>
 </tr>
 <tr>
 <td><code>ze_traffic_usage_egress_bytes_total</code></td>
 <td>GaugeVec</td>
 <td>interface, dst_ip</td>
-<td>traffic-usage (track-ip)</td>
+<td>traffic-usage (track-ip, IPv4 and IPv6)</td>
 </tr>
 <tr>
 <td><code>ze_traffic_usage_map_entries</code></td>
 <td>GaugeVec</td>
 <td>interface, map</td>
-<td>traffic-usage</td>
+<td>traffic-usage (<code>port_*</code>, plus <code>ip_*</code> and <code>ip6_*</code> when track-ip is enabled)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_bytes_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc transmitted bytes (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_packets_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc transmitted packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_qlen</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc instantaneous queued packets</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_backlog_bytes</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc instantaneous queued bytes</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_drops_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc dropped packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_overlimits_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc rate-limit overlimit events (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_requeues_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, handle</td>
+<td>traffic (1s push collector): qdisc requeued packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_bytes_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class transmitted bytes (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_packets_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class transmitted packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_qlen</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class instantaneous queued packets</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_backlog_bytes</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class instantaneous queued bytes</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_drops_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class dropped packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_overlimits_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class rate-limit overlimit events (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_requeues_total</code></td>
+<td>GaugeVec</td>
+<td>interface, qdisc, class, handle</td>
+<td>traffic (1s push collector): class requeued packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_managed_clients_declared</code></td>
+<td>Gauge</td>
+<td></td>
+<td>managed (hub server): managed clients declared in the running configuration</td>
 </tr>
 <tr>
 <td><code>ze_managed_clients_connected</code></td>
 <td>Gauge</td>
 <td></td>
 <td>managed (hub server)</td>
+</tr>
+<tr>
+<td><code>ze_managed_handshakes_pending</code></td>
+<td>Gauge</td>
+<td></td>
+<td>managed (hub server): unauthenticated managed handshakes in progress (capped at 32)</td>
 </tr>
 <tr>
 <td><code>ze_managed_config_fetch_total</code></td>
@@ -1042,6 +1204,42 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>Counter</td>
 <td></td>
 <td>managed (hub server)</td>
+</tr>
+<tr>
+<td><code>ze_managed_device_records_written_total</code></td>
+<td>CounterVec</td>
+<td>result</td>
+<td>managed (hub server): device history writes (<code>ok</code> or <code>failed</code>)</td>
+</tr>
+<tr>
+<td><code>ze_managed_config_held_total</code></td>
+<td>CounterVec</td>
+<td>result</td>
+<td>managed (hub server): held configuration copies received (<code>stored</code> or <code>refused</code>)</td>
+</tr>
+<tr>
+<td><code>ze_managed_chain_mismatches_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>managed (hub server): SHA-1 configuration hash chain mismatches observed on client messages and replies</td>
+</tr>
+<tr>
+<td><code>ze_managed_chain_resyncs_total</code></td>
+<td>CounterVec</td>
+<td>method, result</td>
+<td>managed (hub server): configuration hash chain resync outcomes by <code>method</code> (<code>diff</code>, <code>full</code>, <code>reanchor</code>) and <code>result</code> (<code>ok</code>, <code>failed</code>)</td>
+</tr>
+<tr>
+<td><code>ze_managed_client_chain_mismatches_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>managed (client): SHA-1 configuration hash chain mismatches detected on hub replies</td>
+</tr>
+<tr>
+<td><code>ze_managed_client_resyncs_total</code></td>
+<td>CounterVec</td>
+<td>method, result</td>
+<td>managed (client): configuration resync attempts by <code>method</code> (<code>diff</code>, <code>full</code>) and <code>result</code> (<code>applied</code>, <code>fallback</code>, <code>failed</code>)</td>
 </tr>
 <tr>
 <td><code>ze_plugin_write_watchdog_total</code></td>
@@ -1060,6 +1258,18 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>CounterVec</td>
 <td>plugin</td>
 <td>plugin (process): event batches that took over 500 ms to deliver, on any transport</td>
+</tr>
+<tr>
+<td><code>ze_plugin_delivery_queue_depth</code></td>
+<td>GaugeVec</td>
+<td>plugin</td>
+<td>plugin (process): current number of events queued in the plugin's lossless <code>eventQueue</code> waiting for delivery</td>
+</tr>
+<tr>
+<td><code>ze_plugin_delivery_backpressure_waits_total</code></td>
+<td>CounterVec</td>
+<td>plugin</td>
+<td>plugin (process): producer waits when the plugin event delivery queue reached its configured ceiling</td>
 </tr>
 <tr>
 <td><code>ze_plugin_filter_batch_routes</code></td>
@@ -1170,6 +1380,12 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>radius (client): one per Access answer discarded for carrying no Message-Authenticator</td>
 </tr>
 <tr>
+<td><code>ze_aaa_login_service_refused_total</code></td>
+<td>CounterVec</td>
+<td>service</td>
+<td>aaa (login-service gate): login attempts refused by <code>system/authorization/login-service</code>, labeled by target login service (or <code>unknown</code> when omitted)</td>
+</tr>
+<tr>
 <td><code>ze_dns_resolver_queries_total</code></td>
 <td>CounterVec</td>
 <td>transport, rcode</td>
@@ -1234,6 +1450,12 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>CounterVec</td>
 <td>consumer</td>
 <td>dnsresolver (<code>dns-resolver</code>) and dhcpserver (<code>dhcpserver</code>): one per system-dns snapshot the consumer received and could not apply; it keeps its previous learned resolvers, logs the cause at WARN and goes on to the next snapshot</td>
+</tr>
+<tr>
+<td><code>ze_dhcp_reply_write_errors_total</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>dhcpserver: one per failed UDP reply write on the listen interface. The first failure each minute also logs WARN and raises <code>doctor-dhcp-reply-write-failed</code></td>
 </tr>
 <tr>
 <td><code>ze_dns_source_records</code></td>
@@ -1418,7 +1640,7 @@ daemon's BGP chain even when the plugin's command process runs forked.
 for these counters. The command process must not publish a second copy of
 daemon-owned observations.</p>
 <h3 id="a-plugin-run-in-its-own-process">A plugin run in its own process</h3>
-<p>A plugin the daemon forks (<code>plugin { external &lt;name&gt; { run ...; } }</code>) cannot
+<p>A plugin the daemon forks (<code>bus { endpoint &lt;name&gt; { external { run ...; } } }</code>) cannot
 reach the daemon's registry. Its runner, <code>cli.RunPlugin</code>, calls the same
 <code>ConfigureMetrics</code> before <code>RunEngine</code>, with an <code>sdk.MetricsPublisher</code>: a
 <code>metrics.Registry</code> that creates each metric in the daemon under the same name
@@ -1659,7 +1881,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 20:13 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

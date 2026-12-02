@@ -270,7 +270,7 @@
       ],
       "bullets": [
         "**Access concentrator** with PPPoE discovery",
-        "Kernel or **VPP** session data plane",
+        "Kernel session data plane; **VPP** works but is not supported in the first release",
         "Shared **PPP driver** with L2TP",
         "**PAP**, **CHAP-MD5**, and **MS-CHAPv2** authentication"
       ]
@@ -286,7 +286,7 @@
       "external": false,
       "chips": [
         {
-          "text": "Netlink",
+          "text": "Kernel",
           "mode": false
         },
         {
@@ -372,6 +372,7 @@
         }
       ],
       "bullets": [
+        "**Works, but not supported in the first release**, which forwards through the Linux kernel",
         "**FIB** programming via GoVPP",
         "MPLS **label** operations",
         "Per-interface **Prometheus** metrics"
@@ -1122,7 +1123,7 @@
       "bullets": [
         "**/health** HTTP endpoint",
         "Per-component **status** checks",
-        "BGP, FIB, IPsec, L2TP, **VPP**"
+        "BGP, FIB, IPsec, L2TP"
       ]
     },
     {

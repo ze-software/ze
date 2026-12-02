@@ -58,9 +58,9 @@
     "rfc.proven_built": "internal/le/rfc.ImplementedSectionsOf, the same proven mandatory requirements divided by only those of what Ze builds: the mandatory requirements Ze or the OS must meet, less the ones for parts of an RFC Ze does not build yet",
     "tests": "internal/le/test/health.Render, over the tree this build read"
   },
-  "blog_articles": 7,
-  "changes": 47,
-  "cli_commands": 624,
+  "blog_articles": 13,
+  "changes": 48,
+  "cli_commands": 653,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
@@ -74,17 +74,17 @@
     "help": 3,
     "monitor": 8,
     "plugin": 10,
-    "request-bgp": 23,
+    "request-bgp": 29,
     "request-config": 38,
     "request-data": 5,
     "request-interface": 5,
-    "request-other": 27,
+    "request-other": 28,
     "request-peer": 12,
     "resolve": 11,
     "send": 9,
     "set": 6,
     "show-bfd": 4,
-    "show-bgp": 37,
+    "show-bgp": 39,
     "show-bmp": 4,
     "show-command": 5,
     "show-config": 39,
@@ -93,14 +93,16 @@
     "show-ddos": 4,
     "show-dns": 5,
     "show-event": 4,
-    "show-firewall": 5,
+    "show-fib": 5,
+    "show-firewall": 6,
+    "show-fleet": 14,
     "show-host": 11,
     "show-interface": 10,
     "show-isis": 8,
     "show-l2tp": 21,
     "show-metrics": 4,
     "show-ospf": 50,
-    "show-other": 77,
+    "show-other": 70,
     "show-pki": 6,
     "show-plugin": 4,
     "show-policy": 4,
@@ -108,7 +110,7 @@
     "show-rsvp-te": 5,
     "show-schema": 5,
     "show-sysctl": 5,
-    "show-system": 16,
+    "show-system": 23,
     "show-traffic": 4,
     "show-vpn": 6,
     "show-vpp": 4,
@@ -120,8 +122,8 @@
     "update-serve": 4,
     "update-system": 5
   },
-  "cli_groups": 57,
-  "config_sections": 39,
+  "cli_groups": 59,
+  "config_sections": 36,
   "dependencies": 66,
   "equivalents": {
     "groups": {
@@ -168,7 +170,7 @@
       "request": {
         "equivalent": 6,
         "reviewed": 9,
-        "total": 110
+        "total": 117
       },
       "resolve": {
         "equivalent": 5,
@@ -188,7 +190,7 @@
       "show": {
         "equivalent": 36,
         "reviewed": 79,
-        "total": 365
+        "total": 387
       },
       "system": {
         "equivalent": 0,
@@ -242,7 +244,7 @@
     },
     "core_experimental": 52
   },
-  "generated_at": "2026-11-24",
+  "generated_at": "2026-12-02",
   "github_stars": 60,
   "health": {
     "adoption": {
@@ -254,9 +256,9 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "807",
+          "packages": "826",
           "with_ci": "38",
-          "with_fuzz": "54",
+          "with_fuzz": "56",
           "with_rfc_tag": "145"
         }
       },
@@ -266,19 +268,19 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "53587",
-        "numerator": "108",
+        "denominator": "55873",
+        "numerator": "109",
         "percent": "0.2"
       },
       "value": {
-        "1": "108",
-        "2": "53587",
+        "1": "109",
+        "2": "55873",
         "3": "108"
       }
     },
     "ci-sleeps": {
       "value": {
-        "1": "0",
+        "1": "1",
         "2": "0"
       }
     },
@@ -287,14 +289,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "11412",
-        "2": "121",
-        "3": "161",
-        "4": "3223",
-        "5": "210"
+        "1": "11976",
+        "2": "124",
+        "3": "167",
+        "4": "3453",
+        "5": "212"
       },
       "value": {
-        "1": "53633"
+        "1": "55919"
       }
     },
     "known-failures": {
@@ -307,13 +309,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "11412",
-        "numerator": "4713",
-        "percent": "41.3"
+        "denominator": "11976",
+        "numerator": "4995",
+        "percent": "41.7"
       },
       "value": {
-        "1": "4713",
-        "2": "11412"
+        "1": "4995",
+        "2": "11976"
       },
       "worst": {
         "1": {
@@ -322,9 +324,9 @@
           "percent": "0.0"
         },
         "10": {
-          "files": "10",
-          "negative": "1",
-          "percent": "10.0"
+          "files": "28",
+          "negative": "3",
+          "percent": "10.7"
         },
         "2": {
           "files": "6",
@@ -352,14 +354,14 @@
           "percent": "5.9"
         },
         "7": {
-          "files": "22",
-          "negative": "2",
-          "percent": "9.1"
+          "files": "62",
+          "negative": "5",
+          "percent": "8.1"
         },
         "8": {
-          "files": "55",
-          "negative": "5",
-          "percent": "9.1"
+          "files": "10",
+          "negative": "1",
+          "percent": "10.0"
         },
         "9": {
           "files": "10",
@@ -370,9 +372,9 @@
     },
     "rfc-proof-density": {
       "detail": {
-        "1": "57.7",
-        "10": "1301",
-        "11": "74",
+        "1": "66.4",
+        "10": "1293",
+        "11": "78",
         "12": "2026",
         "13": "10",
         "14": "31",
@@ -380,36 +382,36 @@
         "16": "11",
         "17": "13",
         "18": "0",
-        "19": "191",
-        "2": "4633",
-        "20": "4739",
-        "21": "199",
-        "22": "2218",
-        "23": "99",
-        "24": "1337",
+        "19": "193",
+        "2": "4624",
+        "20": "4734",
+        "21": "201",
+        "22": "2244",
+        "23": "103",
+        "24": "1347",
         "25": "33",
         "26": "511",
         "27": "235",
         "28": "0",
         "29": "0",
-        "3": "2668",
-        "30": "0",
-        "31": "15",
+        "3": "3068",
+        "30": "14",
+        "31": "16",
         "4": "3",
-        "5": "232",
-        "6": "1730",
-        "7": "408",
+        "5": "231",
+        "6": "1322",
+        "7": "2",
         "8": "21",
-        "9": "0"
+        "9": "6"
       },
       "proof_density": {
-        "denominator": "4633",
-        "numerator": "2671",
-        "percent": "57.7"
+        "denominator": "4624",
+        "numerator": "3071",
+        "percent": "66.4"
       },
       "value": {
-        "1": "2671",
-        "2": "4633"
+        "1": "3071",
+        "2": "4624"
       },
       "worst": {
         "1": {
@@ -422,37 +424,37 @@
           "gated": "34"
         },
         "3": {
-          "gated": "18"
+          "gated": "20"
         },
         "4": {
-          "gated": "17"
+          "gated": "18"
         },
         "5": {
-          "gated": "16"
+          "gated": "17"
         },
         "6": {
           "gated": "16"
         },
         "7": {
-          "gated": "13"
+          "gated": "16"
         },
         "8": {
           "gated": "13"
         },
         "9": {
-          "gated": "11"
+          "gated": "13"
         }
       }
     },
     "rfc-unproven": {
       "unproven": {
-        "denominator": "200",
-        "numerator": "21",
-        "percent": "10.5"
+        "denominator": "204",
+        "numerator": "25",
+        "percent": "12.3"
       },
       "value": {
-        "1": "21",
-        "2": "200"
+        "1": "25",
+        "2": "204"
       }
     },
     "tag-orphan": {
@@ -477,36 +479,36 @@
     "protocols": {
       "as112": 6,
       "bfd": 5,
-      "bgp": 157,
+      "bgp": 165,
       "bmp": 4,
       "dhcpv4": 3,
       "dhcpv6": 2,
       "dns": 2,
       "gtsm": 1,
-      "ipsec": 87,
+      "ipsec": 91,
       "isis": 16,
-      "l2tp": 18,
+      "l2tp": 20,
       "ldp": 3,
       "ospfv2": 36,
       "ospfv3": 20,
       "other": 1,
-      "pppoe": 17,
-      "radius": 14,
+      "pppoe": 18,
+      "radius": 15,
       "rpki": 3,
       "rsvpte": 10,
       "topology": 18,
       "vrrp": 2
     },
-    "scenario_dirs_raw": 425,
-    "scenarios": 425,
-    "scenarios_display": "420+",
+    "scenario_dirs_raw": 441,
+    "scenarios": 441,
+    "scenarios_display": "440+",
     "suite_count": 8,
     "suites": {
-      "interop": 261,
-      "interop-ipsec": 87,
-      "interop-l2tp": 18,
-      "interop-pppoe": 17,
-      "interop-radius": 7,
+      "interop": 269,
+      "interop-ipsec": 91,
+      "interop-l2tp": 20,
+      "interop-pppoe": 18,
+      "interop-radius": 8,
       "interop-radius-subscriber": 7,
       "interop-rsvpte": 10,
       "interop-topology": 18
@@ -515,58 +517,96 @@
     "targets": 13
   },
   "plugin_registrations": 98,
-  "published_at": "2026-11-24T00:02:00Z",
+  "published_at": "2026-12-02T14:25:17Z",
   "release": null,
   "repo": {
-    "design_comments": 13772,
-    "design_comments_display": "13,700+",
-    "detail_comments": 13970,
-    "detail_comments_display": "13,900+",
-    "go_packages": 1076,
+    "design_comments": 14722,
+    "design_comments_display": "14,700+",
+    "detail_comments": 15236,
+    "detail_comments_display": "15,200+",
+    "go_packages": 1096,
     "go_packages_display": "1,000+",
-    "go_source_lines": 1995103,
-    "go_source_lines_display": "2.00 million",
-    "go_test_lines": 2418523,
-    "go_test_lines_display": "2.42 million",
-    "go_vendor_lines": 2067063,
+    "go_source_lines": 2173138,
+    "go_source_lines_display": "2.17 million",
+    "go_test_lines": 2601981,
+    "go_test_lines_display": "2.60 million",
+    "go_vendor_lines": 2067130,
     "go_vendor_lines_display": "2.07 million"
   },
   "rfc": {
-    "enrolled": 206,
-    "enrolled_display": "206",
-    "gated_must": 4739,
-    "gated_must_display": "4,739",
-    "implemented": 191,
-    "implemented_display": "191",
-    "inspected": 199,
-    "inspected_display": "199",
-    "must": 5400,
-    "must_display": "5,400",
-    "must_built": 3332,
-    "must_built_display": "3,332",
-    "must_kept": 4633,
-    "must_kept_display": "4,633",
-    "must_not_built": 1301,
-    "must_not_built_display": "1,301",
+    "bars": {
+      "exclusion-unchecked": {
+        "display": "21",
+        "all_width": 0.4541522491349481,
+        "built_width": 0.6304413089162414
+      },
+      "not-assessed": {
+        "display": "6",
+        "all_width": 0.12975778546712802,
+        "built_width": 0.18012608826178325
+      },
+      "not-built": {
+        "display": "1,293",
+        "all_width": 27.96280276816609,
+        "built_width": 0
+      },
+      "os-gap": {
+        "display": "231",
+        "all_width": 4.9956747404844295,
+        "built_width": 6.934854398078655
+      },
+      "os-verified": {
+        "display": "3",
+        "all_width": 0.06487889273356401,
+        "built_width": 0.09006304413089163
+      },
+      "proof-pending": {
+        "display": "2",
+        "all_width": 0.04325259515570934,
+        "built_width": 0.06004202942059442
+      },
+      "ze-proven": {
+        "display": "3,068",
+        "all_width": 66.34948096885813,
+        "built_width": 92.10447313119184
+      }
+    },
+    "enrolled": 210,
+    "enrolled_display": "210",
+    "gated_must": 4734,
+    "gated_must_display": "4,734",
+    "implemented": 193,
+    "implemented_display": "193",
+    "inspected": 201,
+    "inspected_display": "201",
+    "must": 5448,
+    "must_display": "5,448",
+    "must_built": 3331,
+    "must_built_display": "3,331",
+    "must_kept": 4624,
+    "must_kept_display": "4,624",
+    "must_not_built": 1293,
+    "must_not_built_display": "1,293",
     "not_walked": 0,
     "not_walked_display": "0",
-    "proven": 2671,
-    "proven_built_percent": "80.2",
-    "proven_display": "2,671",
-    "proven_percent": "57.7",
-    "requirements": 7860,
-    "requirements_display": "7,860",
-    "summaries": 232,
-    "summaries_display": "232"
+    "proven": 3071,
+    "proven_built_percent": "92.2",
+    "proven_display": "3,071",
+    "proven_percent": "66.4",
+    "report_url": "quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
+    "requirements": 7947,
+    "requirements_display": "7,947",
+    "summaries": 236,
+    "summaries_display": "236"
   },
   "tests": {
-    "e2e": 3223,
-    "e2e_display": "3,200+",
-    "editor": 210,
-    "editor_display": "210",
-    "fuzz": 121,
+    "e2e": 3453,
+    "e2e_display": "3,400+",
+    "editor": 212,
+    "editor_display": "210+",
+    "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 53633,
-    "unit_display": "53,600+"
+    "unit": 55919,
+    "unit_display": "55,900+"
   }
 }

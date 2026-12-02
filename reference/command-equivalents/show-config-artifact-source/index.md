@@ -18,7 +18,7 @@ Inspect masked committed configuration source\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `implied`: Include registered defaults and implied configuration beside written config
 - Pipe aliases: none
 
 Inspect masked committed configuration source\. The private owner checks the authenticated account\, cancellation and resource allowance\.

@@ -8,13 +8,13 @@
   "must": {
     "total": 47,
     "kept": 47,
-    "ze-proven": 17,
+    "ze-proven": 22,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 30,
+    "not-built": 25,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,7 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 17
+    "functional": 4,
+    "unit": 18
   },
   "unmet": [
     "DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4",
@@ -48,18 +49,13 @@
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1",
-    "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2",
-    "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3",
-    "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2",
-    "DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2",
-    "DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1",
     "DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1",

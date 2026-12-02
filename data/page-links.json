@@ -479,6 +479,11 @@
               "desc": "Longer notes on performance design."
             },
             {
+              "href": "performance/samples/",
+              "label": "Performance samples",
+              "desc": "Hot-path Go micro-benchmarks tracked over time for ns/op, B/op and allocs/op."
+            },
+            {
               "href": "use-cases/bgp-performance/",
               "label": "BGP performance testing with Ze",
               "desc": "Use le perf to recreate route-server performance tests with sender, DUT, receiver, and JSON."
@@ -487,6 +492,36 @@
               "href": "quality/qemu-interop-release/",
               "label": "Release evidence",
               "desc": "Where performance fits in verification."
+            }
+          ]
+        }
+      ]
+    },
+    "performance/samples/": {
+      "eyebrow": "Performance",
+      "groups": [
+        {
+          "title": "Related evidence",
+          "links": [
+            {
+              "href": "performance/",
+              "label": "Performance overview",
+              "desc": "100k-route BGP benchmark summary and labs."
+            },
+            {
+              "href": "performance/bgp/",
+              "label": "BGP benchmark report",
+              "desc": "All DUTs, all runs, full methodology."
+            },
+            {
+              "href": "guides/benchmarking/",
+              "label": "Benchmarking guide",
+              "desc": "How to run le perf and read JSON output."
+            },
+            {
+              "href": "quality/health/",
+              "label": "Repository health",
+              "desc": "Test, coverage, and verification status."
             }
           ]
         }

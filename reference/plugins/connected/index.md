@@ -18,12 +18,12 @@ Connected routes: redistribute directly connected interface prefixes
 ## Dependencies
 
 - Required: [`policy`](../policy/index.md)
-- Optional: None
+- Optional: [`interface`](../interface/index.md)
 
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: None
+- Optional dependency for: [`bgp-rib`](../bgp-rib/index.md)
 
 ## Startup ordering
 

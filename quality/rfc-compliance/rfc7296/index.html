@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>RFC 7296 requirements and tests - Ze</title>
-        <meta name="description" content="RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2). 234 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2). 236 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="RFC 7296 requirements and tests - Ze" />
-        <meta property="og:description" content="RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2). 234 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2). 236 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="RFC 7296 requirements and tests - Ze" />
-        <meta name="twitter:description" content="RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2). 234 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2). 236 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -128,28 +128,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>234</strong><b>of 234 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 234 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 234 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
-<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 234 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 234 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>234</strong><b>of 236 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 236 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 236 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 236 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>584</strong><b>584 of 756 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>2</strong><b>of 236 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 234 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
-<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 234 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 234 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer&#39;s behavior on the state Ze installs, with a recorded break, and an OS testing gap until then</p></article>
-<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 234 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 234 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 236 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 236 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 236 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer&#39;s behavior on the state Ze installs, with a recorded break, and an OS testing gap until then</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 236 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 236 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
 </div>
 <h3>Totals</h3>
 <p>what the cards above are counted against</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>234</strong><b>of 243 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>236</strong><b>of 245 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
 </div>
-<p>The 9 counts marked as a part above are the whole of the 234 mandatory requirements: they add up to 234. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<p>The 9 counts marked as a part above are the whole of the 236 mandatory requirements: they add up to 236. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
 <details class="rfc-fold"><summary>How to read the colors</summary>
 <p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
 <div class="rfc-table-wrap">
@@ -177,7 +181,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
 </tr>
 <tr><td>Declared gap or no test</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
 <td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
 </tr>
 <tr><td>Not applicable</td>
@@ -225,16 +229,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>Included</td>
 </tr>
 <tr><td>Requirements</td>
-<td>243</td>
+<td>245</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
-<td>234</td>
+<td>236</td>
 </tr>
 <tr><td>Not applicable, so out of scope</td>
 <td>0</td>
 </tr>
 <tr><td>Declared gaps</td>
-<td>0</td>
+<td>2</td>
 </tr>
 <tr><td>Declared gaps a test demonstrates</td>
 <td>0</td>
@@ -275,9 +279,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> IKEv2</p>
-<p><strong>Test verification:</strong> 234 of 234 MUST proven</p>
+<p><strong>Test verification:</strong> 234 of 236 MUST proven</p>
 <p><strong>Evidence:</strong> interop 2, functional 7, unit 225</p>
-<p><strong>Unmet:</strong> -</p>
+<p><strong>Unmet:</strong> RFC7296-2.8.3-1, RFC7296-2.8.3-2</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -290,7 +294,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>0</strong></td>
+<td><strong>2</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -313,17 +317,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><strong>0</strong></td>
 <td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
 </tr>
-<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>234</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>236</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
 </tbody>
 </table>
 </div>
 <p class="rfc-id-list"><strong>Positive and negative tests (234):</strong> <a href="#rfc7296-1.2-1"><code>RFC7296-1.2-1</code></a>, <a href="#rfc7296-2.6-1"><code>RFC7296-2.6-1</code></a>, <a href="#rfc7296-2.7-1"><code>RFC7296-2.7-1</code></a>, <a href="#rfc7296-3.3-1"><code>RFC7296-3.3-1</code></a>, <a href="#rfc7296-3.3-2"><code>RFC7296-3.3-2</code></a>, <a href="#rfc7296-3.3.2-1"><code>RFC7296-3.3.2-1</code></a>, <a href="#rfc7296-1.3.3-1"><code>RFC7296-1.3.3-1</code></a>, <a href="#rfc7296-1.3.3-2"><code>RFC7296-1.3.3-2</code></a>, <a href="#rfc7296-1.3.3-3"><code>RFC7296-1.3.3-3</code></a>, <a href="#rfc7296-1.3.3-4"><code>RFC7296-1.3.3-4</code></a>, <a href="#rfc7296-2.9-1"><code>RFC7296-2.9-1</code></a>, <a href="#rfc7296-2.9-2"><code>RFC7296-2.9-2</code></a>, <a href="#rfc7296-2.9.2-1"><code>RFC7296-2.9.2-1</code></a>, <a href="#rfc7296-2.9.2-2"><code>RFC7296-2.9.2-2</code></a>, <a href="#rfc7296-1.3.1-1"><code>RFC7296-1.3.1-1</code></a>, <a href="#rfc7296-1.3.1-2"><code>RFC7296-1.3.1-2</code></a>, <a href="#rfc7296-2.23.1-1"><code>RFC7296-2.23.1-1</code></a>, <a href="#rfc7296-2.23.1-2"><code>RFC7296-2.23.1-2</code></a>, <a href="#rfc7296-2.23.1-3"><code>RFC7296-2.23.1-3</code></a>, <a href="#rfc7296-3.13.1-1"><code>RFC7296-3.13.1-1</code></a>, <a href="#rfc7296-3.13.1-2"><code>RFC7296-3.13.1-2</code></a>, <a href="#rfc7296-3.13.1-3"><code>RFC7296-3.13.1-3</code></a>, <a href="#rfc7296-2.23-1"><code>RFC7296-2.23-1</code></a>, <a href="#rfc7296-2.23-2"><code>RFC7296-2.23-2</code></a>, <a href="#rfc7296-2.23-3"><code>RFC7296-2.23-3</code></a>, <a href="#rfc7296-2.4-1"><code>RFC7296-2.4-1</code></a>, <a href="#rfc7296-2.8-2"><code>RFC7296-2.8-2</code></a>, <a href="#rfc7296-1-1"><code>RFC7296-1-1</code></a>, <a href="#rfc7296-1.2-2"><code>RFC7296-1.2-2</code></a>, <a href="#rfc7296-1.2-3"><code>RFC7296-1.2-3</code></a>, <a href="#rfc7296-1.2-4"><code>RFC7296-1.2-4</code></a>, <a href="#rfc7296-1.2-5"><code>RFC7296-1.2-5</code></a>, <a href="#rfc7296-1.2-6"><code>RFC7296-1.2-6</code></a>, <a href="#rfc7296-2.4-11"><code>RFC7296-2.4-11</code></a>, <a href="#rfc7296-2.4-12"><code>RFC7296-2.4-12</code></a>, <a href="#rfc7296-2.4-13"><code>RFC7296-2.4-13</code></a>, <a href="#rfc7296-2.7-2"><code>RFC7296-2.7-2</code></a>, <a href="#rfc7296-2.10-4"><code>RFC7296-2.10-4</code></a>, <a href="#rfc7296-2.11-1"><code>RFC7296-2.11-1</code></a>, <a href="#rfc7296-2.11-2"><code>RFC7296-2.11-2</code></a>, <a href="#rfc7296-2.11-3"><code>RFC7296-2.11-3</code></a>, <a href="#rfc7296-2.16-11"><code>RFC7296-2.16-11</code></a>, <a href="#rfc7296-2.16-6"><code>RFC7296-2.16-6</code></a>, <a href="#rfc7296-2.16-7"><code>RFC7296-2.16-7</code></a>, <a href="#rfc7296-2.23-7"><code>RFC7296-2.23-7</code></a>, <a href="#rfc7296-2.23-8"><code>RFC7296-2.23-8</code></a>, <a href="#rfc7296-2.23-9"><code>RFC7296-2.23-9</code></a>, <a href="#rfc7296-2.23-10"><code>RFC7296-2.23-10</code></a>, <a href="#rfc7296-2.23-11"><code>RFC7296-2.23-11</code></a>, <a href="#rfc7296-2.23-12"><code>RFC7296-2.23-12</code></a>, <a href="#rfc7296-3.9-2"><code>RFC7296-3.9-2</code></a>, <a href="#rfc7296-1.3-2"><code>RFC7296-1.3-2</code></a>, <a href="#rfc7296-2.8.2-1"><code>RFC7296-2.8.2-1</code></a>, <a href="#rfc7296-3.3.6-3"><code>RFC7296-3.3.6-3</code></a>, <a href="#rfc7296-1.4-3"><code>RFC7296-1.4-3</code></a>, <a href="#rfc7296-1.4-4"><code>RFC7296-1.4-4</code></a>, <a href="#rfc7296-1.4-5"><code>RFC7296-1.4-5</code></a>, <a href="#rfc7296-1.4.1-6"><code>RFC7296-1.4.1-6</code></a>, <a href="#rfc7296-1.4.1-7"><code>RFC7296-1.4.1-7</code></a>, <a href="#rfc7296-1.5-1"><code>RFC7296-1.5-1</code></a>, <a href="#rfc7296-2.12-1"><code>RFC7296-2.12-1</code></a>, <a href="#rfc7296-2.24-1"><code>RFC7296-2.24-1</code></a>, <a href="#rfc7296-2.24-2"><code>RFC7296-2.24-2</code></a>, <a href="#rfc7296-2.16-12"><code>RFC7296-2.16-12</code></a>, <a href="#rfc7296-2.16-13"><code>RFC7296-2.16-13</code></a>, <a href="#rfc7296-2.16-14"><code>RFC7296-2.16-14</code></a>, <a href="#rfc7296-2.16-15"><code>RFC7296-2.16-15</code></a>, <a href="#rfc7296-3.1-13"><code>RFC7296-3.1-13</code></a>, <a href="#rfc7296-3.5-5"><code>RFC7296-3.5-5</code></a>, <a href="#rfc7296-3.5-6"><code>RFC7296-3.5-6</code></a>, <a href="#rfc7296-1.4.1-1"><code>RFC7296-1.4.1-1</code></a>, <a href="#rfc7296-1.4.1-4"><code>RFC7296-1.4.1-4</code></a>, <a href="#rfc7296-1.4.1-5"><code>RFC7296-1.4.1-5</code></a>, <a href="#rfc7296-2.4-9"><code>RFC7296-2.4-9</code></a>, <a href="#rfc7296-2.4-10"><code>RFC7296-2.4-10</code></a>, <a href="#rfc7296-2.16-5"><code>RFC7296-2.16-5</code></a>, <a href="#rfc7296-3.4-1"><code>RFC7296-3.4-1</code></a>, <a href="#rfc7296-1.3-1"><code>RFC7296-1.3-1</code></a>, <a href="#rfc7296-2.1-3"><code>RFC7296-2.1-3</code></a>, <a href="#rfc7296-2.1-4"><code>RFC7296-2.1-4</code></a>, <a href="#rfc7296-2.1-5"><code>RFC7296-2.1-5</code></a>, <a href="#rfc7296-2.1-6"><code>RFC7296-2.1-6</code></a>, <a href="#rfc7296-2.1-7"><code>RFC7296-2.1-7</code></a>, <a href="#rfc7296-2.1-8"><code>RFC7296-2.1-8</code></a>, <a href="#rfc7296-2.2-1"><code>RFC7296-2.2-1</code></a>, <a href="#rfc7296-2.2-2"><code>RFC7296-2.2-2</code></a>, <a href="#rfc7296-2.2-3"><code>RFC7296-2.2-3</code></a>, <a href="#rfc7296-2.3-2"><code>RFC7296-2.3-2</code></a>, <a href="#rfc7296-2.3-4"><code>RFC7296-2.3-4</code></a>, <a href="#rfc7296-2.3-5"><code>RFC7296-2.3-5</code></a>, <a href="#rfc7296-2.3-7"><code>RFC7296-2.3-7</code></a>, <a href="#rfc7296-2.3-8"><code>RFC7296-2.3-8</code></a>, <a href="#rfc7296-2.3-9"><code>RFC7296-2.3-9</code></a>, <a href="#rfc7296-2.25-1"><code>RFC7296-2.25-1</code></a>, <a href="#rfc7296-2.8-5"><code>RFC7296-2.8-5</code></a>, <a href="#rfc7296-2.8-6"><code>RFC7296-2.8-6</code></a>, <a href="#rfc7296-2.8-7"><code>RFC7296-2.8-7</code></a>, <a href="#rfc7296-2.8.1-1"><code>RFC7296-2.8.1-1</code></a>, <a href="#rfc7296-2.18-2"><code>RFC7296-2.18-2</code></a>, <a href="#rfc7296-2.18-3"><code>RFC7296-2.18-3</code></a>, <a href="#rfc7296-3.16-1"><code>RFC7296-3.16-1</code></a>, <a href="#rfc7296-3.16-2"><code>RFC7296-3.16-2</code></a>, <a href="#rfc7296-3.16-3"><code>RFC7296-3.16-3</code></a>, <a href="#rfc7296-3.16-4"><code>RFC7296-3.16-4</code></a>, <a href="#rfc7296-1.7-2"><code>RFC7296-1.7-2</code></a>, <a href="#rfc7296-2-1"><code>RFC7296-2-1</code></a>, <a href="#rfc7296-2.5-1"><code>RFC7296-2.5-1</code></a>, <a href="#rfc7296-2.5-2"><code>RFC7296-2.5-2</code></a>, <a href="#rfc7296-2.5-6"><code>RFC7296-2.5-6</code></a>, <a href="#rfc7296-2.5-7"><code>RFC7296-2.5-7</code></a>, <a href="#rfc7296-2.5-8"><code>RFC7296-2.5-8</code></a>, <a href="#rfc7296-2.5-9"><code>RFC7296-2.5-9</code></a>, <a href="#rfc7296-2.5-11"><code>RFC7296-2.5-11</code></a>, <a href="#rfc7296-2.5-13"><code>RFC7296-2.5-13</code></a>, <a href="#rfc7296-2.5-14"><code>RFC7296-2.5-14</code></a>, <a href="#rfc7296-2.5-15"><code>RFC7296-2.5-15</code></a>, <a href="#rfc7296-2.5-16"><code>RFC7296-2.5-16</code></a>, <a href="#rfc7296-2.5-17"><code>RFC7296-2.5-17</code></a>, <a href="#rfc7296-2.5-18"><code>RFC7296-2.5-18</code></a>, <a href="#rfc7296-2.21.2-1"><code>RFC7296-2.21.2-1</code></a>, <a href="#rfc7296-2.21.2-2"><code>RFC7296-2.21.2-2</code></a>, <a href="#rfc7296-2.21.2-3"><code>RFC7296-2.21.2-3</code></a>, <a href="#rfc7296-2.21.3-1"><code>RFC7296-2.21.3-1</code></a>, <a href="#rfc7296-2.21.4-1"><code>RFC7296-2.21.4-1</code></a>, <a href="#rfc7296-2.21.4-2"><code>RFC7296-2.21.4-2</code></a>, <a href="#rfc7296-2.21.4-3"><code>RFC7296-2.21.4-3</code></a>, <a href="#rfc7296-2.21.4-4"><code>RFC7296-2.21.4-4</code></a>, <a href="#rfc7296-2.21.4-5"><code>RFC7296-2.21.4-5</code></a>, <a href="#rfc7296-2.21.4-6"><code>RFC7296-2.21.4-6</code></a>, <a href="#rfc7296-2.21.4-7"><code>RFC7296-2.21.4-7</code></a>, <a href="#rfc7296-3.10.1-1"><code>RFC7296-3.10.1-1</code></a>, <a href="#rfc7296-3.10.1-2"><code>RFC7296-3.10.1-2</code></a>, <a href="#rfc7296-3.10.1-3"><code>RFC7296-3.10.1-3</code></a>, <a href="#rfc7296-2.6-2"><code>RFC7296-2.6-2</code></a>, <a href="#rfc7296-2.6-3"><code>RFC7296-2.6-3</code></a>, <a href="#rfc7296-2.6-4"><code>RFC7296-2.6-4</code></a>, <a href="#rfc7296-2.6-5"><code>RFC7296-2.6-5</code></a>, <a href="#rfc7296-2.6.1-1"><code>RFC7296-2.6.1-1</code></a>, <a href="#rfc7296-2.10-2"><code>RFC7296-2.10-2</code></a>, <a href="#rfc7296-2.10-3"><code>RFC7296-2.10-3</code></a>, <a href="#rfc7296-2.13-1"><code>RFC7296-2.13-1</code></a>, <a href="#rfc7296-2.13-3"><code>RFC7296-2.13-3</code></a>, <a href="#rfc7296-2.13-4"><code>RFC7296-2.13-4</code></a>, <a href="#rfc7296-2.15-1"><code>RFC7296-2.15-1</code></a>, <a href="#rfc7296-2.15-2"><code>RFC7296-2.15-2</code></a>, <a href="#rfc7296-2.17-1"><code>RFC7296-2.17-1</code></a>, <a href="#rfc7296-2.17-2"><code>RFC7296-2.17-2</code></a>, <a href="#rfc7296-3.1-1"><code>RFC7296-3.1-1</code></a>, <a href="#rfc7296-3.1-2"><code>RFC7296-3.1-2</code></a>, <a href="#rfc7296-3.1-3"><code>RFC7296-3.1-3</code></a>, <a href="#rfc7296-3.1-4"><code>RFC7296-3.1-4</code></a>, <a href="#rfc7296-3.1-5"><code>RFC7296-3.1-5</code></a>, <a href="#rfc7296-3.1-6"><code>RFC7296-3.1-6</code></a>, <a href="#rfc7296-3.1-7"><code>RFC7296-3.1-7</code></a>, <a href="#rfc7296-3.1-8"><code>RFC7296-3.1-8</code></a>, <a href="#rfc7296-3.1-9"><code>RFC7296-3.1-9</code></a>, <a href="#rfc7296-3.1-11"><code>RFC7296-3.1-11</code></a>, <a href="#rfc7296-3.1-12"><code>RFC7296-3.1-12</code></a>, <a href="#rfc7296-3.2-2"><code>RFC7296-3.2-2</code></a>, <a href="#rfc7296-3.2-3"><code>RFC7296-3.2-3</code></a>, <a href="#rfc7296-3.2-4"><code>RFC7296-3.2-4</code></a>, <a href="#rfc7296-3.2-5"><code>RFC7296-3.2-5</code></a>, <a href="#rfc7296-3.2-6"><code>RFC7296-3.2-6</code></a>, <a href="#rfc7296-3.3-3"><code>RFC7296-3.3-3</code></a>, <a href="#rfc7296-3.3-4"><code>RFC7296-3.3-4</code></a>, <a href="#rfc7296-3.3-5"><code>RFC7296-3.3-5</code></a>, <a href="#rfc7296-3.3-6"><code>RFC7296-3.3-6</code></a>, <a href="#rfc7296-3.3-7"><code>RFC7296-3.3-7</code></a>, <a href="#rfc7296-3.3.1-1"><code>RFC7296-3.3.1-1</code></a>, <a href="#rfc7296-3.3.1-2"><code>RFC7296-3.3.1-2</code></a>, <a href="#rfc7296-3.3.3-1"><code>RFC7296-3.3.3-1</code></a>, <a href="#rfc7296-3.3.4-2"><code>RFC7296-3.3.4-2</code></a>, <a href="#rfc7296-3.3.4-3"><code>RFC7296-3.3.4-3</code></a>, <a href="#rfc7296-3.3.5-1"><code>RFC7296-3.3.5-1</code></a>, <a href="#rfc7296-3.3.5-2"><code>RFC7296-3.3.5-2</code></a>, <a href="#rfc7296-3.3.5-3"><code>RFC7296-3.3.5-3</code></a>, <a href="#rfc7296-3.3.5-4"><code>RFC7296-3.3.5-4</code></a>, <a href="#rfc7296-3.3.5-5"><code>RFC7296-3.3.5-5</code></a>, <a href="#rfc7296-3.3.6-4"><code>RFC7296-3.3.6-4</code></a>, <a href="#rfc7296-3.3.6-5"><code>RFC7296-3.3.6-5</code></a>, <a href="#rfc7296-3.3.6-7"><code>RFC7296-3.3.6-7</code></a>, <a href="#rfc7296-3.9-1"><code>RFC7296-3.9-1</code></a>, <a href="#rfc7296-3.10-3"><code>RFC7296-3.10-3</code></a>, <a href="#rfc7296-3.10-4"><code>RFC7296-3.10-4</code></a>, <a href="#rfc7296-3.10-5"><code>RFC7296-3.10-5</code></a>, <a href="#rfc7296-3.11-1"><code>RFC7296-3.11-1</code></a>, <a href="#rfc7296-3.11-2"><code>RFC7296-3.11-2</code></a>, <a href="#rfc7296-3.12-2"><code>RFC7296-3.12-2</code></a>, <a href="#rfc7296-3.12-3"><code>RFC7296-3.12-3</code></a>, <a href="#rfc7296-3.12-4"><code>RFC7296-3.12-4</code></a>, <a href="#rfc7296-3.14-2"><code>RFC7296-3.14-2</code></a>, <a href="#rfc7296-3.14-3"><code>RFC7296-3.14-3</code></a>, <a href="#rfc7296-3.14-4"><code>RFC7296-3.14-4</code></a>, <a href="#rfc7296-3.14-5"><code>RFC7296-3.14-5</code></a>, <a href="#rfc7296-3.14-6"><code>RFC7296-3.14-6</code></a>, <a href="#rfc7296-3.14-7"><code>RFC7296-3.14-7</code></a>, <a href="#rfc7296-5-2"><code>RFC7296-5-2</code></a>, <a href="#rfc7296-5-3"><code>RFC7296-5-3</code></a>, <a href="#rfc7296-2.19-1"><code>RFC7296-2.19-1</code></a>, <a href="#rfc7296-2.19-4"><code>RFC7296-2.19-4</code></a>, <a href="#rfc7296-2.20-1"><code>RFC7296-2.20-1</code></a>, <a href="#rfc7296-3.15.1-2"><code>RFC7296-3.15.1-2</code></a>, <a href="#rfc7296-3.15.1-5"><code>RFC7296-3.15.1-5</code></a>, <a href="#rfc7296-3.15.1-6"><code>RFC7296-3.15.1-6</code></a>, <a href="#rfc7296-3.15.1-7"><code>RFC7296-3.15.1-7</code></a>, <a href="#rfc7296-1.7-3"><code>RFC7296-1.7-3</code></a>, <a href="#rfc7296-2.19-5"><code>RFC7296-2.19-5</code></a>, <a href="#rfc7296-2.19-6"><code>RFC7296-2.19-6</code></a>, <a href="#rfc7296-2.19-7"><code>RFC7296-2.19-7</code></a>, <a href="#rfc7296-2.19-8"><code>RFC7296-2.19-8</code></a>, <a href="#rfc7296-3.15.1-8"><code>RFC7296-3.15.1-8</code></a>, <a href="#rfc7296-3.15.1-9"><code>RFC7296-3.15.1-9</code></a>, <a href="#rfc7296-3.15.1-10"><code>RFC7296-3.15.1-10</code></a>, <a href="#rfc7296-3.15.4-1"><code>RFC7296-3.15.4-1</code></a>, <a href="#rfc7296-4-6"><code>RFC7296-4-6</code></a>, <a href="#rfc7296-4-7"><code>RFC7296-4-7</code></a>, <a href="#rfc7296-2.4-3"><code>RFC7296-2.4-3</code></a>, <a href="#rfc7296-2.4-4"><code>RFC7296-2.4-4</code></a>, <a href="#rfc7296-3.4-2"><code>RFC7296-3.4-2</code></a>, <a href="#rfc7296-3.4-3"><code>RFC7296-3.4-3</code></a>, <a href="#rfc7296-3.3.6-8"><code>RFC7296-3.3.6-8</code></a>, <a href="#rfc7296-2.4-14"><code>RFC7296-2.4-14</code></a>, <a href="#rfc7296-2.8-8"><code>RFC7296-2.8-8</code></a>, <a href="#rfc7296-4-1"><code>RFC7296-4-1</code></a>, <a href="#rfc7296-2.15-3"><code>RFC7296-2.15-3</code></a>, <a href="#rfc7296-3.3.4-4"><code>RFC7296-3.3.4-4</code></a>, <a href="#rfc7296-3.5-2"><code>RFC7296-3.5-2</code></a>, <a href="#rfc7296-3.5-3"><code>RFC7296-3.5-3</code></a>, <a href="#rfc7296-3.5-4"><code>RFC7296-3.5-4</code></a>, <a href="#rfc7296-3.6-1"><code>RFC7296-3.6-1</code></a>, <a href="#rfc7296-3.6-2"><code>RFC7296-3.6-2</code></a>, <a href="#rfc7296-3.6-3"><code>RFC7296-3.6-3</code></a>, <a href="#rfc7296-4-4"><code>RFC7296-4-4</code></a>, <a href="#rfc7296-4-5"><code>RFC7296-4-5</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (2):</strong> <a href="#rfc7296-2.8.3-1"><code>RFC7296-2.8.3-1</code></a>, <a href="#rfc7296-2.8.3-2"><code>RFC7296-2.8.3-2</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc7296:must">Ze verified 234</div>
+<div data-ze-rfc-bar="rfc7296:must">Ze verified 234, Not built 2</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc7296:overview">Ze MUST verified 234, SHOULD verified 4, Tests awaiting verification 2, Not assessed 3</div>
+<div data-ze-rfc-bar="rfc7296:overview">Ze MUST verified 234, SHOULD verified 4, Tests awaiting verification 2, Not assessed 3, Not built 2</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -335,13 +340,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc7296:not-walked">0</span></td>
 </tr>
 <tr><td>Mandatory requirements complete</td>
-<td><span data-ze-rfc="rfc7296:register">complete</span></td>
+<td><span data-ze-rfc="rfc7296:register">not complete</span></td>
 </tr>
 <tr><td>MUST rows</td>
-<td><span data-ze-rfc="rfc7296:must.total">234</span></td>
+<td><span data-ze-rfc="rfc7296:must.total">236</span></td>
 </tr>
 <tr><td>MUST rows kept (the MUST bar)</td>
-<td><span data-ze-rfc="rfc7296:must.kept">234</span></td>
+<td><span data-ze-rfc="rfc7296:must.kept">236</span></td>
 </tr>
 <tr><td>Ze verified</td>
 <td><span data-ze-rfc="rfc7296:must.ze-proven">234</span></td>
@@ -362,7 +367,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc7296:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc7296:must.not-built">0</span></td>
+<td><span data-ze-rfc="rfc7296:must.not-built">2</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc7296:must.not-owed">0</span></td>
@@ -456,8 +461,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L8" title="internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go" target="_blank" rel="noopener"><code>TestProposalNegotiationFirstMatch</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L88" title="internal/component/ike/engine/rfc7296_esn_test.go" target="_blank" rel="noopener"><code>TestEsnResponderAnswersOnlyAValueTheOfferCarried</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L63" title="internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go" target="_blank" rel="noopener"><code>TestProposalNegotiationNoMatch</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1464" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1433" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1606" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1575" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-3.3-1">RFC7296-3.3-1</code></td><td colspan="3"><span class="rfc-subject">If an initiator wants to propose both combined- mode ciphers and normal ciphers, it must include two proposals: one will have all the combined-mode ciphers, and the other will have all the normal ciphers with the integrity algorithms. (§3.3)</span></td></tr>
@@ -1021,6 +1026,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_negotiation_test.go#L491" title="internal/component/ike/engine/rfc7296_negotiation_test.go" target="_blank" rel="noopener"><code>TestNegSurvivingSAInheritsChildren</code></a></span></div>
 </div></td>
 </tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.8.3-1">RFC7296-2.8.3-1</code></td><td colspan="3"><span class="rfc-subject">Rekeying the IKE SA establishes new keys for the IKE SA and resets the Message ID counters, but it does not authenticate the parties again (no AUTH or EAP payloads are involved). (§2.8.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.8.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.8.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> gap in proof: internal/component/ike/engine/rekey.go::initiateIKERekey meets it, because the CREATE_CHILD_SA request that rekeys the IKE SA carries only SA, Nonce and KE payloads; no tagged test asserts that an IKE SA rekey carries no AUTH or EAP payload</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.8.3-2">RFC7296-2.8.3-2</code></td><td colspan="3"><span class="rfc-subject">Reauthentication is done by creating a new IKE SA from scratch (using IKE_SA_INIT/IKE_AUTH exchanges, without any REKEY_SA Notify payloads), creating new Child SAs within the new IKE SA (without REKEY_SA Notify payloads), and finally deleting the old IKE SA (which deletes the old Child SAs as well). (§2.8.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.8.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.8.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> gap in proof: internal/component/ike/engine/reauth_receive.go::adoptPeerStartedSuccessor meets it on the side that receives a reauthentication, because it adopts the IKE SA the gateway created from scratch only once its Child SA is installed and then retires the old IKE SA; no tagged test asserts the sequence</p></td>
+</tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-3.3.6-3">RFC7296-3.3.6-3</code></td><td colspan="3"><span class="rfc-subject">The initiator of an exchange MUST check that the accepted offer is consistent with one of its proposals, and if not MUST terminate the exchange (§3.3.6)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
@@ -1253,8 +1276,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD NOT</td>
 <td>2.16</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.16-16">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L120" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L171" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L121" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L172" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-3.4-1">RFC7296-3.4-1</code></td><td colspan="3"><span class="rfc-subject">The length of the Diffie-Hellman public value for MODP groups MUST be equal to the length of the prime modulus over which the exponentiation was performed, prepending zero bits to the value if necessary (§3.4)</span></td></tr>
@@ -1283,9 +1306,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1 - Retransmission timers</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.1-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L96" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L97" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L206" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxResponderReplaysCachedResponseOnlyForDuplicate</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L151" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxMidEAPReplayRefusesUnprotected</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L226" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxMidEAPReplayRefusesUnprotected</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L209" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxResponderReplaysCachedResponseOnlyForDuplicate</code></a></span></div>
 </div></td>
 </tr>
@@ -1294,9 +1317,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1 - Retransmission timers</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.1-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L89" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L90" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L211" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxResponderReplaysCachedResponseOnlyForDuplicate</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L93" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L94" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L213" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxResponderReplaysCachedResponseOnlyForDuplicate</code></a></span></div>
 </div></td>
 </tr>
@@ -2891,7 +2914,21 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Gaps and untested MUSTs</h2>
-<p>RFC 7296 lists no missing behavior, and every mandatory requirement included in automatic checks has a linked test.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc7296-2.8.3-1"><code>RFC7296-2.8.3-1</code></a> Rekeying the IKE SA establishes new keys for the IKE SA and resets the Message ID counters, but it does not authenticate the parties again (no AUTH or EAP payloads are involved). (§2.8.3)</td>
+<td>{gap}, no test</td>
+<td>gap in proof: internal/component/ike/engine/rekey.go::initiateIKERekey meets it, because the CREATE_CHILD_SA request that rekeys the IKE SA carries only SA, Nonce and KE payloads; no tagged test asserts that an IKE SA rekey carries no AUTH or EAP payload</td>
+</tr>
+<tr><td><a href="#rfc7296-2.8.3-2"><code>RFC7296-2.8.3-2</code></a> Reauthentication is done by creating a new IKE SA from scratch (using IKE_SA_INIT/IKE_AUTH exchanges, without any REKEY_SA Notify payloads), creating new Child SAs within the new IKE SA (without REKEY_SA Notify payloads), and finally deleting the old IKE SA (which deletes the old Child SAs as well). (§2.8.3)</td>
+<td>{gap}, no test</td>
+<td>gap in proof: internal/component/ike/engine/reauth_receive.go::adoptPeerStartedSuccessor meets it on the side that receives a reauthentication, because it adopts the IKE SA the gateway created from scratch only once its Child SA is installed and then retires the old IKE SA; no tagged test asserts the sequence</td>
+</tr>
+</tbody>
+</table>
+</div>
 </section>
 <section><h2>Test status</h2>
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
@@ -2983,7 +3020,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1433" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1575" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -2998,7 +3035,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1464" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1606" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -3142,7 +3179,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-1.3.3-3"><code>RFC7296-1.3.3-3</code></a></h3>
 <p>The initiator sends SA offer(s) in the SA payload, a nonce in the Ni payload, optionally a Diffie-Hellman value in the KEi payload, and the proposed Traffic Selectors for the proposed Child SA in the TSi and TSr payloads. (§1.3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Positive: TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors decrypts ze&#39;s initiateChildRekey request at the peer: exactly one SA, one Ni, one TSi and one TSr with selectors, KEi present with pfs enable and absent with pfs disable (the optional clause both ways). Negative (receive side): TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused removes SA, Ni, TSi or TSr one at a time from a peer request: each refused with errMalformedRequest and INVALID_SYNTAX, nothing installed; the complete request is answered. TestRekeyWithoutTrafficSelectorsIsRefused (moved from 2.9-1) adds the no-TS request refusal and its answered twin.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestRekeyWithoutTrafficSelectorsIsRefused, internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestRekeyWithoutTrafficSelectorsIsRefused#2 moved. Positive: TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors decrypts ze&#39;s initiateChildRekey request at the peer: exactly one SA, one Ni, one TSi and one TSr with selectors, KEi present with pfs enable and absent with pfs disable (the optional clause both ways). Negative (receive side): TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused removes SA, Ni, TSi or TSr one at a time from a peer request: each refused with errMalformedRequest and INVALID_SYNTAX, nothing installed; the complete request is answered. TestRekeyWithoutTrafficSelectorsIsRefused (moved from 2.9-1) adds the no-TS request refusal and its answered twin.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3527,7 +3564,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-3.13.1-1"><code>RFC7296-3.13.1-1</code></a></h3>
 <p>For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be zero. (§3.13.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged against RFC 7296 Section 3.13.1: For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be zero. TestTSWireAnyPortsForEveryProtocol calls selectorsToWire for every protocol number with an ANY port and asserts one selector with StartPort 0 and EndPort 65535. TestTSWireRefusesUndefinedPortValues calls the encoder with specific and OPAQUE ports under protocol 0, GRE, ESP, AH, OSPF, VRRP and an unknown protocol and requires a nil payload. These replace the earlier single-protocol tagged fixture that justified the weak verdict. The encoder now checks Port.ValidForProtocol before writing the wire selector; it cannot emit a specific port for the invalid inputs tested. The conforming ANY controls prevent a blanket refusal from satisfying the pair. The judgment concerns these field encodings, not support for every exact ICMP or Mobility Header selector.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded one comment inside TestPortEncodingFollowsSection3131 (netlink to netlink library); no code or assertion changed. RFC 7296 Section 3.13.1 (Start Port): &#34;For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be zero.&#34; TestTSWireAnyPortsForEveryProtocol still verifies StartPort == 0 and EndPort == 65535 for ANY ports across all 256 IP protocol values, TestTSWireRefusesUndefinedPortValues verifies selectorsToWire refuses specific and OPAQUE ports for portless protocols (0, GRE, ESP, AH, OSPF, VRRP, 255), and TestPortEncodingFollowsSection3131 asserts StartPort == 0 for protocol 0 alongside the single-port 443 discriminator. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3557,7 +3594,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-3.13.1-2"><code>RFC7296-3.13.1-2</code></a></h3>
 <p>For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be 65535. (§3.13.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged against RFC 7296 Section 3.13.1: For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be 65535. TestTSWireAnyPortsForEveryProtocol exercises selectorsToWire under all 256 protocol values and asserts one ANY selector whose EndPort is exactly 65535 and StartPort exactly 0. TestTSWireRefusesUndefinedPortValues requires the encoder to reject specific and OPAQUE ports for protocol 0, GRE, ESP, AH, OSPF, VRRP and an unknown protocol. The assertions now cover both the all-ports clause and portless protocols, replacing the earlier protocol-0-only tagged fixture. The conforming ANY controls rule out unconditional rejection; Port.ValidForProtocol is checked at the final encoding boundary. This judgment makes no claim that an exact Mobility Header selector is programmable on Linux.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded one comment inside TestPortEncodingFollowsSection3131 (netlink to netlink library); no code or assertion changed. RFC 7296 Section 3.13.1 (End Port): &#34;For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be 65535.&#34; TestTSWireAnyPortsForEveryProtocol still verifies EndPort == 65535 and StartPort == 0 for ANY ports across all 256 IP protocol values, TestTSWireRefusesUndefinedPortValues verifies selectorsToWire refuses specific and OPAQUE ports for portless protocols (0, GRE, ESP, AH, OSPF, VRRP, 255), and TestPortEncodingFollowsSection3131 asserts EndPort == 65535 for protocol 0 alongside the single-port 443 discriminator. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3587,7 +3624,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-3.13.1-3"><code>RFC7296-3.13.1-3</code></a></h3>
 <p>Systems working with [IPSECARCH] that wish to indicate &#34;OPAQUE&#34; ports, but not &#34;ANY&#34; ports, MUST set the start port to 65535 and the end port to 0. (§3.13.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-10 by an independent judge after a comment-only change to TestPortEncodingFollowsSection3131: the OPAQUE comment block now says the patched netlink can write exact port 0 and that the opaque-port dataplane mapping is post-release work, which is accurate. Assertions unchanged, and PortSelector.Wire and selectorsToWire unchanged. selectorsToWire is the only wire producer and PortSelector.Wire maps PortOpaque to 65535/0. The positive asserts exactly 65535/0; the negative asserts ANY is not emitted in that form, so an aliased encoding goes red. Ze never wishes to indicate OPAQUE (refused at commit by checkPortProgrammable, narrowed away by programmableSelector), so the encoding rule is proven where it is owned.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded one comment inside TestPortEncodingFollowsSection3131 (netlink to netlink library); no code or assertion changed. RFC 7296 Section 3.13.1: &#34;Systems working with [IPSECARCH] that wish to indicate &#39;OPAQUE&#39; ports, but not &#39;ANY&#39; ports, MUST set the start port to 65535 and the end port to 0.&#34; PortSelector.Wire and selectorsToWire are unchanged; TestPortEncodingFollowsSection3131 still asserts exact 65535/0 for PortOpaque and asserts ANY is not emitted in 65535/0 form. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3772,7 +3809,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.8-2"><code>RFC7296-2.8-2</code></a></h3>
 <p>A difference between IKEv1 and IKEv2 is that in IKEv1 SA lifetimes were negotiated. In IKEv2, each end of the SA is responsible for enforcing its own lifetime policy on the SA and rekeying the SA when necessary. (§2.8)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. no lifetime transform or attribute reaches the wire (TestLifetimesNotNegotiatedOnWire); lifetime state derives from the local value (TestSALifetimeTime)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestSALifetimeTime moved. no lifetime transform or attribute reaches the wire (TestLifetimesNotNegotiatedOnWire); lifetime state derives from the local value (TestSALifetimeTime)</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -4485,6 +4522,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
+<h3><a href="#rfc7296-2.8.3-1"><code>RFC7296-2.8.3-1</code></a></h3>
+<p>Rekeying the IKE SA establishes new keys for the IKE SA and resets the Message ID counters, but it does not authenticate the parties again (no AUTH or EAP payloads are involved). (§2.8.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7296-2.8.3-1, so there is no linked test.</p>
+<h3><a href="#rfc7296-2.8.3-2"><code>RFC7296-2.8.3-2</code></a></h3>
+<p>Reauthentication is done by creating a new IKE SA from scratch (using IKE_SA_INIT/IKE_AUTH exchanges, without any REKEY_SA Notify payloads), creating new Child SAs within the new IKE SA (without REKEY_SA Notify payloads), and finally deleting the old IKE SA (which deletes the old Child SAs as well). (§2.8.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7296-2.8.3-2, so there is no linked test.</p>
 <h3><a href="#rfc7296-3.3.6-3"><code>RFC7296-3.3.6-3</code></a></h3>
 <p>The initiator of an exchange MUST check that the accepted offer is consistent with one of its proposals, and if not MUST terminate the exchange (§3.3.6)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
@@ -5053,12 +5098,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L171" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L172" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L120" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L121" title="internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go" target="_blank" rel="noopener"><code>TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5128,7 +5173,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L151" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxMidEAPReplayRefusesUnprotected</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L226" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxMidEAPReplayRefusesUnprotected</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5138,7 +5183,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L96" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L97" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5158,7 +5203,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L93" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L94" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5168,7 +5213,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L89" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L90" title="internal/component/ike/engine/rfc7296_eap_retransmit_test.go" target="_blank" rel="noopener"><code>TestEapRtxResponderReplaysCachedResponseMidEAP</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -6527,7 +6572,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.21.4-8"><code>RFC7296-2.21.4-8</code></a></h3>
 <p>A node receiving a suspicious message from an IP address (and port, if NAT traversal is used) with which it has an IKE SA SHOULD send an IKE Notify payload in an IKE INFORMATIONAL exchange over that SA. (§2.21.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-08 (independent auditor) after 67700fd37e, fc9b7f5a3b, 78f09955aa, c8e036be19, 24e7e3ae7b and 48254e243a changed maintainSA. publishSAEndpoint still runs at the top of each loop pass, the deferred saEndpoint.Store(nil) still withdraws it on every exit, and the ps.suspicious case still calls informSuspicious; the changes are reauth, address-worker and route bookkeeping. The five TestSus units are unchanged and their records are current. Prior judgement: Re-judged 2026-10-28 after 91502e4f4a changed maintainSA: the only change replaces ps.handleOwnedInbound with ps.handleOwnedInboundGuarded on the inbound case, a panic boundary that returns reestablish only when a panic is recovered and otherwise returns handleOwnedInbound&#39;s result. publishSAEndpoint, the deferred endpoint withdrawal and informSuspicious are untouched, and the five TestSus units are unchanged; the publishSAEndpoint mutant record was re-taken over today&#39;s maintainSA. Earlier judgement follows. Re-judged 2026-10-26 (independent judge, clean clone at c8584247bb) after a965d7c0d4 changed maintainSA. RFC 7296 Section 2.21.4: &#34;A node receiving a suspicious message from an IP address (and port, if NAT traversal is used) with which it has an IKE SA SHOULD send an IKE Notify payload in an IKE INFORMATIONAL exchange over that SA.&#34; The only maintainSA change moves the IKE SA rekey swap (ownedSA store, retirePendingProbe, setSA, table insert/remove, forgetKeys) into the new adoptRekeyedIKESA, in the same order, adding moveVirtualIP(retired, successor) before the retired SA forgets its keys; the loop then reads sa = out.newSA as before. The Section 2.21.4 path is untouched: maintainSA still defers ps.saEndpoint.Store(nil) on every exit, publishes the SA endpoint at the top of every pass (publishSAEndpoint), so the swapped SA is published on the next pass, and answers ps.suspicious through informSuspicious on the owner goroutine under the current sa. notify_suspicious.go and rfc7296_suspicious_test.go are unchanged by the commit. The five TestSus units assert a protected INFORMATIONAL INVALID_IKE_SPI notify over the existing SA, endpoint and NAT-T port discrimination, response and IKE_SA_INIT exclusion, the rate limit, and notification from a moved endpoint through the real owner loop including endpoint withdrawal on exit; all five pass at HEAD under -race, and their five discrimination records (including the maintainSA publishSAEndpoint mutant) are current.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/ike/engine/established.go::maintainSA, internal/component/ike/engine/notify_suspicious.go::informSuspicious moved. Re-judged 2026-11-08 (independent auditor) after 67700fd37e, fc9b7f5a3b, 78f09955aa, c8e036be19, 24e7e3ae7b and 48254e243a changed maintainSA. publishSAEndpoint still runs at the top of each loop pass, the deferred saEndpoint.Store(nil) still withdraws it on every exit, and the ps.suspicious case still calls informSuspicious; the changes are reauth, address-worker and route bookkeeping. The five TestSus units are unchanged and their records are current. Prior judgement: Re-judged 2026-10-28 after 91502e4f4a changed maintainSA: the only change replaces ps.handleOwnedInbound with ps.handleOwnedInboundGuarded on the inbound case, a panic boundary that returns reestablish only when a panic is recovered and otherwise returns handleOwnedInbound&#39;s result. publishSAEndpoint, the deferred endpoint withdrawal and informSuspicious are untouched, and the five TestSus units are unchanged; the publishSAEndpoint mutant record was re-taken over today&#39;s maintainSA. Earlier judgement follows. Re-judged 2026-10-26 (independent judge, clean clone at c8584247bb) after a965d7c0d4 changed maintainSA. RFC 7296 Section 2.21.4: &#34;A node receiving a suspicious message from an IP address (and port, if NAT traversal is used) with which it has an IKE SA SHOULD send an IKE Notify payload in an IKE INFORMATIONAL exchange over that SA.&#34; The only maintainSA change moves the IKE SA rekey swap (ownedSA store, retirePendingProbe, setSA, table insert/remove, forgetKeys) into the new adoptRekeyedIKESA, in the same order, adding moveVirtualIP(retired, successor) before the retired SA forgets its keys; the loop then reads sa = out.newSA as before. The Section 2.21.4 path is untouched: maintainSA still defers ps.saEndpoint.Store(nil) on every exit, publishes the SA endpoint at the top of every pass (publishSAEndpoint), so the swapped SA is published on the next pass, and answers ps.suspicious through informSuspicious on the owner goroutine under the current sa. notify_suspicious.go and rfc7296_suspicious_test.go are unchanged by the commit. The five TestSus units assert a protected INFORMATIONAL INVALID_IKE_SPI notify over the existing SA, endpoint and NAT-T port discrimination, response and IKE_SA_INIT exclusion, the rate limit, and notification from a moved endpoint through the real owner loop including endpoint withdrawal on exit; all five pass at HEAD under -race, and their five discrimination records (including the maintainSA publishSAEndpoint mutant) are current.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -8562,7 +8607,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.4-3"><code>RFC7296-2.4-3</code></a></h3>
 <p>Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs). (§2.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/ike/engine/fsm.go::handleAuthResponse moved. Re-judged 2026-11-20 by an independent agent after 11f6e1a3fe changed protected_input.go::openProtected. RFC 7296 Section 2.4: &#34;Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs).&#34; The change adds two refusals ahead of the existing ones: a message whose last payload is not the Encrypted payload is passed to dropUnauthenticated and dropped before anything decrypts, the same route the tagged units already prove leaves the SA, its timers and its state untouched; an authenticated chain holding a nested Encrypted payload is an errInnerChain error, which comes from the peer and is outside this clause. Neither lets unprotected input end an SA. The tagged units, which cover the initiator and responder handshakes, the established, unowned and held-successor SAs, MOBIKE retransmission, ICMP and the strongSwan interop check, are unchanged. Verdict stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 7296 Section 2.4 (rfc/full/rfc7296.txt): &#34;Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs).&#34; Only fsm.go::handleEAPResponse changed among the 4 cited producers, passing ps.ServerID() to recordEAPTLSAuthentication inside the if result.Done branch after openProtected has verified cryptographic protection and EAP succeeded. openProtected, the if dropped { return } guard, handleAuthResponse, handleHeldSuccessorInbound, and all 20 tagged test units remain byte-identical. Verdict stands: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -9303,7 +9348,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not stated</td>
 <td>0</td>
 <td>reviewed</td>
-<td>Walked the comparison of IKE SA rekeying against reauthentication. The section states what each mechanism does and how reauthentication is built from the existing exchanges. It imposes no obligation and derives no site.</td>
+<td>Walked the comparison of IKE SA rekeying against reauthentication. The section states what each mechanism does and how reauthentication is built from the existing exchanges, in indicative prose with no keyword, so it derives no site. Two of its sentences are the behaviour ze performs and are declared unsourced: a rekey does not authenticate the parties again (RFC7296-2.8.3-1, internal/component/ike/engine/rekey.go initiateIKERekey) and reauthentication creates a new IKE SA from scratch (RFC7296-2.8.3-2, internal/component/ike/engine/reauth_receive.go adoptPeerStartedSuccessor).</td>
 </tr>
 <tr><td><code>2.9</code></td>
 <td>not stated</td>
@@ -9899,7 +9944,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

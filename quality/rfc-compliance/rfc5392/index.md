@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 3 | of 14 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 14 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 14 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 8 | 8 of 16 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 12 | 12 of 16 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 16 |
 | Tests linked to requirements | 16 |
 | Recorded audit verdicts | 10 |
-| Fault test records | 8 |
+| Fault test records | 12 |
 | Summary | `rfc/short/rfc5392.md` |
 | Requirement table | `rfc/requirements/rfc5392.md` |
 | RFC text | `rfc/full/rfc5392.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: OSPF inter-AS TE (RFC 5392): OSPFv2 Opaque-type-6;
 
 **Area:** OSPF inter-AS TE (OSPFv2)
 
-**Test verification:** 5 of 14 MUST proven
+**Test verification:** 9 of 14 MUST proven
 
-**Evidence:** unit 5
+**Evidence:** unit 9
 
 **Unmet:** RFC5392-3.1.2-1, RFC5392-3.2.1-2, RFC5392-3.2.1-5, RFC5392-3.3.3-1, RFC5392-3.3.3-2
 
@@ -120,8 +120,8 @@ Included in automatic checks: OSPF inter-AS TE (RFC 5392): OSPFv2 Opaque-type-6;
 
 ## Figures
 
-- **MUST bar**: Ze verified 5, Tests awaiting verification 4, Not built 5
-- **Overview bar**: Ze MUST verified 5, Tests awaiting verification 4, Not assessed 18, Not built 5
+- **MUST bar**: Ze verified 9, Not built 5
+- **Overview bar**: Ze MUST verified 9, Not assessed 18, Not built 5
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: OSPF inter-AS TE (RFC 5392): OSPFv2 Opaque-type-6;
 | Mandatory requirements complete | not complete |
 | MUST rows | 14 |
 | MUST rows kept (the MUST bar) | 14 |
-| Ze verified | 5 |
+| Ze verified | 9 |
 | OS verified | 0 |
-| Tests awaiting verification | 4 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -228,7 +228,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestInterAsTERemoteAsTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5392_te_interas_test.go#L29) | unit/verify | not verified |
+| positive | [`TestInterAsTERemoteAsTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5392_te_interas_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC5392-3.1.2-1`](#rfc5392-3.1.2-1)
 
@@ -247,7 +247,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestTEReceiveMalformedNoEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5392_te_test.go#L52) | unit/verify | not verified |
-| positive | [`TestInterAsTEOriginateScopePolicy`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5392_te_originate_test.go#L245) | unit/verify | not verified |
+| positive | [`TestInterAsTEOriginateScopePolicy`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5392_te_originate_test.go#L245) | unit/verify | mutant, verified |
 
 ### [`RFC5392-3.2.1-2`](#rfc5392-3.2.1-2)
 
@@ -284,7 +284,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestInterAsTEOriginateScopePolicy`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5392_te_originate_test.go#L254) | unit/verify | not verified |
+| positive | [`TestInterAsTEOriginateScopePolicy`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5392_te_originate_test.go#L254) | unit/verify | mutant, verified |
 
 ### [`RFC5392-3.3.2-2`](#rfc5392-3.3.2-2)
 
@@ -344,7 +344,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestInterASTEReAdvertiseRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5392_opaque_originate_test.go#L153) | unit/verify | not verified |
-| positive | [`TestInterASTEReAdvertiseRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5392_opaque_originate_test.go#L143) | unit/verify | not verified |
+| positive | [`TestInterASTEReAdvertiseRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5392_opaque_originate_test.go#L143) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

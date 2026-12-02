@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 1 | of 16 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 16 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 16 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 14 | 14 of 20 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 17 | 17 of 20 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 20 |
 | Tests linked to requirements | 20 |
 | Recorded audit verdicts | 6 |
-| Fault test records | 14 |
+| Fault test records | 17 |
 | Summary | `rfc/short/rfc5838.md` |
 | Requirement table | `rfc/requirements/rfc5838.md` |
 | RFC text | `rfc/full/rfc5838.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: Support of Address Families in OSPFv3 (RFC 5838): 
 
 **Area:** OSPFv3 multiple address families
 
-**Test verification:** 4 of 16 MUST proven
+**Test verification:** 7 of 16 MUST proven
 
-**Evidence:** unit 4
+**Evidence:** unit 7
 
 **Unmet:** RFC5838-2.2-1, RFC5838-2.7-1, RFC5838-2.7-11, RFC5838-2.7-2, RFC5838-2.7-3, RFC5838-2.7-4, RFC5838-2.7-8, RFC5838-4-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: Support of Address Families in OSPFv3 (RFC 5838): 
 
 ## Figures
 
-- **MUST bar**: Ze verified 4, Tests awaiting verification 3, Not built 8
-- **Overview bar**: Ze MUST verified 4, Not owed 1, Tests awaiting verification 3, Not assessed 11, Not built 8
+- **MUST bar**: Ze verified 7, Not built 8
+- **Overview bar**: Ze MUST verified 7, Not owed 1, Not assessed 11, Not built 8
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: Support of Address Families in OSPFv3 (RFC 5838): 
 | Mandatory requirements complete | not complete |
 | MUST rows | 16 |
 | MUST rows kept (the MUST bar) | 15 |
-| Ze verified | 4 |
+| Ze verified | 7 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -236,7 +236,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAFBitGatesFullNonDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L155) | unit/verify | not verified |
+| negative | [`TestAFBitGatesFullNonDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L155) | unit/verify | mutant, verified |
 | positive | [`TestAFBitGatesFullNonDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L156) | unit/verify | not verified |
 
 ### [`RFC5838-2.4-2`](#rfc5838-2.4-2)
@@ -247,7 +247,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestAFBitIgnoredDefaultAF`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L181) | unit/verify | not verified |
+| positive | [`TestAFBitIgnoredDefaultAF`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L181) | unit/verify | mutant, verified |
 
 ### [`RFC5838-2.5-1`](#rfc5838-2.5-1)
 
@@ -258,7 +258,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5838IPv4NextHopFromNeighborLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go#L97) | unit/verify | not verified |
-| positive | [`TestRFC5838IPv4LinkLSACarriesTheLinkIPv4Address`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go#L34) | unit/verify | not verified |
+| positive | [`TestRFC5838IPv4LinkLSACarriesTheLinkIPv4Address`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go#L34) | unit/verify | mutant, verified |
 | positive | [`TestRFC5838IPv4NextHopFromNeighborLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go#L117) | unit/verify | not verified |
 
 ### [`RFC5838-2.6-1`](#rfc5838-2.6-1)

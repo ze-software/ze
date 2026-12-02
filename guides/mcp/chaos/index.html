@@ -89,7 +89,8 @@ clients):</p>
 <h3 id="chaos-status">chaos_status</h3>
 <p>Full snapshot of the chaos test state: peer counts, route counts, convergence
 statistics (min/avg/max/p50/p90/p99 with histogram), per-family convergence,
-throughput, property results.</p>
+throughput, scheduler <code>control</code> state (<code>status</code>, <code>paused</code>, <code>rate</code>), and
+property results.</p>
 <h3 id="chaos-problems">chaos_problems</h3>
 <p>Filtered list of actionable issues. Returns an empty JSON array when healthy.
 Problem types: missing-routes, peer-stuck-down, route-plateau, slow-convergence,
@@ -100,8 +101,15 @@ a peer index for full detail including recent chaos history (last 5 actions).</p
 <h3 id="chaos-scenario">chaos_scenario</h3>
 <p>Static scenario metadata: seed, peer count.</p>
 <h3 id="chaos-control">chaos_control</h3>
-<p>Control chaos scheduling. Actions: pause, resume, trigger, rate, stop.
-The description steers AI to check status before changing anything.</p>
+<p>Control chaos scheduling and trigger synchronous faults in both fork and
+<code>--in-process</code> modes. Actions: <code>pause</code>, <code>resume</code>, <code>trigger</code>, <code>rate</code>, <code>stop</code>.
+For <code>trigger</code>, pass <code>chaos-action</code> (any registered action name), optional
+<code>peer</code> (single index) or <code>peers</code> (index list, mutually exclusive with <code>peer</code>),
+and optional <code>params</code> (string map of action parameters such as <code>count</code>,
+<code>cycles</code>, <code>interval</code>, <code>drift</code>, <code>delay</code>, <code>duration</code>, <code>family</code>, <code>iface</code>, <code>addr</code>).
+The call waits for the scheduler's verdict and returns JSON naming <code>dispatched</code>,
+<code>blocked</code> (with reasons), and <code>dropped</code> peers; a trigger that reaches zero peers
+or targets an unknown action or out-of-range peer fails with an MCP tool error.</p>
 <h3 id="chaos-execute">chaos_execute</h3>
 <p>Escape hatch for arbitrary orchestrator commands. Prefer the specific tools
 when possible.</p>
@@ -232,7 +240,7 @@ no unauthenticated code path, only an accept-all authenticator.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

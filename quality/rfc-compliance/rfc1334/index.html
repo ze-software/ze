@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>RFC 1334 requirements and tests - Ze</title>
-        <meta name="description" content="RFC 1334: PPP Authentication Protocols. 13 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="RFC 1334: PPP Authentication Protocols. 14 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="RFC 1334 requirements and tests - Ze" />
-        <meta property="og:description" content="RFC 1334: PPP Authentication Protocols. 13 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="RFC 1334: PPP Authentication Protocols. 14 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="RFC 1334 requirements and tests - Ze" />
-        <meta name="twitter:description" content="RFC 1334: PPP Authentication Protocols. 13 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="RFC 1334: PPP Authentication Protocols. 14 mandatory requirements included in automatic checks, 0 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -128,28 +128,28 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>13</strong><b>of 13 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 13 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 13 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
-<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 13 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 13 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>34</strong><b>34 of 34 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>14</strong><b>of 14 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 14 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 14 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 14 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 14 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>37</strong><b>37 of 37 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 13 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
-<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 13 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 13 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer&#39;s behavior on the state Ze installs, with a recorded break, and an OS testing gap until then</p></article>
-<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 13 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 13 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 14 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 14 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 14 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer&#39;s behavior on the state Ze installs, with a recorded break, and an OS testing gap until then</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 14 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 14 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
 </div>
 <h3>Totals</h3>
 <p>what the cards above are counted against</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>13</strong><b>of 16 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>14</strong><b>of 17 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
 </div>
-<p>The 9 counts marked as a part above are the whole of the 13 mandatory requirements: they add up to 13. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<p>The 9 counts marked as a part above are the whole of the 14 mandatory requirements: they add up to 14. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
 <details class="rfc-fold"><summary>How to read the colors</summary>
 <p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
 <div class="rfc-table-wrap">
@@ -225,10 +225,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>Included</td>
 </tr>
 <tr><td>Requirements</td>
-<td>16</td>
+<td>17</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
-<td>13</td>
+<td>14</td>
 </tr>
 <tr><td>Not applicable, so out of scope</td>
 <td>0</td>
@@ -246,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>34</td>
+<td>37</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>34</td>
+<td>37</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
-<td>10</td>
+<td>11</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>34</td>
+<td>37</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc1334.md</code></td>
@@ -275,8 +275,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> PAP</p>
-<p><strong>Test verification:</strong> 13 of 13 MUST proven</p>
-<p><strong>Evidence:</strong> unit 13</p>
+<p><strong>Test verification:</strong> 14 of 14 MUST proven</p>
+<p><strong>Evidence:</strong> unit 14</p>
 <p><strong>Unmet:</strong> -</p>
 
 </section>
@@ -286,7 +286,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>13</strong></td>
+<td><strong>14</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
@@ -313,17 +313,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><strong>0</strong></td>
 <td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
 </tr>
-<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>13</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>14</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (13):</strong> <a href="#rfc1334-1-1"><code>RFC1334-1-1</code></a>, <a href="#rfc1334-x-1"><code>RFC1334-x-1</code></a>, <a href="#rfc1334-2.3-1"><code>RFC1334-2.3-1</code></a>, <a href="#rfc1334-2.3-2"><code>RFC1334-2.3-2</code></a>, <a href="#rfc1334-2.2.1-1"><code>RFC1334-2.2.1-1</code></a>, <a href="#rfc1334-2.2.1-2"><code>RFC1334-2.2.1-2</code></a>, <a href="#rfc1334-2.2.1-3"><code>RFC1334-2.2.1-3</code></a>, <a href="#rfc1334-2.2.1-4"><code>RFC1334-2.2.1-4</code></a>, <a href="#rfc1334-2.2.1-5"><code>RFC1334-2.2.1-5</code></a>, <a href="#rfc1334-2.2.1-6"><code>RFC1334-2.2.1-6</code></a>, <a href="#rfc1334-2.2-1"><code>RFC1334-2.2-1</code></a>, <a href="#rfc1334-2.3-3"><code>RFC1334-2.3-3</code></a>, <a href="#rfc1334-2.3-4"><code>RFC1334-2.3-4</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (14):</strong> <a href="#rfc1334-1-1"><code>RFC1334-1-1</code></a>, <a href="#rfc1334-x-1"><code>RFC1334-x-1</code></a>, <a href="#rfc1334-2-1"><code>RFC1334-2-1</code></a>, <a href="#rfc1334-2.3-1"><code>RFC1334-2.3-1</code></a>, <a href="#rfc1334-2.3-2"><code>RFC1334-2.3-2</code></a>, <a href="#rfc1334-2.2.1-1"><code>RFC1334-2.2.1-1</code></a>, <a href="#rfc1334-2.2.1-2"><code>RFC1334-2.2.1-2</code></a>, <a href="#rfc1334-2.2.1-3"><code>RFC1334-2.2.1-3</code></a>, <a href="#rfc1334-2.2.1-4"><code>RFC1334-2.2.1-4</code></a>, <a href="#rfc1334-2.2.1-5"><code>RFC1334-2.2.1-5</code></a>, <a href="#rfc1334-2.2.1-6"><code>RFC1334-2.2.1-6</code></a>, <a href="#rfc1334-2.2-1"><code>RFC1334-2.2-1</code></a>, <a href="#rfc1334-2.3-3"><code>RFC1334-2.3-3</code></a>, <a href="#rfc1334-2.3-4"><code>RFC1334-2.3-4</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc1334:must">Ze verified 13</div>
+<div data-ze-rfc-bar="rfc1334:must">Ze verified 14</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc1334:overview">Ze MUST verified 13, SHOULD verified 3</div>
+<div data-ze-rfc-bar="rfc1334:overview">Ze MUST verified 14, SHOULD verified 3</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -338,13 +338,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc1334:register">complete</span></td>
 </tr>
 <tr><td>MUST rows</td>
-<td><span data-ze-rfc="rfc1334:must.total">13</span></td>
+<td><span data-ze-rfc="rfc1334:must.total">14</span></td>
 </tr>
 <tr><td>MUST rows kept (the MUST bar)</td>
-<td><span data-ze-rfc="rfc1334:must.kept">13</span></td>
+<td><span data-ze-rfc="rfc1334:must.kept">14</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc1334:must.ze-proven">13</span></td>
+<td><span data-ze-rfc="rfc1334:must.ze-proven">14</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc1334:must.os-verified">0</span></td>
@@ -435,7 +435,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1334-x-1">RFC1334-x-1</code></td><td colspan="3"><span class="rfc-subject">Any implementations which include a stronger authentication method (such as CHAP, described below) MUST offer to negotiate that method prior to PAP. (§2)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
-<td>2</td>
+<td>2 - Password Authentication Protocol</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1334-x-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_policy_driver_test.go#L33" title="internal/component/l2tp/ppp/auth_policy_driver_test.go" target="_blank" rel="noopener"><code>TestAuthAllowSelectionMatrix</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1334_clauses_test.go#L49" title="internal/component/l2tp/ppp/rfc1334_clauses_test.go" target="_blank" rel="noopener"><code>TestAuthOffersCHAPBeforePAP</code></a></span></div>
@@ -445,6 +445,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1334_clauses_test.go#L50" title="internal/component/l2tp/ppp/rfc1334_clauses_test.go" target="_blank" rel="noopener"><code>TestAuthOffersCHAPBeforePAP</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1334_clauses_test.go#L99" title="internal/component/l2tp/ppp/rfc1334_clauses_test.go" target="_blank" rel="noopener"><code>TestConfiguredPAPStillOffersCHAPFirst</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1334_auth_test.go#L122" title="internal/component/l2tp/ppp/rfc1334_auth_test.go" target="_blank" rel="noopener"><code>TestSelectAuthFallback</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1334-2-1">RFC1334-2-1</code></td><td colspan="3"><span class="rfc-subject">The Password Authentication Protocol (PAP) provides a simple method for the peer to establish its identity using a 2-way handshake.  This is done only upon initial link establishment. (§2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2 - Password Authentication Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1334-2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L281" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationConfigureRequestOmitsAuthProtocol</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L345" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationDoesNotRerunAuth</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L376" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationBeforeEstablishmentRerunsAuth</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1334-2.3-1">RFC1334-2.3-1</code></td><td colspan="3"><span class="rfc-subject">If the Peer-ID/Password pair received in an Authenticate-Request is both recognizable and acceptable, then the authenticator MUST transmit a PAP packet with the Code field set to 2 (Authenticate- Ack). (Section 2.2.2)</span></td></tr>
@@ -569,7 +579,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1334-2.2-2">RFC1334-2.2-2</code></td><td colspan="3"><span class="rfc-subject">The peer is in control of the frequency and timing of the attempts. (§2)</span></td></tr>
 <tr><td></td>
 <td>MAY</td>
-<td>2</td>
+<td>2 - Password Authentication Protocol</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1334-2.2-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
@@ -648,6 +658,31 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1334_clauses_test.go#L98" title="internal/component/l2tp/ppp/rfc1334_clauses_test.go" target="_blank" rel="noopener"><code>TestConfiguredPAPStillOffersCHAPFirst</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1334-2-1"><code>RFC1334-2-1</code></a></h3>
+<p>The Password Authentication Protocol (PAP) provides a simple method for the peer to establish its identity using a 2-way handshake.  This is done only upon initial link establishment. (§2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDoesNotRerunAuth moved. Read against RFC 1334 Section 2, &#39;This is done only upon initial link establishment&#39;. Positive TestRenegotiationConfigureRequestOmitsAuthProtocol (pap case) requires the first Configure-Request to carry exactly c023 and the renegotiated one on the established session to carry no Authentication-Protocol; positive TestRenegotiationDoesNotRerunAuth requires EventSessionParamsChanged within 5s with authTimeout at 20s, so a session waiting for a PAP request fails it, and requires an empty auth channel afterwards. Negative TestRenegotiationBeforeEstablishmentRerunsAuth fixes the boundary: a renegotiation during the first PAP round is still initial establishment, so Ze must request c023 again, accept a fresh Authenticate-Request, and send EventLCPDown before the one EventSessionUp; a mutant that skips PAP on every renegotiation fails it. The {superseded: dropped} reason holds: RFC 1994 covers CHAP only and carries no PAP timing.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L376" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationBeforeEstablishmentRerunsAuth</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L281" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationConfigureRequestOmitsAuthProtocol</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L345" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationDoesNotRerunAuth</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -953,10 +988,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not stated</td>
 </tr>
 <tr><td><code>2</code></td>
-<td>not stated</td>
+<td>Password Authentication Protocol</td>
 <td>1</td>
 <td>reviewed</td>
-<td>not stated</td>
+<td>Password Authentication Protocol. One keyword site, offering a stronger method before PAP (RFC1334-x-1). The opening paragraph states when PAP runs in indicative prose (&#39;This is done only upon initial link establishment&#39;), so the site scan sees no keyword there and RFC1334-2-1 is declared unsourced. ze is the authenticator that requests PAP (internal/component/l2tp/ppp/session_run.go runAuthPhase).</td>
 </tr>
 <tr><td><code>2.1</code></td>
 <td>not stated</td>
@@ -1130,6 +1165,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not stated</td>
 <td>RFC 1994 defines CHAP alone and states no obligation to offer a stronger method before PAP. Its Security Considerations warn that authenticating one user name by several methods exposes the least secure of them, and recommend one method per user name, with no keyword. The rule is still owed for as long as PAP is offered</td>
 </tr>
+<tr><td><a href="#rfc1334-2-1"><code>RFC1334-2-1</code></a> The Password Authentication Protocol (PAP) provides a simple method for the peer to establish its identity using a 2-way handshake.  This is done only upon initial link establishment. (§2)</td>
+<td>dropped</td>
+<td>not stated</td>
+<td>RFC 1994 defines CHAP alone and no PAP exchange, so it states no obligation on when PAP runs; PAP stays defined here</td>
+</tr>
 <tr><td><a href="#rfc1334-2.3-1"><code>RFC1334-2.3-1</code></a> If the Peer-ID/Password pair received in an Authenticate-Request is both recognizable and acceptable, then the authenticator MUST transmit a PAP packet with the Code field set to 2 (Authenticate- Ack). (Section 2.2.2)</td>
 <td>dropped</td>
 <td>not stated</td>
@@ -1240,7 +1280,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:15 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

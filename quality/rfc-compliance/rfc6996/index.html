@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 1 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 1 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8</strong><b>8 of 8 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>1</strong><b>of 1 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -463,7 +464,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc6996-4-1"><code>RFC6996-4-1</code></a></h3>
 <p>If Private Use ASNs are used and prefixes originate from these ASNs, Private Use ASNs MUST be removed from AS path attributes (including AS4_PATH if utilizing a four-octet AS number space) before being advertised to the global Internet. (Section 4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc6996_remove_private_test.go::TestRFC6996ExportRemovesPrivateUseASNsFromASPath moved. Re-judged 2026-11-03 by an independent auditor who authored none of 6b105ebc58 or c782411791. RFC 6996 Section 4 read: &#34;Private Use ASNs MUST be removed from AS path attributes (including AS4_PATH if utilizing a four-octet AS number space) before being advertised to the global Internet.&#34; TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path changed one line: the literal one-step chain list became buildOrderedEgressSteps(), the production builder returning the same export-chain step; the as-path remove private member and the exact stripped AS_PATH and AS4_PATH octets are untouched. Scoped run green. Its mutant record is unit-changed and owes a re-record. Verdict unchanged. Earlier judgement, still standing for the unmoved units: Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 6996 Section 4: &#34;Private Use ASNs MUST be removed from AS path attributes (including AS4_PATH if utilizing a four-octet AS number space) before being advertised to the global Internet.&#34; TestRFC6996ExportRemovesPrivateUseASNsFromASPath changed in 76c2b9156a (runEgressPolicyChainASN4 now takes the session facts, passed as policyview.Session{EBGP: true}, matching the EBGP destination the unit already names) and 5c1aea079c (comment spelling). The same four-octet AS_PATH [64511 64512 65534 65535 4199999999 4200000000 4294967294 4294967295] must still come out exactly [64511 65535 4199999999 4294967295] with accept and a wire override, so both edges of both ranges and their neighbours stay pinned. Other carriers byte-identical. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2026-11-24 against RFC 6996 Section 4 (rfc/full/rfc6996.txt): &#34;If Private Use ASNs are used and prefixes originate from these ASNs, Private Use ASNs MUST be removed from AS path attributes (including AS4_PATH if utilizing a four-octet AS number space) before being advertised to the global Internet.&#34; Verified the sole change since 8c7196ea9e (4a0c0f468a): TestRFC6996ExportRemovesPrivateUseASNsFromASPath replaced policyview.Session{EBGP: true} with explicitExportTestSession(true), which constructs an EBGP ExportSession (IsIBGP: false). The exact wire-override assertion turning [64511 64512 65534 65535 4199999999 4200000000 4294967294 4294967295] into [64511 65535 4199999999 4294967295] is unchanged, and all seven other tagged positive/negative tests across AS_PATH, AS4_PATH, old-speaker export, and range-boundary preservation are unchanged. Verdict stands: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -666,7 +667,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 November 2026 18:36 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

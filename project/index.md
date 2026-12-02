@@ -14,11 +14,11 @@ Recent work
 
 ## Latest development
 
-2026-11-09 – 2026-11-23 (15 days)
+2026-11-23 – 2026-11-30 (8 days)
 
-BGP accepts RPKI Invalid routes unless told otherwise and sets itself as next hop towards eBGP peers, gNMI…
+Plugins are declared on the bus, BGP next-hop rewriting moved into export policy, EAP-TLS checks the peer's…
 
- [Read the latest update](https://ze-software.net/project/changes/2026-11-09/)
+ [Read the latest update](https://ze-software.net/project/changes/2026-11-23/)
 
 [Browse all update reports](https://ze-software.net/project/changes/)
 
@@ -50,21 +50,21 @@ Recorded achievements
 
 These recent landmarks mark capabilities that arrived in Ze. The full timeline and project history explain how the system developed.
 
-1. 2026-10-25
+1. 2026-11-09
+
+ ### BGP route aggregation
+
+`bgp { aggregate &lt;prefix&gt; { ... } }` builds an aggregate route from the more specific routes it covers (RFC 4271 Section 9.2.2.2). It has not yet been tested against another implementation.
+2. 2026-10-25
 
  ### LAN caching DNS resolver
 
 `service dns-resolver` answers DNS queries from allowed LAN and subscriber prefixes over UDP and TCP, caches answers, and forwards cache misses to configured upstream servers. DNSSEC validation is still pending.
-2. 2026-10-25
+3. 2026-10-25
 
  ### Shared route policy
 
  Named filters move into a shared `policy` tree, with import chains at the Loc-RIB and export chains for IS-IS and OSPF redistribution.
-3. 2026-10-05
-
- ### Ze appliance kernel
-
- Appliance images boot Ze's own Linux kernel, with the routing and VPN support the system needs, packaged with each image.
 
  [Explore the milestone timeline](https://ze-software.net/project/milestones/) [From ExaBGP to Ze](https://ze-software.net/project/history/)
 

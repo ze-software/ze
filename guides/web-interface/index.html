@@ -56,6 +56,7 @@
 <li><a href="#command-line">Command Line</a></li>
 <li><a href="#choosing-an-interface">Choosing an Interface</a></li>
 <li><a href="#configuration">Configuration</a></li>
+<li><a href="#when-the-web-server-cannot-start">When the web server cannot start</a></li>
 </ol></li>
 <li><a href="#offline-backup-workspace">Offline backup workspace</a></li>
 <li><a href="#authentication">Authentication</a>
@@ -153,6 +154,40 @@ default) and <code>workbench</code>. The equivalent environment key is <code>ze.
     }
 }
 </code></pre>
+<h3 id="when-the-web-server-cannot-start">When the web server cannot start</h3>
+<p>Ze always starts so you can still reach the router to fix its configuration. When the web configuration cannot be served, only the web server or the breaching address stays down. Ze and its other services keep running, and Ze logs an error with the fix and reports it in <code>ze doctor</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Startup problem</th>
+<th>What <code>ze start</code> does</th>
+<th>Reported under</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze.web.listen</code> does not parse</td>
+<td>The web server is not started, even when <code>environment web</code> names addresses</td>
+<td><code>doctor-service-not-started</code></td>
+</tr>
+<tr>
+<td><code>environment web certificate</code> is not defined in <code>pki</code></td>
+<td><code>LoadConfigForStart</code> drops the <code>environment web</code> block in memory without rewriting the stored file, and the web server is not started</td>
+<td><code>doctor-service-not-started</code> (and <code>doctor-tls-reference</code> offline)</td>
+</tr>
+<tr>
+<td>The named <code>certificate</code> cannot be presented (for example, missing <code>private { key }</code> or an unresolved <code>ze.web.certificate</code>)</td>
+<td>The web server is not started, and Ze never falls back to a self-signed certificate</td>
+<td><code>doctor-tls-reference</code></td>
+</tr>
+<tr>
+<td>An insecure web listener binds a non-loopback address</td>
+<td>Only the breaching address is not started, while loopback addresses keep running</td>
+<td><code>doctor-service-not-started</code></td>
+</tr>
+</tbody>
+</table>
+<p>A reload carrying any of these problems is refused as a whole, and the running web server keeps its current configuration. <code>ze config validate</code> and commit also refuse an undefined <code>certificate</code> name.</p>
 <h2 id="offline-backup-workspace">Offline backup workspace</h2>
 <p>Choose <strong>Services → Backup workspace</strong>, or open <code>/backups/</code>, to edit a <code>.zefs</code>
 backup independently of the running configuration. This page uses a full-text
@@ -798,8 +833,8 @@ provides configuration editing without an operational command service.</p>
 <td>Review candidate changes</td>
 </tr>
 <tr>
-<td><code>errors</code></td>
-<td>Display validation and reload issues, or <code>No issues</code></td>
+<td><code>errors</code>, <code>show | errors</code></td>
+<td>Recheck the current candidate and display its validation issues together with any reload error held by this editor. An empty result reads <code>No issues</code></td>
 </tr>
 <tr>
 <td><code>save</code>, <code>history</code>, <code>rollback &lt;revision&gt;</code></td>
@@ -843,6 +878,8 @@ provides configuration editing without an operational command service.</p>
 </tr>
 </tbody>
 </table>
+<p>When the daemon refuses a web commit, the browser displays its reason in the
+commit reply.</p>
 <p>The <a href="../config-editor/">config editor guide</a> describes the command grammar and
 commit conflict handling. An explicit <code>force</code> option can override warnings and
 conflicting drafts where the shared commit command permits it.</p>
@@ -997,7 +1034,7 @@ other changes.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

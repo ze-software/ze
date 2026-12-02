@@ -70,8 +70,8 @@
 <p>The destination peer must negotiate the FlowSpec family. Save this minimal
 sender configuration as <code>flowspec-sender.conf</code>; configure the remote router as
 AS 64501 at <code>192.0.2.20</code>.</p>
-<pre><code class="language-text">plugin {
-    internal rib { use bgp-rib; }
+<pre><code class="language-text">bus {
+    endpoint rib { internal bgp-rib; }
 }
 
 bgp {
@@ -191,7 +191,7 @@ ze cli -c "show errors"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

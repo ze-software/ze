@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 6 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 6 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 6 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 8 | 8 of 12 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 9 | 9 of 12 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 13 |
 | Tests linked to requirements | 12 |
 | Recorded audit verdicts | 3 |
-| Fault test records | 8 |
+| Fault test records | 9 |
 | Summary | `rfc/short/rfc5286.md` |
 | Requirement table | `rfc/requirements/rfc5286.md` |
 | RFC text | `rfc/full/rfc5286.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: IP Fast Reroute: Loop-Free Alternates (LFA): six M
 
 **Area:** Loop-Free Alternate FRR
 
-**Test verification:** 2 of 6 MUST proven
+**Test verification:** 3 of 6 MUST proven
 
-**Evidence:** unit 2
+**Evidence:** unit 3
 
 **Unmet:** RFC5286-x-4, RFC5286-x-5, RFC5286-x-6
 
@@ -119,8 +119,8 @@ Included in automatic checks: IP Fast Reroute: Loop-Free Alternates (LFA): six M
 
 ## Figures
 
-- **MUST bar**: Ze verified 2, Tests awaiting verification 1, Not built 3
-- **Overview bar**: Ze MUST verified 2, Tests awaiting verification 1, Not assessed 24, Not built 3
+- **MUST bar**: Ze verified 3, Not built 3
+- **Overview bar**: Ze MUST verified 3, Not assessed 24, Not built 3
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: IP Fast Reroute: Loop-Free Alternates (LFA): six M
 | Mandatory requirements complete | not complete |
 | MUST rows | 6 |
 | MUST rows kept (the MUST bar) | 6 |
-| Ze verified | 2 |
+| Ze verified | 3 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -212,7 +212,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5286LoopFreeInequality1`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L37) | unit/verify | not verified |
+| negative | [`TestRFC5286LoopFreeInequality1`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L37) | unit/verify | mutant, verified |
 | positive | [`TestRFC5286LoopFreeInequality1`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L22) | unit/verify | not verified |
 
 ### [`RFC5286-x-2`](#rfc5286-x-2)

@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 1 | of 23 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 23 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 23 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 47 | 47 of 53 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 49 | 49 of 53 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 53 |
 | Tests linked to requirements | 53 |
 | Recorded audit verdicts | 15 |
-| Fault test records | 47 |
+| Fault test records | 49 |
 | Summary | `rfc/short/rfc5881.md` |
 | Requirement table | `rfc/requirements/rfc5881.md` |
 | RFC text | `rfc/full/rfc5881.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: BFD for IPv4/IPv6 Single Hop (RFC 5881): 12 MET (C
 
 **Area:** BFD single-hop
 
-**Test verification:** 13 of 23 MUST proven
+**Test verification:** 15 of 23 MUST proven
 
-**Evidence:** unit 13
+**Evidence:** unit 15
 
 **Unmet:** RFC5881-2-1, RFC5881-2-3, RFC5881-2-4, RFC5881-4-2, RFC5881-4-6, RFC5881-4-7, RFC5881-6-3, RFC5881-6-4
 
@@ -119,8 +119,8 @@ Included in automatic checks: BFD for IPv4/IPv6 Single Hop (RFC 5881): 12 MET (C
 
 ## Figures
 
-- **MUST bar**: Ze verified 13, Tests awaiting verification 2, Not built 8
-- **Overview bar**: Ze MUST verified 13, Tests awaiting verification 2, Not assessed 10, Not built 8
+- **MUST bar**: Ze verified 15, Not built 8
+- **Overview bar**: Ze MUST verified 15, Not assessed 10, Not built 8
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: BFD for IPv4/IPv6 Single Hop (RFC 5881): 12 MET (C
 | Mandatory requirements complete | not complete |
 | MUST rows | 23 |
 | MUST rows kept (the MUST bar) | 23 |
-| Ze verified | 13 |
+| Ze verified | 15 |
 | OS verified | 0 |
-| Tests awaiting verification | 2 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -317,7 +317,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5881DiscriminatorDemuxUnknownDropped`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L199) | unit/verify | not verified |
-| positive | [`TestRFC5881DiscriminatorDemuxDelivers`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L176) | unit/verify | not verified |
+| positive | [`TestRFC5881DiscriminatorDemuxDelivers`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L176) | unit/verify | mutant, verified |
 
 ### [`RFC5881-4-5`](#rfc5881-4-5)
 
@@ -462,7 +462,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5881TransmitDestinationIgnoresChangedSource`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L253) | unit/verify | not verified |
-| positive | [`TestRFC5881TransmitDestinationStable`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L218) | unit/verify | not verified |
+| positive | [`TestRFC5881TransmitDestinationStable`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L218) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -146,11 +146,19 @@ All events follow the ze-bgp JSON envelope:
 
 ## Programmatic Access
 
-Plugins can subscribe to events via the SDK:
+Plugins declare the messages they receive via the SDK and receive them by
+default once declared under `bus { endpoint ... }`. Add a `receive` filter only
+when narrowing which messages or senders reach the endpoint:
 
 ```
-attach process my-plugin {
-    receive [ update state ]
+bus {
+    endpoint my-plugin {
+        external { run "/usr/local/bin/my-plugin"; }
+        encoding json;
+        receive {
+            allow [ bgp:update bgp:state ];
+        }
+    }
 }
 ```
 
@@ -470,6 +478,15 @@ hidden path is and which chain hid it: `show rib candidates prefix <prefix>`
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
 
+### AAA Login-Service Metrics
+
+Ze counts every login attempt refused by `system authorization login-service` so operators can spot misconfigured sets or blocked automation directly.
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system/authorization/login-service`, labeled by target login service (`ssh`, `web`, `rest`, `grpc`, `mcp`, or `unknown` when unnamed) |
+<!-- source: internal/component/aaa/login_profiles.go -- registerAAAMetrics, bindAAAMetrics, countLoginServiceRefused, refuseLoginService -->
+
 ### BGP Metrics
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 
@@ -678,43 +695,75 @@ so a plugin sees its own announce refused. A `queued` increment has no such
 channel and the counter is the only signal besides the log line. Act on either by
 sending fewer prefixes per announce, or by reducing the attributes on the route.
 
-#### Sends Refused By The Attach Permission
+#### Sends Refused By The Bus Filter
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_send_refused_total` | counter | `process`, `type` | A process asked to generate a message toward a peer whose config does not attach it with that send type. Nothing reached the peer |
+| `ze_bus_send_refused_total` | counter | `participant`, `message` | Counts sends refused by the compiled bus filter. |
 
-A peer feeds and is fed by the processes its `attach process <name>` blocks
-name, and the `send` list inside a block is the permission to originate toward
-that peer. An increment means a program addressed a peer it was never attached
-to: the peer was dropped from that command and nothing went on its wire. `type`
-is `update` for a route, a withdrawal or an End-of-RIB marker, and `refresh` for
-a route refresh or a soft clear.
+For a BGP send, `participant` identifies the endpoint and `message` is
+`bgp:update`, `bgp:refresh` or `bgp:raw`. A command aimed at several peers
+increments the counter once for each refused peer. The others can still receive
+the message. The accompanying warning names the refused peer and the filter
+change that would permit the send. A command with no sender increments the
+counter once with participant `unset` and reaches no peer.
 
-A steady non-zero rate with no config change is usually a program that widened
-its selector to `peer *` and is now reaching for peers the operator never linked
-it to. A step at reload is usually the opposite: an attach block was removed
-while the program kept announcing. The WARN line beside each increment names the
-peer, which this counter deliberately does not (an error path should not carry
-peer-driven cardinality), and it prints the exact block to add.
-
-An operator at the CLI, over SSH or through the REST API never appears here:
-their authority is checked by AAA, and `send` grants authority to a program.
-<!-- source: internal/component/bgp/reactor/send_permission.go -- recordSendRefused, sendPermissionDenied -->
-<!-- source: internal/component/bgp/reactor/reactor_api.go -- getMatchingPeersSel -->
+Look for a changed peer selector or a narrowed bus filter when a series starts
+rising. The same counter records other refused bus messages, so select the BGP
+message when investigating peer output. An operator's BGP command is authorized
+through AAA and bypasses the plugin send filter.
+<!-- source: internal/component/bgp/reactor/send_permission.go -- filterPermittedPeers, sendPermissionDenied, sendNoSenderDenied -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused, ReportBusSendRefusal -->
 
 #### Prefix Limits (RFC 4486)
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_prefix_count` | gauge | `peer`, `family` | Current prefix count |
+| `ze_bgp_prefix_count` | gauge | `peer`, `family`, `mode` | Current prefix count |
 | `ze_bgp_prefix_maximum` | gauge | `peer`, `family` | Configured hard maximum |
 | `ze_bgp_prefix_warning` | gauge | `peer`, `family` | Warning threshold |
-| `ze_bgp_prefix_warning_exceeded` | gauge | `peer`, `family` | 1 if count >= warning |
-| `ze_bgp_prefix_ratio` | gauge | `peer`, `family` | count / maximum (0.0 to 1.0+) |
-| `ze_bgp_prefix_maximum_exceeded_total` | counter | `peer`, `family` | Times maximum exceeded |
+| `ze_bgp_prefix_warning_exceeded` | gauge | `peer`, `family`, `mode` | 1 if count >= warning |
+| `ze_bgp_prefix_ratio` | gauge | `peer`, `family`, `mode` | count / maximum (0.0 to 1.0+) |
+| `ze_bgp_prefix_maximum_exceeded_total` | counter | `peer`, `family`, `mode` | Times maximum exceeded |
 | `ze_bgp_prefix_teardown_total` | counter | `peer` | Sessions torn down for prefix limit |
 | `ze_bgp_prefix_stale` | gauge | `peer` | 1 if prefix data older than 6 months |
+
+The `mode` label carries the closed per-family counting mode (`offered` or `installed`) configured via `session { family { <afi/safi> { prefix { count offered|installed; } } } }`. Static limit gauges (`ze_bgp_prefix_maximum`, `ze_bgp_prefix_warning`) and peer-level metrics (`ze_bgp_prefix_teardown_total`, `ze_bgp_prefix_stale`) omit `mode`. When a peer is removed or reloaded with a different `count` mode, obsolete `(peer, family, mode)` series are deleted so scrapes reflect only the active mode.
+
+**PromQL migration:** Existing selectors matching `{peer, family}` continue to match unchanged after the `mode` label is added. Aggregations grouped with `by (peer, family)` should include `mode` (`by (peer, family, mode)`) when separating or surfacing which counting mode produced a peer's series.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- setPrefixCountMetric, deletePeerPrefixMetrics -->
+
+### Managed Fleet Metrics
+
+A hub serving managed clients exports fleet session, fetch, and registry
+persistence metrics:
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_managed_clients_declared` | gauge | | Managed clients declared in the running hub configuration |
+| `ze_managed_clients_connected` | gauge | | Managed clients currently connected to the hub |
+| `ze_managed_handshakes_pending` | gauge | | Unauthenticated managed handshakes in progress (capped at 32) |
+| `ze_managed_config_fetch_total` | counter | `result` | Config fetch requests (`served`, `current`, `error`) |
+| `ze_managed_config_changed_pushed_total` | counter | | `config-changed` notifications pushed to connected clients |
+| `ze_managed_device_records_written_total` | counter | `result` | Persisted device history writes (`ok` or `failed`) |
+| `ze_managed_config_held_total` | counter | `result` | Held config uploads recorded on the hub |
+<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer -->
+
+### Access and Security Protocol Metrics
+
+Untrusted wire parse errors and IKE datagram send failures are counted here rather than emitted as per-packet warnings:
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_ipsec_malformed_inbound_total` | gauge | - | Cumulative inbound IKE packets that failed wire parsing and were dropped while SA state stayed unchanged (RFC 7296 Section 2.4) |
+| `ze_ipsec_send_failures_total` | gauge | `peer`, `kind` | Cumulative IKE datagram send failures on established sessions and path probes (`kind`: `ike`, `path-probe-df-clear`) |
+| `ze_ppp_malformed_frames_total` | counter | `protocol`, `reason` | Malformed PPP frames or control packets discarded by the session parser. `protocol` is `frame`, `lcp`, `ipcp`, or `ipv6cp`. `reason` is `parse-error` or `echo-missing-magic`. |
+| `ze_pppoe_discovery_parse_errors_total` | counter | - | Malformed PPPoE discovery frames discarded by `dispatchDiscovery` before server handling (separate from well-formed `ze_pppoe_discovery_refusals_total`) |
+
+<!-- source: internal/component/ike/engine/metrics.go -- RegisterMetrics, countMalformedInbound, countSendFailure -->
+<!-- source: internal/component/l2tp/ppp/metrics.go -- initPPPMetrics, countMalformedFrame -->
+<!-- source: internal/component/l2tp/pppoe/metrics.go -- initPPPoEMetrics, countDiscoveryParseError -->
 
 ---
 

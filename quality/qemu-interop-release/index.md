@@ -6,7 +6,7 @@ Day-to-day changes use the tests that exercise the affected behavior. When that 
 
 ## When QEMU is required
 
-On a non-Linux host, QEMU provides the environment for tests that depend on Linux behavior. That includes netlink, nftables, network namespaces, veth pairs, PPP, L2TP, eBPF, kernel route state, raw sockets, Linux-only build tags, and tests marked `option=needs-linux`.
+On a non-Linux host, QEMU provides the environment for tests that depend on Linux behavior. That includes netlink sockets, nftables, network namespaces, veth pairs, PPP, L2TP, eBPF, kernel route state, raw sockets, Linux-only build tags, and tests marked `option=needs-linux`.
 
 | Need | Command |
 | --- | --- |
@@ -46,7 +46,7 @@ Docker interop tests protocol behavior against real implementations. Ze runs BGP
 | BGP interop | `./le test integration interop` | Ze exchanges real protocol messages with third-party BGP daemons. |
 | IPsec interop | `./le test integration interop-ipsec` | strongSwan and Ze agree on the deployed behavior. |
 | L2TP and PPPoE | `./le test deployment docker-l2tp-ppp`, `./le test deployment docker-pppoe-accel` | Access protocol behavior works against real peers. |
-| Deployment evidence | `./le test deployment l2tp`, `./le test deployment vpp` | Exercises the deployment scripts with the services they configure. |
+| Deployment evidence | `./le test deployment l2tp` | Exercises the deployment scripts with the services they configure. VPP works but is not supported in the first release, so its deployment check, `./le test deployment vpp`, is evidence for the later release that supports VPP. |
 
 A `.ci` transcript can isolate a Ze behavior and make its failure easy to reproduce. An interoperability test adds another implementation, which can expose a protocol mistake shared by Ze and its own test peer. Both kinds of test are useful.
 

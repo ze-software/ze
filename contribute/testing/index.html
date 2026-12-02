@@ -748,10 +748,18 @@ set. <code>./le go lint run</code> therefore runs more than one.</p>
 <tr>
 <td>3..N</td>
 <td>one for each row of <code>FLAVORS</code>. <span class="ev-src"><span class="ev-ref"><code>internal/le/go/lint.Answer</code></span></span></td>
-<td><code>ze_installer</code>, <code>ze_distro</code>, <code>ze_appliance</code>, <code>ze_setup</code>, <code>tinygo</code>, and the capability tags (<code>debug</code>, <code>race</code>, <code>live</code>, ...). Also the GOOS and GOARCH targets no other pass compiles: <code>darwin</code>, <code>freebsd</code>, <code>openbsd</code>, <code>dragonfly</code>, <code>wasip1</code>, <code>linux/arm64</code> and <code>linux/riscv64</code>. Also the <code>compile-out</code> build, which drops every feature gate and keeps <code>ze_core</code> alone</td>
+<td><code>ze_installer</code>, <code>ze_distro</code>, <code>ze_appliance</code>, <code>ze_setup</code>, <code>tinygo</code>, and the capability tags (<code>debug</code>, <code>race</code>, <code>live</code>, ...). Also the Linux architectures no other pass compiles: <code>linux/amd64</code>, <code>linux/arm64</code> and <code>linux/riscv64</code>. Also the <code>compile-out</code> build, which drops every feature gate and keeps <code>ze_core</code> alone</td>
 </tr>
 </tbody>
 </table>
+<p>Every pass is a Linux build. Production is Linux and no other system is a
+release target, so no pass lints a file that only another system selects
+(<code>darwin</code>, the BSDs, DragonFly, WASI). The tracked-file coverage claim leaves
+such a file out: <code>linuxSelectable</code> (<code>internal/le/go/lint/linuxselect.go</code>)
+keeps a file when its file-name suffix and its <code>//go:build</code> line could select
+it under <code>GOOS=linux</code> for an architecture a pass builds for, with every
+project tag and <code>cgo</code> free. A file a Linux build could select that no pass
+linted still fails the run, including one that needs a tag no pass sets.</p>
 <h3 id="waiting-for-the-linters-own-lock">Waiting for the linter's own lock</h3>
 <p>golangci-lint takes one lock for the whole machine, at
 <code>$TMPDIR/golangci-lint.lock</code>. Several sessions share this checkout, so a second
@@ -799,7 +807,7 @@ therefore blocks only on what the tool call itself touched:</p>
 <tr>
 <td>Post-command gofmt</td>
 <td>An unformatted Go file the command names, by path or by a directory holding it</td>
-<td>The count of unformatted files it does not name</td>
+<td>The count of unformatted files it does not name, after a command that is not read-only</td>
 </tr>
 </tbody>
 </table>
@@ -818,7 +826,11 @@ directory above it:</p>
 <li>The checkout itself (<code>.</code>, <code>./...</code>, its absolute path) and a path outside it
 name nothing.</li>
 </ul>
-<p>A read-only line names nothing, because it cannot have changed a file. A line
+<p>A read-only line names nothing, because it cannot have changed a file, so the
+check returns before its <code>git status</code> and says nothing at all, not even the
+code-0 count. That status lists every untracked file of the shared checkout,
+and after a plain grep on a busy machine it outran the check's five-second
+budget and was killed. A line
 is read-only when every command on it is a reader (<code>grep</code>, <code>cat</code>, <code>git log</code>,
 the set in <code>readerCommands</code>), a command inside <code>$(...)</code> included, and no
 redirection may write a Go file of the checkout, which is the only way a line
@@ -930,16 +942,15 @@ charged to every commit in the checkout.</p>
 not load. That package set is DERIVED from the tree with <code>go list</code> on every run.
 A hand-written list drifts the moment somebody adds a <code>//go:build debug</code>
 file in a new package, and the drift is silent.</p>
-<p>The consequence is that a flavor pass is a lint pass, not a compile check. A
-package whose files every target shares, such as <code>internal/test/runner</code> or
-<code>internal/core/diskspace</code>, is linted once under the host GOOS and never
-type-checked under FreeBSD or OpenBSD, where <code>syscall.Rlimit</code> is signed and
-<code>Statfs_t</code> names its fields <code>F_bavail</code> and <code>F_bsize</code>. <code>./le go vet-platforms</code>
-is the check that does compile it: it vets <code>./cmd/... ./internal/... ./pkg/...</code>
-with the shipped personality tags under <code>darwin</code>, <code>freebsd</code> and <code>openbsd</code>, and
-Thomas's release check, <code>./le verify worktree</code>, runs all three. The split is deliberate: linting every
-package again under each BSD would repeat the host pass's findings to type-check
-what one <code>go vet</code> per target already type-checks.</p>
+<p>The consequence is that a flavor pass is a lint pass, not a compile check, and
+no pass lints or type-checks any other system. A package whose files every
+target shares, such as <code>internal/test/runner</code> or <code>internal/core/diskspace</code>, is
+never type-checked under FreeBSD or OpenBSD, where <code>syscall.Rlimit</code> is signed
+and <code>Statfs_t</code> names its fields <code>F_bavail</code> and <code>F_bsize</code>. <code>./le go vet-platforms</code> is the check that does compile it: it vets <code>./cmd/... ./internal/... ./pkg/...</code> with the shipped personality tags under <code>darwin</code>,
+<code>freebsd</code> and <code>openbsd</code>. No non-Linux system is a release target, so the
+release check (<code>./le verify worktree</code>) runs neither that check nor a
+non-Linux lint pass: <code>./le go vet-platforms</code> is run on demand, and the
+post-release BSD interface backend work runs it as its own evidence.</p>
 <p>A pass that stops before it lints is not a pass with findings. golangci-lint
 exits 1 when it reports findings; any other non-zero exit (a package load that
 failed because <code>go</code> was missing from <code>PATH</code>, a timeout, a configuration it
@@ -1263,7 +1274,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

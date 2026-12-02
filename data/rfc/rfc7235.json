@@ -1,0 +1,39 @@
+{
+  "stem": "rfc7235",
+  "title": "Hypertext Transfer Protocol (HTTP/1.1): Authentication",
+  "walked": true,
+  "requirements": 15,
+  "implementer": "ze",
+  "implemented": true,
+  "must": {
+    "total": 7,
+    "kept": 3,
+    "ze-proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 2,
+    "not-built": 1,
+    "not-owed": 4,
+    "not-owed-by-kind": {
+      "not-applicable": 4
+    }
+  },
+  "should": {
+    "total": 8,
+    "proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "not-owed": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 8,
+    "not-built": 0,
+    "not-owed-by-kind": {}
+  },
+  "proven-by-kind": {},
+  "unmet": [
+    "RFC7235-3.1-1"
+  ]
+}

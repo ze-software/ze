@@ -2,13 +2,13 @@
   "stem": "rfc2866",
   "title": "RADIUS Accounting",
   "walked": true,
-  "requirements": 16,
+  "requirements": 17,
   "implementer": "ze",
   "implemented": true,
   "must": {
-    "total": 15,
-    "kept": 15,
-    "ze-proven": 15,
+    "total": 16,
+    "kept": 16,
+    "ze-proven": 16,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
@@ -32,7 +32,7 @@
   },
   "proven-by-kind": {
     "functional": 1,
-    "unit": 14
+    "unit": 15
   },
   "unmet": []
 }

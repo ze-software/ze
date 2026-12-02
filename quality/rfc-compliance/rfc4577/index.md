@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 46 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 46 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 46 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 1 | 1 of 4 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 2 | 2 of 4 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 4 |
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 3 |
-| Fault test records | 1 |
+| Fault test records | 2 |
 | Summary | `rfc/short/rfc4577.md` |
 | Requirement table | `rfc/requirements/rfc4577.md` |
 | RFC text | `rfc/full/rfc4577.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: OSPF as the PE/CE Protocol for BGP/MPLS IP VPNs
 
 **Area:** OSPF as the PE/CE protocol for BGP/MPLS IP VPNs
 
-**Test verification:** 0 of 46 MUST proven
+**Test verification:** 1 of 46 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 1
 
 **Unmet:** RFC4577-4.1.1-1, RFC4577-4.1.1-2, RFC4577-4.1.1-3, RFC4577-4.1.3-1, RFC4577-4.1.4-1, RFC4577-4.2.1-1, RFC4577-4.2.1-2, RFC4577-4.2.4-1, RFC4577-4.2.4-2, RFC4577-4.2.4-3, RFC4577-4.2.4-4, RFC4577-4.2.4-5, RFC4577-4.2.4-6, RFC4577-4.2.4-7, RFC4577-4.2.4-8, RFC4577-4.2.5.1-1, RFC4577-4.2.5.1-2, RFC4577-4.2.5.1-3, RFC4577-4.2.5.1-4, RFC4577-4.2.5.2-1, RFC4577-4.2.5.2-10, RFC4577-4.2.5.2-2, RFC4577-4.2.5.2-3, RFC4577-4.2.5.2-4, RFC4577-4.2.5.2-5, RFC4577-4.2.5.2-6, RFC4577-4.2.5.2-7, RFC4577-4.2.5.2-8, RFC4577-4.2.5.2-9, RFC4577-4.2.6-1, RFC4577-4.2.6-10, RFC4577-4.2.6-11, RFC4577-4.2.6-12, RFC4577-4.2.6-13, RFC4577-4.2.6-14, RFC4577-4.2.6-15, RFC4577-4.2.6-16, RFC4577-4.2.6-2, RFC4577-4.2.6-3, RFC4577-4.2.6-4, RFC4577-4.2.6-6, RFC4577-4.2.6-7, RFC4577-4.2.6-8, RFC4577-4.2.6-9, RFC4577-4.2.7.1-1, RFC4577-4.2.7.1-2, RFC4577-4.2.7.1-3, RFC4577-4.2.7.1-4, RFC4577-4.2.7.1-5, RFC4577-4.2.7.2-1, RFC4577-4.2.7.3-1, RFC4577-4.2.7.3-2, RFC4577-4.2.7.3-3, RFC4577-4.2.7.3-4, RFC4577-4.2.7.4-1, RFC4577-4.2.7.4-2, RFC4577-4.2.7.4-3, RFC4577-4.2.7.4-4, RFC4577-4.2.8.1-1, RFC4577-4.2.8.1-2, RFC4577-4.2.8.1-3, RFC4577-4.2.8.1-4, RFC4577-4.2.8.1-5
 
@@ -119,8 +119,8 @@ Included in automatic checks: OSPF as the PE/CE Protocol for BGP/MPLS IP VPNs
 
 ## Figures
 
-- **MUST bar**: Tests awaiting verification 1, Not built 45
-- **Overview bar**: SHOULD verified 1, Tests awaiting verification 2, Not built 63
+- **MUST bar**: Ze verified 1, Not built 45
+- **Overview bar**: Ze MUST verified 1, SHOULD verified 1, Tests awaiting verification 1, Not built 63
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: OSPF as the PE/CE Protocol for BGP/MPLS IP VPNs
 | Mandatory requirements complete | not complete |
 | MUST rows | 46 |
 | MUST rows kept (the MUST bar) | 46 |
-| Ze verified | 0 |
+| Ze verified | 1 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -581,7 +581,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4577CryptographicAuthRejectsForgery`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4577_test.go#L32) | unit/verify | not verified |
-| positive | [`TestRFC4577CryptographicAuthImplemented`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4577_test.go#L12) | unit/verify | not verified |
+| positive | [`TestRFC4577CryptographicAuthImplemented`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4577_test.go#L12) | unit/verify | mutant, verified |
 
 ### [`RFC4577-6-2`](#rfc4577-6-2)
 

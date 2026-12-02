@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 1 | of 103 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 103 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 103 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 38 | 38 of 42 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 40 | 40 of 42 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 44 |
 | Tests linked to requirements | 42 |
 | Recorded audit verdicts | 14 |
-| Fault test records | 38 |
+| Fault test records | 40 |
 | Summary | `rfc/short/rfc7432.md` |
 | Requirement table | `rfc/requirements/rfc7432.md` |
 | RFC text | `rfc/full/rfc7432.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: BGP MPLS-Based Ethernet VPN (EVPN)
 
 **Area:** EVPN
 
-**Test verification:** 11 of 103 MUST proven
+**Test verification:** 13 of 103 MUST proven
 
-**Evidence:** unit 11
+**Evidence:** unit 13
 
 **Unmet:** RFC7432-10-2, RFC7432-10-3, RFC7432-10-4, RFC7432-10.1-1, RFC7432-10.1-4, RFC7432-10.1-5, RFC7432-11-1, RFC7432-11.1-1, RFC7432-11.1-2, RFC7432-11.2-1, RFC7432-11.2-2, RFC7432-11.2-3, RFC7432-11.2-5, RFC7432-11.2-6, RFC7432-11.2-7, RFC7432-12-1, RFC7432-12.1-1, RFC7432-12.1-2, RFC7432-12.2-1, RFC7432-13.1-1, RFC7432-13.1-2, RFC7432-13.1-3, RFC7432-13.1-4, RFC7432-13.1-5, RFC7432-13.1-6, RFC7432-13.1-7, RFC7432-14.1-1, RFC7432-14.1.1-1, RFC7432-14.1.1-2, RFC7432-14.1.1-3, RFC7432-14.1.2-1, RFC7432-14.1.2-2, RFC7432-15-1, RFC7432-15-2, RFC7432-15.1-1, RFC7432-15.1-2, RFC7432-15.2-1, RFC7432-17.3-1, RFC7432-17.3-3, RFC7432-5-10, RFC7432-5-11, RFC7432-5-12, RFC7432-5-3, RFC7432-5-4, RFC7432-5-5, RFC7432-5-6, RFC7432-5-7, RFC7432-5-8, RFC7432-5-9, RFC7432-6.1-1, RFC7432-6.1-2, RFC7432-6.2-1, RFC7432-6.2-2, RFC7432-6.3-1, RFC7432-6.3-2, RFC7432-6.3-3, RFC7432-6.3-4, RFC7432-7.10.1-1, RFC7432-7.10.1-2, RFC7432-7.6-1, RFC7432-7.6-2, RFC7432-7.9-1, RFC7432-7.9-2, RFC7432-7.9-3, RFC7432-8.2.1-1, RFC7432-8.2.1-11, RFC7432-8.2.1-3, RFC7432-8.2.1-5, RFC7432-8.2.1-6, RFC7432-8.2.1-8, RFC7432-8.2.1.1-1, RFC7432-8.3-1, RFC7432-8.3.1-1, RFC7432-8.3.1.1-1, RFC7432-8.3.1.1-2, RFC7432-8.3.1.1-3, RFC7432-8.3.1.1-6, RFC7432-8.3.1.1-7, RFC7432-8.3.1.2-1, RFC7432-8.3.1.2-2, RFC7432-8.4-1, RFC7432-8.4.1-1, RFC7432-8.5-2, RFC7432-9.1-1, RFC7432-9.2.1-2, RFC7432-9.2.1-3, RFC7432-9.2.1-4, RFC7432-9.2.2-1, RFC7432-9.2.2-2
 
@@ -120,8 +120,8 @@ Included in automatic checks: BGP MPLS-Based Ethernet VPN (EVPN)
 
 ## Figures
 
-- **MUST bar**: Ze verified 11, Tests awaiting verification 2, Not built 89
-- **Overview bar**: Ze MUST verified 11, Not owed 1, Tests awaiting verification 2, Not assessed 17, Not built 89
+- **MUST bar**: Ze verified 13, Not built 89
+- **Overview bar**: Ze MUST verified 13, Not owed 1, Not assessed 17, Not built 89
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: BGP MPLS-Based Ethernet VPN (EVPN)
 | Mandatory requirements complete | not complete |
 | MUST rows | 103 |
 | MUST rows kept (the MUST bar) | 102 |
-| Ze verified | 11 |
+| Ze verified | 13 |
 | OS verified | 0 |
-| Tests awaiting verification | 2 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -415,7 +415,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEVPNESIIsTenOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L443) | unit/verify | not verified |
-| positive | [`TestEVPNESIIsTenOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L403) | unit/verify | not verified |
+| positive | [`TestEVPNESIIsTenOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L403) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.2.1-1`](#rfc7432-8.2.1-1)
 
@@ -563,7 +563,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEVPNMACAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L318) | unit/verify | not verified |
-| positive | [`TestEVPNMACAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L296) | unit/verify | not verified |
+| positive | [`TestEVPNMACAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L296) | unit/verify | mutant, verified |
 
 ### [`RFC7432-9.2.1-2`](#rfc7432-9.2.1-2)
 

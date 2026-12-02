@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 27 | of 95 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 95 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 95 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 209 | 209 of 214 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 212 | 212 of 214 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 215 |
 | Tests linked to requirements | 214 |
 | Recorded audit verdicts | 22 |
-| Fault test records | 209 |
+| Fault test records | 212 |
 | Summary | `rfc/short/rfc2661.md` |
 | Requirement table | `rfc/requirements/rfc2661.md` |
 | RFC text | `rfc/full/rfc2661.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: Layer Two Tunneling Protocol / L2TP (RFC 2661): Ze
 
 **Area:** L2TPv2
 
-**Test verification:** 89 of 95 MUST proven
+**Test verification:** 92 of 95 MUST proven
 
-**Evidence:** functional 5, unit 84
+**Evidence:** functional 5, unit 87
 
 **Unmet:** RFC2661-4.2-2, RFC2661-9.5-2
 
@@ -121,8 +121,8 @@ Included in automatic checks: Layer Two Tunneling Protocol / L2TP (RFC 2661): Ze
 
 ## Figures
 
-- **MUST bar**: Ze verified 89, Tests awaiting verification 3, OS testing gap 1, Not built 2
-- **Overview bar**: Ze MUST verified 89, SHOULD verified 3, Tests awaiting verification 3, OS testing gap 1, Not assessed 5, Not built 2
+- **MUST bar**: Ze verified 92, OS testing gap 1, Not built 2
+- **Overview bar**: Ze MUST verified 92, SHOULD verified 3, OS testing gap 1, Not assessed 5, Not built 2
 
 | Figure | Rows |
 |---|---|
@@ -131,9 +131,9 @@ Included in automatic checks: Layer Two Tunneling Protocol / L2TP (RFC 2661): Ze
 | Mandatory requirements complete | not complete |
 | MUST rows | 95 |
 | MUST rows kept (the MUST bar) | 95 |
-| Ze verified | 89 |
+| Ze verified | 92 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 1 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -285,7 +285,7 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 All reserved bits MUST be set to 0 on outgoing messages and ignored on incoming messages. (§3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: test/l2tp/rfc2661-emitted-control-shape.ci moved. Send clause: TestRFC2661ReservedHeaderBitsSentZero masks every reserved bit of the control header and of all 16 data-header shapes (red on any reserved bit emitted 1); the .ci reads the SCCRP header off the wire. Receive clause: TestRFC2661ReservedHeaderBitsIgnoredOnReceive sets every reserved bit on a control and a data header and asserts ParseMessageHeader returns the identical struct with no error; ParseMessageHeader is the receive entry and no other receive path re-tests the flag word. The wrong single-polarity marker is gone.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (fixing command scoping without altering the foreground fixture assertions). Re-read RFC 2661 Section 3.1: 'All reserved bits MUST be set to 0 on outgoing messages and ignored on incoming messages.' Positive TestWriteControlHeader and TestRFC2661ReservedHeaderBitsSentZero verify every reserved bit (mask 0x34F0) is 0 in WriteControlHeader and all 16 flag combinations of WriteDataHeader; the .ci fixture independently verifies bits 8-11 zero on a live UDP SCCRP. Negative TestRFC2661ReservedHeaderBitsIgnoredOnReceive sets all reserved bits on control and data headers and asserts ParseMessageHeader returns the identical struct with no error. Verdict stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -298,7 +298,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 Reserved bits MUST be set to 0. An AVP received with a reserved bit set to 1 MUST be treated as an unrecognized AVP. (§4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: test/l2tp/rfc2661-emitted-control-shape.ci moved. Independent rejudgment after the unparam edit to writeAVPProxyAuthenID (avp_compound.go), which drops the mandatory parameter and always writes the M-bit clear, as RFC 2661 Section 4.4.5 says: "The M-bit for this AVP MUST be set to 0." Every caller passed false, so the emitted bytes are unchanged. TestAVPCatalogRoundTrip changed only by dropping that false argument from its ProxyAuthenID case; it still writes every catalog AVP, reads it back and fails when FlagReserved is set on the written AVP, so the send clause stays pinned. The receive clause is unchanged: TestRFC2661ReservedAVPBitTreatedAsUnrecognized (ICRQ, M=0 ignored, M=1 one CDN) and TestUnrecognizedMandatoryAVPInHelloClearsTunnel (HELLO, M=1 clears the tunnel, M=0 changes nothing). Producer re-read: AVPIterator.Next sets FlagReserved|FlagUnrecognized. Discrimination records are unchanged. No test was run for this source-only rejudgment.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.1: 'Reserved bits MUST be set to 0. An AVP received with a reserved bit set to 1 MUST be treated as an unrecognized AVP.' Send clause: TestAVPCatalogRoundTrip checks FlagReserved clear across catalog AVP writers (all via WriteAVPHeader, which never sets bits 0x3C00), and the .ci fixture independently asserts bits 2-5 clear on every AVP of a live UDP SCCRP. Receive clause: TestAVPIteratorReservedBits verifies AVPIterator.Next flags FlagReserved|FlagUnrecognized; TestRFC2661ReservedAVPBitTreatedAsUnrecognized (ICRQ: M=0 ignored, M=1 one CDN and no session) and TestUnrecognizedMandatoryAVPInHelloClearsTunnel (HELLO: M=1 StopCCN and tunnel closed, M=0 ignored) prove full M-bit handling. Verdict stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -312,7 +312,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1). (§4.4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: test/l2tp/rfc2661-emitted-control-shape.ci moved. Positive TestRFC2661EveryEmittedMessageOpensWithMessageType reads the first AVP of all ten body writers plus the HELLO; these are the eleven non-test sites that write a Message Type AVP (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO). Negative TestReactor_MalformedSCCRQCreatesNoTunnel: an SCCRQ with Host Name first is refused and creates no tunnel. Text duplicates RFC2661-4.4.1-2.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.4.1: 'The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).' Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control message body writers (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO), TestWriteICRPBody checks ICRP, and the .ci fixture independently reads offset 12 of a live UDP SCCRP and asserts attribute type 0. Negative TestReactor_MalformedSCCRQCreatesNoTunnel sends an SCCRQ opening with Host Name before Message Type and asserts it is dropped with zero tunnels created; ReliableEngine.makeRecvEntry enforces the same rule for established tunnels. Verdict stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -370,7 +370,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBackoffCapAtLeast8Seconds`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_seq_test.go#L94) | unit/verify | not verified |
+| positive | [`TestBackoffCapAtLeast8Seconds`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_seq_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-3`](#rfc2661-5.8-3)
 
@@ -394,7 +394,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestTickRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L342) | unit/verify | not verified |
-| positive | [`TestTickRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L339) | unit/verify | not verified |
+| positive | [`TestTickRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L339) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-5`](#rfc2661-5.8-5)
 
@@ -405,7 +405,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOnReceiveDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L148) | unit/verify | not verified |
-| positive | [`TestOnReceiveDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L146) | unit/verify | not verified |
+| positive | [`TestOnReceiveDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L146) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-6`](#rfc2661-5.8-6)
 

@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>4</strong><b>of 16 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 16 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 16 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>6</strong><b>6 of 18 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>14</strong><b>14 of 18 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>1</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>6</td>
+<td>14</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc8484.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> DNS Queries over HTTPS (DoH)</p>
-<p><strong>Test verification:</strong> 2 of 16 MUST proven</p>
-<p><strong>Evidence:</strong> unit 2</p>
+<p><strong>Test verification:</strong> 10 of 16 MUST proven</p>
+<p><strong>Evidence:</strong> unit 10</p>
 <p><strong>Unmet:</strong> RFC8484-3-1, RFC8484-4.1-3, RFC8484-5.1-3, RFC8484-5.3-1, RFC8484-5.4-2</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc8484:must">Ze verified 2, Tests awaiting verification 8, Not built 5</div>
+<div data-ze-rfc-bar="rfc8484:must">Ze verified 10, Not built 5</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc8484:overview">Ze MUST verified 2, Not owed 1, Tests awaiting verification 8, Not assessed 11, Not built 5</div>
+<div data-ze-rfc-bar="rfc8484:overview">Ze MUST verified 10, Not owed 1, Not assessed 11, Not built 5</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,13 +349,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc8484:must.kept">15</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc8484:must.ze-proven">2</span></td>
+<td><span data-ze-rfc="rfc8484:must.ze-proven">10</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc8484:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc8484:must.proof-pending">8</span></td>
+<td><span data-ze-rfc="rfc8484:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc8484:must.os-gap">0</span></td>
@@ -451,8 +451,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-4.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L123" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L230" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHMethodNotAllowed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L126" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L233" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHMethodNotAllowed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8484-4.1-3">RFC8484-4.1-3</code></td><td colspan="3"><span class="rfc-subject">Irrespective of the value of the Accept request header field, the client MUST be prepared to process &#34;application/dns-message&#34; (as described in Section 6) responses (§4.1)</span></td></tr>
@@ -469,8 +469,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-4.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L140" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L487" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L143" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L490" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8484-5-1">RFC8484-5-1</code></td><td colspan="3"><span class="rfc-subject">This protocol MUST be used with the https URI scheme (§5)</span></td></tr>
@@ -478,7 +478,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-5-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L124" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L127" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> DoH is bound only on a TLS listener and a code guard refuses to start a secure listener without certificate material, so ze serves DoH exclusively over TLS with no cleartext-request rejection to test as a negative (internal/core/dnsserver/secure.go:341, :92-97)</p></td>
 </tr>
@@ -487,7 +487,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-5.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L549" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHCacheControlMatchesSmallestTTL</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L552" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHCacheControlMatchesSmallestTTL</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the handler sets Cache-Control max-age to exactly the smallest Answer-section TTL, so the assigned freshness equals (hence never exceeds) that minimum (internal/core/dnsserver/secure.go dohHandler, dohFreshness, minAnswerTTL)</p></td>
 </tr>
@@ -523,8 +523,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-5.4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L176" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>assertDoHAnswer</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L488" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L156" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L491" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8484-5.4-2">RFC8484-5.4-2</code></td><td colspan="3"><span class="rfc-subject">Those media types MUST be flexible enough to express every DNS query that would normally be sent in DNS over UDP (including queries and responses that use DNS extensions, but not those that require multiple responses). (§5.4)</span></td></tr>
@@ -541,7 +541,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-6-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L574" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHIgnoresEDNSUDPSize</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L577" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHIgnoresEDNSUDPSize</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the handler packs the full reply and writes it over HTTP framing, never consulting the request&#39;s EDNS UDP payload size and never UDP-truncating, so the size is ignored by construction (internal/core/dnsserver/secure.go:410-422)</p></td>
 </tr>
@@ -550,9 +550,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-6-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L156" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L160" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc8484_get_base64url_test.go#L46" title="internal/core/dnsserver/rfc8484_get_base64url_test.go" target="_blank" rel="noopener"><code>TestRFC8484GetPayloadIsBase64URLInTheDNSVariable</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L501" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsBadDNSParam</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L504" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsBadDNSParam</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc8484_get_base64url_test.go#L47" title="internal/core/dnsserver/rfc8484_get_base64url_test.go" target="_blank" rel="noopener"><code>TestRFC8484GetPayloadIsBase64URLInTheDNSVariable</code></a></span></div>
 </div></td>
 </tr>
@@ -561,8 +561,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-6-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L157" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L528" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsPaddedDNSParam</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L161" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L531" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsPaddedDNSParam</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8484-6-4">RFC8484-6-4</code></td><td colspan="3"><span class="rfc-subject">When using the POST method, the data payload for this media type MUST NOT be encoded and is used directly as the HTTP message body (§6)</span></td></tr>
@@ -570,7 +570,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8484-6-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L141" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L144" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the POST branch reads the body raw and the handler unpacks it directly as the wire DNS message with no decoding step, so the only meaningful assertion is that the raw body is used directly (internal/core/dnsserver/secure.go:451, :396)</p></td>
 </tr>
@@ -728,14 +728,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L230" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHMethodNotAllowed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L233" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHMethodNotAllowed</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L123" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L126" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -752,14 +752,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L487" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L490" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L140" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L143" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -772,9 +772,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L124" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L127" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -787,9 +787,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L549" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHCacheControlMatchesSmallestTTL</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L552" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHCacheControlMatchesSmallestTTL</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -830,14 +830,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L488" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L491" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHRejectsWrongContentType</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L176" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>assertDoHAnswer</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L156" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -854,16 +854,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L574" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHIgnoresEDNSUDPSize</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L577" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHIgnoresEDNSUDPSize</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc8484-6-2"><code>RFC8484-6-2</code></a></h3>
 <p>When using the GET method, the data payload for this media type MUST be encoded with base64url [RFC4648] and then provided as a variable named &#34;dns&#34; to the URI Template expansion. (§6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-15 (subagent, after 14d1c8f19c and 224b0ef514). The tagged unit changed only in its setup call: mgr.apply/applyListeners became reconcile(..., BindLenient), the policy the deleted wrappers passed; the unit binds one free loopback port, where lenient and strict bind alike, and every assertion line is byte-identical. Where this unit carries a revert record (TestDoTListener, TestDoHListener, TestRFC7858DoTNegotiatesOnlyBCP195Suites, the two RFC 2181 4.1-1 units), it was re-observed red today. Prior judgement re-read against the current body and stands: Re-judged 2026-09-30. Both clauses: a query whose ID 0xfbff makes base64url begin &#39;-_&#39; is answered under &#39;dns&#39; (200 + A); the same octets in standard base64 (&#39;+/&#39;) under &#39;dns&#39; are refused 400 (the &#39;*&#39; of the HEAD negative is in neither alphabet), and the base64url value under &#39;query&#39; is refused 400. Records: dohRequestBody revert, both polarities observed red.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. The DoH listener test still issues its DNS wire request via the dns query variable using unpadded URL-safe base64. It verifies the returned DNS answer. The tagged rejection cases still cover missing or malformed values. Moving the unrelated media-type tag to the caller leaves every RFC 8484 section 6 assertion intact.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -874,7 +874,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L501" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsBadDNSParam</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L504" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsBadDNSParam</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -884,7 +884,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L156" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L160" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -899,12 +899,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L528" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsPaddedDNSParam</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L531" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHGetRejectsPaddedDNSParam</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L157" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L161" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -919,9 +919,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L141" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L144" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoHListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1183,7 +1183,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 November 2026 18:36 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

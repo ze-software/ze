@@ -463,6 +463,10 @@ handed to the command's own handler rather than applied to its answer. <code>sho
 <td>Select the Adj-RIB-In side, the Adj-RIB-Out side, or both (the default)</td>
 </tr>
 <tr>
+<td><code>candidates</code></td>
+<td>Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies</td>
+</tr>
+<tr>
 <td><code>peer &lt;selector&gt;</code></td>
 <td>Filter by peer</td>
 </tr>
@@ -479,12 +483,28 @@ handed to the command's own handler rather than applied to its answer. <code>sho
 <td>Received routes whose prefix contains the address, or of exactly that prefix</td>
 </tr>
 <tr>
+<td><code>detail &lt;prefix-or-address&gt;</code></td>
+<td>Show the available paths, the learned-path decision and advertised peers for an exact prefix or the longest match for an address</td>
+</tr>
+<tr>
 <td><code>path &lt;pattern&gt;</code> (<code>aspath</code> is another spelling)</td>
 <td>Filter by AS path</td>
 </tr>
 <tr>
+<td><code>regexp &lt;expression&gt;</code></td>
+<td>Match an RE2 expression against space-separated decimal ASNs. A plain underscore matches a boundary</td>
+</tr>
+<tr>
+<td><code>cidr-only</code></td>
+<td>Select IPv4 unicast prefixes whose lengths differ from their natural IPv4 class masks</td>
+</tr>
+<tr>
 <td><code>community &lt;value&gt;</code></td>
 <td>Filter by standard community</td>
+</tr>
+<tr>
+<td><code>community-list &lt;name&gt;</code> / <code>as-path-list &lt;name&gt;</code></td>
+<td>On <code>show bgp rib</code> and <code>show bgp peer rib</code>, select routes the named Ze policy list permits. These filters read candidates by default and also take the <code>received</code> scope</td>
 </tr>
 <tr>
 <td><code>match &lt;pattern&gt;</code></td>
@@ -568,7 +588,7 @@ takes after the pipe, each marked <code>generic</code>, <code>override</code>, <
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

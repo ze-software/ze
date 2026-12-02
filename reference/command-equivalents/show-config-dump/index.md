@@ -18,7 +18,7 @@ Show the fully resolved configuration tree of a file\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `implied`: Include registered defaults and implied configuration beside written config
 - Pipe aliases: none
 
 Parses the config and outputs it after includes\, defaults\, and group inheritance have been applied\. It reads the file you name\, so it shows what the daemon would load from it\. To see what a running daemon applied\, use show config running\.

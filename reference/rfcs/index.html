@@ -82,7 +82,7 @@
 <li><a href="#ip-in-ip-gre-and-ipv6-transition-tunnels">IP-in-IP, GRE, and IPv6 transition tunnels</a></li>
 </ol></details></nav><div class="doc-body">
 <p>Every row below is declared by the RFC's own summary, in the <code>## Meta</code> table of <code>rfc/short/&lt;stem&gt;.md</code>. A row belongs here only when current docs, source code, tests, or learned closure notes tie the RFC to a Ze feature, and a summary that ties to none writes <code>| Support | - |</code> instead.</p>
-<p>The per-requirement detail behind each row is published at <code>/quality/rfc-compliance/&lt;stem&gt;/</code>, one page for every summary under <code>rfc/short/</code>, naming each requirement, the tests bound to it, the audit verdict a reader recorded, and every gap and untested MUST under its own requirement id. The 24 of 243 summaries (9.9%) with no row on this page are published there too, and the index at <code>/quality/rfc-compliance/</code> links all of them.</p>
+<p>The per-requirement detail behind each row is published at <code>/quality/rfc-compliance/&lt;stem&gt;/</code>, one page for every summary under <code>rfc/short/</code>, naming each requirement, the tests bound to it, the audit verdict a reader recorded, and every gap and untested MUST under its own requirement id. The 24 of 247 summaries (9.7%) with no row on this page are published there too, and the index at <code>/quality/rfc-compliance/</code> links all of them.</p>
 <p><strong>Area</strong> is the one cell an author writes, a classification. Every other cell is derived, and no author can change it:</p>
 <ul>
 <li><strong>Proof</strong> is <code>N of M MUST proven</code>: of the M MUST-level requirements the summary gates, the N whose tests a recorded break still verifies (<code>rfc/discrimination/&lt;stem&gt;/&lt;requirement-id&gt;.json</code>), counting a requirement a layer under Ze performs once its recorded break proves the state Ze installs for that layer (OS verified). A tag with no verifying record, and a record that escapes the break (<code>no-break</code>, <code>kernel-producer</code>), prove nothing here. An RFC whose requirement list has not been walked against the RFC's own text (no valid <code>rfc/extraction/&lt;stem&gt;.json</code>) reads <code>not walked</code> and publishes no number, because its list bounds nothing. A walked RFC gating no MUST-level requirement reads <code>no MUST rows</code>.</li>
@@ -107,15 +107,15 @@
 <tr>
 <td>RFC 5880</td>
 <td>BFD base</td>
-<td>72 of 111 MUST proven</td>
-<td>unit 72</td>
+<td>99 of 111 MUST proven</td>
+<td>unit 99</td>
 <td>RFC5880-6.6-2, RFC5880-6.6-3, RFC5880-6.8.1-11, RFC5880-6.8.1-13, RFC5880-6.8.15-1, RFC5880-6.8.17-1, RFC5880-6.8.6-14, RFC5880-6.8.7-6, RFC5880-6.8.7-7, RFC5880-6.8.7-8, RFC5880-7-1, RFC5880-7-2</td>
 </tr>
 <tr>
 <td>RFC 5881</td>
 <td>BFD single-hop</td>
-<td>13 of 23 MUST proven</td>
-<td>unit 13</td>
+<td>15 of 23 MUST proven</td>
+<td>unit 15</td>
 <td>RFC5881-2-1, RFC5881-2-3, RFC5881-2-4, RFC5881-4-2, RFC5881-4-6, RFC5881-4-7, RFC5881-6-3, RFC5881-6-4</td>
 </tr>
 <tr>
@@ -128,8 +128,8 @@
 <tr>
 <td>RFC 5883</td>
 <td>BFD multi-hop</td>
-<td>3 of 6 MUST proven</td>
-<td>unit 3</td>
+<td>6 of 6 MUST proven</td>
+<td>unit 6</td>
 <td>-</td>
 </tr>
 <tr>
@@ -436,16 +436,16 @@
 <tr>
 <td>RFC 9552</td>
 <td>BGP-LS (obsoletes RFC 7752)</td>
-<td>44 of 59 MUST proven</td>
-<td>functional 1, unit 43</td>
+<td>51 of 59 MUST proven</td>
+<td>functional 1, unit 50</td>
 <td>RFC9552-5.1-7, RFC9552-5.3-1, RFC9552-5.3-2, RFC9552-5.3.2.7-1, RFC9552-5.4-2, RFC9552-5.5-1</td>
 </tr>
 <tr>
 <td>RFC 7752</td>
 <td>BGP-LS</td>
-<td>17 of 26 MUST proven</td>
-<td>unit 8, superseded 9</td>
-<td>RFC7752-3.2.1.1-1, RFC7752-3.2.1.1-2, RFC7752-3.3.2.7-1, RFC7752-3.4-1, RFC7752-6.2.2-1, RFC7752-6.2.6-1, RFC7752-8-1</td>
+<td>20 of 26 MUST proven</td>
+<td>unit 9, superseded 11</td>
+<td>RFC7752-3.2.1.1-1, RFC7752-3.2.1.1-2, RFC7752-3.3.2.7-1, RFC7752-3.4-1, RFC7752-8-1</td>
 </tr>
 <tr>
 <td>RFC 9085</td>
@@ -485,9 +485,9 @@
 <tr>
 <td>RFC 8522</td>
 <td>Looking Glass command set API</td>
-<td>9 of 18 MUST proven</td>
-<td>unit 9</td>
-<td>-</td>
+<td>18 of 18 MUST proven</td>
+<td>unit 18</td>
+<td>RFC8522-2.3.3-3</td>
 </tr>
 <tr>
 <td>RFC 7854</td>
@@ -604,8 +604,8 @@
 <tr>
 <td>RFC 8669</td>
 <td>BGP Prefix-SID attribute</td>
-<td>13 of 24 MUST proven</td>
-<td>functional 6, unit 7</td>
+<td>17 of 24 MUST proven</td>
+<td>functional 6, unit 11</td>
 <td>RFC8669-3.1-1, RFC8669-4.1-3, RFC8669-4.1-4, RFC8669-4.1-5, RFC8669-4.1-7, RFC8669-5.1-1, RFC8669-6-2</td>
 </tr>
 <tr>
@@ -618,22 +618,22 @@
 <tr>
 <td>RFC 9252</td>
 <td>BGP SRv6 Service TLV (Prefix-SID)</td>
-<td>14 of 25 MUST proven</td>
-<td>functional 4, unit 10</td>
-<td>RFC9252-3.2-6, RFC9252-3.3-2, RFC9252-4.1-1, RFC9252-5-2, RFC9252-6.1-1, RFC9252-6.2-1</td>
+<td>20 of 25 MUST proven</td>
+<td>interop 1, functional 4, unit 15</td>
+<td>RFC9252-3.2-6, RFC9252-3.3-2, RFC9252-4.1-1, RFC9252-6.1-1, RFC9252-6.2-1</td>
 </tr>
 <tr>
 <td>RFC 9256</td>
 <td>Segment Routing Policy Architecture</td>
-<td>0 of 22 MUST proven</td>
-<td>-</td>
+<td>3 of 22 MUST proven</td>
+<td>unit 3</td>
 <td>RFC9256-2.1-1, RFC9256-2.1-3, RFC9256-2.11-1, RFC9256-2.2-1, RFC9256-2.2-2, RFC9256-2.2-3, RFC9256-2.4-1, RFC9256-2.4-2, RFC9256-2.6-1, RFC9256-2.9-1, RFC9256-4-6, RFC9256-4-7, RFC9256-5.1-2, RFC9256-5.1-5, RFC9256-5.2-1, RFC9256-6.1-3, RFC9256-6.2-4, RFC9256-6.2.3-3, RFC9256-6.2.3-4, RFC9256-7-1</td>
 </tr>
 <tr>
 <td>RFC 9830</td>
 <td>BGP SR Policy</td>
-<td>37 of 97 MUST proven</td>
-<td>unit 37</td>
+<td>73 of 97 MUST proven</td>
+<td>unit 73</td>
 <td>RFC9830-2.4.4.2.4-4, RFC9830-2.4.5-2, RFC9830-2.4.5-3, RFC9830-2.4.5-4, RFC9830-2.4.5-5, RFC9830-2.4.5-6, RFC9830-2.4.5-7, RFC9830-2.4.5-8, RFC9830-3-3, RFC9830-4.1-2, RFC9830-4.2.1-1, RFC9830-4.2.1-4, RFC9830-4.2.1-5, RFC9830-4.2.1-8, RFC9830-4.2.1-9, RFC9830-4.2.2-1, RFC9830-4.2.2-2, RFC9830-4.2.2-5, RFC9830-4.2.3-1, RFC9830-4.2.3-2, RFC9830-5-5, RFC9830-5-6, RFC9830-5-7, RFC9830-5-8</td>
 </tr>
 </tbody>
@@ -695,8 +695,8 @@
 <tr>
 <td>RFC 4659</td>
 <td>VPNv6</td>
-<td>4 of 18 MUST proven</td>
-<td>interop 1, unit 3</td>
+<td>5 of 18 MUST proven</td>
+<td>interop 1, unit 4</td>
 <td>RFC4659-3.2.1.2-1, RFC4659-4-1, RFC4659-4-2, RFC4659-4-3, RFC4659-4-4, RFC4659-4-5, RFC4659-4-6, RFC4659-4-7, RFC4659-8-1, RFC4659-8-2, RFC4659-8-3, RFC4659-8-4, RFC4659-8-5</td>
 </tr>
 <tr>
@@ -730,15 +730,15 @@
 <tr>
 <td>RFC 7432</td>
 <td>EVPN</td>
-<td>11 of 103 MUST proven</td>
-<td>unit 11</td>
+<td>13 of 103 MUST proven</td>
+<td>unit 13</td>
 <td>RFC7432-10-2, RFC7432-10-3, RFC7432-10-4, RFC7432-10.1-1, RFC7432-10.1-4, RFC7432-10.1-5, RFC7432-11-1, RFC7432-11.1-1, RFC7432-11.1-2, RFC7432-11.2-1, RFC7432-11.2-2, RFC7432-11.2-3, RFC7432-11.2-5, RFC7432-11.2-6, RFC7432-11.2-7, RFC7432-12-1, RFC7432-12.1-1, RFC7432-12.1-2, RFC7432-12.2-1, RFC7432-13.1-1, RFC7432-13.1-2, RFC7432-13.1-3, RFC7432-13.1-4, RFC7432-13.1-5, RFC7432-13.1-6, RFC7432-13.1-7, RFC7432-14.1-1, RFC7432-14.1.1-1, RFC7432-14.1.1-2, RFC7432-14.1.1-3, RFC7432-14.1.2-1, RFC7432-14.1.2-2, RFC7432-15-1, RFC7432-15-2, RFC7432-15.1-1, RFC7432-15.1-2, RFC7432-15.2-1, RFC7432-17.3-1, RFC7432-17.3-3, RFC7432-5-10, RFC7432-5-11, RFC7432-5-12, RFC7432-5-3, RFC7432-5-4, RFC7432-5-5, RFC7432-5-6, RFC7432-5-7, RFC7432-5-8, RFC7432-5-9, RFC7432-6.1-1, RFC7432-6.1-2, RFC7432-6.2-1, RFC7432-6.2-2, RFC7432-6.3-1, RFC7432-6.3-2, RFC7432-6.3-3, RFC7432-6.3-4, RFC7432-7.10.1-1, RFC7432-7.10.1-2, RFC7432-7.6-1, RFC7432-7.6-2, RFC7432-7.9-1, RFC7432-7.9-2, RFC7432-7.9-3, RFC7432-8.2.1-1, RFC7432-8.2.1-11, RFC7432-8.2.1-3, RFC7432-8.2.1-5, RFC7432-8.2.1-6, RFC7432-8.2.1-8, RFC7432-8.2.1.1-1, RFC7432-8.3-1, RFC7432-8.3.1-1, RFC7432-8.3.1.1-1, RFC7432-8.3.1.1-2, RFC7432-8.3.1.1-3, RFC7432-8.3.1.1-6, RFC7432-8.3.1.1-7, RFC7432-8.3.1.2-1, RFC7432-8.3.1.2-2, RFC7432-8.4-1, RFC7432-8.4.1-1, RFC7432-8.5-2, RFC7432-9.1-1, RFC7432-9.2.1-2, RFC7432-9.2.1-3, RFC7432-9.2.1-4, RFC7432-9.2.2-1, RFC7432-9.2.2-2</td>
 </tr>
 <tr>
 <td>RFC 9136</td>
 <td>EVPN IP Prefix (RT-5)</td>
-<td>3 of 14 MUST proven</td>
-<td>unit 3</td>
+<td>6 of 14 MUST proven</td>
+<td>unit 6</td>
 <td>RFC9136-3-1, RFC9136-3.1-7, RFC9136-3.1-8, RFC9136-3.1-9, RFC9136-3.2-1, RFC9136-3.2-2, RFC9136-3.2-3, RFC9136-3.2-4</td>
 </tr>
 <tr>
@@ -772,15 +772,15 @@
 <tr>
 <td>RFC 2131</td>
 <td>DHCPv4</td>
-<td>21 of 71 MUST proven</td>
-<td>unit 21</td>
+<td>34 of 71 MUST proven</td>
+<td>unit 34</td>
 <td>RFC2131-2-1, RFC2131-3.1-3, RFC2131-3.1-4, RFC2131-3.1-6, RFC2131-3.1-7, RFC2131-3.2-1, RFC2131-3.2-3, RFC2131-3.4-1, RFC2131-4.1-15, RFC2131-4.1-4, RFC2131-4.1-5, RFC2131-4.1-7, RFC2131-4.1-8, RFC2131-4.2-1, RFC2131-4.3.1-1, RFC2131-4.3.1-10, RFC2131-4.3.1-3, RFC2131-4.3.1-5, RFC2131-4.3.1-7, RFC2131-4.3.2-2, RFC2131-4.3.3-1, RFC2131-4.3.5-1, RFC2131-4.4-1, RFC2131-4.4-2, RFC2131-4.4-3, RFC2131-4.4.2-1, RFC2131-4.4.2-2, RFC2131-4.4.3-1</td>
 </tr>
 <tr>
 <td>RFC 2132</td>
 <td>DHCP options</td>
-<td>1 of 34 MUST proven</td>
-<td>unit 1</td>
+<td>8 of 34 MUST proven</td>
+<td>unit 8</td>
 <td>RFC2132-3.10-1, RFC2132-3.11-1, RFC2132-3.12-1, RFC2132-3.13-1, RFC2132-3.6-1, RFC2132-3.7-1, RFC2132-3.9-1, RFC2132-4.3-1, RFC2132-4.7-1, RFC2132-5.8-1, RFC2132-8.10-1, RFC2132-8.12-1, RFC2132-8.13-1, RFC2132-8.14-1, RFC2132-8.15-1, RFC2132-8.16-1, RFC2132-8.17-1, RFC2132-8.18-1, RFC2132-8.19-1, RFC2132-8.2-1, RFC2132-8.20-1, RFC2132-8.21-1, RFC2132-8.3-1, RFC2132-8.9-1, RFC2132-9.14-1, RFC2132-9.8-1</td>
 </tr>
 <tr>
@@ -891,15 +891,15 @@
 <tr>
 <td>RFC 4035</td>
 <td>DNSSEC protocol modifications</td>
-<td>4 of 108 MUST proven</td>
-<td>unit 4</td>
+<td>14 of 108 MUST proven</td>
+<td>unit 14</td>
 <td>RFC4035-3-1, RFC4035-3-2, RFC4035-3-5, RFC4035-3.1-1, RFC4035-3.1-2, RFC4035-3.1-3, RFC4035-3.1.1-3, RFC4035-3.1.1-4, RFC4035-3.1.1-5, RFC4035-3.1.1-6, RFC4035-3.1.1-8, RFC4035-3.1.2-3, RFC4035-3.1.2-4, RFC4035-3.1.3-1, RFC4035-3.1.3.1-1, RFC4035-3.1.3.2-1, RFC4035-3.1.3.3-1, RFC4035-3.1.3.3-2, RFC4035-3.1.3.4-1, RFC4035-3.1.4-1, RFC4035-3.1.4-2, RFC4035-3.1.4-3, RFC4035-3.1.6-6, RFC4035-3.2.1-1, RFC4035-3.2.1-2, RFC4035-3.2.1-3, RFC4035-3.2.2-1, RFC4035-3.2.2-4, RFC4035-3.2.3-2, RFC4035-4.1-5, RFC4035-4.2-1, RFC4035-4.2-3, RFC4035-4.2-5, RFC4035-4.2-6, RFC4035-4.3-1, RFC4035-4.4-1, RFC4035-4.7-2, RFC4035-4.7-3, RFC4035-4.7-7, RFC4035-4.8-1, RFC4035-4.9.3-2, RFC4035-5-1, RFC4035-5-2, RFC4035-5-3, RFC4035-5.2-1, RFC4035-5.2-3, RFC4035-5.3.1-1, RFC4035-5.3.1-10, RFC4035-5.3.1-2, RFC4035-5.3.1-3, RFC4035-5.3.1-4, RFC4035-5.3.1-5, RFC4035-5.3.1-6, RFC4035-5.3.1-7, RFC4035-5.3.1-8, RFC4035-5.3.1-9, RFC4035-5.3.2-1, RFC4035-5.3.2-2, RFC4035-5.3.2-3, RFC4035-5.3.3-1, RFC4035-5.3.3-2, RFC4035-5.4-1, RFC4035-5.4-2, RFC4035-5.4-3, RFC4035-5.4-4, RFC4035-5.5-2, RFC4035-5.5-3</td>
 </tr>
 <tr>
 <td>RFC 8484</td>
 <td>DNS Queries over HTTPS (DoH)</td>
-<td>2 of 16 MUST proven</td>
-<td>unit 2</td>
+<td>10 of 16 MUST proven</td>
+<td>unit 10</td>
 <td>RFC8484-3-1, RFC8484-4.1-3, RFC8484-5.1-3, RFC8484-5.3-1, RFC8484-5.4-2</td>
 </tr>
 <tr>
@@ -919,8 +919,8 @@
 <tr>
 <td>RFC 7871</td>
 <td>EDNS0 Client Subnet</td>
-<td>10 of 38 MUST proven</td>
-<td>unit 10</td>
+<td>12 of 38 MUST proven</td>
+<td>unit 12</td>
 <td>RFC7871-11.1-2, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1</td>
 </tr>
 <tr>
@@ -933,8 +933,8 @@
 <tr>
 <td>RFC 7858</td>
 <td>DNS over TLS (DoT)</td>
-<td>7 of 19 MUST proven</td>
-<td>unit 7</td>
+<td>9 of 19 MUST proven</td>
+<td>unit 9</td>
 <td>RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7</td>
 </tr>
 </tbody>
@@ -954,7 +954,7 @@
 <tr>
 <td>sflow-v5</td>
 <td>sFlow export</td>
-<td>21 of 31 MUST proven</td>
+<td>22 of 32 MUST proven</td>
 <td>SFLOW-V5-4.3-1, SFLOW-V5-x-13, SFLOW-V5-x-36, SFLOW-V5-x-37, SFLOW-V5-x-38, SFLOW-V5-x-39, SFLOW-V5-x-40, SFLOW-V5-x-41, SFLOW-V5-x-42</td>
 </tr>
 <tr>
@@ -978,8 +978,8 @@
 <tr>
 <td>draft-ietf-bess-mup-safi</td>
 <td>BGP Mobile User Plane SAFI 85</td>
-<td>17 of 47 MUST proven</td>
-<td>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7, DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2</td>
+<td>22 of 47 MUST proven</td>
+<td>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7, DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2</td>
 </tr>
 <tr>
 <td>draft-ietf-idr-linklocal-capability</td>
@@ -1016,8 +1016,8 @@
 <tr>
 <td>RFC 3748</td>
 <td>EAP</td>
-<td>42 of 59 MUST proven</td>
-<td>unit 42</td>
+<td>53 of 59 MUST proven</td>
+<td>unit 53</td>
 <td>RFC3748-2.3-1, RFC3748-3.1-1, RFC3748-3.1-2, RFC3748-3.1-3, RFC3748-4.1-2, RFC3748-5.7-1</td>
 </tr>
 <tr>
@@ -1030,9 +1030,9 @@
 <tr>
 <td>RFC 5216</td>
 <td>EAP-TLS (EAP inside IKEv2)</td>
-<td>30 of 47 MUST proven</td>
-<td>unit 30</td>
-<td>RFC5216-2.4-5, RFC5216-2.4-7, RFC5216-5.2-1, RFC5216-5.2-2, RFC5216-5.2-3, RFC5216-5.2-4, RFC5216-5.3-2, RFC5216-5.3-3, RFC5216-5.3-5</td>
+<td>40 of 47 MUST proven</td>
+<td>unit 40</td>
+<td>RFC5216-2.4-5, RFC5216-2.4-7, RFC5216-5.2-2, RFC5216-5.2-3, RFC5216-5.2-4, RFC5216-5.3-5</td>
 </tr>
 <tr>
 <td>RFC 5998</td>
@@ -1058,15 +1058,15 @@
 <tr>
 <td>RFC 9568</td>
 <td>VRRPv3 (IPv4 and IPv6)</td>
-<td>37 of 66 MUST proven</td>
-<td>unit 37</td>
+<td>56 of 66 MUST proven</td>
+<td>unit 56</td>
 <td>RFC9568-5.1.1.2-1, RFC9568-5.1.2.2-1, RFC9568-6.4.2-3, RFC9568-6.4.3-4, RFC9568-8.2.2-2, RFC9568-8.2.2-3, RFC9568-8.2.3-1, RFC9568-8.4.2-1, RFC9568-8.4.2-2, RFC9568-8.4.2-3</td>
 </tr>
 <tr>
 <td>RFC 3768</td>
 <td>VRRPv2 (IPv4 only)</td>
-<td>36 of 41 MUST proven</td>
-<td>unit 31, superseded 5</td>
+<td>40 of 41 MUST proven</td>
+<td>unit 35, superseded 5</td>
 <td>RFC3768-5.2.2-1</td>
 </tr>
 <tr>
@@ -1093,15 +1093,15 @@
 <tr>
 <td>RFC 3954</td>
 <td>NetFlow v9</td>
-<td>4 of 14 MUST proven</td>
-<td>unit 4</td>
+<td>5 of 15 MUST proven</td>
+<td>unit 5</td>
 <td>RFC3954-x-2, RFC3954-x-22, RFC3954-x-23, RFC3954-x-5, RFC3954-x-7</td>
 </tr>
 <tr>
 <td>RFC 7011</td>
 <td>IPFIX</td>
-<td>17 of 50 MUST proven</td>
-<td>unit 17</td>
+<td>18 of 50 MUST proven</td>
+<td>unit 18</td>
 <td>RFC7011-10-1, RFC7011-10-2, RFC7011-10-5, RFC7011-10.2.2-1, RFC7011-10.3.2-1, RFC7011-10.4.1-1, RFC7011-10.4.4-1, RFC7011-11-1, RFC7011-11.1-1, RFC7011-11.1-2, RFC7011-11.1-3, RFC7011-11.1-4, RFC7011-11.3-1, RFC7011-11.3-2, RFC7011-11.3-3, RFC7011-11.3-4, RFC7011-3.2-2, RFC7011-3.4.2-1, RFC7011-3.4.2.1-1, RFC7011-4.1-1, RFC7011-4.1-2, RFC7011-4.1-3, RFC7011-6.1.3-1, RFC7011-6.1.4-1, RFC7011-6.1.6-1, RFC7011-6.1.6-2, RFC7011-6.2-3, RFC7011-7-1, RFC7011-7-2, RFC7011-8.1-1, RFC7011-8.2-4, RFC7011-x-2</td>
 </tr>
 <tr>
@@ -1156,8 +1156,8 @@
 <tr>
 <td>RFC 3948</td>
 <td>UDP encapsulation of ESP</td>
-<td>6 of 11 MUST proven</td>
-<td>unit 6</td>
+<td>8 of 11 MUST proven</td>
+<td>unit 8</td>
 <td>RFC3948-2.1-4</td>
 </tr>
 <tr>
@@ -1170,9 +1170,9 @@
 <tr>
 <td>RFC 4301</td>
 <td>IPsec architecture</td>
-<td>59 of 101 MUST proven</td>
-<td>unit 59</td>
-<td>RFC4301-4.1-5, RFC4301-4.4.1-13, RFC4301-4.4.1-2, RFC4301-4.4.1-3, RFC4301-4.4.1.1-1, RFC4301-4.4.1.1-2, RFC4301-4.4.1.1-3, RFC4301-4.4.1.1-5, RFC4301-4.4.1.2-2, RFC4301-4.4.2.1-13, RFC4301-4.4.2.1-15, RFC4301-4.4.2.1-16, RFC4301-4.4.2.1-17, RFC4301-4.4.2.1-2, RFC4301-4.4.2.1-3, RFC4301-4.4.3.3-1, RFC4301-5.1-7, RFC4301-5.1.2.1-1, RFC4301-5.2-1, RFC4301-5.2-11, RFC4301-5.2-2, RFC4301-5.2-9, RFC4301-6-1, RFC4301-6.2-3, RFC4301-6.2-4, RFC4301-6.2-5, RFC4301-7-1, RFC4301-7.2-1, RFC4301-7.2-2, RFC4301-7.3-1, RFC4301-7.3-2, RFC4301-7.3-4, RFC4301-7.3-5, RFC4301-8.1-2</td>
+<td>67 of 101 MUST proven</td>
+<td>unit 67</td>
+<td>RFC4301-4.1-5, RFC4301-4.4.1-13, RFC4301-4.4.1-2, RFC4301-4.4.1-3, RFC4301-4.4.1.1-1, RFC4301-4.4.1.1-2, RFC4301-4.4.1.1-3, RFC4301-4.4.1.1-5, RFC4301-4.4.1.2-2, RFC4301-4.4.2.1-13, RFC4301-4.4.2.1-15, RFC4301-4.4.2.1-16, RFC4301-4.4.2.1-17, RFC4301-4.4.3.3-1, RFC4301-5.1-7, RFC4301-5.1.2.1-1, RFC4301-5.2-1, RFC4301-5.2-11, RFC4301-5.2-2, RFC4301-5.2-9, RFC4301-6-1, RFC4301-6.2-3, RFC4301-6.2-4, RFC4301-6.2-5, RFC4301-7-1, RFC4301-7.2-1, RFC4301-7.2-2, RFC4301-7.3-1, RFC4301-7.3-2, RFC4301-7.3-4, RFC4301-7.3-5, RFC4301-8.1-2</td>
 </tr>
 <tr>
 <td>RFC 4302</td>
@@ -1184,8 +1184,8 @@
 <tr>
 <td>RFC 4303</td>
 <td>ESP</td>
-<td>8 of 23 MUST proven</td>
-<td>unit 8</td>
+<td>9 of 23 MUST proven</td>
+<td>unit 9</td>
 <td>RFC4303-2.2-1, RFC4303-2.2-2, RFC4303-2.2-3, RFC4303-2.4-1, RFC4303-2.6-1, RFC4303-2.6-2, RFC4303-3.3.3-1, RFC4303-3.3.4-1, RFC4303-3.3.4-2, RFC4303-3.4.2-1, RFC4303-3.4.2-2, RFC4303-3.4.3-3, RFC4303-3.4.4.1-1, RFC4303-3.4.4.1-2, RFC4303-3.4.4.2-1</td>
 </tr>
 <tr>
@@ -1198,9 +1198,9 @@
 <tr>
 <td>RFC 7296</td>
 <td>IKEv2</td>
-<td>234 of 234 MUST proven</td>
+<td>234 of 236 MUST proven</td>
 <td>interop 2, functional 7, unit 225</td>
-<td>-</td>
+<td>RFC7296-2.8.3-1, RFC7296-2.8.3-2</td>
 </tr>
 <tr>
 <td>RFC 8247</td>
@@ -1275,36 +1275,36 @@
 <tr>
 <td>RFC 5301</td>
 <td>IS-IS dynamic hostname</td>
-<td>0 of 7 MUST proven</td>
-<td>-</td>
+<td>7 of 7 MUST proven</td>
+<td>interop 2, functional 3, unit 2</td>
 <td>-</td>
 </tr>
 <tr>
 <td>RFC 5304</td>
 <td>IS-IS HMAC-MD5 authentication</td>
-<td>0 of 9 MUST proven</td>
-<td>-</td>
+<td>8 of 9 MUST proven</td>
+<td>unit 8</td>
 <td>RFC5304-2-5</td>
 </tr>
 <tr>
 <td>RFC 5305</td>
 <td>IS-IS wide metrics and TE TLVs</td>
-<td>8 of 14 MUST proven</td>
-<td>unit 8</td>
+<td>9 of 14 MUST proven</td>
+<td>unit 9</td>
 <td>RFC5305-3.2-2, RFC5305-3.3-2, RFC5305-3.7-1, RFC5305-4.1-3, RFC5305-4.3-1</td>
 </tr>
 <tr>
 <td>RFC 1195</td>
 <td>Integrated IS-IS for IPv4</td>
-<td>25 of 41 MUST proven</td>
-<td>unit 25</td>
+<td>34 of 41 MUST proven</td>
+<td>unit 34</td>
 <td>RFC1195-1.2-1, RFC1195-1.4-1, RFC1195-1.4-3, RFC1195-3.10.2-1, RFC1195-3.2-3, RFC1195-8-1, RFC1195-8-2</td>
 </tr>
 <tr>
 <td>RFC 2966</td>
 <td>IS-IS up/down bit</td>
-<td>3 of 6 MUST proven</td>
-<td>unit 3</td>
+<td>6 of 6 MUST proven</td>
+<td>unit 6</td>
 <td>-</td>
 </tr>
 <tr>
@@ -1317,8 +1317,8 @@
 <tr>
 <td>RFC 5303</td>
 <td>IS-IS point-to-point three-way</td>
-<td>8 of 17 MUST proven</td>
-<td>unit 8</td>
+<td>11 of 17 MUST proven</td>
+<td>unit 11</td>
 <td>RFC5303-3.1-2, RFC5303-3.1-3, RFC5303-3.2-12, RFC5303-3.2-4, RFC5303-3.2-8, RFC5303-3.2-9</td>
 </tr>
 <tr>
@@ -1331,8 +1331,8 @@
 <tr>
 <td>RFC 5310</td>
 <td>IS-IS generic crypto authentication</td>
-<td>6 of 9 MUST proven</td>
-<td>unit 6</td>
+<td>8 of 9 MUST proven</td>
+<td>unit 8</td>
 <td>RFC5310-3.2-6</td>
 </tr>
 <tr>
@@ -1364,11 +1364,39 @@
 <td>RFC7950-11-1, RFC7950-11-2, RFC7950-11-3, RFC7950-12-1, RFC7950-5.1-1, RFC7950-5.3-1, RFC7950-5.5-1, RFC7950-5.6.5-1, RFC7950-6.2.1-1, RFC7950-6.3.1-1, RFC7950-6.4-1, RFC7950-6.4-2, RFC7950-7.1.4-1, RFC7950-7.12-1, RFC7950-7.14.2-1, RFC7950-7.14.3-1, RFC7950-7.15-1, RFC7950-7.16-1, RFC7950-7.17-1, RFC7950-7.18.2-1, RFC7950-7.20.1-1, RFC7950-7.20.2-1, RFC7950-7.20.3-1, RFC7950-7.20.3.2-1, RFC7950-7.21.2-1, RFC7950-7.21.5-1, RFC7950-7.21.5-2, RFC7950-7.3-1, RFC7950-7.5.3-1, RFC7950-7.6.1-4, RFC7950-7.6.5-1, RFC7950-7.7-1, RFC7950-7.7.2-1, RFC7950-7.8.2-1, RFC7950-7.8.3-1, RFC7950-7.9.2-1, RFC7950-7.9.3-1, RFC7950-7.9.4-1, RFC7950-8.1-1, RFC7950-8.1-4, RFC7950-8.3.1-2, RFC7950-8.3.2-1, RFC7950-8.3.3-2, RFC7950-9.10.2-1, RFC7950-9.12-2, RFC7950-9.2.4-1, RFC7950-9.2.4-2, RFC7950-9.4.5-1, RFC7950-9.6.4-1, RFC7950-9.7-1, RFC7950-9.7.4-1, RFC7950-9.7.4.2-1, RFC7950-x-1, RFC7950-x-2</td>
 </tr>
 <tr>
+<td>openconfig-gnmi-authentication</td>
+<td>gNMI target authentication and transport encryption</td>
+<td>0 of 20 MUST proven</td>
+<td>-</td>
+<td>OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-17, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19, OPENCONFIG-GNMI-AUTHENTICATION-x-20, OPENCONFIG-GNMI-AUTHENTICATION-x-23, OPENCONFIG-GNMI-AUTHENTICATION-x-3, OPENCONFIG-GNMI-AUTHENTICATION-x-4, OPENCONFIG-GNMI-AUTHENTICATION-x-5</td>
+</tr>
+<tr>
 <td>RFC 5905</td>
 <td>NTP client (SNTP subset)</td>
 <td>0 of 8 MUST proven</td>
 <td>-</td>
 <td>RFC5905-11.2.3-1, RFC5905-2-1, RFC5905-2-2, RFC5905-7.4-1, RFC5905-7.4-2, RFC5905-7.4-3, RFC5905-7.4-4, RFC5905-7.4-5</td>
+</tr>
+<tr>
+<td>RFC 6585</td>
+<td>HTTP status codes 429 and 431: the looking glass request-rate limit, the web UI monitor controls and the Go net/http header limit</td>
+<td>0 of 4 MUST proven</td>
+<td>-</td>
+<td>RFC6585-3-1, RFC6585-4-1, RFC6585-5-1, RFC6585-6-1</td>
+</tr>
+<tr>
+<td>RFC 7235</td>
+<td>HTTP authentication challenges: web UI, REST API, looking glass, MCP and the metrics exporter</td>
+<td>0 of 7 MUST proven</td>
+<td>-</td>
+<td>RFC7235-3.1-1</td>
+</tr>
+<tr>
+<td>RFC 7617</td>
+<td>HTTP Basic authentication: config archive uploads and the metrics exporter</td>
+<td>0 of 6 MUST proven</td>
+<td>-</td>
+<td>RFC7617-2-4, RFC7617-2-5</td>
 </tr>
 </tbody>
 </table>
@@ -1394,8 +1422,8 @@
 <tr>
 <td>RFC 5036</td>
 <td>LDP</td>
-<td>29 of 91 MUST proven</td>
-<td>unit 29</td>
+<td>32 of 91 MUST proven</td>
+<td>unit 32</td>
 <td>RFC5036-2.5.1-3, RFC5036-2.5.1-4, RFC5036-2.5.3-2, RFC5036-2.5.3-7, RFC5036-2.6.1.2-1, RFC5036-2.6.1.3-1, RFC5036-2.7-1, RFC5036-2.8.1-1, RFC5036-2.8.1-2, RFC5036-2.8.1-3, RFC5036-2.8.1-4, RFC5036-2.8.1-5, RFC5036-2.8.1-6, RFC5036-2.8.1-7, RFC5036-2.8.2-1, RFC5036-2.8.2-10, RFC5036-2.8.2-11, RFC5036-2.8.2-12, RFC5036-2.8.2-13, RFC5036-2.8.2-2, RFC5036-2.8.2-3, RFC5036-2.8.2-4, RFC5036-2.8.2-5, RFC5036-2.8.2-6, RFC5036-2.8.2-7, RFC5036-2.8.2-8, RFC5036-2.8.2-9, RFC5036-2.9-1, RFC5036-3.4.2.2-1, RFC5036-3.4.2.2-2, RFC5036-3.4.2.2-3, RFC5036-3.4.2.3-1, RFC5036-3.4.4.1-3, RFC5036-3.4.5.1.1-1, RFC5036-3.4.5.1.1-2, RFC5036-3.4.5.1.1-3, RFC5036-3.4.5.1.2-1, RFC5036-3.4.5.1.2-2, RFC5036-3.4.5.1.2-3, RFC5036-3.5.1-1, RFC5036-3.5.11.1-1, RFC5036-3.5.3-10, RFC5036-3.5.3-11, RFC5036-3.5.3-12, RFC5036-3.5.3-13, RFC5036-3.5.3-14, RFC5036-3.5.3-2, RFC5036-3.5.7-1, RFC5036-3.5.8.1-1, RFC5036-3.5.8.1-2, RFC5036-3.5.8.1-3, RFC5036-3.5.8.1-4, RFC5036-3.5.9.1-1, RFC5036-3.5.9.1-2, RFC5036-3.5.9.1-3, RFC5036-3.6.1.1-1, RFC5036-3.6.1.2-1, RFC5036-A.1-1, RFC5036-A.1.2-1, RFC5036-A.1.7-1</td>
 </tr>
 <tr>
@@ -1422,15 +1450,15 @@
 <tr>
 <td>RFC 3209</td>
 <td>RSVP-TE</td>
-<td>23 of 59 MUST proven</td>
-<td>unit 23</td>
+<td>25 of 59 MUST proven</td>
+<td>unit 25</td>
 <td>RFC3209-2.6-1, RFC3209-2.6-2, RFC3209-2.6-3, RFC3209-4.1.1.1-1, RFC3209-4.1.1.1-2, RFC3209-4.1.1.1-3, RFC3209-4.2.2-1, RFC3209-4.2.2-2, RFC3209-4.2.2-3, RFC3209-4.2.3-1, RFC3209-4.2.3-2, RFC3209-4.2.5-1, RFC3209-4.6.1-2, RFC3209-4.6.2-2, RFC3209-4.7.4-1, RFC3209-4.7.4-2, RFC3209-5.2.2-1, RFC3209-5.2.2-2, RFC3209-5.2.2-3, RFC3209-5.3-1, RFC3209-5.3-10, RFC3209-5.3-11, RFC3209-5.3-2, RFC3209-5.3-3, RFC3209-5.3-4, RFC3209-5.3-5, RFC3209-5.3-6, RFC3209-5.3-7, RFC3209-5.3-8, RFC3209-5.3-9, RFC3209-5.4-1, RFC3209-5.4-2</td>
 </tr>
 <tr>
 <td>RFC 4090</td>
 <td>RSVP-TE Fast Reroute</td>
-<td>29 of 33 MUST proven</td>
-<td>unit 29</td>
+<td>32 of 33 MUST proven</td>
+<td>unit 32</td>
 <td>RFC4090-4.4-5, RFC4090-6-8</td>
 </tr>
 <tr>
@@ -1443,8 +1471,8 @@
 <tr>
 <td>RFC 5286</td>
 <td>Loop-Free Alternate FRR</td>
-<td>2 of 6 MUST proven</td>
-<td>unit 2</td>
+<td>3 of 6 MUST proven</td>
+<td>unit 3</td>
 <td>RFC5286-x-4, RFC5286-x-5, RFC5286-x-6</td>
 </tr>
 </tbody>
@@ -1471,15 +1499,15 @@
 <tr>
 <td>RFC 8414</td>
 <td>OAuth 2.0 Authorization Server Metadata (MCP resource server)</td>
-<td>9 of 31 MUST proven</td>
-<td>unit 9</td>
+<td>16 of 31 MUST proven</td>
+<td>unit 16</td>
 <td>RFC8414-2-13, RFC8414-2.1-1, RFC8414-2.1-2</td>
 </tr>
 <tr>
 <td>RFC 9728</td>
 <td>OAuth 2.0 Protected Resource Metadata (MCP resource server)</td>
-<td>9 of 26 MUST proven</td>
-<td>unit 9</td>
+<td>13 of 26 MUST proven</td>
+<td>unit 13</td>
 <td>RFC9728-2-6, RFC9728-2-7, RFC9728-2-8, RFC9728-2.2-1, RFC9728-2.2-2, RFC9728-3.3-4</td>
 </tr>
 </tbody>
@@ -1499,57 +1527,57 @@
 <tr>
 <td>RFC 2328</td>
 <td>OSPFv2</td>
-<td>58 of 67 MUST proven</td>
-<td>unit 58</td>
+<td>67 of 67 MUST proven</td>
+<td>unit 67</td>
 <td>-</td>
 </tr>
 <tr>
 <td>RFC 3101</td>
 <td>OSPF NSSA</td>
-<td>15 of 28 MUST proven</td>
-<td>unit 15</td>
+<td>27 of 28 MUST proven</td>
+<td>interop 1, unit 26</td>
 <td>RFC3101-3.2-3</td>
 </tr>
 <tr>
 <td>RFC 5250</td>
 <td>OSPFv2 opaque LSAs</td>
-<td>10 of 15 MUST proven</td>
-<td>unit 10</td>
+<td>15 of 15 MUST proven</td>
+<td>unit 15</td>
 <td>-</td>
 </tr>
 <tr>
 <td>RFC 3623</td>
 <td>OSPFv2 Graceful Restart</td>
-<td>8 of 13 MUST proven</td>
-<td>unit 8</td>
+<td>9 of 13 MUST proven</td>
+<td>unit 9</td>
 <td>RFC3623-3-1, RFC3623-3.1-1, RFC3623-3.2-1</td>
 </tr>
 <tr>
 <td>RFC 3630</td>
 <td>OSPFv2 Traffic Engineering LSA</td>
-<td>0 of 5 MUST proven</td>
-<td>-</td>
+<td>1 of 5 MUST proven</td>
+<td>unit 1</td>
 <td>-</td>
 </tr>
 <tr>
 <td>RFC 5709</td>
 <td>OSPFv2 HMAC-SHA authentication</td>
-<td>5 of 15 MUST proven</td>
-<td>unit 5</td>
+<td>15 of 15 MUST proven</td>
+<td>unit 15</td>
 <td>-</td>
 </tr>
 <tr>
 <td>RFC 7474</td>
 <td>OSPFv2 manual-key security extension</td>
-<td>7 of 12 MUST proven</td>
-<td>unit 7</td>
+<td>11 of 12 MUST proven</td>
+<td>unit 11</td>
 <td>RFC7474-8-1</td>
 </tr>
 <tr>
 <td>RFC 7684</td>
 <td>OSPF Extended Prefix and Link LSAs</td>
-<td>4 of 9 MUST proven</td>
-<td>unit 4</td>
+<td>6 of 9 MUST proven</td>
+<td>unit 6</td>
 <td>RFC7684-4-1</td>
 </tr>
 <tr>
@@ -1562,22 +1590,22 @@
 <tr>
 <td>RFC 4577</td>
 <td>OSPF as the PE/CE protocol for BGP/MPLS IP VPNs</td>
-<td>0 of 46 MUST proven</td>
-<td>-</td>
+<td>1 of 46 MUST proven</td>
+<td>unit 1</td>
 <td>RFC4577-4.1.1-1, RFC4577-4.1.1-2, RFC4577-4.1.1-3, RFC4577-4.1.3-1, RFC4577-4.1.4-1, RFC4577-4.2.1-1, RFC4577-4.2.1-2, RFC4577-4.2.4-1, RFC4577-4.2.4-2, RFC4577-4.2.4-3, RFC4577-4.2.4-4, RFC4577-4.2.4-5, RFC4577-4.2.4-6, RFC4577-4.2.4-7, RFC4577-4.2.4-8, RFC4577-4.2.5.1-1, RFC4577-4.2.5.1-2, RFC4577-4.2.5.1-3, RFC4577-4.2.5.1-4, RFC4577-4.2.5.2-1, RFC4577-4.2.5.2-10, RFC4577-4.2.5.2-2, RFC4577-4.2.5.2-3, RFC4577-4.2.5.2-4, RFC4577-4.2.5.2-5, RFC4577-4.2.5.2-6, RFC4577-4.2.5.2-7, RFC4577-4.2.5.2-8, RFC4577-4.2.5.2-9, RFC4577-4.2.6-1, RFC4577-4.2.6-10, RFC4577-4.2.6-11, RFC4577-4.2.6-12, RFC4577-4.2.6-13, RFC4577-4.2.6-14, RFC4577-4.2.6-15, RFC4577-4.2.6-16, RFC4577-4.2.6-2, RFC4577-4.2.6-3, RFC4577-4.2.6-4, RFC4577-4.2.6-6, RFC4577-4.2.6-7, RFC4577-4.2.6-8, RFC4577-4.2.6-9, RFC4577-4.2.7.1-1, RFC4577-4.2.7.1-2, RFC4577-4.2.7.1-3, RFC4577-4.2.7.1-4, RFC4577-4.2.7.1-5, RFC4577-4.2.7.2-1, RFC4577-4.2.7.3-1, RFC4577-4.2.7.3-2, RFC4577-4.2.7.3-3, RFC4577-4.2.7.3-4, RFC4577-4.2.7.4-1, RFC4577-4.2.7.4-2, RFC4577-4.2.7.4-3, RFC4577-4.2.7.4-4, RFC4577-4.2.8.1-1, RFC4577-4.2.8.1-2, RFC4577-4.2.8.1-3, RFC4577-4.2.8.1-4, RFC4577-4.2.8.1-5</td>
 </tr>
 <tr>
 <td>RFC 4552</td>
 <td>OSPFv3 IPsec authentication</td>
-<td>6 of 27 MUST proven</td>
-<td>unit 6</td>
+<td>15 of 27 MUST proven</td>
+<td>unit 15</td>
 <td>RFC4552-11-4, RFC4552-6-7, RFC4552-9-1, RFC4552-9-2, RFC4552-9-3, RFC4552-9-4</td>
 </tr>
 <tr>
 <td>RFC 5340</td>
 <td>OSPFv3 (partial, experimental)</td>
-<td>6 of 23 MUST proven</td>
-<td>unit 6</td>
+<td>17 of 23 MUST proven</td>
+<td>unit 17</td>
 <td>RFC5340-2.5-2, RFC5340-2.8-2, RFC5340-4.2.2-1, RFC5340-4.9-1, RFC5340-4.9-2</td>
 </tr>
 <tr>
@@ -1590,15 +1618,15 @@
 <tr>
 <td>RFC 5392</td>
 <td>OSPF inter-AS TE (OSPFv2)</td>
-<td>5 of 14 MUST proven</td>
-<td>unit 5</td>
+<td>9 of 14 MUST proven</td>
+<td>unit 9</td>
 <td>RFC5392-3.1.2-1, RFC5392-3.2.1-2, RFC5392-3.2.1-5, RFC5392-3.3.3-1, RFC5392-3.3.3-2</td>
 </tr>
 <tr>
 <td>RFC 5838</td>
 <td>OSPFv3 multiple address families</td>
-<td>4 of 16 MUST proven</td>
-<td>unit 4</td>
+<td>7 of 16 MUST proven</td>
+<td>unit 7</td>
 <td>RFC5838-2.2-1, RFC5838-2.7-1, RFC5838-2.7-11, RFC5838-2.7-2, RFC5838-2.7-3, RFC5838-2.7-4, RFC5838-2.7-8, RFC5838-4-1</td>
 </tr>
 <tr>
@@ -1611,8 +1639,8 @@
 <tr>
 <td>RFC 7770</td>
 <td>OSPF Router Information LSA</td>
-<td>1 of 11 MUST proven</td>
-<td>unit 1</td>
+<td>4 of 11 MUST proven</td>
+<td>unit 4</td>
 <td>RFC7770-5.2-1</td>
 </tr>
 <tr>
@@ -1625,15 +1653,15 @@
 <tr>
 <td>RFC 8665</td>
 <td>OSPF Segment Routing extensions</td>
-<td>13 of 51 MUST proven</td>
-<td>unit 13</td>
+<td>37 of 51 MUST proven</td>
+<td>unit 37</td>
 <td>RFC8665-3.1-4, RFC8665-3.1-5, RFC8665-3.2-8, RFC8665-3.4-2, RFC8665-3.4-3, RFC8665-4-1, RFC8665-4-2, RFC8665-4-3, RFC8665-5-8, RFC8665-5-9, RFC8665-7.1-1, RFC8665-7.1-2, RFC8665-7.1-3, RFC8665-7.2-1</td>
 </tr>
 <tr>
 <td>RFC 8666</td>
 <td>OSPFv3 Segment Routing</td>
-<td>6 of 32 MUST proven</td>
-<td>unit 6</td>
+<td>26 of 32 MUST proven</td>
+<td>unit 26</td>
 <td>RFC8666-5-3, RFC8666-5-4, RFC8666-6-10, RFC8666-8.1-1, RFC8666-8.1-2, RFC8666-8.1-3</td>
 </tr>
 </tbody>
@@ -1653,9 +1681,9 @@
 <tr>
 <td>RFC 1661</td>
 <td>PPP LCP</td>
-<td>50 of 76 MUST proven</td>
-<td>interop 4, unit 46</td>
-<td>RFC1661-2-2, RFC1661-3.4-1, RFC1661-3.5-2, RFC1661-3.5-4, RFC1661-3.7-2, RFC1661-4.4-1, RFC1661-5-1, RFC1661-5.3-4, RFC1661-5.9-1, RFC1661-5.9-3, RFC1661-6.5-3</td>
+<td>65 of 77 MUST proven</td>
+<td>interop 4, unit 61</td>
+<td>RFC1661-2-2, RFC1661-3.5-2, RFC1661-3.5-4, RFC1661-3.7-2, RFC1661-4.4-1, RFC1661-5-1, RFC1661-5.3-4, RFC1661-5.9-1, RFC1661-5.9-3, RFC1661-6.5-3</td>
 </tr>
 <tr>
 <td>RFC 1570</td>
@@ -1667,15 +1695,15 @@
 <tr>
 <td>RFC 1994</td>
 <td>PPP CHAP (MD5)</td>
-<td>11 of 16 MUST proven</td>
-<td>unit 11</td>
+<td>14 of 16 MUST proven</td>
+<td>unit 14</td>
 <td>RFC1994-2.3-1, RFC1994-4.1-9</td>
 </tr>
 <tr>
 <td>RFC 2516</td>
 <td>PPPoE</td>
-<td>25 of 37 MUST proven</td>
-<td>unit 25</td>
+<td>32 of 37 MUST proven</td>
+<td>unit 32</td>
 <td>RFC2516-3-1, RFC2516-x-11, RFC2516-x-14, RFC2516-x-15</td>
 </tr>
 <tr>
@@ -1688,8 +1716,8 @@
 <tr>
 <td>RFC 1334</td>
 <td>PAP</td>
-<td>13 of 13 MUST proven</td>
-<td>unit 13</td>
+<td>14 of 14 MUST proven</td>
+<td>unit 14</td>
 <td>-</td>
 </tr>
 <tr>
@@ -1709,15 +1737,15 @@
 <tr>
 <td>RFC 5072</td>
 <td>IPv6CP</td>
-<td>12 of 16 MUST proven</td>
-<td>unit 12</td>
+<td>14 of 16 MUST proven</td>
+<td>unit 14</td>
 <td>RFC5072-2-2, RFC5072-4.1-8</td>
 </tr>
 <tr>
 <td>RFC 2661</td>
 <td>L2TPv2</td>
-<td>89 of 95 MUST proven</td>
-<td>functional 5, unit 84</td>
+<td>92 of 95 MUST proven</td>
+<td>functional 5, unit 87</td>
 <td>RFC2661-4.2-2, RFC2661-9.5-2</td>
 </tr>
 <tr>
@@ -1786,15 +1814,15 @@
 <tr>
 <td>RFC 2865</td>
 <td>RADIUS authentication</td>
-<td>31 of 31 MUST proven</td>
-<td>unit 31</td>
-<td>-</td>
+<td>33 of 34 MUST proven</td>
+<td>unit 33</td>
+<td>RFC2865-5.41-1</td>
 </tr>
 <tr>
 <td>RFC 2866</td>
 <td>RADIUS accounting</td>
-<td>15 of 15 MUST proven</td>
-<td>functional 1, unit 14</td>
+<td>16 of 16 MUST proven</td>
+<td>functional 1, unit 15</td>
 <td>-</td>
 </tr>
 <tr>
@@ -1863,8 +1891,8 @@
 <tr>
 <td>RFC 8907</td>
 <td>TACACS+</td>
-<td>38 of 56 MUST proven</td>
-<td>unit 38</td>
+<td>48 of 56 MUST proven</td>
+<td>unit 48</td>
 <td>RFC8907-5.4-1, RFC8907-5.4-2, RFC8907-5.4.2.3-1, RFC8907-5.4.2.4-1, RFC8907-5.4.2.5-1, RFC8907-5.4.2.6-1</td>
 </tr>
 </tbody>
@@ -2042,7 +2070,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -10,7 +10,7 @@ Fuzzing extends the inputs a Go test tries, and mutation testing with gomu check
 
 - **Local:** Go tests, race checks, coverage, generated-input tests, and gomu run before checks that need more time or resources.
 - **Process:** `.ci`, `.wb`, and `.et` files run Ze the way an operator, peer, browser, or editor would use it.
-- **Linux:** QEMU runs the same tests where netlink, nftables, eBPF, PPP, and namespaces exist.
+- **Linux:** QEMU runs the same tests where netlink sockets, nftables, eBPF, PPP, and namespaces exist.
 - **Release:** Interop, deployment, performance, and chaos runs check behavior that package tests cannot establish.
 
 ## The flow

@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>RFC 9252 requirements and tests - Ze</title>
-        <meta name="description" content="RFC 9252: BGP Overlay Services Based on Segment Routing over IPv6 (SRv6). 25 mandatory requirements included in automatic checks, 3 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="RFC 9252: BGP Overlay Services Based on Segment Routing over IPv6 (SRv6). 25 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="RFC 9252 requirements and tests - Ze" />
-        <meta property="og:description" content="RFC 9252: BGP Overlay Services Based on Segment Routing over IPv6 (SRv6). 25 mandatory requirements included in automatic checks, 3 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="RFC 9252: BGP Overlay Services Based on Segment Routing over IPv6 (SRv6). 25 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="RFC 9252 requirements and tests - Ze" />
-        <meta name="twitter:description" content="RFC 9252: BGP Overlay Services Based on Segment Routing over IPv6 (SRv6). 25 mandatory requirements included in automatic checks, 3 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="RFC 9252: BGP Overlay Services Based on Segment Routing over IPv6 (SRv6). 25 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -128,17 +128,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>14</strong><b>of 25 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>15</strong><b>of 25 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>5</strong><b>of 25 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 25 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>48</strong><b>48 of 64 tests linked to requirements, 0 without a fault test and 5 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>66</strong><b>66 of 74 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>3</strong><b>of 25 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>3</strong><b>of 25 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>18</strong><b>of 25 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>2</strong><b>of 25 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>18</strong><b>of 25 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -239,7 +239,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Declared gaps</td>
-<td>3</td>
+<td>2</td>
 </tr>
 <tr><td>Declared gaps a test demonstrates</td>
 <td>0</td>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>64</td>
+<td>74</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>64</td>
+<td>74</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>18</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>53</td>
+<td>66</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc9252.md</code></td>
@@ -280,9 +280,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> BGP SRv6 Service TLV (Prefix-SID)</p>
-<p><strong>Test verification:</strong> 14 of 25 MUST proven</p>
-<p><strong>Evidence:</strong> functional 4, unit 10</p>
-<p><strong>Unmet:</strong> RFC9252-3.2-6, RFC9252-3.3-2, RFC9252-4.1-1, RFC9252-5-2, RFC9252-6.1-1, RFC9252-6.2-1</p>
+<p><strong>Test verification:</strong> 20 of 25 MUST proven</p>
+<p><strong>Evidence:</strong> interop 1, functional 4, unit 15</p>
+<p><strong>Unmet:</strong> RFC9252-3.2-6, RFC9252-3.3-2, RFC9252-4.1-1, RFC9252-6.1-1, RFC9252-6.2-1</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -291,11 +291,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>14</strong></td>
+<td><strong>15</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>11</strong></td>
+<td><strong>10</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -322,15 +322,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (14):</strong> <a href="#rfc9252-3.1-2"><code>RFC9252-3.1-2</code></a>, <a href="#rfc9252-3.2.1-1"><code>RFC9252-3.2.1-1</code></a>, <a href="#rfc9252-3.2.1-2"><code>RFC9252-3.2.1-2</code></a>, <a href="#rfc9252-3.2.1-3"><code>RFC9252-3.2.1-3</code></a>, <a href="#rfc9252-3.2-5"><code>RFC9252-3.2-5</code></a>, <a href="#rfc9252-5-1"><code>RFC9252-5-1</code></a>, <a href="#rfc9252-3.3-1"><code>RFC9252-3.3-1</code></a>, <a href="#rfc9252-3.4-1"><code>RFC9252-3.4-1</code></a>, <a href="#rfc9252-3.2.1-4"><code>RFC9252-3.2.1-4</code></a>, <a href="#rfc9252-3.2.1-5"><code>RFC9252-3.2.1-5</code></a>, <a href="#rfc9252-3.2.1-6"><code>RFC9252-3.2.1-6</code></a>, <a href="#rfc9252-5-3"><code>RFC9252-5-3</code></a>, <a href="#rfc9252-7-1"><code>RFC9252-7-1</code></a>, <a href="#rfc9252-7-2"><code>RFC9252-7-2</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (11):</strong> <a href="#rfc9252-3.1-1"><code>RFC9252-3.1-1</code></a>, <a href="#rfc9252-3.2-1"><code>RFC9252-3.2-1</code></a>, <a href="#rfc9252-3.2-2"><code>RFC9252-3.2-2</code></a>, <a href="#rfc9252-3.2-3"><code>RFC9252-3.2-3</code></a>, <a href="#rfc9252-4.1-1"><code>RFC9252-4.1-1</code></a>, <a href="#rfc9252-6.1-1"><code>RFC9252-6.1-1</code></a>, <a href="#rfc9252-6.2-1"><code>RFC9252-6.2-1</code></a>, <a href="#rfc9252-3.2-4"><code>RFC9252-3.2-4</code></a>, <a href="#rfc9252-3.2-6"><code>RFC9252-3.2-6</code></a>, <a href="#rfc9252-5-2"><code>RFC9252-5-2</code></a>, <a href="#rfc9252-3.3-2"><code>RFC9252-3.3-2</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (15):</strong> <a href="#rfc9252-3.1-2"><code>RFC9252-3.1-2</code></a>, <a href="#rfc9252-3.2.1-1"><code>RFC9252-3.2.1-1</code></a>, <a href="#rfc9252-3.2.1-2"><code>RFC9252-3.2.1-2</code></a>, <a href="#rfc9252-3.2.1-3"><code>RFC9252-3.2.1-3</code></a>, <a href="#rfc9252-3.2-5"><code>RFC9252-3.2-5</code></a>, <a href="#rfc9252-5-1"><code>RFC9252-5-1</code></a>, <a href="#rfc9252-5-2"><code>RFC9252-5-2</code></a>, <a href="#rfc9252-3.3-1"><code>RFC9252-3.3-1</code></a>, <a href="#rfc9252-3.4-1"><code>RFC9252-3.4-1</code></a>, <a href="#rfc9252-3.2.1-4"><code>RFC9252-3.2.1-4</code></a>, <a href="#rfc9252-3.2.1-5"><code>RFC9252-3.2.1-5</code></a>, <a href="#rfc9252-3.2.1-6"><code>RFC9252-3.2.1-6</code></a>, <a href="#rfc9252-5-3"><code>RFC9252-5-3</code></a>, <a href="#rfc9252-7-1"><code>RFC9252-7-1</code></a>, <a href="#rfc9252-7-2"><code>RFC9252-7-2</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (10):</strong> <a href="#rfc9252-3.1-1"><code>RFC9252-3.1-1</code></a>, <a href="#rfc9252-3.2-1"><code>RFC9252-3.2-1</code></a>, <a href="#rfc9252-3.2-2"><code>RFC9252-3.2-2</code></a>, <a href="#rfc9252-3.2-3"><code>RFC9252-3.2-3</code></a>, <a href="#rfc9252-4.1-1"><code>RFC9252-4.1-1</code></a>, <a href="#rfc9252-6.1-1"><code>RFC9252-6.1-1</code></a>, <a href="#rfc9252-6.2-1"><code>RFC9252-6.2-1</code></a>, <a href="#rfc9252-3.2-4"><code>RFC9252-3.2-4</code></a>, <a href="#rfc9252-3.2-6"><code>RFC9252-3.2-6</code></a>, <a href="#rfc9252-3.3-2"><code>RFC9252-3.3-2</code></a></p>
 <p class="rfc-id-list"><strong>Partial test coverage (subset of annotated; zero whole-requirement credit) (3):</strong> <a href="#rfc9252-4.1-1"><code>RFC9252-4.1-1</code></a>, <a href="#rfc9252-6.2-1"><code>RFC9252-6.2-1</code></a>, <a href="#rfc9252-3.3-2"><code>RFC9252-3.3-2</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc9252:must">Ze verified 14, Tests awaiting verification 5, Not built 6</div>
+<div data-ze-rfc-bar="rfc9252:must">Ze verified 20, Not built 5</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc9252:overview">Ze MUST verified 14, Tests awaiting verification 5, Not assessed 5, Not built 6</div>
+<div data-ze-rfc-bar="rfc9252:overview">Ze MUST verified 20, Not assessed 5, Not built 5</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -351,13 +351,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc9252:must.kept">25</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc9252:must.ze-proven">14</span></td>
+<td><span data-ze-rfc="rfc9252:must.ze-proven">20</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc9252:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc9252:must.proof-pending">5</span></td>
+<td><span data-ze-rfc="rfc9252:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc9252:must.os-gap">0</span></td>
@@ -369,7 +369,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc9252:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc9252:must.not-built">6</span></td>
+<td><span data-ze-rfc="rfc9252:must.not-built">5</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc9252:must.not-owed">0</span></td>
@@ -581,20 +581,28 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9252-5-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze acts as an SRv6 ingress PE -- it extracts the received best-path Service SID (internal/component/bgp/plugins/rib/rib_bestchange.go:729,:882) and installs it into the FIB as a kernel SEG6 encap route (internal/plugins/fib/kernel/nexthop_linux.go:78) or a VPP SR steering policy (internal/plugins/fib/vpp/srv6.go:35) -- but performs no RFC 9252 Section 5 resolvability check: isSRv6Ineligible (internal/component/bgp/plugins/rib/rib_bestchange.go:963) gates best-path on SID extraction validity only, never on locator reachability (no resolvability check exists in internal/component/bgp)</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L261" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestGatherCandidatesAdmitsResolvableSRv6SID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L522" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestResolvabilityUsesMergedTransposedSID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L470" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L623" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityRecursionDepthAndDiscard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L214" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestGatherCandidatesSkipsUnresolvableSRv6SID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L521" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestResolvabilityUsesMergedTransposedSID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L469" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L624" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityRecursionDepthAndDiscard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L76" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L75" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9252-3.3-1">RFC9252-3.3-1</code></td><td colspan="3"><span class="rfc-subject">If the BGP next hop is unchanged during the advertisement, the SRv6 Service TLVs, including any unrecognized Types of Sub-TLV and Sub-Sub-TLV, SHOULD be propagated further. In addition, all Reserved fields in the TLV, Sub-TLV, or Sub-Sub-TLV MUST be propagated unchanged. (§2)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9252-3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L339" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L32" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go#L55" title="internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go" target="_blank" rel="noopener"><code>TestRFC9252ReservedFieldsPropagatedUnchanged</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L340" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L33" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L342" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L34" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go#L57" title="internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go" target="_blank" rel="noopener"><code>TestRFC9252ReservedFieldsPropagatedUnchanged</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L343" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L35" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9252-3.3-2">RFC9252-3.3-2</code></td><td colspan="3"><span class="rfc-subject">If the BGP next hop is changed, the TLVs, Sub-TLVs, and Sub-Sub- TLVs SHOULD be updated with the locally allocated SRv6 SID information. Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed. (§2)</span></td></tr>
@@ -602,12 +610,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9252-3.3-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L341" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L34" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L176" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L342" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L35" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.&#34;; gap &#34;SHOULD be updated with the locally allocated SRv6 SID information.&#34;; internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop compares the received and final effective next-hop entity and requests removal of the received SRv6 Service TLVs when that entity changes. The registered handler removes their unknown nested fields while retaining unrelated top-level TLVs. Locally allocated SRv6 SID information is not produced to rebuild the service information; only that allocation/rebuilding remains absent and uncommissioned.</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-unit: internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop, internal/component/bgp/reactor/forward_prefix_sid.go::prefixSIDNextHopHandler moved. Tested: ‘Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.’ Gap: ‘SHOULD be updated with the locally allocated SRv6 SID information.’ Producer: internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop. Independent post-fix review confirms that original received identity is compared with final effective carrier identity after policy/configuration/scope on cached and RS paths, including raw-policy fallback and repaired intermediate addressless MP fields. The registered prefixSIDNextHopHandler consumes Remove of types 5 and 6 while retaining unrelated top-level TLVs. Migrated TestPrefixSIDPropagationNextHop and TestRFC9252EffectiveNextHopControlsServiceTLVs inspect actual recipient Session output: effective A-to-B removes Service TLVs and unknown nested fields while the route survives; A-to-A and restoration controls preserve them; mixed MP/legacy cases follow the applicable MP identity; unknown top-level TLVs and SRGB remain, with Label-Index transmit normalization tested separately. The older service-only test supplies complementary removal evidence, and the new actual-writer service-only cases forbid an empty attribute. The policy-only-change and equal-address defects are fixed, not scoped away. Locally allocated SRv6 SID information is still not produced to rebuild the service information, so the whole SHOULD-plus-MUST quotation remains partial. No local SID allocation is commissioned, and pending live FRR/SDK or native-record completion is not claimed by this source judgment. Re-judged 2026-10-14 (independent reader, after 8c1c4013f2 and 7d37dcd562). The only edit to TestRFC9252EffectiveNextHopControlsServiceTLVs changes the expected Label-Index from normalized to as received (unrecognized off labeled unicast, RFC 8669 Section 3.1); the Tested removal assertions are unchanged and the Gap (no locally allocated SRv6 SID information) stands. Verdict unchanged.</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L344" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L36" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L177" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L345" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L37" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></span></div>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.&#34;; gap &#34;SHOULD be updated with the locally allocated SRv6 SID information.&#34;; internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop compares the received and final effective next-hop entity and requests removal of the received SRv6 Service TLVs when that entity changes. The registered handler removes their unknown nested fields while retaining unrelated top-level TLVs. Locally allocated SRv6 SID information is not produced to rebuild the service information; only that allocation/rebuilding remains absent and uncommissioned.</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgment against RFC 9252 Section 2 after export-chain next-hop unification (cabc8c511e / c2d7117d05). Tested: &#34;Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.&#34; Gap: &#34;SHOULD be updated with the locally allocated SRv6 SID information.&#34; Producer: internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop (and prefixSIDNextHopHandler). Both forward rails (forward_rs.go and reactor_api_forward.go) still invoke applyEgressPrefixSIDNextHop after applyEgressNextHopIntent and applyEgressNextHopScope; on effective A-to-B next-hop change it emits AttrModRemove for SRv6 Service TLV types 5 and 6, and prefixSIDNextHopHandler strips those Service TLVs (and their nested unrecognized Sub-TLV 0xF0 and Sub-Sub-TLV 0xEE) while retaining unrelated top-level TLVs (Label-Index, unknown TLV 200, SRGB) and dropping attribute 40 when no TLV remains. Migrated TestRFC9252EffectiveNextHopControlsServiceTLVs, TestPrefixSIDPropagationNextHop, and TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange verify removal on effective A-to-B changes (positive) and retention on equal effective next hops (negative) in actual cached and RS recipient output. Because Ze still allocates no local SRv6 SID information to rebuild Service TLVs on next-hop change, the Gap stands.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9252-3.4-1">RFC9252-3.4-1</code></td><td colspan="3"><span class="rfc-subject">The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute. (§7)</span></td></tr>
 <tr><td></td>
@@ -750,10 +758,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>{gap}, no test</td>
 <td>ze has no SRv6 Endpoint Behavior definitions, so it never validates the Argument Length against a known behavior&#39;s expected argument size (internal/component/bgp/plugins/rib/pool/srv6sid.go:84)</td>
 </tr>
-<tr><td><a href="#rfc9252-5-2"><code>RFC9252-5-2</code></a> Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation. (S5)</td>
-<td>{gap}, no test</td>
-<td>ze acts as an SRv6 ingress PE -- it extracts the received best-path Service SID (internal/component/bgp/plugins/rib/rib_bestchange.go:729,:882) and installs it into the FIB as a kernel SEG6 encap route (internal/plugins/fib/kernel/nexthop_linux.go:78) or a VPP SR steering policy (internal/plugins/fib/vpp/srv6.go:35) -- but performs no RFC 9252 Section 5 resolvability check: isSRv6Ineligible (internal/component/bgp/plugins/rib/rib_bestchange.go:963) gates best-path on SID extraction validity only, never on locator reachability (no resolvability check exists in internal/component/bgp)</td>
-</tr>
 <tr><td><a href="#rfc9252-3.3-2"><code>RFC9252-3.3-2</code></a> If the BGP next hop is changed, the TLVs, Sub-TLVs, and Sub-Sub- TLVs SHOULD be updated with the locally allocated SRv6 SID information. Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed. (§2)</td>
 <td>{partial}, Partial test coverage</td>
 <td>tested &#34;Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.&#34;; gap &#34;SHOULD be updated with the locally allocated SRv6 SID information.&#34;; internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop compares the received and final effective next-hop entity and requests removal of the received SRv6 Service TLVs when that entity changes. The registered handler removes their unknown nested fields while retaining unrelated top-level TLVs. Locally allocated SRv6 SID information is not produced to rebuild the service information; only that allocation/rebuilding remains absent and uncommissioned.</td>
@@ -789,7 +793,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L271" title="internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go" target="_blank" rel="noopener"><code>TestExtractSRv6SID_ServiceReservedIgnored</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L257" title="internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go" target="_blank" rel="noopener"><code>TestExtractSRv6SID_ServiceReservedZero</code></a></td>
@@ -1000,7 +1004,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L287" title="internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go" target="_blank" rel="noopener"><code>TestExtractSRv6SID_UnknownEndpointBehavior</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1031,7 +1035,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC9252-3.2-6, so there is no linked test.</p>
 <h3><a href="#rfc9252-5-1"><code>RFC9252-5-1</code></a></h3>
 <p>The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestIsSRv6Ineligible_InvalidSIDStructure, internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible, internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible, test/plugin/srv6-invalid-sid-ineligible.ci moved. Re-judged 2026-10-14 (independent reader, after 8c1c4013f2 and 7d37dcd562). RFC 9252 Section 7: &#39;The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix.&#39; The earlier findings are answered: isSRv6Ineligible now calls ExtractSRv6SIDFull and srv6SIDValidForFamily, so an invalid SID Structure or a transposition wider than the label field excludes the path. Negatives: TestIsSRv6Ineligible_InvalidSIDStructure (sum 200) and TestSRv6TranspositionWiderThanLabelFieldIsIneligible (24 bits into 20) feed a received VPNv4 UPDATE and assert candidateAdmitted, the gate checkRouteBestChange applies, refuses the stored path; srv6-invalid-sid-ineligible.ci asserts through the daemon that only the valid path of three has a best path. Positives: TestSRv6TranspositionAtLabelWidthIsEligible (exactly 20 bits) is admitted with its SID reconstructed, and TestIsSRv6Ineligible_ValidSID. TestIsSRv6Ineligible_InvalidSID is a structurally malformed Sub-TLV (treat-as-withdraw upstream) and is supplementary.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/srv6-invalid-sid-ineligible.ci moved. Re-judged 2026-11-24 (independent reader) against RFC 9252 Section 7: &#39;The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix.&#39; candidateAdmitted gates best-path admission via isSRv6Ineligible, which delegates to pool.ExtractSRv6SIDFull and srv6SIDValidForFamily (rejecting Section 3.2.1 SID Structure failures and transpositions wider than the family label width). Positives: TestSRv6TranspositionAtLabelWidthIsEligible (20-bit VPNv4 transposition admitted and SID reconstructed) and TestIsSRv6Ineligible_ValidSID. Negatives: TestIsSRv6Ineligible_InvalidSIDStructure (sum 200 &gt; 128 excluded), TestSRv6TranspositionWiderThanLabelFieldIsIneligible (24 &gt; 20 excluded), and test/plugin/srv6-invalid-sid-ineligible.ci (daemon test with static /32 next-hop cover resolving 10.0.0.1 for all 3 stored VPNv4 paths, confirming P1 and P2 are stored without treat-as-withdraw yet excluded from show bgp rib best while valid control P3 is selected). The peer-owner fixture migration and terminal cover addition preserve all assertions and isolate isSRv6Ineligible; all 5 discrimination records are fresh. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1039,12 +1043,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L44" title="internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go" target="_blank" rel="noopener"><code>TestIsSRv6Ineligible_InvalidSIDStructure</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L201" title="internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionWiderThanLabelFieldIsIneligible</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/srv6-invalid-sid-ineligible.ci#L4" title="test/plugin/srv6-invalid-sid-ineligible.ci" target="_blank" rel="noopener"><code>srv6-invalid-sid-ineligible.ci</code></a></td>
@@ -1054,7 +1058,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L75" title="internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionAtLabelWidthIsEligible</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go#L77" title="internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go" target="_blank" rel="noopener"><code>TestIsSRv6Ineligible_ValidSID</code></a></td>
@@ -1066,37 +1070,93 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9252-5-2"><code>RFC9252-5-2</code></a></h3>
 <p>Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation. (S5)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. {gap} independently re-confirmed against the complete RFC 9252 Section 5 and the current selection and forwarding producers. The clause remains: &#34;Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation.&#34; isSRv6Ineligible in internal/component/bgp/plugins/rib/rib_bestchange.go still checks Service SID extraction and family validity, not locator reachability before best-path selection. The existing late SID lookup moved unchanged from sysRIB.fibEntry into sysRIB.resolvedFibEntry in internal/component/sysrib/sysrib.go. The selected-route consumer reaches it only after the BGP winner has been mirrored into the Loc-RIB and the authority has selected its system route. An unreachable Service SID therefore still permits the route to win before the FIB write is declined; the next-best BGP route is not chosen by this late refusal. fibEntry now wraps that existing resolution result and classifies only an otherwise valid targetless unicast output as nonprogrammable, using the complete output validator and its private typed missing-target result. That classification changes neither the ordering nor the scope of the Service SID check and is not RFC 9252 Section 5 conformance. The same unimplemented verdict, MUST clause, gap annotation and absent tagged coverage remain; no credit is added. The wrapper and extracted helper are both cited so this judgment remains bound to the actual call and late check, alongside the unchanged BGP eligibility producer. The pre-selection resolvability work remains owed by plan/release/fixes/spec-srv6-bestpath-resolvability.md.</p>
-<p>No test carries RFC9252-5-2, so there is no linked test.</p>
-<h3><a href="#rfc9252-3.3-1"><code>RFC9252-3.3-1</code></a></h3>
-<p>If the BGP next hop is unchanged during the advertisement, the SRv6 Service TLVs, including any unrecognized Types of Sub-TLV and Sub-Sub-TLV, SHOULD be propagated further. In addition, all Reserved fields in the TLV, Sub-TLV, or Sub-Sub-TLV MUST be propagated unchanged. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go::TestRFC9252EffectiveNextHopControlsServiceTLVs, internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go::TestRFC9252EffectiveNextHopControlsServiceTLVs#2 moved. Rejudged the whole RFC 9252 Section 2 unchanged-next-hop propagation and Reserved-field obligation after the implemented identity-condition fix. applyFactsNextHop now records only next-hop operations; applyEgressPrefixSIDNextHop compares the original received entity with the final effective carrier after policy, configured rewriting and scope normalization on cached and RS paths. Equal identity records no Service-TLV removal, including explicit A-to-A and configured restoration of the original address. The migrated TestPrefixSIDPropagationNextHop and new TestRFC9252EffectiveNextHopControlsServiceTLVs inspect actual recipient Session output after validated receipt and cache publication, asserting exact Service-TLV Reserved and unknown nested bytes for unchanged identity, with changed-identity counter-controls. The matrix covers native IPv6/VPNv6 carriers, operation and raw-policy changes, RS export fallback, mixed legacy/MP output, pair trimming and repaired intermediate addressless MP fields. MP carrier presence is selected by base.mpFamily rather than address validity, so a legacy sibling or absent companion operation cannot decide the MP service identity. The earlier reserved-field fixture remains complementary materialized-body evidence, not the sole end-to-end proof. Legacy/mapped and extra L2 fixtures are propagation controls, not claims of service origination or EVPN support. The former explicit-equality defect is fixed, not retained as a scope gap. Re-judged 2026-10-14 (independent reader, after 8c1c4013f2 and 7d37dcd562). The only edit to TestRFC9252EffectiveNextHopControlsServiceTLVs changes the expected Label-Index from normalized to as received, since on these carriers (not labeled unicast) the TLV is unrecognized (RFC 8669 Section 3.1); the Service-TLV Reserved and unknown nested-byte assertions are unchanged. Verdict unchanged.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-28 by an independent auditor (af3b441a): Unit and FRR interop tests enforce both polarities of RFC 9252 Section 5 pre-best-path SRv6 Service SID resolvability across CIDR (gatherPrefixCandidatesForLocked) and non-CIDR VPN (gatherKeyCandidatesForLocked), including merged transposed SID reconstruction (entrySRv6SID), RFC 4271 prospective self-capture (nextHopResolved), and 8-hop/discard/loop bounds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L33" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L214" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestGatherCandidatesSkipsUnresolvableSRv6SID</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L340" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L521" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestResolvabilityUsesMergedTransposedSID</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L469" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L624" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityRecursionDepthAndDiscard</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L75" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></td>
+<td>interop/nightly</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L261" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestGatherCandidatesAdmitsResolvableSRv6SID</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L32" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L522" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestResolvabilityUsesMergedTransposedSID</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L339" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L470" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go#L55" title="internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go" target="_blank" rel="noopener"><code>TestRFC9252ReservedFieldsPropagatedUnchanged</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L623" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityRecursionDepthAndDiscard</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L76" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></td>
+<td>interop/nightly</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc9252-3.3-1"><code>RFC9252-3.3-1</code></a></h3>
+<p>If the BGP next hop is unchanged during the advertisement, the SRv6 Service TLVs, including any unrecognized Types of Sub-TLV and Sub-Sub-TLV, SHOULD be propagated further. In addition, all Reserved fields in the TLV, Sub-TLV, or Sub-Sub-TLV MUST be propagated unchanged. (§2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 9252 Section 2 after export-chain next-hop unification (cabc8c511e / c2d7117d05): &#34;If the BGP next hop is unchanged during the advertisement, the SRv6 Service TLVs, including any unrecognized Types of Sub-TLV and Sub-Sub-TLV, SHOULD be propagated further. In addition, all Reserved fields in the TLV, Sub-TLV, or Sub-Sub-TLV MUST be propagated unchanged.&#34; Both forward rails (forward_rs.go:reactorForwardRSSectionResult and reactor_api_forward.go:forwardUpdateCore) call applyEgressPrefixSIDNextHop after applyEgressNextHopIntent and applyEgressNextHopScope, leaving attribute 40 untouched whenever the final effective emitted next-hop entity equals the received entity. All three tagged tests (TestRFC9252EffectiveNextHopControlsServiceTLVs, TestPrefixSIDPropagationNextHop, TestRFC9252ReservedFieldsPropagatedUnchanged) were migrated from PeerSettings.NextHopMode to export-chain policychain.NextHopMode* / setExportNextHop* / attachExplicitNextHop and still assert exact byte-identical L3 and L2 Service TLVs including non-zero Reserved octets (TLV RESERVED 0xA5, Sub-TLV Reserved1 0x5A, Reserved2 0xC3) and unrecognized Sub-TLV 0xF0 / Sub-Sub-TLV 0xEE in actual cached and RS recipient Session output on unchanged, auto-already-self, explicit A-to-A, restoration, pair-trim, and mixed legacy-only cases, paired with changed-next-hop counter-controls.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L35" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L343" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L34" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L342" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go#L57" title="internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go" target="_blank" rel="noopener"><code>TestRFC9252ReservedFieldsPropagatedUnchanged</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1106,33 +1166,33 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc9252-3.3-2"><code>RFC9252-3.3-2</code></a></h3>
 <p>If the BGP next hop is changed, the TLVs, Sub-TLVs, and Sub-Sub- TLVs SHOULD be updated with the locally allocated SRv6 SID information. Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed. (§2)</p>
 <p>Records cover only part of this requirement: tested &#34;Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.&#34;; gap &#34;SHOULD be updated with the locally allocated SRv6 SID information.&#34;; internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop compares the received and final effective next-hop entity and requests removal of the received SRv6 Service TLVs when that entity changes. The registered handler removes their unknown nested fields while retaining unrelated top-level TLVs. Locally allocated SRv6 SID information is not produced to rebuild the service information; only that allocation/rebuilding remains absent and uncommissioned.; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-unit: internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop, internal/component/bgp/reactor/forward_prefix_sid.go::prefixSIDNextHopHandler moved. Tested: ‘Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.’ Gap: ‘SHOULD be updated with the locally allocated SRv6 SID information.’ Producer: internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop. Independent post-fix review confirms that original received identity is compared with final effective carrier identity after policy/configuration/scope on cached and RS paths, including raw-policy fallback and repaired intermediate addressless MP fields. The registered prefixSIDNextHopHandler consumes Remove of types 5 and 6 while retaining unrelated top-level TLVs. Migrated TestPrefixSIDPropagationNextHop and TestRFC9252EffectiveNextHopControlsServiceTLVs inspect actual recipient Session output: effective A-to-B removes Service TLVs and unknown nested fields while the route survives; A-to-A and restoration controls preserve them; mixed MP/legacy cases follow the applicable MP identity; unknown top-level TLVs and SRGB remain, with Label-Index transmit normalization tested separately. The older service-only test supplies complementary removal evidence, and the new actual-writer service-only cases forbid an empty attribute. The policy-only-change and equal-address defects are fixed, not scoped away. Locally allocated SRv6 SID information is still not produced to rebuild the service information, so the whole SHOULD-plus-MUST quotation remains partial. No local SID allocation is commissioned, and pending live FRR/SDK or native-record completion is not claimed by this source judgment. Re-judged 2026-10-14 (independent reader, after 8c1c4013f2 and 7d37dcd562). The only edit to TestRFC9252EffectiveNextHopControlsServiceTLVs changes the expected Label-Index from normalized to as received (unrecognized off labeled unicast, RFC 8669 Section 3.1); the Tested removal assertions are unchanged and the Gap (no locally allocated SRv6 SID information) stands. Verdict unchanged.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgment against RFC 9252 Section 2 after export-chain next-hop unification (cabc8c511e / c2d7117d05). Tested: &#34;Any received Sub-TLVs and Sub-Sub-TLVs that are unrecognized MUST be removed.&#34; Gap: &#34;SHOULD be updated with the locally allocated SRv6 SID information.&#34; Producer: internal/component/bgp/reactor/forward_prefix_sid.go::applyEgressPrefixSIDNextHop (and prefixSIDNextHopHandler). Both forward rails (forward_rs.go and reactor_api_forward.go) still invoke applyEgressPrefixSIDNextHop after applyEgressNextHopIntent and applyEgressNextHopScope; on effective A-to-B next-hop change it emits AttrModRemove for SRv6 Service TLV types 5 and 6, and prefixSIDNextHopHandler strips those Service TLVs (and their nested unrecognized Sub-TLV 0xF0 and Sub-Sub-TLV 0xEE) while retaining unrelated top-level TLVs (Label-Index, unknown TLV 200, SRGB) and dropping attribute 40 when no TLV remains. Migrated TestRFC9252EffectiveNextHopControlsServiceTLVs, TestPrefixSIDPropagationNextHop, and TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange verify removal on effective A-to-B changes (positive) and retention on equal effective next hops (negative) in actual cached and RS recipient output. Because Ze still allocates no local SRv6 SID information to rebuild Service TLVs on next-hop change, the Gap stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L35" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L37" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L342" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L345" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L176" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L177" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L34" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L36" title="internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9252EffectiveNextHopControlsServiceTLVs</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L341" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L344" title="internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go" target="_blank" rel="noopener"><code>TestPrefixSIDPropagationNextHop</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1141,7 +1201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9252-3.4-1"><code>RFC9252-3.4-1</code></a></h3>
 <p>The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc9252): &#34;The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/prefixsid-malformed-receive.ci moved. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc9252): &#34;The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1204,14 +1264,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc9252_routeattr_srv6_test.go#L10" title="internal/component/bgp/config/rfc9252_routeattr_srv6_test.go" target="_blank" rel="noopener"><code>TestSRv6OriginTranspositionKeepsOnlyUntransposedBits</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9252-3.2.1-5"><code>RFC9252-3.2.1-5</code></a></h3>
 <p>Implementations supporting this specification MUST provide a mechanism to control the advertisement of SRv6-based BGP service routes on a per-neighbor and per-service basis. (S3.2.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 9252 Section 3.2.1: &#34;Implementations supporting this specification MUST provide a mechanism to control the advertisement of SRv6-based BGP service routes on a per-neighbor and per-service basis.&#34; fd4c866c74 changed test/plugin/srv6-service-export-control.ci only to reach the community list through a match filter: a new policy match community-SERVICE-20 { community SERVICE-20 } and the filtered peer&#39;s export filters [ community-SERVICE-20 ] in place of community-match:SERVICE-20. The list (target:65000:10 reject, target:65000:20 accept), the final accept, both peers, the two services and every expect and reject line are byte-identical, so the filtered peer must still receive only the RT20/SID 2001:db8:20:: route and the unfiltered control both, the second service fencing the first. Verdict unchanged: enforced. Earlier judgements, including the note on the removed ExportFilters record, are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/srv6-service-export-control.ci, test/plugin/srv6-service-export-control.ci#2 moved. Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 9252 Section 3.2.1: &#34;Implementations supporting this specification MUST provide a mechanism to control the advertisement of SRv6-based BGP service routes on a per-neighbor and per-service basis.&#34; fd4c866c74 changed test/plugin/srv6-service-export-control.ci only to reach the community list through a match filter: a new policy match community-SERVICE-20 { community SERVICE-20 } and the filtered peer&#39;s export filters [ community-SERVICE-20 ] in place of community-match:SERVICE-20. The list (target:65000:10 reject, target:65000:20 accept), the final accept, both peers, the two services and every expect and reject line are byte-identical, so the filtered peer must still receive only the RT20/SID 2001:db8:20:: route and the unfiltered control both, the second service fencing the first. Verdict unchanged: enforced. Earlier judgements, including the note on the removed ExportFilters record, are in this file&#39;s git history.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1244,7 +1304,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc9252_routeattr_srv6_test.go#L30" title="internal/component/bgp/config/rfc9252_routeattr_srv6_test.go" target="_blank" rel="noopener"><code>TestSRv6OriginWithoutArguments</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1264,7 +1324,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go#L15" title="internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go" target="_blank" rel="noopener"><code>TestSRv6ServiceSIDSelectsIPv6Encapsulation</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1708,7 +1768,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:28 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

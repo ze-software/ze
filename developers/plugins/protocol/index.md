@@ -184,6 +184,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `source-policy` | `bool` | Whether the plugin answers the acknowledged source-policy lifecycle callbacks |
 | `origin-intake` | `bool` | Declares the scoped-origin mutation callback and joined cancellation. The SDK derives this flag from `OnOriginIntake`. |
 | `current-selection` | `bool` | Whether the plugin answers the desired-selection snapshot callback |
+| `current-export-offer` | `bool` | Whether the plugin answers `ze-plugin-callback:current-export-offer` on its original connection for renewed export authority after a cut gap. The Go SDK sets it from `OnCurrentExportOffer`; it grants no peer send permission |
 | `origin-admission-lookup` | `bool` | Whether the plugin answers read-only original accepted-record lookup |
 | `event-settlement` | `bool` | Whether the plugin acknowledges when its asynchronous work on an event is complete |
 | `verify-budget` | `int` | Estimated verify time in seconds (`0` means trivial) |
@@ -199,6 +200,9 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `enrichers` | `[]EnricherDecl` | Show enrichers the plugin provides |
 | `pipes` | `[]PipeDecl` | CLI pipe aliases the plugin names for its own commands, and the pipe operations its handler runs |
 | `claims` | `[]string` | Exclusive runtime roles the plugin takes over |
+| `participant-nodes` | `[]ParticipantNodeDecl` | YANG schema nodes whose configured entries are participants of this plugin's kind on the message bus (empty means `/bus/endpoint/<name>`) |
+| `sends` | `[]MessageSendDecl` | Bus messages (`<namespace>:<name>` or `cli:<prefix>`) this participant may send, with tags and default destinations |
+| `receives` | `[]MessageReceiveDecl` | Bus messages (`<namespace>:<name>`) this participant is willing to receive, with default senders and registered tag filters |
 | `dissemination` | `[]DisseminationDecl` | Peer-output roles and the explicit source/destination grants each needs; declaring a role grants no permission |
 | `failure-policy` | `string` | What ze does when this plugin fails: `restart`, `ignore` or `fatal`. Omitting it means `ignore` |
 | `drain-budget` | `int` | The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. Declared only with `drain-handler`; a budget above the ceiling `rpc.DrainCeilingSeconds`, or one with no handler, fails Stage 1 |
@@ -220,7 +224,22 @@ The modules were once one object under `schema`. Ze reads no value under that
 key, and a declaration that carries it is refused with the fix: send
 `"schemas":[{"module":...,"namespace":...,"yang-text":...}]` in place of
 `"schema":{...}`.
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredSchemaRefusal -->
+
+**Replay settlement and `current-export-offer` negotiate in opposite directions.**
+In its Stage 1 answer (`DeclareRegistrationOutput`), a host whose `update-route`
+operation serves typed `replay-result` settlement includes optional
+`"replay-result-version": 1`. Older hosts and non-engine hub hosts omit it
+(zero), which `sdk.Plugin.SupportsReplayResult()` reports as false so a plugin
+never sends extended replay controls to a host that cannot settle them; older
+plugins that do not read `replay-result-version` ignore the extra JSON member
+and keep working unchanged. In the plugin-to-engine direction, a role exporter
+declares `"current-export-offer": true` only when it registers
+`OnCurrentExportOffer`; an older strict host refuses the unknown declaration
+key at Stage 1 instead of starting the exporter without the callback, while
+plugins that omit `current-export-offer` work unchanged on both old and new
+hosts.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredSchemaRefusal, ReplayResultVersionV1, DeclareRegistrationOutput -->
+<!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
 <!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
 
@@ -239,7 +258,7 @@ directive, 2026-09-06). An operator who configures your plugin accepts its
 terms.
 
 Declaring anything other than `restart` also says your plugin must NOT be
-started again. An operator whose `plugin { external <name> }` block writes
+started again. An operator whose `bus { endpoint <name> { external { ... } } }` block writes
 `respawn true` for such a plugin gets a daemon that refuses to start, with an
 error naming your plugin and the policy it declared. Declare `restart` when
 your plugin can come back from a crash, which usually means its state lives
@@ -250,10 +269,11 @@ is out.** It is voluntary. Declare `signals-session-ready` only when your
 plugin pushes routes into a peer from that peer's peer-up event. A plugin that
 pushes on its own schedule leaves it false and owes no report.
 
-A peer counts your plugin only when three facts hold: its `attach process`
-block grants you `send [ update ]` or `send [ raw ]`, you declared
-`signals-session-ready`, and it grants you `receive [ state ]`, so you see the
-peer-up event. Once your routes for that session are sent, dispatch:
+A peer counts your plugin only when three facts hold: its compiled bus filter
+admits `bgp:update` or `bgp:raw` from your endpoint toward the peer, you
+declared `signals-session-ready`, and your endpoint receives `bgp:state` from
+the peer, so you see the peer-up event. Once your routes for that session are
+sent, dispatch:
 
 ```
 request peer <address> plugin session ready session <initial-replay>
@@ -575,13 +595,15 @@ Plugin sends `ze-plugin-engine:ready` with an optional `ReadyInput`:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `subscribe` | `SubscribeEventsInput` | Optional startup event subscription |
 | `transport` | `string` | `"bridge"` for internal plugins; pipe closed after ack |
+| `format` | `string` | Wire event format preference (`"full"`, `"parsed"`, `"json"`) |
+| `encoding` | `string` | Wire event encoding preference (`"json"` or `"text"`) |
+| `envelope` | `bool` | Wrap delivered events in `rpc.EventEnvelope` (`{namespace, event, payload}`) |
 
-The `subscribe` field allows plugins to register event subscriptions atomically with
-startup completion. This avoids a race where `SignalAPIReady` triggers route sends before
-a separate `subscribe-events` RPC could be processed.
-<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetStartupSubscriptions -->
+The `format`, `encoding`, and `envelope` fields carry the per-process wire
+delivery parameters applied when the plugin's Stage 1 `receives` declarations
+activate atomically before `SignalAPIReady`.
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetEventFormat, SetEncoding, SetEnvelope -->
 
 When `transport` is `"bridge"`, the engine publishes bridge callbacks on the
 `PluginConn` before acknowledging ready. The SDK activates that bridge, runs
@@ -593,7 +615,7 @@ MuxConn, so bridge activation alone is not initialization completion.
 **Wire example:**
 
 ```
-#3 ze-plugin-engine:ready {"subscribe":{"events":["update","state"],"peers":["*"],"format":"json"},"transport":"bridge"}
+#3 ze-plugin-engine:ready {"format":"json","encoding":"json","transport":"bridge"}
 #3 ok
 ```
 
@@ -1030,7 +1052,7 @@ the value in the field's shape:
 | `med` | `remove` | `null`; honored on an import chain only (RFC 4271 Section 5.1.4), so on an export chain the route fails | `{"field":"med","action":"remove","value":null}` |
 | `aigp` | `set`, `increment`, `decrement` | a number from 0 to 4294967295; an increment or decrement of a route with no AIGP changes nothing | `{"field":"aigp","action":"increment","value":10}` |
 | `origin` | `set` | `"igp"`, `"egp"` or `"incomplete"` | `{"field":"origin","action":"set","value":"egp"}` |
-| `next-hop` | `set` | one IPv4 address | `{"field":"next-hop","action":"set","value":"192.0.2.1"}` |
+| `next-hop` | `set` | `"self"`, `"unchanged"`, `"auto"`, one IPv4 address, or one global IPv6 address (validated via `attribute.ValidateGlobalNextHop`); `"self"`, `"unchanged"`, and `"auto"` are egress-only and refused on an import chain | `{"field":"next-hop","action":"set","value":"192.0.2.1"}`, `{"field":"next-hop","action":"set","value":"2001:db8::1"}`, `{"field":"next-hop","action":"set","value":"self"}` |
 | `large-community` | `add`, `remove` | one large community string | `{"field":"large-community","action":"add","value":"65000:1:2"}` |
 | `extended-community` | `add`, `remove` | one extended community string, in the form the UPDATE event writes | `{"field":"extended-community","action":"add","value":"target:65000:100"}` |
 | `as-path` | `prepend` | a count of local AS copies, 1 to 32 | `{"field":"as-path","action":"prepend","value":2}` |
@@ -1252,10 +1274,12 @@ Keep the input unchanged until return and bound each exchange by
 `rpc.SelectRoutesExchangeSize(input) <= rpc.MaxMessageSize`. This reserves
 both request and worst-case final answer; absence receipts can be larger than
 their input. `SelectRoutesFrameSize` continues to measure the request alone.
-The SDK requires a
-complete ordered final receipt on both transports. Outcomes are written,
-suppressed, absent or stale revision; suppression and absence settle the
-previous selected output's retirement. Success must follow final writer
+Both transports return one ordered final receipt per route. Outcome `1`
+records a physical announcement. Outcome `5` records an ordinary local
+origin whose identical output remains installed at the requested revision.
+Keep that route eligible for withdrawal and refresh. Outcomes `2` (suppressed)
+and `3` (absent) confirm retirement. Outcome `4` (stale revision) requires
+reconciliation. Success must follow final writer
 completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor
 returns an error.
@@ -1263,7 +1287,11 @@ returns an error.
 Use `SelectRefresh` to bracket a selected replay on that same owner's stream.
 Preserve the captured address, `peer-owner` and `destination-session`, and name
 one negotiated family. Action `1` begins and action `2` ends the replay. Await
-Begin, every final route receipt, then End. Its complete receipt echoes those
+Begin, every final route receipt, then End. Send the route batches with
+`SelectRoutesInput.Refresh` set to `true`, including when Begin reports that
+enhanced markers were not negotiated. Ordinary announcements and policy
+reoffers omit `refresh`. Measure each batch with its actual flag.
+The marker receipt echoes those
 identities and action; outcome `1` means the marker was written, while `2`
 means enhanced markers were not negotiated. A zero or missing receipt fails.
 This uses the effective selecting role and its existing update send grant;

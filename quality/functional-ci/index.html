@@ -103,7 +103,7 @@ expect=stdout:show:contains=Established
 </table>
 <p>Prefer the narrowest expectation that expresses the contract. For BGP, assert the decoded protocol behavior or the exact wire message. For JSON, remove known volatile fields instead of asserting a loose substring. For CLI output, assert the user-visible line that would catch a regression.</p>
 <h2 id="linux-behavior">Linux behavior</h2>
-<p>A <code>.ci</code> file that needs netlink, nftables, eBPF, PPP, L2TP, namespaces, kernel routing, or Linux-only sockets should say so directly:</p>
+<p>A <code>.ci</code> file that needs netlink sockets, nftables, eBPF, PPP, L2TP, namespaces, kernel routing, or Linux-only sockets should say so directly:</p>
 <pre><code class="language-text">option=needs-linux
 </code></pre>
 <p>On macOS that test reports SKIP. Inside QEMU the option is inert and the same file runs for real. Use <code>./le test qemu netns</code> for the curated Linux kernel suites. For one command or an interactive investigation, use <code>./le test qemu run command '...' keep-alive</code>.</p>
@@ -151,7 +151,7 @@ ze.log.bgp.reactor.peer=debug ./le test bgp plugin 42 -v
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

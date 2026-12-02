@@ -90,6 +90,9 @@ Most specific wins, environment beats config:
 | `stderr` | `backend stderr` | Standard error (default). Color auto-detected on TTY. |
 | `stdout` | `backend stdout` | Standard output. Color auto-detected on TTY. |
 | `syslog` | `backend syslog` | Syslog: the local daemon, a Unix socket or a UDP collector, set with `destination`. |
+| `kmsg` | `backend kmsg` | Linux kernel log. Ze uses standard error if it cannot open `/dev/kmsg` for writing. |
+<!-- source: internal/component/hub/yang/ze-hub-conf.yang -- environment/log/backend -->
+<!-- source: internal/core/slogutil/slogutil.go -- createHandler, openKmsg -->
 
 Syslog example:
 
