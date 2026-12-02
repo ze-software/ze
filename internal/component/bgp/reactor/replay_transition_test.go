@@ -784,7 +784,7 @@ func TestRefreshDeniedDesiredSourceLifetime(t *testing.T) {
 
 		// 4. Revoked exporter enrollment between renew(T=4) and commit(T=4) fails closed!
 		// Withdraw 203.0.113.0/24 so slot is absent again.
-		require.NoError(t, api.WithdrawNLRIBatch(t.Context(), selector.All(), singleRouteBatch(family.IPv4Unicast, pfx, "10.0.0.9"), plugin.OperatorSender()))
+		require.NoError(t, api.WithdrawNLRIBatch(t.Context(), selector.Addr(peer.settings.Address), singleRouteBatch(family.IPv4Unicast, pfx, "10.0.0.9"), plugin.OperatorSender()))
 		renew4 := renew1
 		renew4.ReplayControl.TxID = 4
 		out4, err := api.AnnounceNLRIBatchResult(t.Context(), selector.All(), renew4, sender)

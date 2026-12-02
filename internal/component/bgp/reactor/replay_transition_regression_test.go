@@ -58,6 +58,7 @@ func setupReplayPeerWithRotatedToken(t *testing.T, addPathIPv4 bool, fams ...fam
 	peer.takeInitialReplayReceipt()
 	require.NotEqual(t, peer.currentSession().connectionID, peer.currentSession().initialReplay.Load())
 
+	addTestPeerBusGrant(peer.settings, sendUpdateOnly("bgp-rib"))
 	api := newSendPermissionReactor(t, peer)
 	api.r.recentUpdates = newRecentUpdateCache(1024)
 	api.r.attrModHandlers = attrModHandlersWithDefaults()
@@ -979,7 +980,7 @@ func TestReplayConsumedFloorPerIncarnationAndDeadSlotReclaim(t *testing.T) {
 			}, incSender)
 			require.NoError(t, commitErr)
 			res := requireValidReplayResult(t, peer, commitOut, rpc.ReplayPhaseCommitted)
-			heldS = res.FinalMessageID
+			require.NotZero(t, res.FinalMessageID)
 		}
 		cancelInc()
 	}
@@ -1105,7 +1106,7 @@ func TestReplayStaleRailRestorePreservesReceivedPeer(t *testing.T) {
 		Family:            family.IPv4Unicast,
 		NLRIs:             []nlri.NLRI{pfx},
 		NextHop:           bgptypes.NewNextHopExplicit(netip.MustParseAddr("10.0.0.25")),
-		Attrs:             ab,
+		Wire:              attribute.NewAttributesWire(attrBytes, bgpctx.APIContextID),
 		Stale:             1,
 		SourcePolicyEpoch: 1,
 		DestinationOwner:  destPeer.sourceOwner,

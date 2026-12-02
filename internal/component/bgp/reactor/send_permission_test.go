@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/report"
@@ -71,8 +73,10 @@ func newAttachedPeer(t *testing.T, addr string, grants ...testPeerEndpointGrant)
 // publishes their compiled DeliveryGraph.
 func newSendPermissionReactor(t *testing.T, peers ...*Peer) *reactorAPIAdapter {
 	t.Helper()
+	pool := newFwdPool(fwdBatchHandler, fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
+	t.Cleanup(pool.Stop)
 	m := make(map[netip.AddrPort]*Peer, len(peers))
-	r := &Reactor{config: &Config{LocalAS: 65000}, peers: m}
+	r := &Reactor{config: &Config{LocalAS: 65000}, clock: clock.RealClock{}, fwdPool: pool, peers: m}
 	for _, p := range peers {
 		m[p.settings.PeerKey()] = p
 		p.reactor = r
