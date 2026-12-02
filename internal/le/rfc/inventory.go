@@ -289,14 +289,34 @@ type sectionBody struct {
 	title string
 }
 
+// headingReading is how a source text is cut into sections, decided from the
+// stem's class and its summary (sourceReadingOf), never from the text alone.
+type headingReading int
+
+const (
+	readingUnspecified headingReading = iota
+	// readingNumbered cuts the text at its numbered headings, the way an RFC
+	// and an Internet-Draft are written: at column 0, or at the body margin in
+	// a text with no column-0 heading. A contract whose summary declares
+	// `Source sections` numbered is read this way too (sFlow v5).
+	readingNumbered
+	// readingWhole reads the whole text as one section, the front entry. A
+	// contract is not an RFC: its source (reStructuredText, a kernel document,
+	// a C header) numbers no sections the RFC way, and a prose line it opens at
+	// column 0 with a dotted number ("3.2 of the UEFI specification.") is not
+	// a heading.
+	readingWhole
+)
+
 // sectionBodies answers every section, with a leading front entry. It is the
 // one heading derivation: the site inventory (sitesFor) and the row quote check
 // (newQuoteSource) both cut the text here.
 //
-// The reading is chosen once for the whole text. A text with any column-0
-// heading is read at column 0 only, so its sections and site ids are the ones
-// it always had. A text with none is read at its body margin (indentedHeadings,
-// owner decision D-5).
+// The reading is chosen once for the whole text. Under readingWhole no line is
+// a heading, so the front entry is the whole text. Under readingNumbered a
+// text with any column-0 heading is read at column 0 only, so its sections and
+// site ids are the ones it always had, and a text with none is read at its
+// body margin (indentedHeadings, owner decision D-5).
 //
 // Every id appears EXACTLY ONCE and every input line lands in exactly one body.
 // Both are load-bearing, because the heading pattern over-matches:
@@ -309,12 +329,9 @@ type sectionBody struct {
 // second one. Two entries sharing an id emit a duplicate row the artifact
 // parser refuses, and each body would restart the per-section site counter at
 // 1, so both would produce a site "7:1" and one would silently disappear.
-func sectionBodies(text string) []sectionBody {
+func sectionBodies(text string, reading headingReading) []sectionBody {
 	lines := strings.Split(text, "\n")
-	heading := columnZeroHeadings()
-	if !hasColumnZeroHeading(lines) {
-		heading = indentedHeadings(lines)
-	}
+	heading := headingsFor(lines, reading)
 	order := []string{frontSection}
 	bodies := map[string][]string{frontSection: {}}
 	titles := map[string]string{}
@@ -347,6 +364,26 @@ func sectionBodies(text string) []sectionBody {
 // headingReader answers whether lines[at] opens a section, and its id and
 // title when it does.
 type headingReader func(lines []string, at int) (string, string, bool)
+
+// headingsFor answers the heading reader reading selects for lines.
+func headingsFor(lines []string, reading headingReading) headingReader {
+	switch reading {
+	case readingWhole:
+		return noHeadings
+	case readingNumbered:
+		if hasColumnZeroHeading(lines) {
+			return columnZeroHeadings()
+		}
+		return indentedHeadings(lines)
+	case readingUnspecified:
+	}
+	panic("BUG: rfc: sectionBodies: no heading reading given; take it from sourceReadingOf")
+}
+
+// noHeadings is the reader of readingWhole: no line opens a section.
+func noHeadings([]string, int) (string, string, bool) {
+	return "", "", false
+}
 
 // hasColumnZeroHeading answers whether any line is a column-0 heading. One
 // such line decides the reading of the whole text, so a text that has always
@@ -586,21 +623,22 @@ type quoteSource struct {
 	documentTitle string
 }
 
-// wholeText answers whether the RFC has no heading under either reading
-// sectionBodies makes, so its front matter is its whole text. Owner decision D-1 (2026-09-26): such a
+// wholeText answers whether the text has no heading under the reading
+// sectionBodies made, so its front matter is its whole text. Owner decision D-1 (2026-09-26): such a
 // text is one citable section, because a row has no numbered section to cite.
-// RFC 792, RFC 1997 and the TFTP option RFCs are written this way.
+// RFC 792, RFC 1997 and the TFTP option RFCs are written this way, and every
+// contract read as readingWhole is.
 func (q *quoteSource) wholeText() bool {
 	return len(q.sections) == 1
 }
 
-// newQuoteSource cuts the RAW source into sections and builds each body's
-// haystack by quoteHaystack. Cutting first is safe because no page footer or
-// running header is read as a heading, and a page break landing between two
-// sections leaves its furniture in the earlier body, where quoteHaystack strips
-// it.
-func newQuoteSource(source string) *quoteSource {
-	bodies := sectionBodies(source)
+// newQuoteSource cuts the RAW source into sections under reading
+// (sourceReadingOf) and builds each body's haystack by quoteHaystack. Cutting
+// first is safe because no page footer or running header is read as a
+// heading, and a page break landing between two sections leaves its furniture
+// in the earlier body, where quoteHaystack strips it.
+func newQuoteSource(source string, reading headingReading) *quoteSource {
+	bodies := sectionBodies(source, reading)
 	title := documentTitleOf(bodies[0].body)
 	whole := make([][]string, len(bodies))
 	for i := range bodies {
@@ -923,10 +961,10 @@ func sentences(body string) []string {
 var paragraphRE = regexp.MustCompile(`\n\s*\n`)
 
 // sitesFor answers every normative sentence, located as <section>:<n> in
-// document order.
-func sitesFor(text string, pattern *regexp.Regexp) []Site {
+// document order, the text cut under reading (sourceReadingOf).
+func sitesFor(text string, pattern *regexp.Regexp, reading headingReading) []Site {
 	var out []Site
-	for _, section := range sectionBodies(text) {
+	for _, section := range sectionBodies(text, reading) {
 		n := 0
 		for _, sentence := range sentences(section.body) {
 			if !pattern.MatchString(sentence) {
@@ -977,12 +1015,15 @@ func DeriveRegister(keywordSites, proseSites, sourced int) string {
 //
 // The path is in the key because it is not a function of the bytes: the same
 // text found under rfc/full and under rfc/drafts is two different sources.
+// The reading is in it because a contract's summary decides it
+// (sourceReadingOf), so the same bytes cut two ways when that row changes.
 type inventoryKey struct {
 	stem    string
 	sourced int
 	signed  string
 	raw     string
 	path    string
+	reading headingReading
 }
 
 // Deriver answers inventories for one checkout, remembering what it has already
@@ -1037,18 +1078,22 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 		return nil, nil //nolint:nilnil // nil means "I could not look", stated in the doc comment
 	}
 	rel, _ := SourcePath(d.tree, stem)
-	key := inventoryKey{stem: stem, sourced: sourced, signed: signed, raw: raw, path: rel}
+	reading, err := sourceReadingOf(d.tree, stem)
+	if err != nil {
+		return nil, err
+	}
+	key := inventoryKey{stem: stem, sourced: sourced, signed: signed, raw: raw, path: rel, reading: reading}
 	if found, seen := d.memo[key]; seen {
 		return found, nil
 	}
 
 	stripped := stripPageFurniture(raw)
-	keyword := sitesFor(stripped, siteKeywordRE)
+	keyword := sitesFor(stripped, siteKeywordRE, reading)
 	register := DeriveRegister(len(keyword), 0, sourced)
 	// The prose scan runs only where a site set or the register reads it.
 	var prose []Site
 	if register != registerRFC2119 {
-		prose = sitesFor(stripped, siteProseRE)
+		prose = sitesFor(stripped, siteProseRE, reading)
 		register = DeriveRegister(len(keyword), len(prose), sourced)
 	}
 	// Only prose lowers the set. A manual-walk sign-off rests on a declared
@@ -1064,7 +1109,7 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 	}
 	if under == registerProse {
 		if register == registerRFC2119 {
-			prose = sitesFor(stripped, siteProseRE)
+			prose = sitesFor(stripped, siteProseRE, reading)
 		}
 		sites = prose
 	}
@@ -1073,7 +1118,7 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 	for _, site := range sites {
 		counts[site.Section]++
 	}
-	bodies := sectionBodies(stripped)
+	bodies := sectionBodies(stripped, reading)
 	sections := make([]SectionEntry, 0, len(bodies))
 	for _, section := range bodies {
 		sections = append(sections, SectionEntry{ID: section.id, Sites: counts[section.id]})

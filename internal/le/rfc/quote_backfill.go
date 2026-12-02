@@ -116,7 +116,11 @@ func quoteBackfill(tree, stem string, apply bool) (*quoteBackfillReport, error) 
 		}
 		return report, nil
 	}
-	source := newQuoteSource(text).withErrata(treeErrata(tree, stem))
+	reading, err := sourceReadingOf(tree, stem)
+	if err != nil {
+		return nil, err
+	}
+	source := newQuoteSource(text, reading).withErrata(treeErrata(tree, stem))
 
 	sites, unsourced, extracted, err := backfillSites(tree, stem)
 	if err != nil {

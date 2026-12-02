@@ -109,18 +109,32 @@ const (
 	quoteSectionUnresolved
 )
 
-// loadQuoteSource answers one RFC's text cut into sections, read at most once
-// per stem through sources. Nil when the repository holds no text for it.
-func loadQuoteSource(sources map[string]*quoteSource, tree, stem string) *quoteSource {
+// loadQuoteSource answers one RFC's text cut into sections under the reading
+// its class and summary give it (sourceReadingOf), read at most once per stem
+// through sources. Nil and no error when the repository holds no text for it;
+// an error, and nothing remembered, when the reading cannot be decided.
+func loadQuoteSource(sources map[string]*quoteSource, tree, stem string) (*quoteSource, error) {
 	source, loaded := sources[stem]
 	if loaded {
-		return source
+		return source, nil
 	}
 	if text, found := SourceText(tree, stem); found {
-		source = newQuoteSource(text)
+		reading, err := sourceReadingOf(tree, stem)
+		if err != nil {
+			return nil, err
+		}
+		source = newQuoteSource(text, reading)
 	}
 	sources[stem] = source
-	return source
+	return source, nil
+}
+
+// uncutSourceGap is the evidence refusal for a row whose RFC text cannot be
+// cut into sections, because the reading its summary declares cannot be read.
+func uncutSourceGap(err error) string {
+	var tb textbuf.Buffer
+	return tb.Str("its RFC's text cannot be cut into sections, so its evidence can be checked against nothing: ").
+		Err(err).String()
 }
 
 // placeQuote answers where quote sits against the section cited, and the
@@ -774,7 +788,11 @@ func (reader *evidenceReader) gap(req *Requirement) (string, bool) {
 		if refused {
 			return refusal, true
 		}
-		return featureQuoteGap(req, loadQuoteSource(reader.sources, reader.tree, req.RFC), reader.code, register)
+		source, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
+		if err != nil {
+			return uncutSourceGap(err), true
+		}
+		return featureQuoteGap(req, source, reader.code, register)
 	case AnnotationLowerLayer:
 		return reader.layerPathGap(req.Annotation.LayerPath)
 	default:
@@ -809,7 +827,10 @@ func (reader *evidenceReader) notOwedGap(req *Requirement) (string, bool) {
 // to the bound role. Empty string means no gap.
 func (reader *evidenceReader) roleHeadingGap(req *Requirement) string {
 	words := req.Annotation.Heading
-	source := loadQuoteSource(reader.sources, reader.tree, req.RFC)
+	source, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
+	if err != nil {
+		return uncutSourceGap(err)
+	}
 	var tb textbuf.Buffer
 	if source == nil {
 		return tb.Str("the RFC's own text is not in this repository, so its heading ").Str(pyRepr(words)).
@@ -850,7 +871,10 @@ func (reader *evidenceReader) roleHeadingGap(req *Requirement) string {
 // A quote with no keyword is a scoping sentence, judged for its marker and
 // role by the parser (scopingRefusal).
 func (reader *evidenceReader) roleQuoteGap(req *Requirement) (string, bool) {
-	source := loadQuoteSource(reader.sources, reader.tree, req.RFC)
+	source, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
+	if err != nil {
+		return uncutSourceGap(err), true
+	}
 	if missing, lacks := quoteGap(req, source, "role-condition quote"); lacks {
 		return missing, true
 	}
@@ -1119,8 +1143,13 @@ func checkZeRolesInText(tree string, metas map[string]Meta, requirements []Requi
 			continue
 		}
 		judged[req.RFC] = true
-		source := loadQuoteSource(sources, tree, req.RFC)
+		source, err := loadQuoteSource(sources, tree, req.RFC)
 		var tb textbuf.Buffer
+		if err != nil {
+			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaZeRoles).
+				Str("` row cannot be checked: ").Str(uncutSourceGap(err)).String())
+			continue
+		}
 		if source == nil {
 			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaZeRoles).Str("` row cannot be checked, because rfc/full/").
 				Str(req.RFC).Str(".txt is absent; fetch it with `curl -o rfc/full/").Str(req.RFC).

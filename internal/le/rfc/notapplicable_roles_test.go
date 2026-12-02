@@ -93,8 +93,8 @@ func TestNotApplicableQuoteIsOneOfTwoShapes(t *testing.T) {
 // METHOD: wholeSentence over the fixture RFC and two real texts, and gap over
 // a fragment row of the fixture.
 func TestNotApplicableQuoteIsAWholeSentence(t *testing.T) {
-	fixture := newQuoteSource(quoteFixtureSource)
-	rfc2784 := newQuoteSource(realRFCText(t, "rfc2784"))
+	fixture := newQuoteSource(quoteFixtureSource, readingNumbered)
+	rfc2784 := newQuoteSource(realRFCText(t, "rfc2784"), readingNumbered)
 	cases := []struct {
 		source  *quoteSource
 		section string
@@ -108,7 +108,7 @@ func TestNotApplicableQuoteIsAWholeSentence(t *testing.T) {
 		{fixture, "2", "A route reflector MUST NOT reflect the widget", false},
 		{fixture, "2", "Widgets A speaker MUST send the widget before it sends any frame that depends on it.", false},
 		{fixture, "3", fixtureScopingSentence, true},
-		{newQuoteSource(realRFCText(t, "rfc9915")), "16.14", rfc9915RelayReply, true},
+		{newQuoteSource(realRFCText(t, "rfc9915"), readingNumbered), "16.14", rfc9915RelayReply, true},
 		{rfc2784, "2.2", rfc2784Compliant, true},
 		{rfc2784, "2.2", "a compliant implementation MUST accept and process this field.", false},
 	}
@@ -434,9 +434,9 @@ const (
 // METHOD: wholeSentence over compoundFixtureSource, splitFixtureSource and
 // real RFC 1812 text.
 func TestNotApplicableQuoteSentenceSplitsListsAndLowerCase(t *testing.T) {
-	fixture := newQuoteSource(compoundFixtureSource)
-	split := newQuoteSource(splitFixtureSource)
-	rfc1812 := newQuoteSource(realRFCText(t, "rfc1812"))
+	fixture := newQuoteSource(compoundFixtureSource, readingNumbered)
+	split := newQuoteSource(splitFixtureSource, readingNumbered)
+	rfc1812 := newQuoteSource(realRFCText(t, "rfc1812"), readingNumbered)
 	cases := []struct {
 		source  *quoteSource
 		section string

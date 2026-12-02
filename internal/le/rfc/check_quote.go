@@ -25,24 +25,70 @@ func stemPath(dir, stem, suffix string) string {
 // sentence is). Every row is judged, whether or not the commit under test
 // touched it, so a row that stops being verbatim because its RFC text or a
 // cited erratum changed under it is refused as well. A stem with no RFC text
-// is refused row by row by rowQuoteRefusal. Each stem's RFC text is read once.
+// is refused row by row, each refusal saying where to fetch the text
+// (sourceFetchAdvice): the RFC Editor for an RFC, the URL its summary names
+// for a contract. Each stem's RFC text, and that advice, is read once. A
+// stem whose text cannot be cut into sections (sourceReadingOf) is refused
+// once, and its rows are judged against nothing.
 func checkRowQuotes(tree string, requirements []Requirement) []string {
 	sources := map[string]*quoteSource{}
+	fetches := map[string]string{}
+	uncut := map[string]bool{}
 	var errs []string
 	for i := range requirements {
 		req := &requirements[i]
+		if uncut[req.RFC] {
+			continue
+		}
 		source, loaded := sources[req.RFC]
 		if !loaded {
-			if text, found := SourceText(tree, req.RFC); found {
-				source = newQuoteSource(text).withErrata(treeErrata(tree, req.RFC))
+			loadedSource, err := loadQuoteSource(sources, tree, req.RFC)
+			if err != nil {
+				uncut[req.RFC] = true
+				errs = append(errs, err.Error())
+				continue
 			}
+			if loadedSource != nil {
+				loadedSource = loadedSource.withErrata(treeErrata(tree, req.RFC))
+			}
+			source = loadedSource
 			sources[req.RFC] = source
+		}
+		if source == nil {
+			fetch, asked := fetches[req.RFC]
+			if !asked {
+				fetch = sourceFetchAdvice(tree, req.RFC)
+				fetches[req.RFC] = fetch
+			}
+			errs = append(errs, absentSourceRefusal(req, fetch))
+			continue
 		}
 		if message, refused := rowQuoteRefusal(req, source); refused {
 			errs = append(errs, message)
 		}
 	}
 	return errs
+}
+
+// rowQuoteWhere writes the opening every row quote refusal shares: where the
+// row is, its stem and id, its section and the start of its quote.
+func rowQuoteWhere(tb *textbuf.Buffer, req *Requirement, quote string) {
+	tb.Str(requirementWhere(*req)).Str(": ").Str(req.RFC).Byte(' ').Str(req.RID).
+		Str(" (section ").Str(req.Section).Str(") ").Str(pyRepr(truncateRunes(quote, 70))).Str(": ")
+}
+
+// absentSourceRefusal refuses a row whose document text is not in this
+// repository, ending with fetch, the clause that says how to bring it in.
+func absentSourceRefusal(req *Requirement, fetch string) string {
+	var tb textbuf.Buffer
+	rowQuoteWhere(&tb, req, squashWhitespace(req.Quote()))
+	document := "RFC"
+	if IsContract(req.RFC) {
+		document = "contract"
+	}
+	return tb.Str("the ").Str(document).
+		Str("'s own text is not in this repository, so the row's quote can be checked against nothing; ").
+		Str(fetch).String()
 }
 
 // rowQuoteRefusal judges one row's quote against its RFC. It answers the
@@ -53,15 +99,13 @@ func checkRowQuotes(tree string, requirements []Requirement) []string {
 // means the RFC's text is not in the repository, which is refused: a quote
 // nobody can check is the claim this rule exists to replace.
 func rowQuoteRefusal(req *Requirement, source *quoteSource) (string, bool) {
+	if source == nil {
+		var fetch textbuf.Buffer
+		return absentSourceRefusal(req, fetch.Str("fetch it to ").Str(sourceTextHomes(req.RFC)).String()), true
+	}
 	quote := squashWhitespace(req.Quote())
 	var tb textbuf.Buffer
-	tb.Str(requirementWhere(*req)).Str(": ").Str(req.RFC).Byte(' ').Str(req.RID).
-		Str(" (section ").Str(req.Section).Str(") ").Str(pyRepr(truncateRunes(quote, 70))).Str(": ")
-	if source == nil {
-		return tb.Str("the RFC's own text is not in this repository, so the row's quote can be checked against nothing. Fetch it to ").
-			Str(fullRel).Byte('/').Str(req.RFC).Str(".txt or ").Str(draftsRel).Byte('/').
-			Str(req.RFC).Str(".txt").String(), true
-	}
+	rowQuoteWhere(&tb, req, quote)
 	if len(quote) < minRowQuote {
 		return tb.Str("the row's text is ").Int(int64(len(quote))).Str(" characters. A row states the RFC's own sentence, at least ").
 			Int(int64(minRowQuote)).Str(" characters of it, so the span identifies one sentence").String(), true

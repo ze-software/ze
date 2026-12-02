@@ -61,7 +61,7 @@ func TestAHeadingsOwnTitleStaysInItsBody(t *testing.T) {
 	// packet diagrams in the same text stream. Dropping a matched line drops
 	// whatever it said, and for a false match that is a live obligation deleted
 	// without a word.
-	bodies := sectionBodies("1     Exactly one instance of this attribute MUST be present.\n")
+	bodies := sectionBodies("1     Exactly one instance of this attribute MUST be present.\n", readingNumbered)
 	if len(bodies) != 2 {
 		t.Fatalf("sections: %+v", bodies)
 	}
@@ -74,7 +74,7 @@ func TestARepeatedSectionIdExtendsTheSectionItAlreadyOpened(t *testing.T) {
 	// Two entries sharing an id would emit a duplicate row the artifact parser
 	// refuses, and each body would restart the per-section site counter at 1 --
 	// so both would produce a site "7:1" and one would disappear.
-	bodies := sectionBodies("7.  First\n\n    A MUST here.\n\n7.  Again\n\n    B MUST here.\n")
+	bodies := sectionBodies("7.  First\n\n    A MUST here.\n\n7.  Again\n\n    B MUST here.\n", readingNumbered)
 	seen := map[string]int{}
 	for _, one := range bodies {
 		seen[one.id]++
@@ -82,7 +82,7 @@ func TestARepeatedSectionIdExtendsTheSectionItAlreadyOpened(t *testing.T) {
 	if seen["7"] != 1 {
 		t.Fatalf("section 7 appears %d times: %+v", seen["7"], bodies)
 	}
-	sites := sitesFor("7.  First\n\n    A MUST here.\n\n7.  Again\n\n    B MUST here.\n", siteKeywordRE)
+	sites := sitesFor("7.  First\n\n    A MUST here.\n\n7.  Again\n\n    B MUST here.\n", siteKeywordRE, readingNumbered)
 	if len(sites) != 2 || sites[0].ID != "7:1" || sites[1].ID != "7:2" {
 		t.Errorf("the locators restarted: %+v", sites)
 	}
@@ -90,7 +90,7 @@ func TestARepeatedSectionIdExtendsTheSectionItAlreadyOpened(t *testing.T) {
 
 func TestTheKeyWordsParagraphIsNotASite(t *testing.T) {
 	body := "1.  Terms\n\n    The key words MUST, MUST NOT are to be interpreted as described in RFC 2119.\n"
-	if sites := sitesFor(body, siteKeywordRE); len(sites) != 0 {
+	if sites := sitesFor(body, siteKeywordRE, readingNumbered); len(sites) != 0 {
 		t.Errorf("the boilerplate was counted as an obligation: %+v", sites)
 	}
 }
@@ -119,7 +119,7 @@ func TestAFusedObligationStillBecomesASiteInTheInventory(t *testing.T) {
 	// check built on the sites this walk did not produce.
 	body := "1.  Terms\n\n    The key words are to be interpreted as described in RFC 2119. " +
 		"6PE routers MUST support the widget.\n"
-	sites := sitesFor(body, siteKeywordRE)
+	sites := sitesFor(body, siteKeywordRE, readingNumbered)
 	if len(sites) != 1 {
 		t.Fatalf("the fused obligation produced %d site(s): %+v", len(sites), sites)
 	}
@@ -654,7 +654,7 @@ func TestATerminatorLessFusedObligationBecomesASite(t *testing.T) {
 	body := "1.  Terms\n\n    The key words are to be interpreted as described in RFC 2119 " +
 		"and 6PE routers MUST support the widget\n"
 
-	sites := sitesFor(body, siteKeywordRE)
+	sites := sitesFor(body, siteKeywordRE, readingNumbered)
 
 	if len(sites) != 1 {
 		t.Fatalf("the obligation never became a site: %+v", sites)
@@ -1079,7 +1079,7 @@ const indentedHeadingSource = "Test RFC 9999\n\n" +
 // METHOD: sectionBodies and sitesFor over indentedHeadingSource, compared in document order.
 func TestAnIndentedOnlyTextHasSectionsAtItsBodyMargin(t *testing.T) {
 	var ids []string
-	for _, one := range sectionBodies(indentedHeadingSource) {
+	for _, one := range sectionBodies(indentedHeadingSource, readingNumbered) {
 		ids = append(ids, one.id)
 	}
 	want := []string{frontSection, "1", "2", "2.1", "2.3", "B", "B.1"}
@@ -1087,7 +1087,7 @@ func TestAnIndentedOnlyTextHasSectionsAtItsBodyMargin(t *testing.T) {
 		t.Fatalf("sections %v, want %v", ids, want)
 	}
 	var located []string
-	for _, site := range sitesFor(indentedHeadingSource, siteKeywordRE) {
+	for _, site := range sitesFor(indentedHeadingSource, siteKeywordRE, readingNumbered) {
 		located = append(located, site.ID)
 	}
 	wantSites := []string{"front:1", "2.1:1", "2.1:2", "2.3:1", "B.1:1"}
@@ -1103,7 +1103,7 @@ func TestAnIndentedOnlyTextHasSectionsAtItsBodyMargin(t *testing.T) {
 func TestAColumnZeroTextIgnoresIndentedLookalikes(t *testing.T) {
 	text := "Test RFC 9999\n\n1.  Introduction\n\n     2  Lookalike Heading\n\n     A speaker MUST send it.\n\n     2.1  Another One\n"
 	var ids []string
-	for _, one := range sectionBodies(text) {
+	for _, one := range sectionBodies(text, readingNumbered) {
 		ids = append(ids, one.id)
 	}
 	if want := []string{frontSection, "1"}; !slices.Equal(ids, want) {
@@ -1139,7 +1139,7 @@ const columnZeroTableSource = "1.  Introduction\n\n   Intro text.\n\n" +
 // METHOD: sectionBodies, sitesFor and newQuoteSource over columnZeroTableSource.
 func TestAColumnZeroTableRowIsNotAHeading(t *testing.T) {
 	var ids []string
-	for _, one := range sectionBodies(columnZeroTableSource) {
+	for _, one := range sectionBodies(columnZeroTableSource, readingNumbered) {
 		ids = append(ids, one.id)
 	}
 	want := []string{frontSection, "1", "3.3", "3.4", "4"}
@@ -1147,14 +1147,14 @@ func TestAColumnZeroTableRowIsNotAHeading(t *testing.T) {
 		t.Fatalf("sections %v, want %v", ids, want)
 	}
 	var located []string
-	for _, site := range sitesFor(columnZeroTableSource, siteKeywordRE) {
+	for _, site := range sitesFor(columnZeroTableSource, siteKeywordRE, readingNumbered) {
 		located = append(located, site.ID)
 	}
 	wantSites := []string{"3.3:1", "3.4:1", "4:1"}
 	if !slices.Equal(located, wantSites) {
 		t.Fatalf("sites %v, want %v", located, wantSites)
 	}
-	source := newQuoteSource(columnZeroTableSource)
+	source := newQuoteSource(columnZeroTableSource, readingNumbered)
 	if !source.inSection("3.3", "[Note 1] An Access-Request MUST NOT contain more than one type") {
 		t.Error("the note under the attribute table is not a span of section 3.3")
 	}
@@ -1182,7 +1182,7 @@ const appendixHeadingSource = "1.  Introduction\n\n   Intro.\n\n" +
 // METHOD: sectionBodies over appendixHeadingSource.
 func TestEveryAppendixHeadingFormOpensItsSection(t *testing.T) {
 	var ids []string
-	for _, one := range sectionBodies(appendixHeadingSource) {
+	for _, one := range sectionBodies(appendixHeadingSource, readingNumbered) {
 		ids = append(ids, one.id)
 	}
 	want := []string{frontSection, "1", "A", "A2", "B2.1", "D", "E"}
@@ -1200,7 +1200,7 @@ func TestEveryAppendixHeadingFormOpensItsSection(t *testing.T) {
 // METHOD: quoteSource.inSection and correctionAuthorizes over one wrapped line.
 func TestAQuoteMatchesAcrossALineWrapHyphen(t *testing.T) {
 	const text = "1.  Introduction\n\n   The peer MUST send a close-\n   notify alert before it closes the connection.\n"
-	source := newQuoteSource(text)
+	source := newQuoteSource(text, readingNumbered)
 	for _, quote := range []string{
 		"The peer MUST send a close-notify alert before it closes",
 		"The peer MUST send a close- notify alert before it closes",
@@ -1258,7 +1258,7 @@ const annexSubsectionSource = "1 Introduction\n\n   The protocol.\n\n" +
 func TestAnAnnexSubsectionWithoutATrailingDotOpensItsSection(t *testing.T) {
 	var ids []string
 	var inB1 bool
-	for _, one := range sectionBodies(annexSubsectionSource) {
+	for _, one := range sectionBodies(annexSubsectionSource, readingNumbered) {
 		ids = append(ids, one.id)
 		if one.id == "B.1" {
 			inB1 = strings.Contains(one.body, "sorted into ascending LSPID order")

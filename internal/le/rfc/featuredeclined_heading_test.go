@@ -164,7 +164,7 @@ func TestTheHeadingTitlesOfARealRFC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the RFC 8907 text: %v", err)
 	}
-	source := newQuoteSource(string(text))
+	source := newQuoteSource(string(text), readingNumbered)
 	if want := "The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"; source.documentTitle != want {
 		t.Errorf("the title is %q, want %q", source.documentTitle, want)
 	}
@@ -195,7 +195,7 @@ func TestCheckFeatureDeclinedOwesAHeadingItsText(t *testing.T) {
 // METHOD: featureHeadingGap over a text whose first line is a heading, so its
 // front matter holds no title.
 func TestAHeadingFormNeedsTheRFCTitle(t *testing.T) {
-	source := newQuoteSource("1.  CHAP Login\n\n   " + headingChapRow + "\n")
+	source := newQuoteSource("1.  CHAP Login\n\n   "+headingChapRow+"\n", readingNumbered)
 	if source.documentTitle != "" {
 		t.Fatalf("the fixture text has the title %q, want none", source.documentTitle)
 	}

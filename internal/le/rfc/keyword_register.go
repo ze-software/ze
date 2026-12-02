@@ -27,8 +27,8 @@ const (
 	// 14 keywords, and every draft: only the upper-case spelling is a keyword.
 	registerUpperCase
 	// registerLowercase is a document that states its obligations in
-	// lowercase: an RFC published before RFC 2119, or a later RFC that never
-	// adopted the BCP 14 keywords (KeywordRegisterOf). Its "must" is read as
+	// lowercase: an RFC published before RFC 2119, or a later RFC or a
+	// contract that never adopted the BCP 14 keywords (KeywordRegisterOf). Its "must" is read as
 	// MUST and its "must not" as MUST NOT, everywhere a keyword is looked for
 	// (ai/META-DECISIONS.md), beside the upper-case spellings a few such RFCs
 	// already use.
@@ -68,9 +68,11 @@ var bcp14AdoptionRE = regexp.MustCompile(`\bRFC\s*2119\b|\bBCP\s*14\b`)
 // The prose register alone does not decide it. A walk also signs prose when
 // a document's capitalised sentences are fewer than its gated rows, and such
 // a document (RFC 4035) adopts BCP 14, under which RFC 8174 gives a lowercase
-// "must" no keyword meaning. A draft keeps the upper-case register, and so
-// does an RFC from 2119 on with no extraction: nothing declares how it
-// writes its obligations. An extraction that cannot be read, and a prose one
+// "must" no keyword meaning. A contract that is neither an RFC nor a draft
+// (IsContract) is read by the same two extraction facts as a later RFC: sFlow
+// v5 signs prose and never names BCP 14, so its "must" is MUST. A draft keeps
+// the upper-case register, and so does an RFC or a contract with no
+// extraction: nothing declares how it writes its obligations. An extraction that cannot be read, and a prose one
 // whose RFC text is missing, are errors, because the register cannot be
 // answered from either.
 func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
@@ -78,7 +80,7 @@ func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
 	if byNumber == registerLowercase {
 		return byNumber, nil
 	}
-	if !numberedRFC(stem) {
+	if IsDraft(stem) {
 		return byNumber, nil
 	}
 	signed, found, err := extractionRegisterOf(tree, stem)
@@ -95,9 +97,9 @@ func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
 	if !held {
 		var tb textbuf.Buffer
 		return registerUnspecified, errors.New(tb.Str(extractionRel).Byte('/').Str(stem).
-			Str(".json signs register prose, but the RFC text is not in ").Str(fullRel).
-			Str(", so whether the document adopts BCP 14 cannot be read. Fetch it to ").
-			Str(fullRel).Byte('/').Str(stem).Str(".txt").String())
+			Str(".json signs register prose, but the document's text is not in ").Str(fullRel).
+			Str(", so whether the document adopts BCP 14 cannot be read: ").
+			Str(sourceFetchAdvice(tree, stem)).String())
 	}
 	if bcp14AdoptionRE.MatchString(text) {
 		return byNumber, nil
@@ -152,9 +154,9 @@ func numberedRFC(stem string) bool {
 // alone: the RFC Editor numbers RFCs in the order it publishes them, so a
 // number below 2119 is a document published before RFC 2119 defined the
 // keywords, and lowercase. Every other stem answers upper case here, which
-// KeywordRegisterOf refines from the extraction for a later RFC; a stem that
-// is not rfc and digits alone is a draft or another named document, and every
-// one of those postdates RFC 2119.
+// KeywordRegisterOf refines from the extraction for a later RFC and for a
+// contract. A stem that is not rfc and digits alone carries no publication
+// number to read a date from, so the number decides nothing for it.
 func registerByNumber(stem string) KeywordRegister {
 	if !numberedRFC(stem) {
 		return registerUpperCase

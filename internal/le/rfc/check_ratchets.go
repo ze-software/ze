@@ -132,13 +132,13 @@ func checkEnrolment(tree string, current, baseline, summaries, signed map[string
 		errs = append(errs, tb.Str(rfc).Str(" is enrolled but rfc/short/").Str(rfc).Str(".md does not exist -- there is no requirement list to enforce").String())
 	}
 	for _, rfc := range sortedSet(current) {
-		if _, held := sourceKeywordCount(tree, rfc); held {
+		if _, held := SourceText(tree, rfc); held {
 			continue
 		}
 		var tb textbuf.Buffer
-		errs = append(errs, tb.Str(rfc).Str(" is enrolled but there is no source text at rfc/full/").Str(rfc).
-			Str(".txt or rfc/drafts/").Str(rfc).Str(".txt -- without it the summary is validated only against itself, so a requirement the RFC does not contain cannot be caught and a requirement it does contain can be missing invisibly. Fetch the source (https://www.rfc-editor.org/rfc/").Str(rfc).
-			Str(".txt for an RFC; the datatracker archive for a draft) before enrolling").String())
+		errs = append(errs, tb.Str(rfc).Str(" is enrolled but there is no source text at ").Str(sourceTextHomes(rfc)).
+			Str(" -- without it the summary is validated only against itself, so a requirement the document does not contain cannot be caught and a requirement it does contain can be missing invisibly. Before enrolling, ").
+			Str(sourceFetchAdvice(tree, rfc)).String())
 	}
 	// Every enrolled RFC owes a sign-off, not only the ones this commit
 	// enrolled. The clause said "newly" until 2026-09-21 and grandfathered the

@@ -222,7 +222,11 @@ func (reader *evidenceReader) intentQuoteGap(req *Requirement) (string, bool) {
 	var tb textbuf.Buffer
 	tb.Str(requirementWhere(*req)).Str(": ").Str(req.RID).Str(" is marked {").Str(IntentKind).Str(": ").
 		Str(intentNotEverWord).Str("} and ")
-	place, section := placeQuote(loadQuoteSource(reader.sources, reader.tree, req.RFC), req.Section, req.Intent.Quote)
+	source, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
+	if err != nil {
+		return tb.Str(uncutSourceGap(err)).Str(". ").Str(intentFormat).String(), true
+	}
+	place, section := placeQuote(source, req.Section, req.Intent.Quote)
 	switch place {
 	case quoteNoText:
 		return tb.Str("the RFC's own text is not in this repository, so its quote can be checked against nothing; fetch it to ").
@@ -232,7 +236,7 @@ func (reader *evidenceReader) intentQuoteGap(req *Requirement) (string, bool) {
 			Str(", names no heading of the RFC, so no section holds its quote; cite the section the row is in. ").
 			Str(intentFormat).String(), true
 	case quoteInSection:
-		if loadQuoteSource(reader.sources, reader.tree, req.RFC).wholeSentence(section, req.Intent.Quote) {
+		if source.wholeSentence(section, req.Intent.Quote) {
 			return "", false
 		}
 	case quoteOutsideSection, quoteNotInRFC:

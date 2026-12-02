@@ -248,7 +248,7 @@ func TestQuoteBackfillOverlapBoundary(t *testing.T) {
 		{shared: 49, want: backfillLowOverlap},
 	} {
 		sentence := "A speaker MUST " + strings.Join(words[:tc.shared], " ") + "."
-		source := newQuoteSource("Test RFC 9999\n\n2.  Widgets\n\n    " + sentence + "\n")
+		source := newQuoteSource("Test RFC 9999\n\n2.  Widgets\n\n    "+sentence+"\n", readingNumbered)
 		req := &Requirement{RFC: selftestStem, RID: selftestRIDSend, Level: levelMust,
 			Text: row + " (§2)", Section: "2"}
 		if kind, reason := backfillPairRefusal(req, sentence, source); kind != tc.want {
@@ -262,7 +262,8 @@ func TestQuoteBackfillOverlapBoundary(t *testing.T) {
 // review, so the citation, the level and the polarity are never rewritten by a quote.
 func TestQuoteBackfillPairRefusalKinds(t *testing.T) {
 	const sentence = "A speaker MUST send the widget to every peer."
-	source := newQuoteSource("Test RFC 9999\n\n2.  Widgets\n\n    " + sentence + "\n\n3.  Gadgets\n\n    Nothing.\n")
+	source := newQuoteSource("Test RFC 9999\n\n2.  Widgets\n\n    "+sentence+"\n\n3.  Gadgets\n\n    Nothing.\n",
+		readingNumbered)
 	for _, tc := range []struct {
 		name, level, text, section, want string
 	}{
@@ -358,7 +359,7 @@ func TestQuoteBackfillRealCorpusHasNothingLeft(t *testing.T) {
 // because the whole sentence would widen what the row and its tagged tests claim (R-7).
 func TestQuoteBackfillReviewsPartialRow(t *testing.T) {
 	const sentence = "A speaker MUST send the widget and MUST log the widget."
-	source := newQuoteSource("Test RFC 9999\n\n2.  Widgets\n\n    " + sentence + "\n")
+	source := newQuoteSource("Test RFC 9999\n\n2.  Widgets\n\n    "+sentence+"\n", readingNumbered)
 	req := &Requirement{RFC: selftestStem, RID: selftestRIDSend, Level: levelMust,
 		Text: "A speaker MUST send the widget (§2)", Section: "2"}
 	if kind, reason := backfillPairRefusal(req, sentence, source); kind != backfillPartial {
@@ -399,7 +400,7 @@ func TestQuoteBackfillWholeTextAnchorsUnnumberedStem(t *testing.T) {
 		{"unnumbered", "Test RFC 9999\n\nEcho\n\n    " + sentence + "\n", ""},
 		{"numbered", "Test RFC 9999\n\n2.  Echo\n\n    " + sentence + "\n", backfillNoAnchor},
 	} {
-		if kind, reason := backfillPairRefusal(req, sentence, newQuoteSource(tc.source)); kind != tc.want {
+		if kind, reason := backfillPairRefusal(req, sentence, newQuoteSource(tc.source, readingNumbered)); kind != tc.want {
 			t.Errorf("%s: kind %q (%s), want %q", tc.name, kind, reason, tc.want)
 		}
 	}

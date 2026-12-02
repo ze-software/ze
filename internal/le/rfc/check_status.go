@@ -119,7 +119,7 @@ var restrictedReasonRE = regexp.MustCompile(`(?i)\bISO\b|\bIEC\b|\bITU\b|\bIEEE\
 // reserves to the owner, and a reason phrased that way would launder an
 // unextracted obligation into a decision.
 func checkSourceRestricted(at, reason, stem, tree string) []string {
-	if _, held := sourceKeywordCount(tree, stem); held {
+	if _, held := SourceText(tree, stem); held {
 		var tb textbuf.Buffer
 		return []string{tb.Str(at).
 			Str("is declared source-restricted, which says the standard's own text may not be ").

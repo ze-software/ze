@@ -165,7 +165,7 @@ func TestPre2119RoleSentence(t *testing.T) {
 		}
 	}
 
-	source := newQuoteSource(realRFCText(t, "rfc1035"))
+	source := newQuoteSource(realRFCText(t, "rfc1035"), readingNumbered)
 	if !source.wholeSentence("4.2", zoneRefreshSentence) {
 		t.Fatal("RFC 1035 Section 4.2 does not hold the zone refresh sentence whole")
 	}

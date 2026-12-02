@@ -382,7 +382,9 @@ func verdictValue(verdict map[string]any) string {
 }
 
 // sourceKeywordCount counts MUST-level keywords in the RFC's own text, or
-// answers held=false when this checkout does not have it.
+// answers held=false when this checkout does not have it, or when the reading
+// that cuts it into sections cannot be decided (sourceReadingOf): either way
+// the text was not looked at, and the verdict cell says it cannot judge.
 //
 // This is the ground truth the summary is supposed to capture. Comparing it
 // against the captured count is what exposes a summary that quietly captured
@@ -400,8 +402,12 @@ func sourceKeywordCount(tree, stem string) (int, bool) {
 	if !held {
 		return 0, false
 	}
+	reading, err := sourceReadingOf(tree, stem)
+	if err != nil {
+		return 0, false
+	}
 	keywords := 0
-	for _, site := range sitesFor(stripPageFurniture(text), sourceKeywordRE) {
+	for _, site := range sitesFor(stripPageFurniture(text), sourceKeywordRE, reading) {
 		keywords += len(sourceKeywordRE.FindAllString(site.Quote, -1))
 	}
 	return keywords, true

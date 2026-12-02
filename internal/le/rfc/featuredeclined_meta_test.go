@@ -124,7 +124,7 @@ func TestTheTitleOfAnRFCWithNoAbstract(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read the %s text: %v", stem, err)
 		}
-		if got := newQuoteSource(string(text)).documentTitle; got != title {
+		if got := newQuoteSource(string(text), readingNumbered).documentTitle; got != title {
 			t.Errorf("the title of %s is %q, want %q", stem, got, title)
 		}
 	}

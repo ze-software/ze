@@ -171,9 +171,9 @@ func deriveExtractionDocument(tree, stem string) (extractionDocument, error) {
 	if inventory == nil {
 		var message textbuf.Buffer
 		return extractionDocument{}, errors.New(message.Str(stem).
-			Str(" has no source text at rfc/full/").Str(stem).Str(".txt or rfc/drafts/").
-			Str(stem).Str(".txt. Fetch it (https://www.rfc-editor.org/rfc/").Str(stem).
-			Str(".txt) before extracting: with no source there is no inventory to derive and no register to sign under").String())
+			Str(" has no source text at ").Str(sourceTextHomes(stem)).Str(". Before extracting, ").
+			Str(sourceFetchAdvice(tree, stem)).
+			Str(": with no source there is no inventory to derive and no register to sign under").String())
 	}
 
 	return newExtractionDocument(inventory, previous), nil

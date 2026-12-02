@@ -137,7 +137,7 @@ func TestPartialSelectorsRejectInvalidScope(t *testing.T) {
 	for _, length := range []int{23, 24, 25} {
 		quote := "MUST " + strings.Repeat("x", length-5)
 		req := Requirement{RFC: selftestStem, RID: selftestRIDSend, Text: quote + " (§2)", Section: "2"}
-		_, refused := rowQuoteRefusal(&req, newQuoteSource("2.  Widgets\n\n"+quote))
+		_, refused := rowQuoteRefusal(&req, newQuoteSource("2.  Widgets\n\n"+quote, readingNumbered))
 		if refused != (length < 24) {
 			t.Errorf("quote length %d refused=%t", length, refused)
 		}

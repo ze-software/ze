@@ -881,11 +881,17 @@ func checkFeatureDeclined(tree string, reader *sourceReader, requirements []Requ
 func featureDeclinedQuote(where string, req Requirement, sources map[string]*quoteSource,
 	tree string,
 ) []string {
+	source, err := loadQuoteSource(sources, tree, req.RFC)
+	if err != nil {
+		var tb textbuf.Buffer
+		return []string{tb.Str(where).Str(": ").Str(req.RID).Str(" is annotated {feature-declined} and ").
+			Str(uncutSourceGap(err)).String()}
+	}
 	if req.Annotation.Heading != "" {
 		// A heading form carries feature words, not a sentence, so there is
 		// no quote to place: the ratchet holds the words to the row's section
 		// titles (featureHeadingGap). The RFC's text is owed all the same.
-		if loadQuoteSource(sources, tree, req.RFC) != nil {
+		if source != nil {
 			return nil
 		}
 		var tb textbuf.Buffer
@@ -894,7 +900,7 @@ func featureDeclinedQuote(where string, req Requirement, sources map[string]*quo
 			Str(fullRel).Byte('/').Str(req.RFC).Str(".txt or ").Str(draftsRel).Byte('/').
 			Str(req.RFC).Str(".txt").String()}
 	}
-	place, _ := placeQuote(loadQuoteSource(sources, tree, req.RFC), req.Section, req.Annotation.Quote)
+	place, _ := placeQuote(source, req.Section, req.Annotation.Quote)
 	switch place {
 	case quoteInSection, quoteOutsideSection, quoteSectionUnresolved:
 		// An unresolved cited section is the row quote rule's refusal

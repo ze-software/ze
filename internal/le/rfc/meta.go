@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the rfc area, as one command
 // Overview: rfc.go -- the types, the paths and the closed sets every reader here shares
 // Detail: render_ledger.go -- the three files this declaration generates
+// Related: contract.go -- checkContractSource, the source rows a contract summary owes
 //
 // meta.go reads the `## Meta` table of rfc/short/<stem>.md. That table is where
 // a summary declares every fact about ITSELF: its title, its lineage, whether
@@ -137,6 +138,18 @@ const (
 	// the one declaration every {feature-declined} heading form of the
 	// summary is held against (checkDeclinedFeatureHeadings).
 	metaDeclinedFeatures = "Declined features"
+	// metaAuthoritativeURL, metaSourceRevision and metaSourceCapture say
+	// where a contract's text comes from (IsContract, checkContractSource):
+	// the publisher's URL, the revision rfc/full/<stem>.txt holds, and how it
+	// was taken (`verbatim`, or the command that rendered it).
+	metaAuthoritativeURL = "Authoritative URL"
+	metaSourceRevision   = "Source revision"
+	metaSourceCapture    = "Source capture"
+	// metaSourceSections says that a contract's text is cut into sections
+	// at RFC-style numbered headings, its one value `numbered`
+	// (sourceReadingFrom). Absent, a contract is one section; an RFC and a
+	// draft are always cut, so they carry no such row.
+	metaSourceSections = "Source sections"
 )
 
 // supportNone is the `Support` value of a summary that makes no public claim.
@@ -342,6 +355,18 @@ type Meta struct {
 	// summary declares none, which only a summary with no {feature-declined}
 	// heading form may do.
 	DeclinedFeatures []DeclinedFeature
+	// AuthoritativeURL, SourceRevision and SourceCapture are the `Authoritative
+	// URL`, `Source revision` and `Source capture` cells, empty when absent.
+	// Read for every summary and owed by a contract alone
+	// (checkContractSource): an RFC's and a draft's stem already say where
+	// their text comes from.
+	AuthoritativeURL string
+	SourceRevision   string
+	SourceCapture    string
+	// SourceSections is the `Source sections` cell, empty when absent: how a
+	// contract's text is cut, refused on any other stem and for any value
+	// but `numbered` (checkContractSource, sourceReadingFrom).
+	SourceSections string
 }
 
 // DeclinedFeature is one entry of a summary's `Declined features` row: the
@@ -450,7 +475,9 @@ func ParseMeta(text, stem, where string) (Meta, error) {
 		}
 		values[row.Label] = row.Value
 	}
-	out := Meta{Title: values[metaTitle], Name: values[metaSupportName]}
+	out := Meta{Title: values[metaTitle], Name: values[metaSupportName],
+		AuthoritativeURL: values[metaAuthoritativeURL], SourceRevision: values[metaSourceRevision],
+		SourceCapture: values[metaSourceCapture], SourceSections: values[metaSourceSections]}
 	if out.Successor, err = successorFrom(values, stem, where); err != nil {
 		return Meta{}, err
 	}
@@ -918,9 +945,10 @@ func useCaseNames(values map[string]string, label, where string) ([]string, erro
 
 // checkUseCases refuses a summary naming, in either use-case row, a name that
 // is no use-case profile: a technology aggregate, or a name with no profile
-// file at all (AC-3). It also refuses an Internet-Draft (`draft-*`) listed as
-// a required use-case member, because drafts are not published RFCs and cannot
-// count as release-profile or use-case RFC targets.
+// file at all (AC-3). It also refuses an Internet-Draft (`draft-*`) or a
+// contract (IsContract) listed as a required use-case member, because neither
+// is a published RFC, so neither can count as a release-profile or use-case
+// RFC target. Either may still be an optional member.
 func checkUseCases(stem string, meta *Meta, profiles Profiles, where string) error {
 	if IsDraft(stem) && len(meta.UseCases) > 0 {
 		var tb textbuf.Buffer
@@ -928,6 +956,14 @@ func checkUseCases(stem string, meta *Meta, profiles Profiles, where string) err
 			Str("` lists required `").Str(metaUseCases).Str("` ").Str(pyRepr(meta.UseCases)).
 			Str(", but drafts are not published RFCs and cannot count as RFC targets or release-profile obligations. ").
 			Str("Set `| ").Str(metaUseCases).Str(" | - |` until the draft is published as an RFC"))
+	}
+	if IsContract(stem) && len(meta.UseCases) > 0 {
+		var tb textbuf.Buffer
+		return parseErr(tb.Str(where).Str(": contract `").Str(stem).
+			Str("` lists required `").Str(metaUseCases).Str("` ").Str(pyRepr(meta.UseCases)).
+			Str(", but it is not an RFC, so it cannot count as an RFC target or a release-profile obligation. ").
+			Str("Set `| ").Str(metaUseCases).Str(" | - |`, or name the profile in `| ").
+			Str(metaOptionalUseCases).Str(" |`"))
 	}
 	for _, row := range []struct {
 		label string
@@ -1198,6 +1234,10 @@ func summaryMetas(tree string, stems map[string]bool, profiles Profiles) (map[st
 			continue
 		}
 		if err := checkUseCases(stem, &meta, profiles, rel); err != nil {
+			problems[stem] = err.Error()
+			continue
+		}
+		if err := checkContractSource(stem, &meta, rel); err != nil {
 			problems[stem] = err.Error()
 			continue
 		}

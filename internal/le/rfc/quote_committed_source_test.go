@@ -35,7 +35,7 @@ func TestRFC7084TextIsCommitted(t *testing.T) {
 	if len(rows) == 0 {
 		t.Fatal("committed RFC7084 summary has no quote population")
 	}
-	quotes := newQuoteSource(text)
+	quotes := newQuoteSource(text, readingNumbered)
 	for i := range rows {
 		if message, refused := rowQuoteRefusal(&rows[i], quotes); refused {
 			t.Error(message)

@@ -252,13 +252,17 @@ func checkDeclinedFeaturesInText(tree string, metas map[string]Meta, requirement
 			continue
 		}
 		judged[req.RFC] = true
-		source := loadQuoteSource(sources, tree, req.RFC)
+		source, err := loadQuoteSource(sources, tree, req.RFC)
 		var tb textbuf.Buffer
+		if err != nil {
+			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaDeclinedFeatures).
+				Str("` row cannot be checked: ").Str(uncutSourceGap(err)).String())
+			continue
+		}
 		if source == nil {
 			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaDeclinedFeatures).
 				Str("` row cannot be checked, because rfc/full/").Str(req.RFC).
-				Str(".txt is absent; fetch it with `curl -o rfc/full/").Str(req.RFC).
-				Str(".txt https://www.rfc-editor.org/rfc/").Str(req.RFC).Str(".txt`").String())
+				Str(".txt is absent; ").Str(sourceFetchAdvice(tree, req.RFC)).String())
 			continue
 		}
 		for _, entry := range declined {

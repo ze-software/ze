@@ -32,7 +32,7 @@ func judgeErratumQuote(t *testing.T, source, text, cite string, store map[string
 	if err != nil {
 		t.Fatalf("parse %q: %v", line, err)
 	}
-	return rowQuoteRefusal(req, newQuoteSource(source).withErrata(errataStore(store)))
+	return rowQuoteRefusal(req, newQuoteSource(source, readingNumbered).withErrata(errataStore(store)))
 }
 
 // VALIDATES: D-11 -- a row that cites an erratum and quotes the erratum's corrected text

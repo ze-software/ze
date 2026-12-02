@@ -55,7 +55,7 @@ func quoteRow(t *testing.T, text, section string) *Requirement {
 func judgeQuote(t *testing.T, text, section string) (string, bool) {
 	t.Helper()
 
-	return rowQuoteRefusal(quoteRow(t, text, section), newQuoteSource(quoteFixtureSource))
+	return rowQuoteRefusal(quoteRow(t, text, section), newQuoteSource(quoteFixtureSource, readingNumbered))
 }
 
 // VALIDATES: AC-2 -- a row whose text is a verbatim span of its cited section passes even
@@ -94,7 +94,7 @@ func TestCheckRefusesQuoteFoundInOtherSection(t *testing.T) {
 // VALIDATES: AC-4 -- a cited id that is not a heading ("3.b") resolves to its nearest
 // heading ancestor ("3") and is matched there; an id under a subsection resolves to it.
 func TestQuoteSectionResolvesToHeadingAncestor(t *testing.T) {
-	source := newQuoteSource(quoteFixtureSource)
+	source := newQuoteSource(quoteFixtureSource, readingNumbered)
 	for cited, want := range map[string]string{"3.b": "3", "2.1.4": "2.1", "2": "2"} {
 		got, ok := source.resolve(cited)
 		if !ok || got != want {
@@ -301,7 +301,7 @@ func TestCheckRefusesRowAnRFCTextChangeUnquoted(t *testing.T) {
 // "must" is not the RFC's sentence and is refused, while the same row in the RFC's case passes.
 // METHOD: one row judged in both cases against the selftest RFC text.
 func TestCheckQuoteMatchIsCaseSensitive(t *testing.T) {
-	source := newQuoteSource(selftestRFCSource)
+	source := newQuoteSource(selftestRFCSource, readingNumbered)
 	for text, wantRefused := range map[string]bool{
 		"A receiver MUST NOT drop the widget.": false,
 		"A receiver must not drop the widget.": true,
