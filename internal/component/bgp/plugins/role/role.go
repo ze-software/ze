@@ -430,6 +430,7 @@ func RunRolePlugin(conn net.Conn) int {
 	// (upstream.go): the filters the loader inserts on role peers, one
 	// evaluator on both transports.
 	p.OnFilter(evaluateRoleFilter)
+	p.OnDoctorCheck(answerRuntimeDoctorCheck)
 
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:      []string{configRootBGP, policy.RootName},
@@ -437,6 +438,7 @@ func RunRolePlugin(conn net.Conn) int {
 		FilterInsertions: roleInsertions(),
 		Receives:         roleBusReceives(),
 		Sends:            filterapi.DefinitionSends(),
+		DoctorChecks:     roleRuntimeDoctorDeclarations(),
 	})
 	if err != nil {
 		logger().Error("role plugin failed", "error", err)

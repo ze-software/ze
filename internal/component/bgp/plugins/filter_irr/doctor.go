@@ -74,6 +74,8 @@ var storedCopyCheckDecl = sdk.DoctorCheckDecl{
 		codeIRRStoredCopyUnreadable,
 		codeIRRStoredCopyBehind,
 		codeIRRInterestUnsaved,
+		codeIRRListMissing,
+		codeIRRReadmitFull,
 	},
 }
 

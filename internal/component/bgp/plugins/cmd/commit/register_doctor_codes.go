@@ -31,4 +31,7 @@ func init() {
 			panic("BUG: bgp-commit: doctor code registration refused: " + err.Error())
 		}
 	}
+	if err := diagnostic.RegisterDoctorCheck(commitOpenDoctorCheck); err != nil {
+		panic("BUG: bgp-commit: doctor check registration failed: " + err.Error())
+	}
 }

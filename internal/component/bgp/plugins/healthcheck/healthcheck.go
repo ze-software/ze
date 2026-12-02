@@ -116,14 +116,16 @@ func runHealthcheckPlugin(conn net.Conn) int {
 		mgr.markReady()
 		return nil
 	})
+	p.OnDoctorCheck(mgr.doctorCheck)
 
 	logger().Info("healthcheck plugin starting")
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
-		Commands:    commandDecls(),
-		Sends:       healthcheckBusSends(),
+		WantsConfig:  []string{configRootBGP},
+		Commands:     commandDecls(),
+		Sends:        healthcheckBusSends(),
+		DoctorChecks: healthcheckDoctorDeclarations(),
 	})
 	if err != nil {
 		logger().Error("healthcheck plugin failed", "error", err)

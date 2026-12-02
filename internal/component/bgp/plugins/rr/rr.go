@@ -290,7 +290,7 @@ func serveRouteReflector(p *sdk.Plugin) int {
 		return err
 	})
 	p.OnEventSettlement(rr.settleEvents)
-	p.OnDoctorCheck(rr.replayDoctorCheck)
+	p.OnDoctorCheck(rr.doctorCheck)
 
 	// RFC 8212 Section 3: the source-policy lifecycle owner (source_policy.go).
 	p.OnSourcePolicy(rr.handleSourcePolicy)
@@ -1295,7 +1295,7 @@ func commandDecls() []sdk.CommandDecl {
 func routeReflectorRegistration() *sdk.Registration {
 	return &sdk.Registration{
 		CacheConsumer:          true,
-		DoctorChecks:           []rpc.DoctorCheckDecl{replayDoctorDeclaration()},
+		DoctorChecks:           rrDoctorDeclarations(),
 		CacheConsumerUnordered: true,
 		// SourcePolicyOwner: this plugin keeps per-source state for the peers
 		// whose UPDATEs it receives (forwarded routes and the withdrawal map).

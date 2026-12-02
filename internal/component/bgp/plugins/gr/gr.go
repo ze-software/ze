@@ -270,6 +270,7 @@ func runGRPlugin(conn net.Conn) int {
 	// The LLGR procedures run here, in this process, on both transports:
 	// the typed slot internal, the batched filter-update forked.
 	p.OnFilter(evaluateGRFilter)
+	p.OnDoctorCheck(gp.doctorCheck)
 
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig: []string{configRootBGP},
@@ -280,6 +281,7 @@ func runGRPlugin(conn net.Conn) int {
 		FilterInsertions: grInsertions(),
 		Sends:            grBusSends(),
 		Receives:         grBusReceives(),
+		DoctorChecks:     grRuntimeDoctorDeclarations(),
 		// The plugin ordering edges register.go declares. The config root
 		// dependency is not one: the BGP subsystem delivers the state events
 		// this plugin is ordered among, and takes none of them.

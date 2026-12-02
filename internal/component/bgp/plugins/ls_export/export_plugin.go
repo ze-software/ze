@@ -138,10 +138,12 @@ func runTopologyExporter(conn net.Conn) int {
 		defer finish()
 		return exporter.shutdown(shutdown)
 	})
+	p.OnDoctorCheck(exporter.doctorCheck)
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{exporterConfigRoot},
-		Sends:       lsExportBusSends(),
-		Receives:    lsExportBusReceives(),
+		WantsConfig:  []string{exporterConfigRoot},
+		Sends:        lsExportBusSends(),
+		Receives:     lsExportBusReceives(),
+		DoctorChecks: lsExportDoctorDeclarations(),
 	}); err != nil {
 		exportLogger.Error("native BGP-LS exporter stopped", "error", err)
 		return 1

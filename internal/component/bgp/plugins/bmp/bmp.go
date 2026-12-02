@@ -487,10 +487,11 @@ func runBMPPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		Commands:    commandDecls(),
-		Sends:       bmpBusSends(),
-		Receives:    bmpBusReceives(),
-		WantsConfig: []string{configRootBGP, configRootEnvironment, configRootSystem},
+		Commands:     commandDecls(),
+		Sends:        bmpBusSends(),
+		Receives:     bmpBusReceives(),
+		WantsConfig:  []string{configRootBGP, configRootEnvironment, configRootSystem},
+		DoctorChecks: bmpDoctorDeclarations(),
 	})
 	if err != nil {
 		logger().Error("bgp-bmp plugin failed", "error", err)
@@ -726,6 +727,7 @@ func (bp *BMPPlugin) registerCallbacks() {
 		currentSender = restored
 		return nil
 	})
+	p.OnDoctorCheck(bp.doctorCheck)
 }
 
 // closeLog closes c and logs any error. Used in deferred cleanup.

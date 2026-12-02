@@ -969,13 +969,7 @@ func runRIBPlugin(conn net.Conn) int {
 		Receives:            ribBusReceives(),
 		SignalsSessionReady: true,
 		FencesLiveForwards:  true,
-		DoctorChecks: []rpc.DoctorCheckDecl{
-			advertiseDoctorDeclaration(),
-			unresolvedNextHopDoctorDeclaration(),
-			unresolvedSRv6SIDDoctorDeclaration(),
-			nextHopMetricsDoctorDeclaration(),
-			receivedDropDoctorDeclaration(),
-		},
+		DoctorChecks:        ribDoctorDeclarations(),
 		// ApplyBudget bounds a reload's apply: a selection-rule edit
 		// (maximum-paths, relax-as-path, blackhole honoring) reselects every
 		// stored route inside it (installConfig), one election per route. With

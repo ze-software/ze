@@ -420,7 +420,7 @@ func RunRouteServer(conn net.Conn) int {
 	// RFC 8212 Section 3: the in-place import invalidation of a source.
 	p.OnSourcePolicy(rs.handleSourcePolicy)
 	p.OnEventSettlement(rs.settleRetainedEvents)
-	p.OnDoctorCheck(rs.lifecycleDoctorCheck)
+	p.OnDoctorCheck(rs.doctorCheck)
 
 	// Claim peer-up replay ownership from bgp-adj-rib-in once everything is up.
 	// OnAllPluginsReady (not OnStarted) because this dispatches to ANOTHER
@@ -1120,7 +1120,7 @@ func routeServerRegistration() *sdk.Registration {
 		// event delivery, causing the forward worker to find the entry
 		// already gone (ErrUpdateExpired).
 		CacheConsumer: true,
-		DoctorChecks:  []rpc.DoctorCheckDecl{lifecycleDoctorDeclaration()},
+		DoctorChecks:  rsDoctorDeclarations(),
 		// CacheConsumerUnordered: true switches from cumulative (TCP-like) ack
 		// to per-entry ack. bgp-rs uses per-peer workers that process entries
 		// out of global FIFO order — without this, acking a high ID from the

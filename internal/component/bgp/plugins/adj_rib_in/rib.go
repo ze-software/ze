@@ -568,6 +568,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	// Once the subscriptions are live, ask the RIB to announce its
 	// flowspec-gate again, in case it announced before this store subscribed.
 	p.OnStarted(r.askGateOwners)
+	p.OnDoctorCheck(r.doctorCheck)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -577,6 +578,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		Commands:            commandDecls(),
 		Sends:               adjRIBInBusSends(),
 		Receives:            adjRIBInBusReceives(),
+		DoctorChecks:        adjRIBInDoctorDeclarations(),
 		FailurePolicy:       rpc.FailureFatal,
 	})
 	// Run drains SDK callbacks, but the scanner owns its own publication. Join

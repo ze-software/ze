@@ -63,6 +63,7 @@ func runFilterFamily(conn net.Conn) int {
 	// One evaluator for both transports (D-12): the typed bridge slot when
 	// the plugin runs internal, the filter-update batch when it runs forked.
 	p.OnFilter(evaluateFamilyFilter)
+	p.OnDoctorCheck(answerDoctorCheck)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -81,6 +82,7 @@ func runFilterFamily(conn net.Conn) int {
 			Reads:       []string{fieldFamily, sdk.FilterFieldRaw},
 			OnError:     sdk.OnErrorReject,
 		}},
+		DoctorChecks: filterFamilyDoctorDeclarations(),
 	}); err != nil {
 		logger().Error("filter-family plugin failed", "error", err)
 		return 1

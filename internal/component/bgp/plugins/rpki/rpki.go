@@ -449,6 +449,7 @@ func runRPKIPlugin(conn net.Conn) int {
 	p.OnAllPluginsReady(func() error {
 		return rp.replaceConfig(nil, current)
 	})
+	p.OnDoctorCheck(rp.doctorCheck)
 
 	p.SetEventFormat("full")
 	p.SetEnvelope(true)
@@ -462,7 +463,8 @@ func runRPKIPlugin(conn net.Conn) int {
 		Receives: rpkiBusReceives(),
 		// pki is not repeated here: the registry's ConfigReads declares it, and
 		// the server joins it to what this plugin receives (joinConfigReads).
-		WantsConfig: []string{configRootBGP},
+		WantsConfig:  []string{configRootBGP},
+		DoctorChecks: rpkiRuntimeDoctorDeclarations(),
 	})
 	if err != nil {
 		logger().Error("bgp-rpki plugin failed", "error", err)
