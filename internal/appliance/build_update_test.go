@@ -43,6 +43,9 @@ func TestNamedBuildEmbedsStoredUpdateIdentity(t *testing.T) {
 				HTTPSPort    string
 				UseTLS       string
 			}
+			PackageConfig map[string]struct {
+				ExtraFileContents map[string]string
+			}
 		}
 		if err := json.Unmarshal(data, &document); err != nil {
 			t.Fatal(err)
@@ -85,6 +88,14 @@ func TestNamedBuildEmbedsStoredUpdateIdentity(t *testing.T) {
 		}
 		if document.Update.HTTPSPort != "443" {
 			t.Errorf("update HTTPS port=%q, want 443", document.Update.HTTPSPort)
+		}
+		wantPub, err := os.ReadFile(secretFilePath(dir, "update-device", imageSigningPubFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotPub := document.PackageConfig[zePackagePath].ExtraFileContents[imageSigningPubRootPath]
+		if gotPub != string(wantPub) {
+			t.Errorf("prepared ExtraFileContents[%q] = %q, want %q", imageSigningPubRootPath, gotPub, string(wantPub))
 		}
 		info, err := os.Stat(path)
 		if err != nil {

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 func TestApplianceDoctorChecksRegistered(t *testing.T) {
@@ -21,6 +23,7 @@ func TestApplianceDoctorChecksRegistered(t *testing.T) {
 		"appliance-e2fsprogs",
 		"appliance-runtime-kernel",
 		"appliance-go-toolchain",
+		"appliance-signing-key",
 	}
 	nameSet := make(map[string]bool, len(names))
 	for _, n := range names {
@@ -379,5 +382,59 @@ func TestDoctorGoToolchainReportsAnOldGo(t *testing.T) {
 		if len(diags) != 1 || diags[0].Code != "doctor-appliance-go-toolchain" || !strings.Contains(diags[0].Message, "older than go 1.27.0") {
 			t.Errorf("go %s: got %+v, want the old-go diagnostic", tc.have, diags)
 		}
+	}
+}
+
+// TestDoctorApplianceNoSigningKey verifies AC-24: an appliance instance lacking
+// secrets/image-signing.pub (or holding an invalid key file) is reported with
+// code doctor-appliance-no-signing-key and Fix "ze appliance key generate <name>",
+// while instances holding a local signing key or configured agent key emit no finding.
+// VALIDATES: AC-24 host doctor check for missing appliance signing keys.
+// PREVENTS: operators discovering a missing signing key only at build or push time.
+func TestDoctorApplianceNoSigningKey(t *testing.T) {
+	dir := initTestAppliance(t, "local-ok", nil)
+	t.Setenv("ZE_APPLIANCE_DIR", dir)
+	env.ResetCache()
+
+	// Create a second appliance configured with an agent public key (no local private key).
+	agentDir := AppliancePath(dir, "agent-ok")
+	if err := os.MkdirAll(SecretsDir(dir, "agent-ok"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	agentCfg := DefaultConfig("agent-ok")
+	if err := saveConfig(ConfigPath(dir, "agent-ok"), &agentCfg); err != nil {
+		t.Fatal(err)
+	}
+	agentPub, _, err := updatesig.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configureAgentSigningKey(dir, "agent-ok", agentPub.AuthorizedKey(), false); err != nil {
+		t.Fatal(err)
+	}
+	_ = agentDir
+
+	if diags := checkApplianceSigningKeys(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
+		t.Fatalf("expected 0 diagnostics for valid local + agent appliances, got %+v", diags)
+	}
+
+	// Create an appliance without secrets/image-signing.pub.
+	if err := os.MkdirAll(SecretsDir(dir, "missing-key"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	missingCfg := DefaultConfig("missing-key")
+	if err := saveConfig(ConfigPath(dir, "missing-key"), &missingCfg); err != nil {
+		t.Fatal(err)
+	}
+
+	diags := checkApplianceSigningKeys(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %+v", len(diags), diags)
+	}
+	if diags[0].Code != codeApplianceNoSigningKey {
+		t.Errorf("code = %q, want %q", diags[0].Code, codeApplianceNoSigningKey)
+	}
+	if diags[0].Fix != "ze appliance key generate missing-key" {
+		t.Errorf("fix = %q, want %q", diags[0].Fix, "ze appliance key generate missing-key")
 	}
 }

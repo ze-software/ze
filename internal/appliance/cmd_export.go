@@ -250,7 +250,19 @@ func shouldExcludeFromExport(rel string, info os.FileInfo) bool {
 	base := filepath.Base(rel)
 
 	if !info.IsDir() {
-		if strings.HasSuffix(base, ".img") || strings.HasSuffix(base, ".img.sha256") {
+		if strings.HasSuffix(base, ".img") {
+			return true
+		}
+		if strings.HasSuffix(base, ".img.sha256") {
+			return true
+		}
+		if strings.HasSuffix(base, ".img.statement") {
+			return true
+		}
+		if strings.HasSuffix(base, ".img.statement.sig") {
+			return true
+		}
+		if strings.HasSuffix(base, ".img.spdx.json") {
 			return true
 		}
 		if base == databaseFileName {

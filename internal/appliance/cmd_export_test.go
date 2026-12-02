@@ -28,6 +28,8 @@ func setupExportTestAppliance(t *testing.T, dir, name string) {
 		{filepath.Join(appDir, "build.json"), `{"appliance":"` + name + `"}`},
 		{filepath.Join(appDir, "secrets", "password.hash"), "fakehash"},
 		{filepath.Join(appDir, "secrets", "update.token"), "faketoken"},
+		{filepath.Join(appDir, "secrets", imageSigningKeyFile), "fakesignkey"},
+		{filepath.Join(appDir, "secrets", imageSigningPubFile), "ssh-ed25519 AAAA fake"},
 		{filepath.Join(appDir, "secrets", ".encrypted"), ""},
 		{filepath.Join(appDir, "secrets", "tls", "cert.pem"), "fakecert"},
 		{filepath.Join(appDir, "secrets", "tls", "key.pem"), "fakekey"},
@@ -38,14 +40,17 @@ func setupExportTestAppliance(t *testing.T, dir, name string) {
 	}
 
 	// Create files that should be excluded
-	if err := os.WriteFile(filepath.Join(appDir, "ze-20260501-120000.img"), []byte("bigimage"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(appDir, "ze-20260501-120000.img.sha256"), []byte("deadbeef"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(appDir, "database.zefs"), []byte("zefsdata"), 0o644); err != nil {
-		t.Fatal(err)
+	for _, excluded := range []struct{ name, content string }{
+		{"ze-20260501-120000.img", "bigimage"},
+		{"ze-20260501-120000.img.sha256", "deadbeef"},
+		{"ze-20260501-120000.img.statement", "{}"},
+		{"ze-20260501-120000.img.statement.sig", "sig"},
+		{"ze-20260501-120000.img.spdx.json", "{}"},
+		{"database.zefs", "zefsdata"},
+	} {
+		if err := os.WriteFile(filepath.Join(appDir, excluded.name), []byte(excluded.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -178,6 +183,8 @@ func TestExportImportRoundtrip(t *testing.T) {
 		filepath.Join("secrets", ".encrypted"),
 		filepath.Join("secrets", "password.hash"),
 		filepath.Join("secrets", "update.token"),
+		filepath.Join("secrets", imageSigningKeyFile),
+		filepath.Join("secrets", imageSigningPubFile),
 		filepath.Join("secrets", "tls", "cert.pem"),
 		filepath.Join("secrets", "tls", "key.pem"),
 	}
@@ -203,7 +210,14 @@ func TestExportImportRoundtrip(t *testing.T) {
 	}
 
 	// Verify excluded files are absent
-	for _, excluded := range []string{"ze-20260501-120000.img", "ze-20260501-120000.img.sha256", "database.zefs"} {
+	for _, excluded := range []string{
+		"ze-20260501-120000.img",
+		"ze-20260501-120000.img.sha256",
+		"ze-20260501-120000.img.statement",
+		"ze-20260501-120000.img.statement.sig",
+		"ze-20260501-120000.img.spdx.json",
+		"database.zefs",
+	} {
 		if _, err := os.Stat(filepath.Join(dstDir, "lab", excluded)); err == nil {
 			t.Errorf("excluded file %s present in import", excluded)
 		}

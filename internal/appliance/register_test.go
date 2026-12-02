@@ -19,6 +19,7 @@ func TestApplianceAllActionsRegistered(t *testing.T) {
 	want := []string{
 		"init", "assemble", "build", "iso", "push",
 		"config", "config-push", "passwd", "replace-cert", "rekey",
+		"key", "sign",
 		"clone", "list", "show", "run", "unlock", "export", "import",
 	}
 	for _, action := range want {

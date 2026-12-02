@@ -182,6 +182,11 @@ func runInit(args []string) int {
 		return exitError
 	}
 
+	if _, err := generateInstanceSigningKey(dir, name, passphrase, false); err != nil {
+		textbuf.New().Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return exitError
+	}
+
 	if len(cfg.Credentials.SSHAuthorizedKeys) > 0 {
 		var sb textbuf.Buffer
 		for _, k := range cfg.Credentials.SSHAuthorizedKeys {
@@ -491,6 +496,11 @@ func initOneFromBatch(dir string, entry batchEntry, password string, passphrase 
 	encoded := []byte(base64.StdEncoding.EncodeToString(token))
 	if err := WriteSecret(secretFilePath(dir, name, "update.token"), encoded, passphrase); err != nil {
 		fmt.Fprintf(os.Stderr, "error: write update token for %s: %v\n", name, err)
+		return exitError
+	}
+
+	if _, err := generateInstanceSigningKey(dir, name, passphrase, false); err != nil {
+		textbuf.New().Str("error: ").Str(name).Str(": ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
 		return exitError
 	}
 

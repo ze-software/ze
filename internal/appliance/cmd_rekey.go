@@ -56,14 +56,16 @@ func runRekey(args []string) int {
 
 	secretFiles := []string{"password.hash", "update.token"}
 
-	// Every private key under tls/ is re-encrypted. A key left out survives the
-	// rekey under the OLD passphrase, and the command that reads it next fails
-	// with a decryption error the operator cannot place. ca-key.pem is the
-	// appliance's certificate authority (ca.go); it is absent on an appliance
-	// initialized with operator-supplied material, which issues nothing.
+	// Every private key under tls/ and secrets/ is re-encrypted. A key left out
+	// survives the rekey under the OLD passphrase, and the command that reads
+	// it next fails with a decryption error the operator cannot place.
+	// ca-key.pem is absent on an appliance initialized with operator-supplied
+	// TLS material, and image-signing.key is absent on an appliance configured
+	// with an SSH agent key; rekeyKeyFiles skips absent optional keys cleanly.
 	keyPaths := []string{
 		filepath.Join(tLSDir(dir, name), "key.pem"),
 		filepath.Join(tLSDir(dir, name), caKeyFileName),
+		secretFilePath(dir, name, imageSigningKeyFile),
 	}
 
 	for _, f := range secretFiles {

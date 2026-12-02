@@ -15,15 +15,17 @@ import (
 	"github.com/ze-software/ze/internal/appliance/instance"
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/redact"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 // gokUpdate is the gokrazy Update boundary object. Named builds construct it
 // from the same secrets pushOne reads, never from process arguments.
 type gokUpdate struct {
-	HTTPPassword string
-	HTTPSPort    string
-	cert         []byte
-	key          []byte
+	HTTPPassword    string
+	HTTPSPort       string
+	cert            []byte
+	key             []byte
+	imageSigningPub []byte
 }
 
 func readGokUpdate(dir, name string, cfg *applianceConfig, passphrase []byte) (*gokUpdate, error) {
@@ -47,12 +49,24 @@ func readGokUpdate(dir, name string, cfg *applianceConfig, passphrase []byte) (*
 		ZeroBytes(key)
 		return nil, err
 	}
+	trustedKeys, err := loadTrustedImageKeys(AppliancePath(dir, name), name)
+	if err != nil {
+		ZeroBytes(key)
+		return nil, err
+	}
+	pubData := formatAuthorizedKeys(trustedKeys)
 	port := cfg.Device.UpdatePort
 	if port == 0 {
 		port = 443
 	}
 	// The caller MUST clear the returned private key after the build.
-	return &gokUpdate{HTTPPassword: string(token), HTTPSPort: strconv.Itoa(port), cert: cert, key: key}, nil
+	return &gokUpdate{
+		HTTPPassword:    string(token),
+		HTTPSPort:       strconv.Itoa(port),
+		cert:            cert,
+		key:             key,
+		imageSigningPub: pubData,
+	}, nil
 }
 
 // writeGokUpdate changes only the disposable prepared instance. The caller
@@ -88,6 +102,11 @@ func writeGokUpdate(parent string, update *gokUpdate) error {
 	}
 	defer ZeroBytes(encoded)
 	document["Update"] = encoded
+	if len(update.imageSigningPub) > 0 {
+		if err := setExtraFileContent(document, zePackagePath, imageSigningPubRootPath, string(update.imageSigningPub)); err != nil {
+			return err
+		}
+	}
 	patched, err := json.MarshalIndent(document, "", "    ")
 	if err != nil {
 		return err
@@ -99,6 +118,38 @@ func writeGokUpdate(parent string, update *gokUpdate) error {
 		return err
 	}
 	return os.WriteFile(path, patched, 0o600)
+}
+
+func setExtraFileContent(document map[string]json.RawMessage, pkgPath, rootPath, content string) error {
+	if _, err := updatesig.ParseAuthorizedKeys([]byte(content)); err != nil {
+		return fmt.Errorf("validate image signing public keys: %w", err)
+	}
+	packages := make(map[string]map[string]json.RawMessage)
+	if raw, ok := document["PackageConfig"]; ok {
+		if err := json.Unmarshal(raw, &packages); err != nil {
+			return fmt.Errorf("parse PackageConfig: %w", err)
+		}
+	}
+	pkg := packages[pkgPath]
+	if pkg == nil {
+		pkg = make(map[string]json.RawMessage)
+	}
+	files := make(map[string]string)
+	if raw, ok := pkg["ExtraFileContents"]; ok {
+		if err := json.Unmarshal(raw, &files); err != nil {
+			return fmt.Errorf("parse ExtraFileContents of %s: %w", pkgPath, err)
+		}
+	}
+	files[rootPath] = content
+	var err error
+	if pkg["ExtraFileContents"], err = json.Marshal(files); err != nil {
+		return fmt.Errorf("encode ExtraFileContents: %w", err)
+	}
+	packages[pkgPath] = pkg
+	if document["PackageConfig"], err = json.Marshal(packages); err != nil {
+		return fmt.Errorf("encode PackageConfig: %w", err)
+	}
+	return nil
 }
 
 func writeGokTLSFile(dir, prefix string, data []byte) (string, error) {

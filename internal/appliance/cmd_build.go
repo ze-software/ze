@@ -261,7 +261,7 @@ func buildOne(name string) buildOutcome {
 	if writeErr := writeManifest(bakedPath, &BuildManifest{
 		Appliance:  name,
 		Timestamp:  ts,
-		ZeVersion:  "dev",
+		ZeVersion:  defaultZeVersion,
 		Arch:       cfg.Image.Arch,
 		ConfigHash: configHash(seedConfig),
 		Image:      imgName,
@@ -284,10 +284,47 @@ func buildOne(name string) buildOutcome {
 		fmt.Fprintf(os.Stderr, "warning: checksum: %v\n", hashErr)
 	}
 
+	signer, cleanupSigner, signerErr := loadInstanceSigner(dir, name, passphrase)
+	if signerErr != nil {
+		os.Remove(imgPath) //nolint:errcheck // cleanup unsigned image
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: ").Err(signerErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return exitError
+	}
+	defer cleanupSigner()
+
+	binaries, zeVersion, kernelVersion, inspectErr := inspectImageForSBOM(imgPath)
+	if inspectErr != nil {
+		os.Remove(imgPath) //nolint:errcheck // cleanup unsigned image
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: inspect image for SBOM: ").Err(inspectErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return exitError
+	}
+	if zeVersion == "" {
+		zeVersion = defaultZeVersion
+	}
+
+	sbomPath := imgPath + sbomSuffix
+	sbomDigest, sbomErr := writeImageSBOM(sbomPath, imgName, cfg.Image.Arch, binaries, kernelVersion)
+	if sbomErr != nil {
+		os.Remove(imgPath) //nolint:errcheck // cleanup unsigned image
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: write image SBOM: ").Err(sbomErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return exitError
+	}
+
+	if _, stmtErr := writeImageStatement(AppliancePath(dir, name), name, cfg.Image.Arch, imgPath, zeVersion, sbomDigest, signer); stmtErr != nil {
+		os.Remove(imgPath)  //nolint:errcheck // cleanup unsigned image
+		os.Remove(sbomPath) //nolint:errcheck // cleanup orphan SBOM
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: ").Err(stmtErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return exitError
+	}
+
 	manifest := &BuildManifest{
 		Appliance:   name,
 		Timestamp:   ts,
-		ZeVersion:   "dev",
+		ZeVersion:   zeVersion,
 		Arch:        cfg.Image.Arch,
 		ConfigHash:  configHash(seedConfig),
 		Image:       imgName,

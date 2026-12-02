@@ -4,13 +4,18 @@ package appliance
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 const (
@@ -107,6 +112,16 @@ func applianceDoctorChecks() []diagnostic.DoctorCheck {
 			Platforms:    []string{diagnostic.DoctorPlatformAny},
 			Codes:        []string{"doctor-appliance-go-toolchain"},
 			Check:        checkGoToolchain,
+		},
+		{
+			Name:         "appliance-signing-key",
+			Phase:        diagnostic.DoctorPhasePreConfig,
+			Order:        807,
+			Component:    componentAppliance,
+			Dependencies: []string{"filesystem"},
+			Platforms:    []string{diagnostic.DoctorPlatformAny},
+			Codes:        []string{codeApplianceNoSigningKey},
+			Check:        checkApplianceSigningKeys,
 		},
 	}
 }
@@ -301,4 +316,63 @@ func runtimeKernelDiagnostic(message string) []diagnostic.Diagnostic {
 		Severity: diagnostic.SeverityWarning,
 		Message:  message,
 	}}
+}
+
+// checkApplianceSigningKeys verifies that every configured appliance instance
+// under the appliance directory holds at least one valid ssh-ed25519 public key
+// in secrets/image-signing.pub (covering both local-key and SSH-agent-key
+// instances).
+func checkApplianceSigningKeys(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	dir := ResolveDir("")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return []diagnostic.Diagnostic{{
+			Code:     codeApplianceNoSigningKey,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "cannot read appliance directory " + dir + ": " + err.Error(),
+			Help:     "ze doctor checks each appliance instance for an ssh-ed25519 signing key in secrets/image-signing.pub",
+			Fix:      "ze appliance list",
+		}}
+	}
+
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if e.Name() == sharedDirName {
+			continue
+		}
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if _, statErr := os.Stat(ConfigPath(dir, e.Name())); statErr != nil {
+			continue
+		}
+		names = append(names, e.Name())
+	}
+	slices.Sort(names)
+
+	var diags []diagnostic.Diagnostic
+	for _, name := range names {
+		pubPath := secretFilePath(dir, name, imageSigningPubFile)
+		data, readErr := os.ReadFile(pubPath) //nolint:gosec // appliance public key path
+		if readErr == nil {
+			keys, parseErr := updatesig.ParseAuthorizedKeys(data)
+			if parseErr == nil && len(keys) > 0 {
+				continue
+			}
+		}
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     codeApplianceNoSigningKey,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "appliance " + name + " has no image signing key",
+			Help:     "ze appliance build and ze appliance push require an ssh-ed25519 public key in secrets/image-signing.pub so devices can verify pushed images",
+			Fix:      "ze appliance key generate " + name,
+		})
+	}
+	return diags
 }

@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// defaultZeVersion is the fallback Ze version stamped into build manifests and
+// signed image statements when no release version is embedded in the binary.
+const defaultZeVersion = "dev"
+
 type BuildManifest struct {
 	Appliance   string `json:"appliance"`
 	Timestamp   string `json:"timestamp"`
@@ -27,7 +31,7 @@ func writeManifest(path string, m *BuildManifest) error {
 		return fmt.Errorf("marshal manifest: %w", err)
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o644) //nolint:gosec // informational file
+	return writeFileAtomic(path, data, 0o644)
 }
 
 func imageTimestamp() string {
@@ -53,7 +57,7 @@ func writeImageChecksum(imagePath, checksumPath string) (string, error) {
 	sum := fmt.Sprintf("%x", h.Sum(nil))
 	line := fmt.Sprintf("%s  %s\n", sum, imagePath)
 
-	if err := os.WriteFile(checksumPath, []byte(line), 0o644); err != nil { //nolint:gosec // informational
+	if err := writeFileAtomic(checksumPath, []byte(line), 0o644); err != nil {
 		return "", fmt.Errorf("write checksum: %w", err)
 	}
 	return sum, nil

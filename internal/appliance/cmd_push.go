@@ -3,11 +3,12 @@
 package appliance
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
+	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -25,7 +26,13 @@ import (
 	"github.com/gokrazy/updater"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	featureZeSigned       updater.ProtocolFeature = "ze-signed"
+	maxDeviceRefusalBytes int64                   = 8192
 )
 
 var errNoImagesFoundRunzeAppliance = errors.New("no images found; run `" + kernelbuilder.HostDriver + " appliance build <name>` first")
@@ -85,8 +92,10 @@ func runPush(args []string) int {
 }
 
 type pushOpts struct {
-	testboot bool
-	noReboot bool
+	testboot  bool
+	noReboot  bool
+	statement []byte
+	signature []byte
 }
 
 func pushOne(name, imageFile string, opts pushOpts) int {
@@ -143,9 +152,9 @@ func pushOne(name, imageFile string, opts pushOpts) int {
 	var tb textbuf.Buffer
 	baseURL := tb.Str("https://").Str(hostPort).Byte('/').String()
 
-	// Open the image once and use the same handle for checksum verification and
-	// streaming, so the verified bytes are exactly the bytes pushed (no
-	// re-open-by-path window for the file to change in between).
+	// Open the image once and use the same handle for signed statement
+	// verification and streaming, so the verified bytes are exactly the bytes
+	// pushed (no re-open-by-path window for the file to change in between).
 	imgFile, err := os.Open(imgPath) //nolint:gosec // path validated by resolveImagePath
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: open image: %v\n", err)
@@ -153,10 +162,13 @@ func pushOne(name, imageFile string, opts pushOpts) int {
 	}
 	defer imgFile.Close() //nolint:errcheck // read-only
 
-	if err := verifyImageChecksum(imgFile, imgPath); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	rawStatement, sigArmor, _, verifyErr := verifyImageStatement(AppliancePath(dir, name), name, imgPath, imgFile)
+	if verifyErr != nil {
+		textbuf.New().Str("error: ").Err(verifyErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
 		return exitError
 	}
+	opts.statement = rawStatement
+	opts.signature = sigArmor
 
 	if err := doPushFn(baseURL, imgFile, string(updateToken), tlsConfig, opts); err != nil {
 		if isProtocolError(err) {
@@ -210,41 +222,6 @@ func listAddressedAppliances() ([]string, int) {
 		return nil, exitError
 	}
 	return names, exitOK
-}
-
-// verifyImageChecksum hashes the already-open image file f and compares it to
-// the recorded .sha256 sidecar. It takes the open handle (rather than a path)
-// so the bytes verified are the same bytes the caller streams to the device:
-// re-opening by path would leave a window for the file to be replaced between
-// verification and streaming.
-func verifyImageChecksum(f *os.File, imgPath string) error {
-	var tbChk textbuf.Buffer
-	checksumPath := tbChk.Str(imgPath).Str(".sha256").String()
-	checksumData, err := os.ReadFile(checksumPath) //nolint:gosec // appliance file
-	if err != nil {
-		// No .sha256 sidecar: checksum verification is optional, so skip it.
-		return nil //nolint:nilerr // absent sidecar means "nothing to verify"
-	}
-
-	fields := strings.Fields(string(checksumData))
-	if len(fields) == 0 {
-		return nil
-	}
-	expectedHex := fields[0]
-
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("seek image for checksum: %w", err)
-	}
-	h := sha256.New()
-	if _, copyErr := io.Copy(h, f); copyErr != nil {
-		return fmt.Errorf("read image for checksum: %w", copyErr)
-	}
-
-	actualHex := hex.EncodeToString(h.Sum(nil))
-	if actualHex != expectedHex {
-		return fmt.Errorf("checksum mismatch for %s (expected %s..., got %s...)", filepath.Base(imgPath), expectedHex[:min(12, len(expectedHex))], actualHex[:12])
-	}
-	return nil
 }
 
 func resolveImagePath(baseDir, name, imageFile string) (string, error) {
@@ -390,6 +367,18 @@ func doPushUpdater(baseURL string, img *os.File, updateToken string, tlsConfig *
 		return err
 	}
 
+	if target.Supports(featureZeSigned) {
+		if err := sendDeviceStatement(ctx, client, baseURL, opts.statement, opts.signature); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, opererr.New(
+			"WARNING: this device does not verify image signatures; this push installs a signed image that enables verification",
+			"the device's /update/features did not advertise ze-signed",
+			"re-run ze appliance push after this update boots, or verify with ze doctor on the device",
+		).Error()) //nolint:errcheck // CLI transition warning (AC-21)
+	}
+
 	fmt.Fprintf(os.Stderr, "streaming root image...\n")
 	if err := target.StreamTo(ctx, "root", image.root); err != nil {
 		return mapUpdaterError(err)
@@ -434,6 +423,51 @@ func doPushUpdater(baseURL string, img *os.File, updateToken string, tlsConfig *
 func refusePushRedirect(_ *http.Request, _ []*http.Request) error {
 	// The update credential MUST NOT be forwarded to a redirected endpoint.
 	return http.ErrUseLastResponse
+}
+
+func sendDeviceStatement(ctx context.Context, client *http.Client, baseURL string, rawStatement, sigArmor []byte) error {
+	if len(rawStatement) == 0 {
+		return &protocolError{msg: "signed image statement is missing; sign the image before pushing to a verifying device"}
+	}
+	if len(sigArmor) == 0 {
+		return &protocolError{msg: "signed image signature is missing; sign the image before pushing to a verifying device"}
+	}
+
+	body, err := json.Marshal(struct {
+		Statement string `json:"statement"`
+		Signature string `json:"signature"`
+	}{
+		Statement: base64.StdEncoding.EncodeToString(rawStatement),
+		Signature: string(sigArmor),
+	})
+	if err != nil {
+		return fmt.Errorf("encode device statement payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, baseURL+"update/ze-statement", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("build statement request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck // response body close
+
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return &protocolError{msg: "device rejected update (401 Unauthorized)"}
+	}
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxDeviceRefusalBytes))
+	detail := strings.TrimSpace(string(respBody))
+	if detail != "" {
+		return &protocolError{msg: "device refused image statement (" + resp.Status + "): " + detail}
+	}
+	return &protocolError{msg: "device refused image statement (" + resp.Status + ")"}
 }
 
 func mapUpdaterError(err error) error {

@@ -28,6 +28,9 @@ func subcommands() string {
 }
 
 func init() {
+	cmdKey = runKey
+	cmdSign = runSign
+
 	registry.MustRegisterRootHandler("appliance", func(_ *registry.RuntimeContext, args []string) int {
 		return Run(args)
 	}, registry.Meta{
@@ -49,6 +52,11 @@ func init() {
 		{Name: "--profile", Description: "kernel profile token", ValueHint: registry.FlagValueNone},
 		{Name: "--target", Description: "kernel target: installer (default) or runtime", ValueHint: registry.FlagValueNone},
 		{Name: "--version", Description: "Linux kernel version", ValueHint: registry.FlagValueNone},
+	})
+
+	registry.RegisterCommandFlags("appliance key generate", []registry.FlagSpec{
+		{Name: "--agent-key", Description: "OpenSSH ssh-ed25519 public key line held in an SSH agent", ValueHint: registry.FlagValueNone},
+		{Name: "--rotate", Description: "append a new signing key while keeping existing trusted public keys", ValueHint: registry.FlagValueNone},
 	})
 
 	for _, check := range applianceDoctorChecks() {

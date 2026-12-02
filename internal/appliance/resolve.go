@@ -13,13 +13,18 @@ import (
 const envTypeString = "string"
 
 const (
-	applianceDirKey  = "ze.appliance.dir"
-	defaultSubdir    = "ze/appliances"
-	configFileName   = "appliance.json"
-	secretsDirName   = "secrets"
-	tlsDirName       = "tls"
-	databaseFileName = "database.zefs"
-	sharedDirName    = "_shared"
+	applianceDirKey         = "ze.appliance.dir"
+	defaultSubdir           = "ze/appliances"
+	configFileName          = "appliance.json"
+	secretsDirName          = "secrets"
+	tlsDirName              = "tls"
+	databaseFileName        = "database.zefs"
+	sharedDirName           = "_shared"
+	imageSigningKeyFile     = "image-signing.key"
+	imageSigningPubFile     = "image-signing.pub"
+	lastIssuedFile          = "last-issued.txt"
+	imageSigningPubRootPath = "/etc/ze/image-signing.pub"
+	zePackagePath           = "github.com/ze-software/ze/cmd/ze"
 )
 
 var _ = env.MustRegister(env.EnvEntry{Key: applianceDirKey, Type: envTypeString, Description: "Override appliance directory"})

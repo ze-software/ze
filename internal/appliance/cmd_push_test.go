@@ -25,17 +25,40 @@ import (
 )
 
 // updaterMux builds an HTTP handler that speaks the gokrazy updater protocol.
-// It handles: GET /update/features, PUT /update/root, POST /update/switch,
+// It handles: GET /update/features, PUT /update/ze-statement, PUT /update/root,
+// PUT /update/bootonly, PUT /update/mbr, POST /update/switch,
 // POST /update/testboot, POST /reboot.
 func updaterMux(t *testing.T, opts *mockOpts) http.Handler {
 	t.Helper()
 	mux := http.NewServeMux()
 	addPushMetadataHandlers(mux)
 
+	features := "updatehash,ze-signed"
+	if opts != nil && opts.features != "" {
+		features = opts.features
+	}
+
 	mux.HandleFunc("GET /update/features", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("updatehash")) //nolint:errcheck // test
+		w.Write([]byte(features)) //nolint:errcheck // test
+	})
+
+	mux.HandleFunc("PUT /update/ze-statement", func(w http.ResponseWriter, r *http.Request) {
+		if opts != nil && opts.authCheck != nil {
+			if !opts.authCheck(r) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+		}
+		body, _ := io.ReadAll(r.Body)
+		if opts != nil && opts.onStatement != nil {
+			if status, msg := opts.onStatement(body); status != http.StatusOK {
+				http.Error(w, msg, status)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
 	})
 
 	mux.HandleFunc("PUT /update/root", func(w http.ResponseWriter, r *http.Request) {
@@ -82,11 +105,13 @@ func updaterMux(t *testing.T, opts *mockOpts) http.Handler {
 }
 
 type mockOpts struct {
-	authCheck  func(*http.Request) bool
-	onBody     func([]byte)
-	onSwitch   func()
-	onTestboot func()
-	onReboot   func()
+	features    string
+	authCheck   func(*http.Request) bool
+	onStatement func([]byte) (int, string)
+	onBody      func([]byte)
+	onSwitch    func()
+	onTestboot  func()
+	onReboot    func()
 }
 
 func setupPushTestAppliance(t *testing.T, name, serverAddr string, serverPort int, certPEM []byte) string { //nolint:unparam // test helper
@@ -111,8 +136,10 @@ func setupPushTestAppliance(t *testing.T, name, serverAddr string, serverPort in
 
 	os.WriteFile(filepath.Join(tlsDir, "cert.pem"), certPEM, 0o600) //nolint:errcheck // test
 
-	imgData, _, _ := pushDiskFixture("fake-disk-image-content")
-	os.WriteFile(filepath.Join(appDir, "ze-20260510-120000.img"), imgData, 0o644) //nolint:errcheck,gosec // test
+	if _, err := generateInstanceSigningKey(dir, name, nil, false); err != nil {
+		t.Fatalf("generate test signing key: %v", err)
+	}
+	writeSignedFixtureImage(t, dir, name, "ze-20260510-120000.img", "fake-disk-image-content")
 
 	return dir
 }
@@ -240,9 +267,8 @@ func TestPushSpecificImage(t *testing.T) {
 	dir := setupPushTestAppliance(t, "lab", host, port, certPEM)
 	baseDir = dir
 
-	appDir := filepath.Join(dir, "lab")
-	olderDisk, olderRoot, _ := pushDiskFixture("older-image")
-	os.WriteFile(filepath.Join(appDir, "ze-20260101-000000.img"), olderDisk, 0o644) //nolint:errcheck,gosec // test
+	_, olderRoot, _ := pushDiskFixture("older-image")
+	writeSignedFixtureImage(t, dir, "lab", "ze-20260101-000000.img", "older-image")
 
 	env.ResetCache()
 	code := runPush([]string{"--image", "ze-20260101-000000.img", "lab"})
@@ -631,8 +657,10 @@ func setupFleetDevice(t *testing.T, dir, name, host string, port int, certPEM []
 	token := base64.StdEncoding.EncodeToString([]byte("tok"))
 	os.WriteFile(filepath.Join(secretsDir, "update.token"), []byte(token), 0o600) //nolint:errcheck // test
 	os.WriteFile(filepath.Join(tlsDir, "cert.pem"), certPEM, 0o600)               //nolint:errcheck // test
-	disk, _, _ := pushDiskFixture("img-" + name)
-	os.WriteFile(filepath.Join(appDir, "ze-20260510-120000.img"), disk, 0o644) //nolint:errcheck,gosec // test
+	if _, err := generateInstanceSigningKey(dir, name, nil, false); err != nil {
+		t.Fatalf("generate fleet signing key: %v", err)
+	}
+	writeSignedFixtureImage(t, dir, name, "ze-20260510-120000.img", "img-"+name)
 }
 
 func fleetDeviceName(i int) string {
@@ -684,11 +712,7 @@ func startDeviceServer(t *testing.T, dir, name string, served tls.Certificate) {
 		t.Fatalf("save config: %v", saveErr)
 	}
 
-	imgPath := filepath.Join(dir, name, "ze-20260510-120000.img")
-	disk, _, _ := pushDiskFixture("image")
-	if writeErr := os.WriteFile(imgPath, disk, 0o600); writeErr != nil {
-		t.Fatalf("write image: %v", writeErr)
-	}
+	writeSignedFixtureImage(t, dir, name, "ze-20260510-120000.img", "image")
 }
 
 // TestPushTrustsAReissuedLeaf covers AC-9 and A-2. The device's certificate was
@@ -760,5 +784,265 @@ func TestPushRefusesALeafFromAnotherAuthority(t *testing.T) {
 	env.ResetCache()
 	if code := runPush([]string{"anchored"}); code == exitOK {
 		t.Fatal("push accepted a device whose leaf this appliance's root did not sign")
+	}
+}
+
+// TestPushRefusesBadStatementBeforeContact verifies that `ze appliance push`
+// refuses a missing signature, tampered image, or unknown signing key BEFORE
+// opening any HTTP connection to the device (mock sees zero requests).
+// VALIDATES: AC-16 mandatory local statement verification before device contact.
+// PREVENTS: unsigned or altered images from ever being streamed to a device.
+func TestPushRefusesBadStatementBeforeContact(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mutate    func(t *testing.T, dir, appName, imgPath string)
+		wantError string
+	}{
+		{
+			name: "missing signature sidecar",
+			mutate: func(t *testing.T, _, _, imgPath string) {
+				if err := os.Remove(imgPath + signatureSuffix); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantError: "has no signature",
+		},
+		{
+			name: "tampered image byte",
+			mutate: func(t *testing.T, _, _, imgPath string) {
+				raw, err := os.ReadFile(imgPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw[42*512+96] ^= 0x01
+				if err := os.WriteFile(imgPath, raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantError: "digest differs",
+		},
+		{
+			name: "untrusted signing key",
+			mutate: func(t *testing.T, dir, appName, _ string) {
+				if _, err := generateInstanceSigningKey(dir, appName, nil, false); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantError: "failed verification",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+
+			certPEM := extractTestServerCert(srv)
+			host, port := testServerHostPort(srv)
+			dir := setupPushTestAppliance(t, "lab", host, port, certPEM)
+			baseDir = dir
+
+			imgPath := filepath.Join(dir, "lab", "ze-20260510-120000.img")
+			tc.mutate(t, dir, "lab", imgPath)
+
+			env.ResetCache()
+			var code int
+			stderr := captureStderr(t, func() {
+				code = runPush([]string{"lab"})
+			})
+			if code == exitOK {
+				t.Fatalf("push succeeded despite %s", tc.name)
+			}
+			if requests != 0 {
+				t.Errorf("device received %d requests despite %s, want 0", requests, tc.name)
+			}
+			if !strings.Contains(stderr, tc.wantError) {
+				t.Errorf("stderr = %q, want substring %q", stderr, tc.wantError)
+			}
+		})
+	}
+}
+
+// TestPushSendsStatementFirst verifies that against a device advertising
+// `ze-signed` on `/update/features`, `ze appliance push` sends
+// `PUT /update/ze-statement` with the base64 statement and armored signature
+// BEFORE streaming `/update/root`, `/update/bootonly`, and `/update/mbr`.
+// VALIDATES: Wiring Test for `ze appliance push` and statement-first OTA order.
+// PREVENTS: root or boot payloads arriving before the device validates the statement.
+func TestPushSendsStatementFirst(t *testing.T) {
+	var order []string
+	var gotPayload struct {
+		Statement string `json:"statement"`
+		Signature string `json:"signature"`
+	}
+	var mu sync.Mutex
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /update/features", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		order = append(order, "GET /update/features")
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"features":"partuuid,updatehash,ze-signed,"}`)
+	})
+	mux.HandleFunc("PUT /update/ze-statement", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		order = append(order, "PUT /update/ze-statement")
+		_ = json.Unmarshal(body, &gotPayload)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	})
+	for _, endpoint := range []string{"/update/root", "/update/bootonly", "/update/mbr"} {
+		ep := endpoint
+		mux.HandleFunc("PUT "+ep, func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			order = append(order, "PUT "+ep)
+			mu.Unlock()
+			h := crc32.NewIEEE()
+			_, _ = h.Write(body)
+			_, _ = io.WriteString(w, hex.EncodeToString(h.Sum(nil)))
+		})
+	}
+	mux.HandleFunc("POST /update/switch", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		order = append(order, "POST /update/switch")
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("POST /reboot", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		order = append(order, "POST /reboot")
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	})
+
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+
+	certPEM := extractTestServerCert(srv)
+	host, port := testServerHostPort(srv)
+	dir := setupPushTestAppliance(t, "lab", host, port, certPEM)
+	baseDir = dir
+
+	env.ResetCache()
+	if code := runPush([]string{"lab"}); code != exitOK {
+		t.Fatalf("push returned %d, want 0", code)
+	}
+
+	wantOrder := []string{
+		"GET /update/features",
+		"PUT /update/ze-statement",
+		"PUT /update/root",
+		"PUT /update/bootonly",
+		"PUT /update/mbr",
+		"POST /update/switch",
+		"POST /reboot",
+	}
+	if len(order) != len(wantOrder) {
+		t.Fatalf("request order = %v, want %v", order, wantOrder)
+	}
+	for i := range wantOrder {
+		if order[i] != wantOrder[i] {
+			t.Errorf("request[%d] = %q, want %q (full: %v)", i, order[i], wantOrder[i], order)
+		}
+	}
+
+	wantStmt, err := os.ReadFile(filepath.Join(dir, "lab", "ze-20260510-120000.img"+statementSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSig, err := os.ReadFile(filepath.Join(dir, "lab", "ze-20260510-120000.img"+signatureSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodedStmt, err := base64.StdEncoding.DecodeString(gotPayload.Statement)
+	if err != nil {
+		t.Fatalf("decode sent statement base64: %v", err)
+	}
+	if !bytes.Equal(decodedStmt, wantStmt) {
+		t.Error("PUT /update/ze-statement payload statement bytes differ from .statement file")
+	}
+	if gotPayload.Signature != string(wantSig) {
+		t.Error("PUT /update/ze-statement payload signature differs from .statement.sig file")
+	}
+}
+
+// TestPushWarnsOnUnverifyingDevice verifies AC-21: when a field device omits
+// `ze-signed` from `/update/features`, push prints a clear warning that the
+// device does not verify image signatures yet and that this push installs a
+// verifying image, skips PUT /update/ze-statement, and completes the push.
+// VALIDATES: AC-21 backward-compatible upgrade path for pre-spec field devices.
+// PREVENTS: breaking OTA upgrades of existing field appliances.
+func TestPushWarnsOnUnverifyingDevice(t *testing.T) {
+	statementCalled := false
+	srv := httptest.NewTLSServer(updaterMux(t, &mockOpts{
+		features: "updatehash",
+		onStatement: func(_ []byte) (int, string) {
+			statementCalled = true
+			return http.StatusOK, ""
+		},
+	}))
+	defer srv.Close()
+
+	certPEM := extractTestServerCert(srv)
+	host, port := testServerHostPort(srv)
+	dir := setupPushTestAppliance(t, "legacy", host, port, certPEM)
+	baseDir = dir
+
+	env.ResetCache()
+	var code int
+	stderr := captureStderr(t, func() {
+		code = runPush([]string{"legacy"})
+	})
+	if code != exitOK {
+		t.Fatalf("push to legacy device returned %d, want 0 (stderr=%s)", code, stderr)
+	}
+	if statementCalled {
+		t.Error("PUT /update/ze-statement was called against a device without ze-signed")
+	}
+	if !strings.Contains(stderr, "does not verify image signatures") {
+		t.Errorf("stderr missing AC-21 warning: %q", stderr)
+	}
+}
+
+// TestPushStopsWhenDeviceRefusesStatement verifies that a device refusal on
+// PUT /update/ze-statement stops the push before /update/root and reports the
+// device's refusal message to the operator.
+// VALIDATES: statement refusal aborts push before any partition stream starts.
+// PREVENTS: streaming partition payloads after the device rejected the statement.
+func TestPushStopsWhenDeviceRefusesStatement(t *testing.T) {
+	rootCalled := false
+	srv := httptest.NewTLSServer(updaterMux(t, &mockOpts{
+		onStatement: func(_ []byte) (int, string) {
+			return http.StatusForbidden, "statement issued time is older than device floor"
+		},
+		onBody: func(_ []byte) {
+			rootCalled = true
+		},
+	}))
+	defer srv.Close()
+
+	certPEM := extractTestServerCert(srv)
+	host, port := testServerHostPort(srv)
+	dir := setupPushTestAppliance(t, "refused", host, port, certPEM)
+	baseDir = dir
+
+	env.ResetCache()
+	var code int
+	stderr := captureStderr(t, func() {
+		code = runPush([]string{"refused"})
+	})
+	if code == exitOK {
+		t.Fatal("push succeeded despite device refusing statement")
+	}
+	if rootCalled {
+		t.Error("/update/root was called after device refused statement")
+	}
+	if !strings.Contains(stderr, "statement issued time is older than device floor") {
+		t.Errorf("stderr did not preserve device refusal message: %q", stderr)
 	}
 }

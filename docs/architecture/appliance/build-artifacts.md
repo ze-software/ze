@@ -47,6 +47,28 @@ must close that body after reading, which releases the request context.
   every tier testable with no Docker and no network.
 
 <!-- source: internal/appliance/doctor_checks.go -- artifact presence checks and their hints -->
+<!-- source: internal/appliance/register_doctor_codes.go -- doctor-appliance-no-signing-key registration -->
+
+## Signed image artifacts and SPDX 2.3 SBOMs
+
+Every `ze appliance build <name>` publishes four sidecar files beside
+`ze-<timestamp>.img` using atomic staging-and-rename publication:
+
+| Artifact | Purpose |
+|----------|---------|
+| `<img>.sha256` | Whole-image SHA-256 sidecar retained for `ze appliance iso` |
+| `<img>.spdx.json` | SPDX 2.3 JSON SBOM listing every Go module (with version and SHA-256 sum) read from the Go build info of ELF binaries in the SquashFS root plus the runtime Linux kernel version |
+| `<img>.statement` | Exact-bytes JSON `ze-image-statement-1` binding appliance name, arch, monotonic UTC `issued` timestamp, whole-image and `readPushImage` partition (`root`, `boot`, `mbr`) digests/sizes, and `<img>.spdx.json` SHA-256 |
+| `<img>.statement.sig` | OpenSSH 70-column armored Ed25519 SSHSIG over `<img>.statement` under namespace `ze-image@ze-software.net` |
+
+Host `ze doctor` includes the `appliance-signing-key` pre-config check
+(`doctor-appliance-no-signing-key`), scanning every initialized instance under
+the appliance directory and warning with `Fix: ze appliance key generate <name>`
+whenever `secrets/image-signing.pub` is missing or holds no valid `ssh-ed25519`
+public key. Both local-key and SSH-agent-key instances satisfy this check.
+<!-- source: internal/appliance/sbom.go -- writeImageSBOM, inspectSquashFSRoot -->
+<!-- source: internal/appliance/statement.go -- writeImageStatement, verifyImageStatement -->
+<!-- source: internal/appliance/doctor_checks.go -- checkApplianceSigningKeys -->
 
 ## Trap
 

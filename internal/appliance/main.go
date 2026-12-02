@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	exitOK    = 0
-	exitError = 1
+	exitOK       = 0
+	exitError    = 1
+	flagHelpLong = "--help"
 )
 
 // exampleApplianceName is the appliance name the usage examples of the
@@ -49,6 +50,8 @@ func applianceCommands() []applianceCommandInfo {
 		{Key: "passwd", Usage: "passwd <name>", Desc: "Change SSH password", Handler: cmdPasswd},
 		{Key: "replace-cert", Usage: "replace-cert <name>", Desc: "Replace TLS certificate", Handler: cmdReplaceCert},
 		{Key: "rekey", Usage: "rekey <name>", Desc: "Change encryption passphrase", Handler: cmdRekey},
+		{Key: "key", Usage: "key <generate|show> <name>", Desc: "Manage per-appliance image signing keys", Handler: cmdKey},
+		{Key: "sign", Usage: "sign <binary|image> ...", Desc: "Sign a Ze binary or appliance image statement", Handler: cmdSign},
 		{Key: "clone", Usage: "clone <src> <dst>", Desc: "Copy config (not secrets) to new appliance", Handler: cmdClone},
 		{Key: "list", Usage: "list", Desc: "List appliances", Handler: cmdList},
 		{Key: "show", Usage: "show <name>", Desc: "Show config summary and cert expiry", Handler: cmdShow},
@@ -111,7 +114,8 @@ func Run(args []string) int {
 	subcmd := args[0]
 	subArgs := args[1:]
 
-	if subcmd == "help" || subcmd == "-h" || subcmd == "--help" {
+	switch subcmd {
+	case "help", "-h", flagHelpLong:
 		usage()
 		return exitOK
 	}
@@ -177,6 +181,8 @@ var (
 	cmdConfigPush  = stub
 	cmdKernel      = stub
 	cmdInitrd      = stub
+	cmdKey         = stub
+	cmdSign        = stub
 )
 
 func usage() {

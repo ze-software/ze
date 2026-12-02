@@ -524,20 +524,40 @@ plaintext is deliberately returned to the requesting caller.
 | 2 | Usage error (no value, two values, an unknown option or action), or stdin could not be read |
 <!-- source: internal/component/config/cli/cmd_secret.go -- runSecret, decodeSecret, encodeSecret -->
 
-### request restart
+### request shutdown, halt, restart, and reboot
 
-`ze request restart` restarts the daemon in place through the same dispatcher
-as SSH and the browser CLI. It requires permission to run `request restart`.
-When BGP graceful restart is enabled, Ze saves the restart marker on this
-router before it accepts the request. If the write fails, Ze reports the
-storage error and keeps the daemon and its peers running. On success, Ze
-writes `restart initiated`, then closes BGP sessions without sending a
-shutdown notification. The daemon exits with status 75 and the host stays
-running. The generated systemd unit and gokrazy start the next process.
-When running Ze in the foreground, the caller must start it again.
-The command takes no arguments.
-<!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request restart -->
+- **`request shutdown`**: writes `shutdown initiated` first, fences any running
+  config reload, and runs the daemon stop drain for every protocol with a
+  configured `drain-on-shutdown` wait (BGP RFC 8326 `GRACEFUL_SHUTDOWN`, OSPF
+  RFC 6987 `MaxLinkMetric` plus raised external/stub metrics, IS-IS RFC 3787
+  overload plus raised prefix metrics) before tearing down plugins and sending
+  BGP Cease (Administrative Shutdown). With all waits at `0`, teardown starts
+  immediately.
+- **`request halt`**: logs every goroutine stack trace at warning level, then
+  shuts down through the same hub config fence and stop drain as
+  `request shutdown`.
+- **`request restart`**: restarts the daemon in place through the same
+  dispatcher as SSH and the browser CLI. It requires permission to run
+  `request restart`. When BGP graceful restart is enabled, Ze saves the restart
+  marker on this router before it accepts the request; if the write fails, Ze
+  reports the storage error and keeps the daemon and its peers running. On
+  success, Ze writes `restart initiated`, drops BGP sessions silently without a
+  Cease notification, and runs the stop drain with kind `restart` and cause
+  `in-place` (BGP replies immediately for RFC 4724 graceful restart; OSPF with
+  the restarter role originates RFC 3623/5187 Grace-LSAs with reason 1 and waits
+  for neighbour acknowledgements; non-GR OSPF and IS-IS run their stop drain).
+  The daemon exits with status 75 and the host stays running. The generated
+  systemd unit and gokrazy start the next process; a foreground caller must
+  start it again. Takes no arguments.
+- **`request reboot`**: performs the same BGP graceful-restart marker check and
+  writes `reboot initiated`, drops BGP sessions silently, runs the stop drain
+  with kind `restart` and cause `reboot` (OSPF restarter uses Grace-LSA reason 2
+  for software reload/upgrade), tears down, and reboots the host (requires root
+  on Linux).
+<!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request shutdown, request halt, request restart, request reboot -->
+<!-- source: internal/component/plugin/server/system.go -- handleDaemonShutdown, handleDaemonQuit, handleDaemonReboot -->
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
+<!-- source: cmd/ze/hub/drain.go -- runStopDrain, requestRestartStop, requestRebootStop -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
 
 ### ze signal
@@ -546,11 +566,11 @@ Send commands to the running daemon via SSH.
 
 ```
 ze signal reload                 # Reload configuration
-ze signal stop                   # Graceful shutdown (no GR marker)
-ze signal restart                # Graceful restart (with GR marker)
-ze signal reboot                 # Graceful shutdown + OS reboot (with GR marker, requires root on Linux)
+ze signal stop                   # Graceful shutdown: stop drain, then Cease (no GR marker)
+ze signal restart                # Graceful restart: GR marker, silent BGP drop, drain kind restart (in-place)
+ze signal reboot                 # Graceful reboot: GR marker, silent BGP drop, drain kind restart (reboot), OS reboot
 ze signal status                 # Dump process status
-ze signal quit                   # Immediate exit + goroutine dump (halt)
+ze signal quit                   # Goroutine dump to stderr, then graceful shutdown (stop drain included)
 ```
 
 | Flag | Purpose |
@@ -3391,6 +3411,46 @@ kernel cache key or the existing two-hour build limit; a warm cache still skips
 compilation. See [the appliance guide](appliance.md) for the build-host setup.
 <!-- source: internal/appliance/cmd_kernel.go -- runKernel, defaultKernelBuild -->
 
+### ze appliance key
+
+Manage per-appliance `ssh-ed25519` image signing keys on the build host.
+
+```sh
+ze-host appliance key show <name>
+ze-host appliance key generate <name>
+ze-host appliance key generate --rotate <name>
+ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." <name>
+```
+
+| Action / Flag | Purpose |
+|---------------|---------|
+| `generate <name>` | Generate a new local Ed25519 key pair (`secrets/image-signing.key` and `secrets/image-signing.pub`) |
+| `--rotate` | Keep existing trusted public keys in `secrets/image-signing.pub` and append the new key |
+| `--agent-key <pubkey>` | Trust an `ssh-ed25519` public key held in an SSH agent (`SSH_AUTH_SOCK`) without storing a local private key |
+| `show <name>` | Print each trusted public key line and its `SHA256:` fingerprint |
+<!-- source: internal/appliance/cmd_key.go -- runKey, runKeyGenerate, runKeyShow -->
+
+### ze appliance sign
+
+Create OpenSSH Ed25519 SSHSIG statements for standalone Ze daemon binaries or
+appliance disk images.
+
+```sh
+ze-host appliance sign binary <path> version <v> [os <os>] [arch <arch>] [flavor <flavor>] [minimum-version <mv>] [key <keyfile>] [agent <pubkey-or-fingerprint>]
+ze-host appliance sign image <name> <image-path> [version <v>]
+```
+
+| Target / Keyword | Purpose |
+|------------------|---------|
+| `binary <path>` | Hash `<path>` and write `<path>.statement` and `<path>.statement.sig` (namespace `ze-update@ze-software.net`) |
+| `version <v>` | Release version bound into the statement (required for `binary`, optional override for `image`) |
+| `os <os>`, `arch <arch>`, `flavor <flavor>` | Target OS (default host), arch (default host), and build flavor (`distro` default, or `appliance`) |
+| `minimum-version <mv>` | Signed minimum running release required before upgrading |
+| `key <keyfile>` | Sign using an unencrypted Ed25519 private key file (OpenSSH or raw 64-byte format; mutually exclusive with `agent`) |
+| `agent <selector>` | Sign through `SSH_AUTH_SOCK` using an `ssh-ed25519` public key line, `SHA256:...` fingerprint, or `auto` |
+| `image <name> <image-path>` | Sign or re-sign `<image-path>` for appliance `<name>`, writing `.statement`, `.statement.sig`, and `.spdx.json` if absent |
+<!-- source: internal/appliance/cmd_sign.go -- runSign, runSignBinary, runSignImage -->
+
 ### ze init
 
 Initialize `database/` in `ze.config.dir`, or the default config directory.
@@ -5155,7 +5215,7 @@ The daemon handles these Unix signals directly:
 | Signal | Effect |
 |--------|--------|
 | `SIGHUP` | Reload configuration |
-| `SIGTERM` / `SIGINT` | Graceful shutdown |
+| `SIGTERM` / `SIGINT` | Graceful shutdown: config fence, stop drain, then teardown and BGP Cease. A second signal during the fence skips the drain, during the drain aborts it cleanly into teardown, and during teardown forces exit 1 |
 | `SIGUSR1` | Dump status to stderr <!-- source: internal/component/bgp/reactor/signal.go -- SignalHandler, SIGTERM/SIGINT/SIGHUP/SIGUSR1 --> |
 
 ## le chaos run

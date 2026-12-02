@@ -15,6 +15,8 @@ filesystem and boot code, then switches the root partition. It speaks the gokraz
 | TLS verifies against the stored `cert.pem` only | no public authority signed the device certificate, so the system CA pool cannot help. The file holds the device certificate and the appliance root that issued it, and the pool trusts the ISSUER, so a certificate reissued by `ze appliance replace-cert` still verifies |
 | HTTP basic auth with user `gokrazy` and the stored token as the password | the pinned gokrazy authentication handler requires that username |
 | Validate GPT checksums, partition bounds, FAT and SquashFS lengths before contacting the device | a full disk image is not a root filesystem; malformed or truncated input must not start an update |
+| Verify `<img>.statement` and `<img>.statement.sig` locally against `secrets/image-signing.pub` and the open image handle before contacting the device | replaces the old optional `.sha256` check on push; unsigned, untrusted, or modified images are refused with zero network requests |
+| Probe `/update/features` for `ze-signed` and send `PUT /update/ze-statement` before streaming partitions | verifying devices judge every payload against the signed statement; against pre-spec field devices lacking `ze-signed`, push prints a warning and upgrades them using the existing sequence |
 | Stream bounded root, `bootonly`, and MBR boot-code payloads in that order | root goes to the inactive slot; `bootonly` rewrites both command-line files with the running device's active root identity before switch or testboot |
 | Write only the first 440 MBR bytes | boot code must match the new FAT layout; the target disk signature, partition table, GPT and persistent partition must remain intact |
 | Refuse HTTP redirects and bound the update to 30 minutes | update credentials must not travel to a redirected destination, and an unreachable target must not wait forever |
@@ -46,10 +48,14 @@ fresh authenticated status and SSH before it reports the updated runtime.
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, await -->
 
 
-The push mock has to speak the whole protocol, not just the upload: features,
-root, bootonly, mbr, switch, testboot, and reboot. A mock that answers only the stream endpoint
-passes while the feature probe is broken, because the probe is a separate
-request.
+The push mock has to speak the whole protocol, not just the upload: features
+(advertising `ze-signed` for verifying devices, or omitting it for pre-spec
+transition tests), `PUT /update/ze-statement`, root, bootonly, mbr, switch,
+testboot, and reboot. A mock that answers only the stream endpoint passes while
+the feature probe or statement upload is broken, because both are separate
+requests.
+<!-- source: internal/appliance/cmd_push.go -- sendDeviceStatement, featureZeSigned -->
+<!-- source: internal/appliance/statement.go -- verifyImageStatement -->
 
 Named image builds put the same update token into gokrazy's prepared `Update`
 configuration that `pushOne` reads on the host. TLS material is written to

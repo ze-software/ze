@@ -22,17 +22,35 @@ The build host is Linux or macOS. gokrazy's packer reads block device sizes
 only on those two systems, so on any other host `ze appliance build` and
 `le build gokrazy` refuse with that reason rather than failing to compile.
 
-A named image build reads its existing `update.token` and TLS certificate/key.
-It puts the token into the prepared gokrazy instance's `Update` object and
-sets `Update.UseTLS` to private temporary certificate/key paths. The device
-therefore uses the same credentials and HTTPS port as `ze appliance push`.
+A named image build reads its existing `update.token`, TLS certificate/key, and
+trusted image signing public keys (`secrets/image-signing.pub`).
+It puts the token into the prepared gokrazy instance's `Update` object, sets
+`Update.UseTLS` to private temporary certificate/key paths, and bakes
+`secrets/image-signing.pub` into the read-only root filesystem at
+`/etc/ze/image-signing.pub` via
+`PackageConfig["github.com/ze-software/ze/cmd/ze"].ExtraFileContents`. The device
+therefore uses the same credentials, HTTPS port, and image-signing trust root as
+`ze appliance push`.
 The prepared configuration and TLS files use mode `0600`. Normal builder
 return, including failure, removes the prepared instance and TLS files. The tracked
 instance configuration is unchanged. These settings are for the named appliance
 build; the lower-level gokrazy development builder retains its supplied instance
 configuration.
-<!-- source: internal/appliance/build_update.go -- readGokUpdate, writeGokUpdate -->
+<!-- source: internal/appliance/build_update.go -- readGokUpdate, writeGokUpdate, setExtraFileContent -->
 <!-- source: internal/appliance/cmd_build.go -- buildOne, runGokBuild -->
+
+After persistent-partition injection and `.sha256` checksum generation,
+`buildOne` inspects the image's SquashFS root filesystem, writes the SPDX 2.3
+SBOM (`<img>.spdx.json`), and signs the exact-bytes JSON image statement into
+`<img>.statement` and `<img>.statement.sig` using `pkg/updatesig` under
+namespace `ze-image@ze-software.net`. Signing records the last issued UTC
+timestamp per instance in `last-issued.txt` and refuses to sign if the host
+clock is not strictly after that floor. A signing or SBOM failure removes the
+unsigned image and fails the build.
+<!-- source: internal/appliance/statement.go -- writeImageStatement, verifyImageStatement, loadInstanceSigner -->
+<!-- source: internal/appliance/sbom.go -- writeImageSBOM, inspectImageForSBOM, inspectSquashFSRoot -->
+<!-- source: internal/appliance/cmd_key.go -- runKey, runKeyGenerate, runKeyShow -->
+<!-- source: internal/appliance/cmd_sign.go -- runSign, runSignBinary, runSignImage -->
 
 The updater token stays unchanged in the image configuration. URL construction
 escapes it as user information, so reserved characters cannot change the
@@ -180,7 +198,23 @@ configured-user precedence apply to both password and key login. Outbound
 Secrets are encrypted with a key derived by Argon2id and sealed with
 XChaCha20-Poly1305. Files are written atomically and keys are zeroed after use.
 
+Each appliance instance owns an Ed25519 image signing key pair created at
+`ze appliance init` (and managed with `ze appliance key generate` / `key show`):
+the private key lives at `secrets/image-signing.key` encrypted via `WriteSecret`
+beside `update.token` (or is omitted when configured with `--agent-key` to sign
+through `SSH_AUTH_SOCK`), and the newline-separated OpenSSH `ssh-ed25519` public
+key list lives at `secrets/image-signing.pub` so rotation can carry both current
+and next keys. `ze appliance rekey` re-encrypts `secrets/image-signing.key`
+alongside `update.token`, `key.pem`, and `ca-key.pem`, skipping cleanly when an
+agent-key instance has no local private key. `ze appliance export` includes
+`secrets/image-signing.key`, `secrets/image-signing.pub`, and `last-issued.txt`
+while excluding rebuildable `.img`, `.img.sha256`, `.img.statement`,
+`.img.statement.sig`, and `.img.spdx.json` artifacts.
+
 <!-- source: internal/appliance/crypto.go -- DeriveKey, Encrypt, Decrypt, ZeroBytes, ResolvePassphrase -->
+<!-- source: internal/appliance/statement.go -- generateInstanceSigningKey, configureAgentSigningKey -->
+<!-- source: internal/appliance/cmd_rekey.go -- runRekey, rekeyKeyFiles -->
+<!-- source: internal/appliance/cmd_export.go -- shouldExcludeFromExport -->
 
 The passphrase agent hands out the KEY over a Unix domain socket, and does not
 decrypt on the caller's behalf. The trust boundary is the same UID, so a

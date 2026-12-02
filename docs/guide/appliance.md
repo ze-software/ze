@@ -854,8 +854,46 @@ By default, appliances live in `~/.config/ze/appliances/`. Override with `--dir`
         ca-key.pem             # appliance CA root key (encrypted if passphrase set)
       password.hash            # bcrypt hash (encrypted if passphrase set)
       update.token             # gokrazy OTA token (encrypted if passphrase set)
+      image-signing.key        # Ed25519 image signing private key (encrypted; absent for agent keys)
+      image-signing.pub        # trusted ssh-ed25519 public key(s) baked into /etc/ze/image-signing.pub
       authorized_keys          # SSH public keys (plaintext)
+    last-issued.txt            # UTC timestamp floor of last signed image statement
 ```
+
+### Image signing keys and SBOMs
+
+Every appliance initialized with `./ze-host appliance init <name>` receives its
+own `ssh-ed25519` image signing key pair. The private key is sealed in
+`secrets/image-signing.key` under the appliance passphrase (and re-encrypted by
+`./ze-host appliance rekey <name>`), and the public key is stored in
+`secrets/image-signing.pub` and baked into every built image at
+`/etc/ze/image-signing.pub`.
+
+`./ze-host appliance build <name>` signs every image into `<img>.statement` and
+`<img>.statement.sig` (OpenSSH SSHSIG under namespace `ze-image@ze-software.net`)
+and emits its SPDX 2.3 SBOM as `<img>.spdx.json`. `./ze-host appliance push`
+verifies the statement and every partition digest locally before contacting the
+device, then sends `PUT /update/ze-statement` first when the device advertises
+`ze-signed`. When pushing to an older field device that does not yet advertise
+`ze-signed`, push prints a warning and upgrades it with the existing protocol so
+subsequent pushes are verified on the device.
+
+```bash
+./ze-host appliance key show lab
+./ze-host appliance key generate --rotate lab
+./ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." lab
+./ze-host appliance sign image lab ~/.config/ze/appliances/lab/ze-20261202-120000.img
+./ze-host appliance sign binary ./ze version 26.12.02 os linux arch amd64 flavor distro key ./id_ed25519
+```
+
+**Back up your signing keys.** `./ze-host appliance export` carries
+`secrets/image-signing.key`, `secrets/image-signing.pub`, and `last-issued.txt`
+inside the encrypted archive. If every trusted image signing key for an
+appliance is lost, no signed image can be pushed to that device again; recovery
+requires reinstalling from installer media.
+<!-- source: internal/appliance/statement.go -- writeImageStatement, verifyImageStatement -->
+<!-- source: internal/appliance/cmd_key.go -- runKeyGenerate, runKeyShow -->
+<!-- source: internal/appliance/cmd_sign.go -- runSignBinary, runSignImage -->
 
 ### Encryption
 
@@ -937,7 +975,11 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 | `iso --check` | Check ISO prerequisites without building |
 | `passwd <name>` | Change SSH password |
 | `replace-cert <name>` | Replace TLS cert (reissue from the appliance CA, or `--cert`/`--key` for material from another CA); refuses material that is not a valid pair |
-| `rekey <name>` | Change encryption passphrase |
+| `rekey <name>` | Change encryption passphrase (re-encrypts `password.hash`, `update.token`, TLS keys, and `image-signing.key`) |
+| `key generate [--rotate] [--agent-key <pubkey>] <name>` | Generate, rotate, or configure an SSH-agent `ssh-ed25519` image signing key |
+| `key show <name>` | Show trusted image signing public keys and `SHA256:` fingerprints |
+| `sign binary <path> version <v> [os\|arch\|flavor\|minimum-version\|key\|agent ...]` | Sign a Ze daemon binary statement and SSHSIG sidecars |
+| `sign image <name> <image-path> [version <v>]` | Re-sign an appliance disk image statement and SBOM |
 | `clone <src> <dst>` | Copy config, not secrets |
 | `list` | List appliances with hostname and arch |
 | `show <name>` | Show config, cert expiry, managed status |
