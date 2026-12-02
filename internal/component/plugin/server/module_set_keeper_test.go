@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
@@ -24,7 +25,7 @@ func TestServerBuiltBeforeAPublishRefusesThePublish(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 
-	err := yang.PublishExternalModules([]yang.ExternalModule{{
+	err := config.PublishExternalModules([]yang.ExternalModule{{
 		Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor",
 		Text: `module acme-monitor-conf {
     namespace "urn:acme:monitor";
@@ -33,7 +34,7 @@ func TestServerBuiltBeforeAPublishRefusesThePublish(t *testing.T) {
         leaf interval { type uint8; }
     }
 }`,
-	}}, yang.NewValidatorRegistry())
+	}})
 	if err == nil {
 		t.Fatal("a publish after a plugin server was built was accepted")
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -53,7 +54,7 @@ func publishSchemaSubject(t *testing.T) []yang.ExternalModule {
 	modules := []yang.ExternalModule{{
 		Plugin: schemaSubject, Module: decl.Module, Namespace: decl.Namespace, Text: decl.YANGText,
 	}}
-	require.NoError(t, yang.PublishExternalModules(modules, yang.NewValidatorRegistry()))
+	require.NoError(t, config.PublishExternalModules(modules))
 	return modules
 }
 
@@ -162,7 +163,7 @@ func publishTwoModules(t *testing.T) []yang.ExternalModule {
 
 	modules := DeclaredModules(schemaSubject, []rpc.SchemaDecl{*schemaSubjectDecl(), schemaProbeDecl()})
 	require.Len(t, modules, 2)
-	require.NoError(t, yang.PublishExternalModules(modules, yang.NewValidatorRegistry()))
+	require.NoError(t, config.PublishExternalModules(modules))
 	return modules
 }
 

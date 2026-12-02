@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -71,7 +72,7 @@ func publishProbeCommands(t *testing.T) {
 		{Plugin: schemaSubject, Module: decl.Module, Namespace: decl.Namespace, Text: decl.YANGText},
 		probeCommandsModule(schemaSubject),
 	}
-	require.NoError(t, yang.PublishExternalModules(modules, yang.NewValidatorRegistry()))
+	require.NoError(t, config.PublishExternalModules(modules))
 }
 
 // declared answers the Stage 1 command declarations of names.
@@ -274,8 +275,7 @@ func TestStage1CommandNodesNeedAModuleThePluginBrought(t *testing.T) {
 // declared a command module.
 func TestSchemalessRefusalNamesTheCommandModules(t *testing.T) {
 	t.Cleanup(yang.ResetPublishedModulesForTest())
-	require.NoError(t, yang.PublishExternalModules([]yang.ExternalModule{probeCommandsModule("commands-only")},
-		yang.NewValidatorRegistry()))
+	require.NoError(t, config.PublishExternalModules([]yang.ExternalModule{probeCommandsModule("commands-only")}))
 
 	commandsOnly := SchemalessRefusal(externalBlock("commands-only"))
 	assert.Equal(t, `external plugin "commands-only" declared YANG modules that define commands and no config `+
