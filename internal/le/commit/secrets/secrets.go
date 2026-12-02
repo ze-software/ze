@@ -177,12 +177,12 @@ func ScanChange(change changecheck.Change, environ []string) ([]Finding, error) 
 			continue
 		}
 		added := addedLines(beforeText, hadBefore, afterText)
-		fixture := isTestFixturePath(rel)
+		allowPrivateKeyHeader := isTestFixturePath(rel) || isVerbatimStandardText(rel)
 		for _, entry := range added {
 			if strings.Contains(entry.text, allowMarker) {
 				continue
 			}
-			lineFindings := scanLine(rel, entry.line, entry.text, fixture, leaks)
+			lineFindings := scanLine(rel, entry.line, entry.text, allowPrivateKeyHeader, leaks)
 			findings = append(findings, lineFindings...)
 		}
 	}
@@ -285,6 +285,22 @@ func isTestFixturePath(rel string) bool {
 		return true
 	}
 	return strings.Contains(rel, "/testdata/")
+}
+
+// isVerbatimStandardText reports whether rel is an unmodified external standard
+// specification text (such as RFC 8410) whose normative examples may quote PEM
+// private-key blocks and must remain verbatim.
+func isVerbatimStandardText(rel string) bool {
+	if !strings.HasSuffix(rel, ".txt") {
+		return false
+	}
+	if strings.HasPrefix(rel, "standards/rfc/full/") {
+		return true
+	}
+	if strings.HasPrefix(rel, "standards/rfc/drafts/") {
+		return true
+	}
+	return strings.HasPrefix(rel, "standards/rfc/declined/texts/")
 }
 
 func looksBinary(text string) bool {

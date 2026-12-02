@@ -170,3 +170,34 @@ func TestFormatFindingsMentionsAllowMarkerAndOpererrShape(t *testing.T) {
 		t.Errorf("unexpected formatted refusal:\n%s", out)
 	}
 }
+
+// VALIDATES: verbatim IETF RFC texts (such as RFC 8410) may contain example PEM
+// private key headers without failing commit secrets, while key files and API
+// token prefixes under standards/ remain refused.
+// PREVENTS: false refusals when relocating or adding verbatim RFC full texts.
+func TestScanChangeAllowsVerbatimStandardPEMExampleButStillRefusesKeyFiles(t *testing.T) {
+	pemHeader := "-----BEGIN " + "PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIHcHbQpzGKV91ohggTexiL\n"
+	change := changecheck.Change{
+		Paths: []string{
+			"standards/rfc/full/rfc8410.txt",
+			"standards/rfc/full/real.pem",
+		},
+		Before: memSide(nil),
+		After: memSide(map[string]string{
+			"standards/rfc/full/rfc8410.txt": pemHeader,
+			"standards/rfc/full/real.pem":    pemHeader,
+		}),
+	}
+	findings, err := ScanChange(change, nil)
+	if err != nil {
+		t.Fatalf("ScanChange error: %v", err)
+	}
+	for _, f := range findings {
+		if f.Path == "standards/rfc/full/rfc8410.txt" {
+			t.Errorf("verbatim RFC text should allow example PEM header, got: %+v", f)
+		}
+	}
+	if len(findings) == 0 {
+		t.Fatalf("expected refusal for real.pem under standards/rfc/full/, got none")
+	}
+}
