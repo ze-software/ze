@@ -8,8 +8,9 @@
 // downstream of it.
 //
 // Engine-side producers and consumers use the typed handles (BestChange,
-// ReplayRequest). External plugin processes receive JSON marshaling of the
-// same types; json tags on the payload struct are the contract with them.
+// ReplayRequest, ReplayComplete). External plugin processes receive JSON
+// marshaling of the same types; json tags on the payload struct are the
+// contract with them.
 //
 // It lives in internal/core because observation consumers such as flow-export
 // enrich flows from best-change batches and must keep compiling when the BGP
@@ -44,6 +45,7 @@ const (
 	EventRoute             = "route"
 	EventBestChange        = "best-change"        // protocol RIB published a best-path change
 	EventReplayRequest     = "replay-request"     // downstream consumer asking for full table replay
+	EventReplayComplete    = "replay-complete"    // protocol RIB finished emitting every replay batch for a token
 	EventSelectionDeferred = "selection-deferred" // RFC 4724 Section 4.1 selection deferral armed
 	EventSelectionComplete = "selection-complete" // RFC 4724 Section 4.1 deferred route selection finished
 )
@@ -220,12 +222,13 @@ const FrameEntriesMax = 4096
 type BestChangeBatch struct {
 	Protocol string        `json:"protocol"` // always "bgp" for the BGP RIB plugin
 	Family   family.Family `json:"family"`   // typed family; JSON "ipv4/unicast" etc. via MarshalText
-	// ReplayID is the replay correlation token echoed from the replay request.
-	// For this broadcast hop it is 0 (incremental) or replay.Broadcast
-	// (full-table replay). It is the single source of truth for the replay
-	// marker; the historical `replay` boolean wire tag is derived from it in
-	// MarshalJSON, so external plugin processes see an unchanged JSON contract
-	// while in-process code has no second field to keep consistent (json:"-").
+	// ReplayID is the replay correlation token echoed from the replay request:
+	// 0 for an incremental change, replay.Broadcast for a broadcast full-table
+	// replay, or a caller-allocated token for a targeted replay such as a BMP
+	// Loc-RIB dump. It is the single source of truth for the replay marker;
+	// MarshalJSON emits it as "replay-id" beside the derived "replay" boolean
+	// so external readers keep their existing contract while forked transports
+	// preserve the correlation token (json:"-").
 	ReplayID uint64            `json:"-"`
 	Changes  []BestChangeEntry `json:"changes"`
 }
@@ -235,32 +238,42 @@ type BestChangeBatch struct {
 func (b *BestChangeBatch) IsReplay() bool { return replay.IsReplay(b.ReplayID) }
 
 // MarshalJSON preserves the historical `replay` boolean wire tag (external
-// plugin processes decode it) while keeping ReplayID as the single source of
-// truth: `replay` is emitted only for a replay batch and omitted otherwise.
+// plugin processes decode it) and emits `replay-id` beside it so targeted
+// replay correlation tokens survive across forked plugin transports. Both are
+// derived from ReplayID and omitted for incremental batches.
 // The `alias` type strips the method set so json.Marshal does not recurse.
 func (b *BestChangeBatch) MarshalJSON() ([]byte, error) {
 	type alias BestChangeBatch
 	return json.Marshal(struct {
 		*alias
-		Replay bool `json:"replay,omitempty"`
-	}{alias: (*alias)(b), Replay: b.IsReplay()})
+		Replay   bool   `json:"replay,omitempty"`
+		ReplayID uint64 `json:"replay-id,omitempty"`
+	}{alias: (*alias)(b), Replay: b.IsReplay(), ReplayID: b.ReplayID})
 }
 
-// UnmarshalJSON maps the historical `replay` boolean back onto the token so a
-// decoded batch reports IsReplay() correctly (round-trip symmetry with
-// MarshalJSON). A true `replay` decodes to the broadcast token.
+// UnmarshalJSON restores ReplayID from `replay-id` when present, or falls back
+// to replay.Broadcast when an external writer sends only the historical
+// `replay` boolean. Incremental payloads without either member clear ReplayID
+// to 0 so reused structs do not carry a stale token.
 func (b *BestChangeBatch) UnmarshalJSON(data []byte) error {
 	type alias BestChangeBatch
 	aux := struct {
 		*alias
-		Replay bool `json:"replay,omitempty"`
+		Replay   bool   `json:"replay,omitempty"`
+		ReplayID uint64 `json:"replay-id,omitempty"`
 	}{alias: (*alias)(b)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
+	if aux.ReplayID != 0 {
+		b.ReplayID = aux.ReplayID
+		return nil
+	}
 	if aux.Replay {
 		b.ReplayID = replay.Broadcast
+		return nil
 	}
+	b.ReplayID = 0
 	return nil
 }
 
@@ -269,9 +282,14 @@ func (b *BestChangeBatch) UnmarshalJSON(data []byte) error {
 var BestChange = events.Register[*BestChangeBatch](Namespace, EventBestChange)
 
 // ReplayRequest is the typed handle for (bgp-rib, replay-request). It carries
-// the shared replay.Request; BGP observation consumers emit it with
-// replay.Broadcast to request a full-table replay on startup. The handler
-// ignores the token because this hop is broadcast (every subscriber receives
-// the full table); the payload exists so all three replay hops share one
-// request vocabulary.
+// the shared replay.Request: broadcast late-join consumers (such as
+// flowspec-firewall) emit replay.Broadcast, while targeted consumers (such as
+// BMP Loc-RIB dumps) emit a caller-allocated token that bgp-rib echoes onto
+// every replay BestChange batch and the closing ReplayComplete event.
 var ReplayRequest = events.Register[*replay.Request](Namespace, EventReplayRequest)
+
+// ReplayComplete is the typed handle for (bgp-rib, replay-complete). bgp-rib
+// emits it carrying the request's ReplayID after every family's replay
+// BestChange batch has been handed on (including when the table is empty), and
+// withholds it if any batch emit of that replay failed.
+var ReplayComplete = events.Register[*replay.Request](Namespace, EventReplayComplete)

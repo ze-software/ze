@@ -297,7 +297,7 @@ func sdkEventPayload(payload any) (string, error) {
 
 // dispatchReplayRequest answers an enveloped replay request and reports
 // whether text was one: bgp-rib/replay-request replays the whole best-path
-// table on the broadcast hop (replayBestPaths), redistribute/replay-request
+// table on the best-change hop (replayBestPaths), redistribute/replay-request
 // on the redistribution hop for one target (replayRedistribute). Both arrive
 // through the startup subscriptions, so a forked RIB answers them as an
 // in-daemon one does.

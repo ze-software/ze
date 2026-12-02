@@ -10,13 +10,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/memguard"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -79,13 +78,15 @@ func (b *testEventBus) firstEvent() *testEvent {
 	return &b.events[0]
 }
 
-func (b *testEventBus) lastEvent() *testEvent {
+func (b *testEventBus) lastBestChangeEvent() *testEvent {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.events) == 0 {
-		return nil
+	for i := len(b.events) - 1; i >= 0; i-- {
+		if b.events[i].EventType == ribevents.EventBestChange {
+			return &b.events[i]
+		}
 	}
-	return &b.events[len(b.events)-1]
+	return nil
 }
 
 func (b *testEventBus) eventCount() int {
@@ -956,7 +957,7 @@ func TestRIBReplayOnSubscribe(t *testing.T) {
 	r.replayBestPaths(&replay.Request{ReplayID: replay.Broadcast})
 
 	// Should have published a replay batch.
-	evt := bus.lastEvent()
+	evt := bus.lastBestChangeEvent()
 	require.NotNil(t, evt, "should publish replay batch")
 	assert.Equal(t, "bgp-rib", evt.Namespace)
 	assert.Equal(t, ribevents.EventBestChange, evt.EventType)
@@ -1001,7 +1002,7 @@ func TestRIBReplayCarriesASPath(t *testing.T) {
 	bus.mu.Unlock()
 	r.replayBestPaths(&replay.Request{ReplayID: replay.Broadcast})
 
-	evt := bus.lastEvent()
+	evt := bus.lastBestChangeEvent()
 	require.NotNil(t, evt, "should publish replay batch")
 	batch, ok := evt.Payload.(*bestChangeBatch)
 	require.True(t, ok, "expected *bestChangeBatch payload, got %T", evt.Payload)
@@ -1043,7 +1044,7 @@ func TestRIBBestChangeCarriesTheWinnerAttributes(t *testing.T) {
 	bus.mu.Unlock()
 	r.replayBestPaths(&replay.Request{ReplayID: replay.Broadcast})
 
-	evt := bus.lastEvent()
+	evt := bus.lastBestChangeEvent()
 	require.NotNil(t, evt, "should publish replay batch")
 	batch, ok := evt.Payload.(*bestChangeBatch)
 	require.True(t, ok, "expected *bestChangeBatch payload, got %T", evt.Payload)
@@ -1117,7 +1118,7 @@ func TestRIBBroadcastReplayCharacterization(t *testing.T) {
 
 	r.replayBestPaths(&replay.Request{ReplayID: replay.Broadcast})
 
-	evt := bus.lastEvent()
+	evt := bus.lastBestChangeEvent()
 	require.NotNil(t, evt, "should publish replay batch")
 	batchPtr, ok := evt.Payload.(*bestChangeBatch)
 	require.True(t, ok, "expected *bestChangeBatch payload, got %T", evt.Payload)

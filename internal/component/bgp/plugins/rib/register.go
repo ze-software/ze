@@ -26,6 +26,7 @@ func ribBusSends() []rpc.MessageSendDecl {
 		{Message: events.NamespaceCLI + ":request peer"},
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in eligibility"},
 		{Message: ribevents.Namespace + ":" + ribevents.EventBestChange},
+		{Message: ribevents.Namespace + ":" + ribevents.EventReplayComplete},
 		{Message: bgpevents.Namespace + ":" + redistevents.EventType},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},
 		{Message: ribevents.Namespace + ":" + eventFlowSpecChange},
@@ -87,7 +88,8 @@ func init() {
 	command.MustRegisterTextRenderer(graphAnswerKey, renderGraphText)
 
 	_ = events.RegisterNamespace(ribevents.Namespace,
-		ribevents.EventCache, ribevents.EventRoute, ribevents.EventBestChange, ribevents.EventReplayRequest,
+		ribevents.EventCache, ribevents.EventRoute, ribevents.EventBestChange,
+		ribevents.EventReplayRequest, ribevents.EventReplayComplete,
 		ribevents.EventValidationChange, ribevents.EventValidationGate, eventFlowSpecChange,
 		ribevents.EventFlowSpecGate, ribevents.EventGateQuery,
 		ribevents.EventSelectionDeferred, ribevents.EventSelectionComplete,

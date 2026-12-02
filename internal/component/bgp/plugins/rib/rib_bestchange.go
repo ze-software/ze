@@ -1801,18 +1801,32 @@ func mpNextHopAddr(safi family.SAFI, nhBytes []byte) netip.Addr {
 }
 
 // replayBestPaths emits the entire current best-path table as one batch per
-// family. Used when a downstream consumer (e.g. sysrib) sends
-// (bgp-rib, replay-request). This hop is broadcast, so the request's token is
-// ignored except to stamp it onto the batches (replay.Broadcast), which makes
-// IsReplay() report true and distinguishes a replay batch from an incremental
-// one. Caller MUST NOT hold r.peerMu.
+// non-empty family, followed by (bgp-rib, replay-complete) carrying the same
+// correlation token. Used when a downstream consumer (such as a BMP Loc-RIB
+// dump or a broadcast late-join subscriber) sends (bgp-rib, replay-request).
+// Each batch echoes req.ReplayID (replay.Broadcast for broadcast replays, or
+// the caller's targeted token), which makes IsReplay() report true and lets
+// targeted consumers narrow batches to their own dump.
+//
+// Holds bestChangeEmitMu exclusive from collectBestPaths through
+// ReplayComplete.Emit so a concurrent incremental withdrawal cannot overtake a
+// replay Add. If any BestChange.Emit fails, logs a warning naming the replay
+// token and withholds ReplayComplete so no consumer mistakes an incomplete
+// dump for a complete one. Caller MUST NOT hold r.peerMu.
 func (r *RIBManager) replayBestPaths(req *replay.Request) {
 	r.replayFlowSpecs()
 	eb := getEventBus()
 	if eb == nil {
 		return
 	}
+	if req == nil {
+		return
+	}
 
+	bestChangeEmitMu.Lock()
+	defer bestChangeEmitMu.Unlock()
+
+	allEmitted := true
 	for famName, changes := range r.collectBestPaths() {
 		batch := &bestChangeBatch{
 			Protocol: protocolNameBGP,
@@ -1821,8 +1835,15 @@ func (r *RIBManager) replayBestPaths(req *replay.Request) {
 			Changes:  changes,
 		}
 		if _, err := ribevents.BestChange.Emit(eb, batch); err != nil {
-			logger().Warn("replay emit failed", "error", err)
+			allEmitted = false
+			logger().Warn("replay emit failed", "code", codeDoctorBGPRIBEventNotEmitted, "replay-id", req.ReplayID, "error", err)
 		}
+	}
+	if !allEmitted {
+		return
+	}
+	if _, err := ribevents.ReplayComplete.Emit(eb, &replay.Request{ReplayID: req.ReplayID}); err != nil {
+		logger().Warn("replay-complete emit failed", "code", codeDoctorBGPRIBEventNotEmitted, "replay-id", req.ReplayID, "error", err)
 	}
 }
 
@@ -1999,14 +2020,23 @@ func (r *RIBManager) reconcileBestPathBulk(peers []uint64) {
 	}
 }
 
+// bestChangeEmitMu orders a (bgp-rib, best-change) replay against concurrent
+// incremental best-change emits. publishBestChanges holds it shared around
+// ribevents.BestChange.Emit, after the election changed the best path under
+// the shard lock; replayBestPaths holds it exclusive from collectBestPaths
+// through its last batch emit and ReplayComplete.Emit. A withdraw elected
+// after the walk is then published after the replay's Add, never before it,
+// so the replay cannot revive a withdrawn route on BMP or other consumers.
+var bestChangeEmitMu sync.RWMutex
+
 // redistEmitMu orders the redistribution replay against the incremental
 // redistribution emits. publishBestChanges holds it shared around its
 // redistribution emit, after the election changed the best path under the
 // shard lock; replayRedistribute holds it exclusive from its walk of the table
 // to its last emit. A withdraw elected after the walk is then published after
 // the replay's Add, never before it, so the replay cannot revive the route.
-// Only the redistribution hop takes it: the (bgp-rib, best-change) replay has
-// its own request and subscriber.
+// Each hop has its own emit lock (bestChangeEmitMu for best-change,
+// redistEmitMu for redistribute) so the two hops never nest locks.
 var redistEmitMu sync.RWMutex
 
 func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
@@ -2020,8 +2050,11 @@ func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
 		Family:   fam,
 		Changes:  changes,
 	}
-	if _, err := ribevents.BestChange.Emit(eb, batch); err != nil {
-		logger().Warn("best-change emit failed", "error", err)
+	bestChangeEmitMu.RLock()
+	_, err := ribevents.BestChange.Emit(eb, batch)
+	bestChangeEmitMu.RUnlock()
+	if err != nil {
+		logger().Warn("best-change emit failed", "code", codeDoctorBGPRIBEventNotEmitted, "error", err)
 	}
 	redistEmitMu.RLock()
 	defer redistEmitMu.RUnlock()
