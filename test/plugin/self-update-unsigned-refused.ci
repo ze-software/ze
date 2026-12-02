@@ -1,0 +1,15 @@
+# Test: unsigned manifest refused before binary download and reported by show doctor in check-only mode
+# Question: Does a live `ze` daemon refuse an unsigned manifest on `update system firmware download`
+#   with zero binary requests and `failed-signature` in update history, and in passive check-only mode
+#   suppress `update-available` while raising `doctor-update-signature-invalid` in `show doctor`?
+# Why not a unit test: proves real daemon config loading, CLI error rendering, zefs update history
+#   recording, and report-bus to `show doctor` wiring across both updater and check-only modes.
+# VALIDATES: AC-3, AC-13, Story 2 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: unverified manual fallback or false `update-available` warnings from an unsigned server.
+
+option=timeout:value=60s
+cmd=foreground:seq=1:exec=le test fixture plugin/self-update-scenario unsigned-refused:timeout=55s
+expect=exit:code=0
+expect=stderr:contains=OK: self-update unsigned-refused
+expect=stderr:contains=failed-signature
+expect=stderr:contains=doctor-update-signature-invalid

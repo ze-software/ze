@@ -1,23 +1,22 @@
-# Test: ze update serve — the standalone update server binds and serves its manifest
+# Test: ze update serve — the standalone update server binds and serves its signed manifest
+# Question: Does `ze update serve --listen 127.0.0.1:$PORT` with signed `.statement` and
+#   `.statement.sig` sidecars beside its binary bind the requested address and answer `/version.json`
+#   with the signed manifest envelope (`statement` and `signature`)?
+# Why not a unit test: proves the real CLI binary routing, `--listen` flag propagation, sidecar
+#   discovery via `os.Executable()`, and live HTTP response on the requested loopback port.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
-# VALIDATES: AC-8 -- `ze update serve --listen <addr>` routes through the update YANG
-#            verb to runUpdateServe (now a local handler, not a root) and actually
-#            binds the address and serves /version.json, exactly as the old
-#            `ze update-serve` root did. The --listen flag reaches the listener intact.
-# PREVENTS: the root->local-handler move dropping the server or the --listen flag.
+# VALIDATES: AC-8 of spec-root-namespace and AC-14 of spec-selfupdate-manifest-authenticity --
+#            `ze update serve --listen <addr>` binds the address and serves the signed manifest
+#            envelope carrying `statement` and `signature`.
+# PREVENTS: the standalone update server dropping `--listen` or serving an unsigned legacy manifest.
 
 option=timeout:value=20s
 
-# Run through a native fixture so the runner does not class the server as a
-# quick-exit `ze update` subcommand. The fixture directly replaces itself with
-# the product binary, preserving its environment, stdio, and signals. The server
-# never exits by itself, so it is cmd=background: the runner waits for a
-# foreground helper (since 2026-10-14), and this line passed as foreground only
-# because the runner used to class a last foreground helper as a daemon.
+# Run through a native fixture that copies `ze` into a private temp directory,
+# writes ephemeral signed `.statement` and `.statement.sig` sidecars beside it,
+# and execs `ze update serve --listen 127.0.0.1:$PORT`.
 cmd=background:seq=1:exec=le test fixture ui/update-serve $PORT:timeout=20s
 
-# http=wait polls until the listener is up; http=get is a real check (populates
-# HTTPChecks) so the test is self-validated and the runner does not fall through
-# to the BGP peer-exchange path (isSelfValidated, peer_contract.go).
 http=wait:seq=1:url=http://127.0.0.1:$PORT/version.json:status=200:timeout=10s
-http=get:seq=2:url=http://127.0.0.1:$PORT/version.json:status=200:contains=version
+http=get:seq=2:url=http://127.0.0.1:$PORT/version.json:status=200:contains=statement
+http=get:seq=3:url=http://127.0.0.1:$PORT/version.json:status=200:contains=signature

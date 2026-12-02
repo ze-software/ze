@@ -1,0 +1,14 @@
+# Test: signed daemon self-update end-to-end through `ze appliance sign binary` and daemon `update serve`
+# Question: Does a running `ze` daemon configured with `trusted-key` verify, download, and stage a
+#   binary signed by `ze appliance sign binary` and served by a second daemon's `update serve start`,
+#   reporting both the staged version and the signing key's SHA256 fingerprint in `show system update`?
+# Why not a unit test: proves the real CLI/SSH, `ze appliance sign binary`, daemon `update serve`,
+#   YANG `trusted-key` config load, HTTP fetch, SSHSIG verification, and staging path across live processes.
+# VALIDATES: AC-1, AC-2, Story 1 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: wiring drift between `ze appliance sign binary`, `update serve`, YANG `trusted-key`, and the self-updater.
+
+option=timeout:value=60s
+cmd=foreground:seq=1:exec=le test fixture plugin/self-update-scenario signed-download:timeout=55s
+expect=exit:code=0
+expect=stderr:contains=OK: self-update signed-download
+expect=stderr:contains=SHA256:

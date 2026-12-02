@@ -1,0 +1,13 @@
+# Test: `ze update serve` refuses to start when .statement and .statement.sig sidecars are absent
+# Question: Does invoking `ze update serve --listen 127.0.0.1:$PORT` on an unsigned binary fail fast
+#   with a non-zero exit code and an operator error naming the missing `.statement` files and
+#   `ze appliance sign binary` without opening the listener?
+# Why not a unit test: proves the real CLI binary's `os.Executable()` sidecar lookup and exit code.
+# VALIDATES: AC-14 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: `ze update serve` synthesizing an unsigned manifest and binding a port when sidecars are missing.
+
+option=timeout:value=20s
+cmd=foreground:seq=1:exec=ze update serve --listen 127.0.0.1:$PORT
+expect=exit:code=1
+expect=stderr:contains=.statement
+expect=stderr:contains=ze appliance sign binary

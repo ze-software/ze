@@ -1,0 +1,14 @@
+# Test: manifest signed by an untrusted key is refused naming its fingerprint and trusted-key
+# Question: When a live `ze` daemon trusts key A and the update server serves a manifest validly
+#   signed by key B, does `update system firmware download` refuse before downloading any binary,
+#   name key B's SHA256 fingerprint and `trusted-key`, and record `failed-signature` in history?
+# Why not a unit test: proves end-to-end YANG `trusted-key` config propagation into the daemon's
+#   verifier and operator error formatting over the real SSH CLI surface.
+# VALIDATES: AC-4 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: untrusted keys being accepted or opaque verification errors hiding the rejected key fingerprint.
+
+option=timeout:value=60s
+cmd=foreground:seq=1:exec=le test fixture plugin/self-update-scenario wrong-key-refused:timeout=55s
+expect=exit:code=0
+expect=stderr:contains=OK: self-update wrong-key-refused
+expect=stderr:contains=failed-signature

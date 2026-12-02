@@ -1,0 +1,14 @@
+# Test: validly signed older release is refused as a downgrade naming rollback
+# Question: When a live `ze` daemon running 26.05.01 receives a validly signed manifest for 26.01.01,
+#   does `update system firmware download` refuse with "not newer" and `update system firmware rollback`
+#   without downloading or staging the binary?
+# Why not a unit test: proves real `ze.test.update.running.version` propagation, signed statement
+#   version comparison via `version.CompareReleases`, and CLI error rendering on the live daemon.
+# VALIDATES: AC-8 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: replay of an older validly signed release downgrading a running router.
+
+option=timeout:value=60s
+cmd=foreground:seq=1:exec=le test fixture plugin/self-update-scenario downgrade-refused:timeout=55s
+expect=exit:code=0
+expect=stderr:contains=OK: self-update downgrade-refused
+expect=stderr:contains=26.05.01

@@ -1,0 +1,28 @@
+# Test: `ze doctor` warns when system update-check configures a URL with no trusted signing keys
+# Question: Does `ze doctor --json config <file>` report `doctor-update-no-trusted-key` with
+#   `set system update-check trusted-key` as its fix when `system update-check url` is configured
+#   without any `trusted-key` entry?
+# Why not a unit test: proves real YANG config loading, doctor registry dispatch, platform gating,
+#   and JSON diagnostic rendering through the `ze doctor` CLI entry point.
+# VALIDATES: AC-11 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: silent update-check misconfiguration where updates fail closed with no doctor finding.
+
+option=env:var=ze.test.doctor.platform:value=plain-linux
+
+tmpfs=update-unverified.conf:terminator=EOF_CONF
+system {
+    update-check {
+        url "https://updates.example.com/version.json";
+    }
+}
+environment {
+    ntp {
+        enabled true;
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor --json config update-unverified.conf
+expect=exit:code=0
+expect=stdout:contains=doctor-update-no-trusted-key
+expect=stdout:contains=set system update-check trusted-key

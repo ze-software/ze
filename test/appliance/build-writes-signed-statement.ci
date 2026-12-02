@@ -1,0 +1,18 @@
+# Test: `ze appliance` signs image and binary statements verified by OpenSSH `ssh-keygen -Y verify` and emits SPDX 2.3 SBOM
+# Question: Do `ze appliance init`, `key show`, `sign image`, and `sign binary` produce Ed25519
+#   SSHSIG signatures accepted by OpenSSH `ssh-keygen -Y verify` under their respective namespaces
+#   (`ze-image@ze-software.net` and `ze-update@ze-software.net`), reject cross-namespace verification,
+#   and emit a valid SPDX 2.3 JSON SBOM whose SHA-256 matches the signed image statement?
+# Why not a unit test: proves real `ze appliance` CLI dispatch, filesystem key storage, GPT+FAT+SquashFS
+#   image inspection, SBOM generation, and live OpenSSH `ssh-keygen -Y verify` interop end-to-end.
+# VALIDATES: AC-15, AC-22, AC-25 of spec-selfupdate-manifest-authenticity.
+# PREVENTS: CLI signing format drift from OpenSSH `PROTOCOL.sshsig`, cross-namespace acceptance, or
+#   mismatched SPDX 2.3 SBOM digests.
+
+option=timeout:value=40s
+option=env:var=ze_appliance_ssh_password:value=secret
+
+cmd=foreground:seq=1:exec=le test fixture appliance/build-signed-statement:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: signed image and binary statements verified
+expect=stderr:contains=SPDX-2.3
