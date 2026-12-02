@@ -9,6 +9,15 @@ const (
 	// (labeled unicast, VPN, EVPN, FlowSpec, etc.) cannot be keyed for
 	// Adj-RIB-In installation or withdrawal.
 	codeDoctorBGPAdjRIBInNLRIKeyFailed = "doctor-bgp-adj-rib-in-nlri-key-failed"
+	// codeDoctorBGPAdjRIBInStopped fires when AdjRIBInManager enters terminal
+	// mode after a validation owner failure and refuses all further routes.
+	codeDoctorBGPAdjRIBInStopped = "doctor-bgp-adj-rib-in-stopped"
+	// codeDoctorBGPValidationTimeout fires when pending received routes are
+	// promoted to NotValidated after exceeding the validation timeout.
+	codeDoctorBGPValidationTimeout = "doctor-bgp-validation-timeout"
+	// codeDoctorBGPPeerUpReplayIncomplete fires when a peer-up Adj-RIB-In replay
+	// fails or ends incomplete.
+	codeDoctorBGPPeerUpReplayIncomplete = "doctor-bgp-peer-up-replay-incomplete"
 
 	// fixShowAdjRIBIn is the operator command to inspect stored Adj-RIB-In state.
 	fixShowAdjRIBIn = "ze show bgp adj-rib-in"
@@ -30,11 +39,36 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"negotiation and wire encodings.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPAdjRIBInNLRIKeyFailed},
 	},
+	{
+		Code:  codeDoctorBGPAdjRIBInStopped,
+		Title: "Adj-RIB-In entered terminal state and refuses routes",
+		Description: "The Adj-RIB-In receive store stopped accepting routes after a validation owner failure set its terminal " +
+			"state, so every new route is refused until the daemon restarts. Remedy: restart the Ze daemon to reinitialize " +
+			"Adj-RIB-In and its validation owner.",
+		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPAdjRIBInStopped},
+	},
+	{
+		Code:  codeDoctorBGPValidationTimeout,
+		Title: "Received BGP routes promoted to NotValidated after validation timeout",
+		Description: "Pending routes in Adj-RIB-In did not receive a validation verdict within the configured timeout and were " +
+			"promoted to NotValidated so route processing could continue. Remedy: inspect RPKI cache status with `ze show bgp rpki` " +
+			"and verify cache connectivity and validation-timeout configuration.",
+		Examples: []string{exampleDoctorJSON, "ze show bgp rpki", exampleShowDiagPrefix + codeDoctorBGPValidationTimeout},
+	},
+	{
+		Code:  codeDoctorBGPPeerUpReplayIncomplete,
+		Title: "Adj-RIB-In peer-up replay failed or ended incomplete",
+		Description: "Replaying stored received routes for a newly established peer failed or ended before completion, so the " +
+			"peer may be missing routes learned before it came up. Remedy: reset the affected peer session with " +
+			"`ze clear bgp peer <peer>` to trigger a fresh replay.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPPeerUpReplayIncomplete},
+	},
 }
 
 // doctorEventCodes declares the transient report-bus event codes this package raises.
 var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorBGPAdjRIBInNLRIKeyFailed},
+	{Code: codeDoctorBGPPeerUpReplayIncomplete},
 }
 
 func init() {

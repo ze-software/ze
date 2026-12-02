@@ -12,6 +12,39 @@ const (
 	// already registered alongside its event code in register.go so it is never
 	// registered twice at init.
 	codeDoctorBGPNextHopMetrics = codeRemoteMetricFailure
+
+	// codeDoctorBGPFamilyUnstorable fires when a peer configures or negotiates
+	// an address family that has no registered NLRI splitter.
+	codeDoctorBGPFamilyUnstorable = "doctor-bgp-family-unstorable"
+	// codeDoctorBGPNLRIUnsplittable fires when a route store cannot split a
+	// received NLRI section for a peer and family.
+	codeDoctorBGPNLRIUnsplittable = "doctor-bgp-nlri-unsplittable"
+	// codeDoctorBGPRIBGateUnannounced fires when a FlowSpec or validation gate
+	// was not announced or a gate query was not sent.
+	codeDoctorBGPRIBGateUnannounced = "doctor-bgp-rib-gate-unannounced"
+	// codeDoctorBGPBestChangeUntracked fires when the best-change previous-state
+	// interner table reaches capacity and latches overflow.
+	codeDoctorBGPBestChangeUntracked = "doctor-bgp-best-change-untracked"
+	// codeDoctorBGPRIBEventNotEmitted fires when a best-change, FlowSpec,
+	// validation, or replay-request event could not be emitted.
+	codeDoctorBGPRIBEventNotEmitted = "doctor-bgp-rib-event-not-emitted"
+	// codeDoctorBGPNextHopSelfExcluded fires when an Adj-RIB-In candidate carries
+	// this speaker's own address as NEXT_HOP and is excluded per RFC 4271 Section 6.3.
+	codeDoctorBGPNextHopSelfExcluded = "doctor-bgp-next-hop-self-excluded"
+	// codeDoctorBGPInjectNoSession fires when a route is injected for a peer that
+	// has no active session or negotiated encoding context.
+	codeDoctorBGPInjectNoSession = "doctor-bgp-inject-no-session"
+	// codeDoctorBGPSessionReadyFailed fires when a plugin cannot deliver its
+	// session-ready report or peer-up receipt, leaving live forwards fenced.
+	codeDoctorBGPSessionReadyFailed = "doctor-bgp-session-ready-failed"
+	// codeDoctorBGPForwardRefused fires when the BGP engine refuses an
+	// update-route or dispatch peer-action request.
+	codeDoctorBGPForwardRefused = "doctor-bgp-forward-refused"
+
+	exampleShowDoctor     = "ze show doctor"
+	exampleDoctorJSON     = "ze doctor --json"
+	exampleShowErrors     = "ze show errors"
+	exampleShowDiagPrefix = "ze show diagnostic "
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -22,7 +55,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The deciding RIB could not record or send its selected routes. It refuses an incomplete snapshot rather than replaying old route data. " +
 			"The runtime doctor finding names the original failure and the configured plugin instance. " +
 			"Run the restart command in that finding to rebuild the selected state; use ze show errors to inspect the retained cause.",
-		Examples: []string{"ze show doctor", "ze show errors", "ze show diagnostic doctor-bgp-selected-output"},
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPSelectedOutput},
 	},
 	{
 		Code:  codeDoctorBGPNextHopUnresolvable,
@@ -35,7 +68,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{
 			unresolvedNextHopDoctorFix,
 			"ze show rib",
-			"ze show diagnostic doctor-bgp-next-hop-unresolvable",
+			exampleShowDiagPrefix + codeDoctorBGPNextHopUnresolvable,
 		},
 		RelatedCodes: []string{codeDoctorBGPNextHopMetrics},
 	},
@@ -50,7 +83,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{
 			unresolvedSRv6SIDDoctorFix,
 			"ze show rib",
-			"ze show diagnostic doctor-bgp-srv6-sid-unresolvable",
+			exampleShowDiagPrefix + codeDoctorBGPSRv6SIDUnresolvable,
 		},
 		RelatedCodes: []string{codeDoctorBGPNextHopUnresolvable, codeDoctorBGPNextHopMetrics},
 	},
@@ -61,8 +94,90 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"UPDATE or no negotiated peer AS, or its path attributes could not be read after the session layer accepted them. The routes those " +
 			"UPDATEs carried are missing from best-path selection. This is a Ze defect: report the log line, which names " +
 			"the peer and the reason, and check which routes are missing with ze show bgp rib.",
-		Examples: []string{receivedDropFix, "ze show doctor", "ze show diagnostic doctor-bgp-received-update-dropped"},
+		Examples: []string{receivedDropFix, exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPReceivedUpdateDropped},
 	},
+	{
+		Code:  codeDoctorBGPFamilyUnstorable,
+		Title: "BGP address family has no registered NLRI splitter",
+		Description: "A peer configures or negotiated an address family that has no registered NLRI splitter, so routes of " +
+			"that family are not stored in the RIB, not selected, not shown, and not re-sent. Remedy: load the plugin that " +
+			"provides the family's NLRI codec or remove the family from the peer configuration.",
+		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPFamilyUnstorable},
+	},
+	{
+		Code:  codeDoctorBGPNLRIUnsplittable,
+		Title: "Received BGP NLRI section could not be split for storage",
+		Description: "A BGP route store could not split a received NLRI section into individual routes for a peer and address " +
+			"family, so those routes were not stored or replayed. Remedy: inspect the peer session and stored routes with " +
+			"`ze show bgp peer <peer> detail` and reset the peer if routes are missing.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPNLRIUnsplittable},
+	},
+	{
+		Code:  codeDoctorBGPRIBGateUnannounced,
+		Title: "BGP RIB FlowSpec or validation gate was not announced",
+		Description: "A FlowSpec or validation gate could not be announced on the event bus, or a gate query could not be " +
+			"sent, so downstream readers may not know whether route admission is gated. Remedy: inspect plugin health with " +
+			"`ze show doctor` and restart the affected BGP plugin if the gate remains unannounced.",
+		Examples: []string{exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPRIBGateUnannounced},
+	},
+	{
+		Code:  codeDoctorBGPBestChangeUntracked,
+		Title: "BGP best-change tracker table overflowed",
+		Description: "The BGP RIB's best-change previous-state interner reached its capacity for peers, next hops, or metrics, " +
+			"so subsequent best-path changes cannot accurately track prior state for consumers. Remedy: inspect RIB scale with " +
+			"`ze show bgp rib` and restart `bgp-rib` to clear the latched overflow.",
+		Examples: []string{exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPBestChangeUntracked},
+	},
+	{
+		Code:  codeDoctorBGPRIBEventNotEmitted,
+		Title: "BGP RIB event was not emitted to consumers",
+		Description: "A best-change, FlowSpec, validation, or replay-request event could not be emitted, or a best-change " +
+			"event lacked its path attributes, so downstream consumers such as BMP, FIB, or route servers may diverge from the " +
+			"RIB. Remedy: inspect recent errors with `ze show errors` and check consumer state with `ze show doctor`.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRIBEventNotEmitted},
+	},
+	{
+		Code:  codeDoctorBGPNextHopSelfExcluded,
+		Title: "BGP routes excluded because NEXT_HOP is this router's own address",
+		Description: "One or more Adj-RIB-In candidate routes carry this speaker's own local address as NEXT_HOP and were " +
+			"excluded from best-path selection per RFC 4271 Section 6.3. This exclusion is expected protocol behavior, and " +
+			"explains why the affected routes are not selected. Remedy: inspect received routes with `ze show bgp rib` if the " +
+			"peer is advertising this router's own address unexpectedly.",
+		Examples: []string{exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPNextHopSelfExcluded},
+	},
+	{
+		Code:  codeDoctorBGPInjectNoSession,
+		Title: "BGP route injected for a peer with no active session or encoding context",
+		Description: "A route was injected for a peer that currently has no active session or negotiated encoding context, so " +
+			"the extended-next-hop check was skipped. Remedy: inspect the peer state with `ze show bgp peer <peer> detail`.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPInjectNoSession},
+	},
+	{
+		Code:  codeDoctorBGPSessionReadyFailed,
+		Title: "BGP session-ready report or peer-up receipt was not delivered",
+		Description: "A BGP plugin could not deliver its session-ready report or did not receive a peer-up receipt, so live " +
+			"forwards for that peer stay fenced behind replay until cleared. Session-ready is timing only and does not hold " +
+			"End-of-RIB. Remedy: inspect peer and plugin state with `ze show bgp peer <peer> detail` and reset the peer if " +
+			"live forwards stay delayed.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPSessionReadyFailed},
+	},
+	{
+		Code:  codeDoctorBGPForwardRefused,
+		Title: "BGP engine refused an update-route or peer-action forward",
+		Description: "The BGP engine refused an `update-route` or `dispatch peer-action` request from a BGP plugin, so the " +
+			"destination peer did not receive the forwarded update or action. Remedy: inspect recent errors with `ze show errors` " +
+			"and verify the destination peer session and bus permissions.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPForwardRefused},
+	},
+}
+
+// doctorEventCodes declares the transient report-bus event codes this package raises.
+var doctorEventCodes = []diagnostic.EventCode{
+	{Code: codeDoctorBGPNLRIUnsplittable},
+	{Code: codeDoctorBGPRIBEventNotEmitted},
+	{Code: codeDoctorBGPInjectNoSession},
+	{Code: codeDoctorBGPSessionReadyFailed},
+	{Code: codeDoctorBGPForwardRefused},
 }
 
 // registerDoctorCodes registers this package's doctor diagnostic codes.
@@ -70,6 +185,11 @@ func registerDoctorCodes() {
 	for _, meta := range doctorDiagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: rib: doctor code registration refused: " + err.Error())
+		}
+	}
+	for _, ev := range doctorEventCodes {
+		if err := diagnostic.RegisterEventCode(ev); err != nil {
+			panic("BUG: rib: doctor event code registration refused: " + err.Error())
 		}
 	}
 }

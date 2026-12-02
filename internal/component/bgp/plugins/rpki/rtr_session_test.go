@@ -1,9 +1,12 @@
 package rpki
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"slices"
 	"testing"
@@ -529,4 +532,40 @@ func TestFirstPDUOnConnectionIsAQuery(t *testing.T) {
 		assert.Equal(t, uint16(0x1234), binary.BigEndian.Uint16(buf[2:4]))
 		assert.Equal(t, uint32(42), binary.BigEndian.Uint32(buf[8:12]))
 	})
+}
+
+// TestRTRErrorReportLogAttributes verifies that a non-fatal RTR Error Report
+// PDU logs the RTR wire error code under "error-code" and the doctor code under
+// "code".
+//
+// VALIDATES: AC-3. The RTR non-fatal Error Report log line keeps the RTR error
+// code as "error-code" and carries doctor-rpki-cache-error-report as "code".
+// PREVENTS: the doctor-coverage gate mistaking the numeric RTR error code for a
+// doctor diagnostic code.
+func TestRTRErrorReportLogAttributes(t *testing.T) {
+	previous := logger()
+	t.Cleanup(func() { setLogger(previous) })
+
+	var buf bytes.Buffer
+	setLogger(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+
+	stopCh := make(chan struct{})
+	defer close(stopCh)
+	s := newTestRTRSession(t, "198.51.100.10", 3323, 100, "", newROACache(), newASPACache(), stopCh)
+
+	pdu := make([]byte, 16)
+	n := writeErrorReport(pdu, rtrVersionMax, errNoDataAvail, nil)
+	hdr, err := parseHeader(pdu[:n])
+	require.NoError(t, err)
+
+	done, handleErr := s.handlePDU(hdr, pdu[:n])
+	assert.False(t, done)
+	require.ErrorIs(t, handleErr, errRtrNoDataAvailable)
+
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry), "expected JSON warn log, got %q", buf.String())
+	assert.Equal(t, "rtr: non-fatal error from cache", entry["msg"])
+	assert.Equal(t, float64(errNoDataAvail), entry["error-code"])
+	assert.Equal(t, codeDoctorRPKICacheErrorReport, entry["code"])
+	assert.Equal(t, "198.51.100.10", entry["address"])
 }

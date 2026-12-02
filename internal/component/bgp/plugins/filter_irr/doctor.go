@@ -43,6 +43,18 @@ const (
 	// ROUTE-REFRESH for newly authorized prefixes but could not confirm the
 	// peer session state afterward.
 	codeIRRReadmitConfirmFailed = "doctor-bgp-irr-readmit-confirm-failed"
+	// codeIRRASSetInvalid fires when a peer's session irr as-set fails
+	// IRR AS-SET name validation.
+	codeIRRASSetInvalid = "doctor-bgp-irr-as-set-invalid"
+	// codeIRRNoRefresh fires when an IRR-enrolled peer lacks either the
+	// bgp:refresh bus grant or the Route Refresh capability.
+	codeIRRNoRefresh = "doctor-bgp-irr-no-refresh"
+	// codeIRRListMissing fires when an enrolled ASN has no loaded IRR prefix
+	// list or its last lookup failed, causing fail-closed rejection.
+	codeIRRListMissing = "doctor-bgp-irr-list-missing"
+	// codeIRRReadmitFull fires when the IRR re-admission tracker reaches its
+	// held-prefix cap and cannot track additional rejected prefixes.
+	codeIRRReadmitFull = "doctor-bgp-irr-readmit-full"
 
 	fixShowBGPPeerList  = "ze show bgp peer list"
 	exampleShowErrors   = "ze show errors"
@@ -112,6 +124,39 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 			"but querying the peer's session state afterward failed. Any prefix still rejected when the peer re-announces will be " +
 			"held again automatically. Remedy: inspect the peer session with `ze show bgp peer <peer> detail`.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPref + codeIRRReadmitConfirmFailed},
+	},
+	{
+		Code:  codeIRRASSetInvalid,
+		Title: "BGP peer configures an invalid IRR AS-SET name",
+		Description: "A peer's `session irr as-set` value fails IRR AS-SET name validation, so the IRR filter cannot fetch " +
+			"or enforce prefix lists for that peer. Remedy: set a valid IRR AS-SET name (for example `AS-EXAMPLE` or " +
+			"`AS64500:AS-CUSTOMERS`) on the peer and validate the configuration.",
+		Examples: []string{"ze doctor --json", exampleShowDiagPref + codeIRRASSetInvalid},
+	},
+	{
+		Code:  codeIRRNoRefresh,
+		Title: "IRR-enrolled BGP peer lacks Route Refresh or refresh bus grant",
+		Description: "A peer enrolled in IRR filtering is missing either the BGP Route Refresh capability or a `bus { receive ... }` " +
+			"grant permitting `bgp:refresh` from `/bus/endpoint/bgp-filter-irr`, so prefixes newly authorized by an IRR update " +
+			"cannot be re-admitted automatically. Remedy: enable Route Refresh on the peer and grant `bgp:refresh` from " +
+			"`/bus/endpoint/bgp-filter-irr` in the peer's or group's `bus` block.",
+		Examples: []string{"ze doctor --json", exampleShowDiagPref + codeIRRNoRefresh},
+	},
+	{
+		Code:  codeIRRListMissing,
+		Title: "Enrolled ASN has no usable IRR prefix list",
+		Description: "An ASN enforced by `bgp-filter-irr` has no loaded IRR prefix list or its last lookup failed, so all " +
+			"prefixes from that ASN are rejected fail-closed until a list is loaded. Remedy: inspect IRR state with " +
+			"`ze show bgp irr` and refresh the set with `update irr as-set <name>`.",
+		Examples: []string{exampleShowDoctor, cmdShowIRR, exampleShowDiagPref + codeIRRListMissing},
+	},
+	{
+		Code:  codeIRRReadmitFull,
+		Title: "IRR re-admission tracker reached its held-prefix capacity",
+		Description: "The `bgp-filter-irr` re-admission tracker reached its held-prefix limit and cannot record additional " +
+			"rejected prefixes for automatic ROUTE-REFRESH re-admission. Remedy: inspect IRR lists and peer announcements with " +
+			"`ze show bgp irr` and refresh any missing AS-SETs.",
+		Examples: []string{exampleShowDoctor, cmdShowIRR, exampleShowDiagPref + codeIRRReadmitFull},
 	},
 }
 

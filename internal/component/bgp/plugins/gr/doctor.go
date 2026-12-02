@@ -35,6 +35,17 @@ const codeDoctorBGPGRCapability = "doctor-bgp-gr-capability"
 const codeDoctorBGPGRCapabilityDecode = "doctor-bgp-gr-capability-decode"
 
 const (
+	// codeDoctorBGPGRRetentionNotSent fires when bgp-gr fails to encode or emit
+	// a Graceful Restart retention verdict, causing bgp-rr and bgp-rs to withdraw
+	// the restarting peer's routes.
+	codeDoctorBGPGRRetentionNotSent = "doctor-bgp-gr-retention-not-sent"
+	// codeDoctorBGPGRRIBCommandFailed fires when a mark-stale, attach-community,
+	// or purge command from bgp-gr to bgp-rib fails.
+	codeDoctorBGPGRRIBCommandFailed = "doctor-bgp-gr-rib-command-failed"
+	// codeDoctorBGPLLGREgressUnloaded fires when LLGR egress state is not loaded
+	// in the process running the egress filter.
+	codeDoctorBGPLLGREgressUnloaded = "doctor-bgp-llgr-egress-unloaded"
+
 	grDoctorFix           = "ze config validate"
 	exampleDoctorJSON     = "ze doctor --json"
 	exampleShowErrors     = "ze show errors"
@@ -65,11 +76,37 @@ var grDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"`ze show bgp peer <peer> detail`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPGRCapabilityDecode},
 	},
+	{
+		Code:  codeDoctorBGPGRRetentionNotSent,
+		Title: "Graceful Restart retention verdict was not emitted",
+		Description: "`bgp-gr` could not encode or emit a Graceful Restart retention verdict when a peer went down, so " +
+			"`bgp-rr` and `bgp-rs` withdraw the restarting peer's routes instead of retaining them. Remedy: inspect recent " +
+			"errors with `ze show errors` and check `bgp-gr` and event-bus health with `ze show doctor`.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPGRRetentionNotSent},
+	},
+	{
+		Code:  codeDoctorBGPGRRIBCommandFailed,
+		Title: "Graceful Restart command to BGP RIB failed",
+		Description: "A `mark-stale`, `attach-community`, or `purge-stale` command sent by `bgp-gr` to `bgp-rib` failed, " +
+			"leaving stale routes unmarked, missing LLGR_STALE communities, or unpurged after restart expiry. Remedy: inspect " +
+			"recent errors with `ze show errors` and verify `bgp-rib` health with `ze show doctor`.",
+		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPGRRIBCommandFailed},
+	},
+	{
+		Code:  codeDoctorBGPLLGREgressUnloaded,
+		Title: "LLGR egress state is not loaded in the egress filter process",
+		Description: "Long-Lived Graceful Restart egress capability state is not loaded in the process running the LLGR " +
+			"egress filter, so stale routes are withdrawn or depreferenced as if no destination peer were LLGR-capable. " +
+			"Remedy: verify `bgp-gr` is running and inspect plugin state with `ze show doctor`.",
+		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPLLGREgressUnloaded},
+	},
 }
 
 // grDoctorEventCodes declares the transient report-bus event codes this package raises.
 var grDoctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorBGPGRCapabilityDecode},
+	{Code: codeDoctorBGPGRRetentionNotSent},
+	{Code: codeDoctorBGPGRRIBCommandFailed},
 }
 
 func registerGRDoctorCodes() {

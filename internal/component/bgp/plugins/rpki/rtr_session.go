@@ -731,12 +731,13 @@ func (s *RTRSession) handlePDU(hdr rTRHeader, buf []byte) (bool, error) {
 			s.serial = 0
 			s.fullSync = true
 			s.mu.Unlock()
+			s.logNonFatalErrorReport(errCode)
 			return false, errRtrNoDataAvailable
 		}
 		if isFatalError(errCode) {
 			return false, fmt.Errorf("rtr: fatal error code %d from cache", errCode)
 		}
-		logger().Warn("rtr: non-fatal error from cache", "code", errCode)
+		s.logNonFatalErrorReport(errCode)
 		return false, nil
 
 	case pduRouterKey:
@@ -753,6 +754,13 @@ func (s *RTRSession) handlePDU(hdr rTRHeader, buf []byte) (bool, error) {
 	}
 
 	return false, fmt.Errorf("rtr: unknown PDU type %d", hdr.Type)
+}
+
+// logNonFatalErrorReport logs a non-fatal RTR Error Report PDU from the cache
+// with the RTR error code under "error-code" and the doctor code under "code".
+func (s *RTRSession) logNonFatalErrorReport(errCode uint16) {
+	logger().Warn("rtr: non-fatal error from cache",
+		"address", s.address, "error-code", errCode, "code", codeDoctorRPKICacheErrorReport)
 }
 
 // endOfDataApplied is what applyEndOfData changed, for the callbacks, the metric and the log
