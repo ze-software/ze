@@ -2121,9 +2121,10 @@ in the default direction and protocol too, and the entry drops what it names.
 A peer with <code>vti bind</code> checks ICMP that arrives on its xfrm interface at the
 interface's <code>if_id</code>, where no <code>vpn ipsec policy</code> entry applies and the
 interface's own catch-all decides.</p>
-<p>These entries install inbound and outbound policies only. ICMP that Ze forwards
-between two other hosts is decided by the Child SA forward policies and the
-catch-all entry below; an operator entry does not reach it yet.</p>
+<p>These entries also decide forwarded ICMP traffic between a host behind Ze and
+the outside. An <code>in</code> or <code>both</code> entry installs a <code>fwd</code> policy at its order, and
+an <code>out</code> or <code>both</code> entry decides forwarded traffic leaving Ze, as shown in the
+forwarding table above.</p>
 <p>The VPP dataplane compares ports only for TCP, UDP and SCTP, so an ICMP type
 entry there would match every ICMP message. The VPP backend holds a refusal of
 such an entry, but no operator entry reaches it today: see the VPP paragraph
@@ -2186,8 +2187,9 @@ smaller packets.</li>
 matches every protocol, so with no bypass the router cannot resolve an IPv6
 neighbor on a link and sends it nothing.</li>
 </ul>
-<p>Only IKE (UDP 500 and 4500, the control-plane bypass at order 100), the
-negotiated tunnels and your <code>policy</code> entries stay open. So write a <code>bypass</code>
+<p>Only Ze's own IKE sockets (UDP 500 and 4500, exempted by per-socket bypass
+policies with SPD <code>socket</code> and role <code>ike-bypass</code>), the negotiated tunnels, and
+your <code>policy</code> entries stay open. So write a <code>bypass</code>
 entry under <code>policy</code> for every flow that must still cross in the clear, for
 example a BGP neighbor:</p>
 <pre><code>set vpn ipsec policy frr-bgp action bypass
@@ -3774,7 +3776,7 @@ request reached (RFC 7296 Section 2.11; tracked by
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

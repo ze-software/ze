@@ -69,7 +69,7 @@ unregistered access (<code>env.MustRegister()</code>).</p>
 <tbody>
 <tr>
 <td><code>ze schema list</code></td>
-<td>All registered YANG modules (65 modules)</td>
+<td>All registered YANG modules</td>
 </tr>
 <tr>
 <td><code>ze schema show &lt;module&gt;</code></td>
@@ -159,8 +159,8 @@ block says which binary holds the plugin's code. An <code>internal</code> block 
 this binary carries, so the row is answered from the compiled-in
 <code>registry.Registration</code> and no process is started. An <code>external</code> block names
 another program, whatever name the block gives it, so only that program can
-answer. A block reading <code>external mrt { run "/opt/vendor/my-mrt" }</code> is a
-vendor's program that took a name Ze also uses, and Ze's own <code>mrt</code> declaration
+answer. A block reading <code>bus { endpoint mrt { external { run "/opt/vendor/my-mrt"; } } }</code>
+is a vendor program that took a name Ze also uses, and Ze's own <code>mrt</code> declaration
 is never its answer.</p>
 <p>Whether that program is asked depends on where the command runs. With no
 daemon running, Ze starts no external plugin: <code>ze show plugin declarations config &lt;path&gt;</code> and <code>ze cli -c</code> answer in their own process, the row reads
@@ -310,7 +310,7 @@ completion, schema discovery, inventory, and environment variable listing. No ma
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

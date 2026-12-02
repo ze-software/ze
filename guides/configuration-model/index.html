@@ -815,7 +815,7 @@ delivered to a new peer.</p>
 </tr>
 <tr>
 <td><code>behavior { rs-fast-path; }</code></td>
-<td>Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and <code>bgp-rs</code> applies policy to them on the cached path. Both peers must attach that plugin: the source grants <code>receive [ update-received ]</code>, and the destination grants <code>send [ update ]</code> (<a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#plugin-bindings" target="_blank" rel="noopener">Route Reflection, Plugin Bindings</a>)</td>
+<td>Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and <code>bgp-rs</code> applies policy to them on the cached path. Both peers must admit <code>bgp-rs</code> on the bus: the source delivers <code>bgp:update-received</code> to the route server, and the destination accepts <code>bgp:update</code> from it. Both directions are allowed by default unless narrowed in a peer's <code>bus { ... }</code> block (<a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#plugin-bindings" target="_blank" rel="noopener">Route Reflection, Plugin Bindings</a>)</td>
 <td class="cell-no">✕</td>
 </tr>
 <tr>
@@ -6325,7 +6325,7 @@ match criteria, actions, reserved ranges, and CLI usage.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

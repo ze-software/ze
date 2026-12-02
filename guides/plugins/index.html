@@ -131,8 +131,8 @@
 </tr>
 <tr>
 <td>Pass routes between peers (transit)</td>
-<td><code>bgp-rib</code>, explicitly attached to source and destination peers</td>
-<td>Advertises the elected route through the destination's export policy. Source peers grant <code>receive [ update-received state ]</code>; destinations grant <code>receive [ state refresh update-sent ]</code> and <code>send [ update ]</code> to that same process. Each learned-route recipient needs an export policy. <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#without-route-reflection" target="_blank" rel="noopener">Configuration</a></td>
+<td><code>bgp-rib</code> (auto-loaded with <code>bgp {}</code>, optional explicit <code>bus { endpoint ... }</code>)</td>
+<td>Advertises the elected route through the destination export policy. By default <code>bgp-rib</code> receives <code>bgp:update</code>, <code>bgp:state</code>, and <code>bgp:refresh</code> and sends <code>bgp:update</code> across all BGP peers. Custom peer <code>bus { receive ... send ... }</code> overrides must preserve <code>bgp:update-received</code> and <code>bgp:state</code> from sources and <code>bgp:state</code>, <code>bgp:refresh</code>, <code>bgp:update-sent</code>, and send <code>bgp:update</code> on destinations. Each learned-route recipient needs an export policy. <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#without-route-reflection" target="_blank" rel="noopener">Configuration</a></td>
 </tr>
 <tr>
 <td>Route server (IXP)</td>
@@ -309,7 +309,7 @@ in-daemon <code>internal</code> endpoint that runs it instead.</p>
 <h3 id="external-plugins-with-their-own-yang-schema-and-commands">External Plugins with Their Own YANG Schema and Commands</h3>
 <p>An external plugin can bring its own YANG modules in its Stage 1 <code>schemas</code> list: a <code>-conf</code> module for its own configuration root (or an <code>augment</code> of a shared container such as <code>service</code>), a <code>-cmd</code> module for its CLI commands and argument leaves, and an <code>-api</code> module for MCP, REST, and gRPC command parameters. At <code>ze start</code>, the daemon parses the <code>bus</code> and <code>environment</code> blocks first (<code>config.FirstPass</code>), starts every declared external endpoint, reads each plugin's Stage 1 <code>schemas</code> list while holding Stage 1 unanswered, joins and publishes those modules once for the daemon's life, and then parses the full configuration against the combined schema. Each plugin continues its five-stage handshake in its startup tier without being forked a second time, and receives its configuration section at start and on every commit.</p>
 <p>External endpoint declarations and their YANG modules are fixed until <code>ze</code> restarts. A reload (<code>SIGHUP</code> or commit) that adds, removes, or changes a <code>bus { endpoint &lt;name&gt; { external { run ... } } }</code> declaration is refused whole under <code>doctor-config-reload-refused</code>, leaving the running configuration unchanged. If a running external plugin restarts and declares different YANG modules than the ones published at start, that plugin is failed at Stage 1 under <code>doctor-plugin-schema-changed</code> and its commands are released until <code>ze</code> restarts. Invalid, clashing, or unheld-registration modules refuse startup and record <code>doctor-plugin-schema-refused</code>; a declared plugin that fails to declare records <code>doctor-plugin-schema-undeclared</code>.</p>
-<p>When no <code>ze</code> daemon is running, offline commands never start external plugin programs. <code>ze config validate</code>, <code>fmt</code>, <code>dump</code>, <code>diff</code>, and <code>graph</code> ask a running <code>ze</code> daemon first when a configuration declares an external plugin; if no daemon answers, sections defined only by external plugins are reported as unavailable with <code>ze start</code> as the fix. Similarly, running an external plugin's command from the shell (<code>ze show ...</code>) forwards to the running daemon and reports the command unavailable when no daemon is running. See <a href="../../developers/plugins/schema/">YANG Schema Authoring</a> and <a href="../../developers/plugins/commands/">Adding Commands</a> for module examples and rules.</p>
+<p>When no <code>ze</code> daemon answers, offline configuration commands (<code>ze config validate</code>, <code>fmt</code>, <code>dump</code>, <code>diff</code>, <code>graph</code>, <code>migrate</code>, <code>completion</code>, and <code>edit</code>) use <code>PublishDeclaredSchemas</code> to start declared external programs in query mode (<code>ZE_PLUGIN_MODE=declare</code>, never running their main loop) so Ze publishes their YANG schemas and bus declarations before it parses the config. Offline inspection commands (<code>doctor</code>, <code>support</code>, and <code>show plugin declarations</code>) use best-effort declaration queries so missing or non-executable external binaries can still be diagnosed. Running an external plugin command from the shell (<code>ze show ...</code>) forwards to the running daemon and reports the command unavailable when no daemon is running. See <a href="../../developers/plugins/schema/">YANG Schema Authoring</a> and <a href="../../developers/plugins/commands/">Adding Commands</a> for module examples and rules.</p>
 <h2 id="when-a-plugin-fails">When a Plugin Fails</h2>
 <p><code>doctor-plugin-cleanup</code> means a plugin's original resources have no confirmed
 release. Run <code>ze show warnings</code> to read the original cause and exit outcome.
@@ -866,34 +866,34 @@ BEFORE ze runs (<code>docs/architecture/doctor-and-health-checks.md</code>).</p>
 <tr>
 <th>Plugin</th>
 <th>Purpose</th>
-<th>Typical Binding</th>
+<th>Registered Bus Defaults</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>bgp-rib</code></td>
 <td>Mandatory Route Information Base with in-memory sent-history replay on reconnect</td>
-<td><code>receive [ update state refresh ] send [ update refresh ]</code></td>
+<td>Receives <code>bgp:update</code>, <code>bgp:state</code>, <code>bgp:refresh</code>, and sends <code>bgp:update</code>, <code>bgp:refresh</code> (auto-loaded with <code>bgp {}</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-adj-rib-in</code></td>
 <td>Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for <code>rs-client true</code> peers)</td>
-<td><code>receive [ update-received update-filtered-received state ]</code></td>
+<td>Receives <code>bgp:update-received</code>, <code>bgp:update-filtered-received</code>, <code>bgp:state</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-rs</code></td>
 <td>Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the <code>bgp-rib</code>-elected route when sources contest a prefix</td>
-<td><code>receive [ update-received state open-received refresh ] send [ update ]</code></td>
+<td>Receives <code>bgp:update-received</code>, <code>bgp:state</code>, <code>bgp:open-received</code>, <code>bgp:refresh</code>, and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-rr</code></td>
 <td>Route reflector (RFC 4456)</td>
-<td><code>receive [ update-received state open-received ]</code></td>
+<td>Receives <code>bgp:update-received</code>, <code>bgp:state</code>, <code>bgp:open-received</code>, and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-watchdog</code></td>
 <td>Deferred route announcement</td>
-<td><code>receive [ state ] send [ update ]</code></td>
+<td>Receives <code>bgp:state</code> and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -933,54 +933,54 @@ address. A session whose events named it nothing is selected by no name.</p>
 <tr>
 <th>Plugin</th>
 <th>Purpose</th>
-<th>Typical Binding</th>
+<th>Registered Bus Defaults</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>bgp-gr</code></td>
 <td>Graceful Restart (RFC 4724) and Long-Lived GR (RFC 9494)</td>
-<td><code>receive [ open-received state eor ] send [ update ]</code></td>
+<td>Receives <code>bgp:open-received</code>, <code>bgp:state</code>, <code>bgp:eor</code>, and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-rpki</code></td>
 <td>RPKI origin validation (RFC 6811)</td>
-<td><code>receive [ update-received state ]</code></td>
+<td>Receives <code>bgp:update-received</code>, <code>bgp:state</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-rpki-decorator</code></td>
 <td>Merged UPDATE+RPKI events</td>
-<td><code>receive [ update-received rpki ]</code></td>
+<td>Receives <code>bgp:update-received</code>, <code>bgp:rpki</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-route-refresh</code></td>
 <td>Route Refresh (RFC 2918)</td>
-<td><code>send [ refresh ]</code></td>
+<td>Sends <code>bgp:refresh</code> (declared via <code>bus { endpoint ... }</code>)</td>
 </tr>
 <tr>
 <td><code>bgp-role</code></td>
 <td>BGP Role (RFC 9234)</td>
-<td>--</td>
+<td class="cell-no">✕</td>
 </tr>
 <tr>
 <td><code>bgp-hostname</code></td>
 <td>FQDN capability</td>
-<td>--</td>
+<td class="cell-no">✕</td>
 </tr>
 <tr>
 <td><code>bgp-softver</code></td>
 <td>Software version capability</td>
-<td>--</td>
+<td class="cell-no">✕</td>
 </tr>
 <tr>
 <td><code>bgp-llnh</code></td>
 <td>Link-local next-hop (RFC 2545)</td>
-<td>--</td>
+<td class="cell-no">✕</td>
 </tr>
 <tr>
 <td><code>bgp-bmp</code></td>
 <td>BMP receiver + sender (RFC 7854)</td>
-<td><code>receive [ state update open notification keepalive refresh ]</code></td>
+<td>Receives <code>bgp:state</code>, <code>bgp:update</code>, <code>bgp:open</code>, <code>bgp:notification</code>, <code>bgp:keepalive</code>, <code>bgp:refresh</code> (auto-loaded with <code>bmp {}</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -2235,7 +2235,7 @@ policy permits it. The command permission lasts for that connection.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>
