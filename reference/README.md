@@ -15,7 +15,7 @@ Ze developers read for context. They are not requirements.
 |------|----------------------|--------|
 | `ietf/<wg>/<stem>.txt` | IETF BCP and Informational RFCs and active drafts (`grow`, `idr`, `opsec`). The file name is the document stem without a revision, as in `rfc/full/` and `rfc/drafts/`. The IETF category is not in the name, because it changes when a draft is published or an RFC is obsoleted | Plain text from the IETF datatracker |
 | `ncsc/<stem>.md` | UK National Cyber Security Centre (NCSC) BGP best-practice guidance (`border-gateway-protocol-technical-paper.md`, Crown copyright under Open Government Licence v3.0) | Markdown converted from the authoritative PDF |
-| `ripe/<stem>.md` | RIPE Routing Working Group operational recommendations (`ripe-378.md`) | Markdown converted from the authoritative RIPE document |
+| `ripe/<stem>.md` | RIPE Best Common Practices collection (`ripe/INDEX.tsv`, all 20 documents from `https://www.ripe.net/publications/docs/ripe-documents/best-common-practices/`, including `ripe-378.md`, `ripe-580.md`, `ripe-690.md`, `ripe-706.md`, `ripe-772.md`, and `ripe-823.md`) | Markdown converted from the authoritative RIPE Document Store pages |
 
 `ietf/INDEX.tsv` records, for each IETF document, what the IETF datatracker said on
 the date in its header: the working group, the category (for a draft, the
