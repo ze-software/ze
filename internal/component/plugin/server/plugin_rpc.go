@@ -40,6 +40,13 @@ const (
 	fieldMessage     = "message"
 	fieldSource      = "source"
 	fieldSubsystems  = "subsystems"
+	fieldTimeout     = "timeout"
+	// Answer-shape and pipe-operation payload keys, spelled identically to
+	// `ze help command --json` so every command-help caller reads one shape.
+	fieldAnswerShape    = "answer-shape"
+	fieldColumnOrders   = "column-orders"
+	fieldAddressFields  = "address-fields"
+	fieldPipeOperations = "pipe-operations"
 )
 
 func init() {
@@ -97,16 +104,14 @@ func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 
 	if ctx.Dispatcher() != nil {
 		if cmd := ctx.Dispatcher().Registry().Lookup(name); cmd != nil {
-			return &plugin.Response{
-				Status: plugin.StatusDone,
-				Data: plugin.Map{
-					fieldCommand:     cmd.Name,
-					fieldShortHelp:   cmd.ShortHelp,
-					fieldDescription: cmd.Description,
-					fieldArgs:        cmd.Args,
-					fieldSource:      cmd.Process.Name(),
-				},
-			}, nil
+			return BuildCommandHelp(CommandHelpText{
+				Name:        cmd.Name,
+				ShortHelp:   cmd.ShortHelp,
+				Description: cmd.Description,
+				Source:      cmd.Process.Name(),
+				Args:        cmd.Args,
+				Timeout:     cmd.Timeout.String(),
+			}), nil
 		}
 	}
 

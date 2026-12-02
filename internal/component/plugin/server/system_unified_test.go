@@ -1,0 +1,139 @@
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
+)
+
+// VALIDATES: the unified command help, list, complete, help, subsystem list,
+// and version producers in plugin/server deliver the full superset of fields
+// (builtins + plugin commands, answer shape/columns/address fields/pipe
+// operations, plugin timeout, and API version) so system, show, and plugin
+// help routes stay in lockstep with zero handler duplication.
+// PREVENTS: show command help/list/complete drifting behind system command
+// help/list/complete, or system command help omitting answer shape and pipe
+// operations.
+func TestUnifiedSystemAndMetaProducers(t *testing.T) {
+	const pluginCmdPath = "show unified producer fixture"
+	command.RegisterShape([]string{pluginCmdPath}, command.ShapeTab)
+	command.RegisterColumns([]string{pluginCmdPath}, command.ColumnOrder{"name", "state"})
+	command.RegisterAddressFields([]string{pluginCmdPath}, "name")
+
+	d := NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions("show unified visible", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		return &plugin.Response{Status: plugin.StatusDone}, nil
+	}, "Visible builtin", RegisterOptions{ReadOnly: true, Description: "Long builtin explanation"}))
+	require.NoError(t, d.RegisterWithOptions("show unified hidden", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		return &plugin.Response{Status: plugin.StatusDone}, nil
+	}, "Hidden builtin", RegisterOptions{ReadOnly: true, Hidden: true}))
+
+	pm := process.NewProcessManager(nil)
+	proc := process.NewProcess(plugin.PluginConfig{Name: "unified-fixture"})
+	require.NoError(t, pm.AddProcess("unified-fixture", proc))
+	results := d.Registry().Register(proc, []CommandDef{{
+		Name:        pluginCmdPath,
+		ShortHelp:   "Fixture summary",
+		Description: "Fixture detail",
+		Args:        "<target>",
+		Timeout:     7 * time.Second,
+	}})
+	require.Len(t, results, 1)
+	require.True(t, results[0].OK, "plugin fixture command must register: %s", results[0].Error)
+
+	s := &Server{dispatcher: d}
+	s.procManager.Store(pm)
+	ctx := &CommandContext{Server: s}
+
+	t.Run("CommandHelpResponse carries superset fields for plugin command", func(t *testing.T) {
+		resp, err := CommandHelpResponse(ctx, commandtest.Args(pluginCmdPath))
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		assert.Equal(t, pluginCmdPath, data[fieldCommand])
+		assert.Equal(t, "Fixture summary", data[fieldShortHelp])
+		assert.Equal(t, "Fixture detail", data[fieldDescription])
+		assert.Equal(t, "unified-fixture", data[fieldSource])
+		assert.Equal(t, "<target>", data[fieldArgs])
+		assert.Equal(t, "7s", data[fieldTimeout])
+		assert.Equal(t, "tab", data[fieldAnswerShape])
+		assert.Equal(t, [][]string{{"name", "state"}}, data[fieldColumnOrders])
+		assert.Equal(t, []string{"name"}, data[fieldAddressFields])
+		assert.NotEmpty(t, data[fieldPipeOperations])
+	})
+
+	t.Run("HelpResponse lists visible builtin and plugin commands and skips hidden", func(t *testing.T) {
+		resp, err := HelpResponse(ctx)
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		cmds, ok := data[fieldCommands].([]string)
+		require.True(t, ok)
+		assert.Contains(t, cmds, "show unified visible - Visible builtin")
+		assert.Contains(t, cmds, pluginCmdPath+" <target> - Fixture summary")
+		for _, line := range cmds {
+			assert.NotContains(t, line, "show unified hidden")
+		}
+	})
+
+	t.Run("CommandListResponse streams builtins and plugin commands", func(t *testing.T) {
+		resp, err := CommandListResponse(ctx, commandtest.Args("verbose"))
+		require.NoError(t, err)
+		records, ok := resp.Data.(plugin.Records)
+		require.True(t, ok)
+		assert.Equal(t, fieldCommands, records.Key)
+		var joined string
+		for row := range records.Rows {
+			require.Nil(t, row.Fault)
+			joined += string(row.Item.AppendTo(nil)) + "\n"
+		}
+		assert.Contains(t, joined, "show unified visible")
+		assert.Contains(t, joined, pluginCmdPath)
+		assert.Contains(t, joined, "unified-fixture")
+	})
+
+	t.Run("CommandCompleteResponse skips hidden builtins and includes plugin commands", func(t *testing.T) {
+		resp, err := CommandCompleteResponse(ctx, commandtest.Args("show unified"))
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		completions, ok := data[fieldCompletions].([]Completion)
+		require.True(t, ok)
+		var names []string
+		for _, c := range completions {
+			names = append(names, c.Value)
+		}
+		assert.Contains(t, names, "show unified visible")
+		assert.Contains(t, names, pluginCmdPath)
+		assert.NotContains(t, names, "show unified hidden")
+	})
+
+	t.Run("SystemSubsystemListResponse lists subsystems and registered command counts", func(t *testing.T) {
+		resp := SystemSubsystemListResponse(ctx)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		assert.Equal(t, 1, data[fieldCount])
+		subs, ok := data[fieldSubsystems].([]map[string]any)
+		require.True(t, ok)
+		require.Len(t, subs, 1)
+		assert.Equal(t, "unified-fixture", subs[0]["name"])
+		assert.Equal(t, 1, subs[0]["command-count"])
+	})
+
+	t.Run("handleSystemVersionSoftware includes api-version", func(t *testing.T) {
+		resp, err := handleSystemVersionSoftware(ctx, commandtest.Args())
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		assert.Equal(t, APIVersion, data["api-version"])
+		assert.Contains(t, data, "version")
+		assert.Contains(t, data, "build-date")
+	})
+}

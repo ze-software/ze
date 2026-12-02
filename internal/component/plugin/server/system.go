@@ -78,30 +78,38 @@ func handleSystemDispatch(ctx *CommandContext, validated command.ValidatedArgs) 
 	return d.Dispatch(ctx, command)
 }
 
-// handleSystemHelp returns list of available commands.
+// handleSystemHelp returns the list of visible builtin and plugin commands.
 func handleSystemHelp(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return HelpResponse(ctx)
+}
+
+// HelpResponse lists every visible builtin and plugin command, skipping hidden
+// commands. Shared by `system help` and `help` so both report the same surface.
+func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
 	var commands []string
 
 	// Use dispatcher if available
-	if ctx.Dispatcher() != nil {
-		var tb textbuf.Buffer
-		for _, cmd := range ctx.Dispatcher().Commands() {
-			if cmd.Hidden {
-				continue
+	if ctx != nil {
+		if d := ctx.Dispatcher(); d != nil {
+			var tb textbuf.Buffer
+			for _, cmd := range d.Commands() {
+				if cmd.Hidden {
+					continue
+				}
+				commands = append(commands, tb.Reset().Str(cmd.Name).Str(" - ").Str(cmd.ShortHelp).String())
 			}
-			commands = append(commands, tb.Reset().Str(cmd.Name).Str(" - ").Str(cmd.ShortHelp).String())
-		}
-		// Add plugin commands (skip hidden)
-		for _, cmd := range ctx.Dispatcher().Registry().All() {
-			if cmd.Hidden {
-				continue
+			// Add plugin commands (skip hidden)
+			for _, cmd := range d.Registry().All() {
+				if cmd.Hidden {
+					continue
+				}
+				tb.Reset().Str(cmd.Name)
+				if cmd.Args != "" {
+					tb.Byte(' ').Str(cmd.Args)
+				}
+				tb.Str(" - ").Str(cmd.ShortHelp)
+				commands = append(commands, tb.String())
 			}
-			tb.Reset().Str(cmd.Name)
-			if cmd.Args != "" {
-				tb.Byte(' ').Str(cmd.Args)
-			}
-			tb.Str(" - ").Str(cmd.ShortHelp)
-			commands = append(commands, tb.String())
 		}
 	}
 
@@ -128,13 +136,14 @@ func handleSystemHelp(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Res
 	}, nil
 }
 
-// handleSystemVersionSoftware returns ze version information.
+// handleSystemVersionSoftware returns ze version information alongside the IPC protocol version.
 func handleSystemVersionSoftware(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"version":    version,
-			"build-date": buildDate,
+			"version":     version,
+			"build-date":  buildDate,
+			"api-version": APIVersion,
 		},
 	}, nil
 }
@@ -348,18 +357,31 @@ func handleDaemonReload(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 
 // handleSystemSubsystemList returns available subsystems with their state.
 func handleSystemSubsystemList(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx == nil || ctx.Server == nil {
+	return SystemSubsystemListResponse(ctx), nil
+}
+
+// SystemSubsystemListResponse returns every registered subsystem with its
+// stage, running flag, and registered command count. Shared by
+// `system subsystem list` and `show system subsystem list`.
+func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
+	if ctx == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{fieldSubsystems: []any{}, fieldCount: 0},
-		}, nil
+		}
+	}
+	if ctx.Server == nil {
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data:   plugin.Map{fieldSubsystems: []any{}, fieldCount: 0},
+		}
 	}
 	pm := ctx.Server.ProcessManager()
 	if pm == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{fieldSubsystems: []any{}, fieldCount: 0},
-		}, nil
+		}
 	}
 	// The dispatcher's registry is what command-count counts. A per-Process list
 	// was the source until 2026-08-18 and nothing had fed it since the YANG RPC
@@ -381,10 +403,18 @@ func handleSystemSubsystemList(ctx *CommandContext, _ command.ValidatedArgs) (*p
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{fieldSubsystems: out, fieldCount: len(out)},
-	}, nil
+	}
 }
 
 // handleSystemCommandList returns all commands (builtin + plugin).
+func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return CommandListResponse(ctx, validated)
+}
+
+// CommandListResponse returns every builtin and plugin command as a lazy row
+// generator (`plugin.Records`), carrying hidden, description, completable, and
+// optional source on `verbose`. Shared by `system command list` and
+// `show command list`.
 //
 // It answers with a row generator rather than a built collection, because this
 // is the longest answer the daemon has: every builtin command and every command
@@ -392,10 +422,13 @@ func handleSystemSubsystemList(ctx *CommandContext, _ command.ValidatedArgs) (*p
 // through `| first 10` or `| match bgp` pays for the rows it keeps, and one that
 // wants the whole list still receives the document it always received
 // (rpc.CollapseRecords, pkg/plugin/rpc/collapse.go).
-func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func CommandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	verbose := len(args) > 0 && args[0] == argVerbose
-	dispatcher := ctx.Dispatcher()
+	var dispatcher *Dispatcher
+	if ctx != nil {
+		dispatcher = ctx.Dispatcher()
+	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
@@ -477,10 +510,72 @@ type completionFault struct {
 	Message string `json:"message"`
 }
 
+// CommandHelpText is what one command says about itself: its two help texts,
+// who provides it, the arguments it takes, and its plugin timeout when set.
+//
+// ShortHelp is the one-line SUMMARY and Description is the explanation the
+// command's own help page prints. Neither is derived from the other, and an
+// empty Description is a command nobody has written an explanation for. The
+// answer carries the key either way, beside the summary it is the twin of, so
+// a reader meets one shape rather than two.
+type CommandHelpText struct {
+	Name        string
+	ShortHelp   string
+	Description string
+	Source      string
+	Args        string
+	Timeout     string
+}
+
+// BuildCommandHelp answers for one command: what it is, what its answer holds,
+// and everything it answers to after a pipe. Shared by `system command help`,
+// `show command help`, and `plugin command help` so every help surface reports
+// the same complete shape.
+func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
+	data := map[string]any{
+		fieldCommand:     cmd.Name,
+		fieldShortHelp:   cmd.ShortHelp,
+		fieldDescription: cmd.Description,
+		fieldSource:      cmd.Source,
+	}
+	if cmd.Args != "" {
+		data[fieldArgs] = cmd.Args
+	}
+	if cmd.Timeout != "" {
+		data[fieldTimeout] = cmd.Timeout
+	}
+	if shape, declared := command.ShapeForCommand(cmd.Name); declared {
+		data[fieldAnswerShape] = shape.String()
+	}
+	if orders := command.ColumnNames(command.ColumnsForCommand(cmd.Name)); len(orders) > 0 {
+		data[fieldColumnOrders] = orders
+	}
+	if fields := command.AddressFieldsForCommand(cmd.Name); len(fields) > 0 {
+		data[fieldAddressFields] = fields
+	}
+	if operations := command.PipeOperationsForCommand(cmd.Name); len(operations) > 0 {
+		data[fieldPipeOperations] = operations
+	}
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data:   plugin.Map(data),
+	}
+}
+
 // handleSystemCommandHelp returns detailed help for a specific command.
 func handleSystemCommandHelp(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return CommandHelpResponse(ctx, validated)
+}
+
+// CommandHelpResponse returns detailed help for a specific builtin or plugin
+// command, carrying its help text, arguments, timeout, answer shape, column
+// orders, address fields, and pipe operations. Shared by `system command help`
+// and `show command help`.
+func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	args = ctx.ArgsOrSelector(args, leafName)
+	if ctx != nil {
+		args = ctx.ArgsOrSelector(args, leafName)
+	}
 	if len(args) < 1 {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -488,37 +583,33 @@ func handleSystemCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 		}, errMissingCommandName
 	}
 
-	return lookupCommandHelp(ctx, args[0], fieldCommand)
+	return lookupCommandHelp(ctx, textbuf.Join(args, " "), fieldCommand)
 }
 
 // lookupCommandHelp looks up a command by name in builtins then plugins.
 // The kind parameter is used in error messages (e.g., "command", "bgp rib command").
 func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response, error) {
-	if ctx.Dispatcher() != nil {
-		if cmd := ctx.Dispatcher().Lookup(name); cmd != nil {
-			return &plugin.Response{
-				Status: plugin.StatusDone,
-				Data: plugin.Map{
-					fieldCommand:     cmd.Name,
-					fieldShortHelp:   cmd.ShortHelp,
-					fieldDescription: cmd.Description,
-					fieldSource:      sourceBuiltin,
-				},
-			}, nil
-		}
+	if ctx != nil {
+		if d := ctx.Dispatcher(); d != nil {
+			if cmd := d.Lookup(name); cmd != nil {
+				return BuildCommandHelp(CommandHelpText{
+					Name:        cmd.Name,
+					ShortHelp:   cmd.ShortHelp,
+					Description: cmd.Description,
+					Source:      sourceBuiltin,
+				}), nil
+			}
 
-		if cmd := ctx.Dispatcher().Registry().Lookup(name); cmd != nil {
-			return &plugin.Response{
-				Status: plugin.StatusDone,
-				Data: plugin.Map{
-					fieldCommand:     cmd.Name,
-					fieldShortHelp:   cmd.ShortHelp,
-					fieldDescription: cmd.Description,
-					fieldArgs:        cmd.Args,
-					fieldSource:      cmd.Process.Name(),
-					"timeout":        cmd.Timeout.String(),
-				},
-			}, nil
+			if cmd := d.Registry().Lookup(name); cmd != nil {
+				return BuildCommandHelp(CommandHelpText{
+					Name:        cmd.Name,
+					ShortHelp:   cmd.ShortHelp,
+					Description: cmd.Description,
+					Source:      cmd.Process.Name(),
+					Args:        cmd.Args,
+					Timeout:     cmd.Timeout.String(),
+				}), nil
+			}
 		}
 	}
 
@@ -529,6 +620,14 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 }
 
 // handleSystemCommandComplete returns completions for partial input.
+func handleSystemCommandComplete(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return CommandCompleteResponse(ctx, validated)
+}
+
+// CommandCompleteResponse returns completions for partial command or argument
+// input, covering visible builtins, plugin commands, and dynamic `args`
+// completion. Shared by `system command complete` and `show command complete`.
+//
 // Usage:
 //
 //	system command complete partial "<partial>"           - command completion
@@ -536,7 +635,7 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 //	system command complete args "<cmd>"                  - every arg candidate
 //	system command complete args "<cmd>" "<partial>"      - arg completion
 //	system command complete args "<cmd>" <done...> "<partial>"
-func handleSystemCommandComplete(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func CommandCompleteResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	args = ctx.ArgsOrSelector(args, leafPartial)
 	if len(args) < 1 {

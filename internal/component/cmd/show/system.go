@@ -79,40 +79,7 @@ func handleShowSystemCPU(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 
 // handleShowSystemSubsystemList returns available subsystems with their state.
 func handleShowSystemSubsystemList(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx == nil || ctx.Server == nil {
-		return &plugin.Response{
-			Status: plugin.StatusDone,
-			Data:   plugin.Map{keySubsystems: []any{}, keyCount: 0},
-		}, nil
-	}
-	pm := ctx.Server.ProcessManager()
-	if pm == nil {
-		return &plugin.Response{
-			Status: plugin.StatusDone,
-			Data:   plugin.Map{keySubsystems: []any{}, keyCount: 0},
-		}, nil
-	}
-	// The dispatcher's registry is what command-count counts. A per-Process list
-	// was the source until 2026-08-18 and nothing had fed it since the YANG RPC
-	// migration, so every operator read 0.
-	var counts map[string]int
-	if d := ctx.Server.Dispatcher(); d != nil {
-		counts = d.Registry().CommandCountsByProcess()
-	}
-	procs := pm.AllProcesses()
-	out := make([]map[string]any, 0, len(procs))
-	for _, p := range procs {
-		out = append(out, map[string]any{
-			"name":          p.Name(),
-			"stage":         p.Stage().String(),
-			"running":       p.Running(),
-			"command-count": counts[p.Name()],
-		})
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map{keySubsystems: out, keyCount: len(out)},
-	}, nil
+	return pluginserver.SystemSubsystemListResponse(ctx), nil
 }
 
 // handleShowSystemPlatform reports the runtime platform type and capabilities.
