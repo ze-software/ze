@@ -236,7 +236,8 @@ explanation in one place. The table below says what each key does at each level.
 | a text rune | dismisses the reveal, and the rune reaches the input | the same |
 | Backspace | dismisses the reveal, and the deletion reaches the input | the same |
 | Enter | accepts the highlighted candidate | dismisses the reveal, then runs the command as typed |
-| Ctrl-C | dismisses the reveal, then asks to quit | the same |
+| Ctrl-C | dismisses the reveal, closes the menu, and clears the input line without quitting | the same |
+| Ctrl-D | on an empty input, closes the menu and acts like `exit`; with text, deletes the character forward | on an empty input, dismisses the reveal and acts like `exit`; with text, dismisses the reveal and deletes forward |
 | an arrow key | moves the selection, and the summary follows it | recalls a command, and the reveal goes with the input it replaced |
 | PgUp / PgDn | leaves candidate selection unchanged | scrolls the explanation one visible page without dismissing it |
 

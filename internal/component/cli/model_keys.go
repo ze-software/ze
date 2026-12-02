@@ -46,14 +46,13 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Lifecycle confirmation takes highest priority (quit, stop, restart).
 	if m.confirmQuit || m.confirmStop || m.confirmRestart {
 		confirmed := false
-		isEscOrCtrlC := keyStr == keyCtrlC || keyStr == keyEsc
-		if isEscOrCtrlC {
+		if keyStr == keyEsc {
 			if m.confirmQuit && !m.confirmExitConfig {
 				m.autoSaveOnQuit()
 				m.quitting = true
 				return m, tea.Quit
 			}
-			// Esc cancels config-exit and stop/restart confirmation
+			// Esc cancels config-exit and stop/restart confirmation.
 		} else if key.Text == "y" || key.Text == "Y" {
 			confirmed = true
 		}
@@ -187,10 +186,32 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch {
-	case keyStr == keyCtrlC || keyStr == keyEsc:
-		// Every branch below leaves the prompt, so the reveal goes first. Ctrl-C
-		// reaches here at any level, and a quit confirmation under an
-		// explanation box would ask a question the operator cannot read (AC-7).
+	case keyStr == keyCtrlC:
+		// Ctrl+C follows shell conventions: stop an active monitor, or dismiss
+		// any reveal/menu and clear the input line without ever quitting.
+		if m.monitorSession != nil {
+			m.dismissReveal()
+			m.stopMonitorSession()
+			return m, nil
+		}
+		m.clearInputLine()
+		return m, nil
+
+	case keyStr == keyCtrlD && m.textInput.Value() == "":
+		// Ctrl+D on an empty prompt acts like "exit" (stopping an active monitor
+		// first). With text present, Ctrl+D falls through to textInput to delete
+		// the character forward.
+		m.dismissReveal()
+		m.showDropdown = false
+		m.selected = -1
+		if m.monitorSession != nil {
+			m.stopMonitorSession()
+			return m, nil
+		}
+		return m.exitSession(true)
+
+	case keyStr == keyEsc:
+		// Every branch below leaves the prompt, so the reveal goes first.
 		m.dismissReveal()
 		// Stop active monitor session before considering quit.
 		if m.monitorSession != nil {
@@ -198,18 +219,12 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// Escape with input or non-config viewport: clear and return to config view.
-		if keyStr == keyEsc && (m.textInput.Value() != "" || (m.hasEditor() && !m.showingConfig)) {
-			m.textInput.SetValue("")
-			m.showDropdown = false
-			m.selected = -1
-			m.ghostText = ""
-			m.syncGhostSuggestions()
-			m.completions = nil
-			m.statusMessage = ""
-			if m.hasEditor() {
-				m.showConfigContent()
-			}
-			m.updateCompletions()
+		if m.textInput.Value() != "" {
+			m.clearInputLine()
+			return m, nil
+		}
+		if m.hasEditor() && !m.showingConfig {
+			m.clearInputLine()
 			return m, nil
 		}
 		if m.hasEditor() && m.hasPendingChanges() {
@@ -266,6 +281,54 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.textInput, cmd = m.textInput.Update(msg)
 	m.updateCompletions()
 	return m, tea.Batch(cmd, m.scheduleValidation())
+}
+
+// clearInputLine clears the prompt input, overlays, history browsing, and
+// transient status, restoring the config view when non-config output was shown.
+func (m *Model) clearInputLine() {
+	m.dismissReveal()
+	m.textInput.SetValue("")
+	m.showDropdown = false
+	m.selected = -1
+	m.ghostText = ""
+	m.syncGhostSuggestions()
+	m.completions = nil
+	m.history.resetBrowsing()
+	m.statusMessage = ""
+	if m.hasEditor() && !m.showingConfig {
+		m.showConfigContent()
+	}
+	m.updateCompletions()
+}
+
+// exitSession exits configuration mode to operational mode when exitConfigOnly
+// is true in config mode, or terminates the session otherwise, prompting if
+// changes are pending.
+func (m Model) exitSession(exitConfigOnly bool) (tea.Model, tea.Cmd) {
+	if exitConfigOnly && m.mode == ModeConfig {
+		if m.hasPendingChanges() {
+			m.textInput.SetValue("")
+			m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force exit."
+			m.confirmQuit = true
+			m.confirmExitConfig = true
+			return m, nil
+		}
+		m.textInput.SetValue("")
+		m.SetMode(ModeOperational)
+		m.updateCompletions()
+		return m, nil
+	}
+	if m.hasPendingChanges() {
+		m.textInput.SetValue("")
+		m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force quit."
+		m.confirmQuit = true
+		return m, nil
+	}
+	if m.monitorSession != nil {
+		m.stopMonitorSession()
+	}
+	m.quitting = true
+	return m, tea.Quit
 }
 
 // handleTab handles Tab key press.
@@ -559,27 +622,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 	// In config mode, "exit" returns to operational mode (like NOS convention).
 	// In operational mode, "exit" and "quit" terminate the CLI.
 	if line == cmdExit || line == cmdQuit {
-		if m.mode == ModeConfig && line == cmdExit {
-			if m.hasPendingChanges() {
-				m.textInput.SetValue("")
-				m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force exit."
-				m.confirmQuit = true
-				m.confirmExitConfig = true
-				return m, nil
-			}
-			m.textInput.SetValue("")
-			m.SetMode(ModeOperational)
-			m.updateCompletions()
-			return m, nil
-		}
-		if m.hasPendingChanges() {
-			m.textInput.SetValue("")
-			m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force quit."
-			m.confirmQuit = true
-			return m, nil
-		}
-		m.quitting = true
-		return m, tea.Quit
+		return m.exitSession(line == cmdExit)
 	}
 
 	// Handle stop/restart: daemon lifecycle commands with confirmation.
@@ -676,7 +719,7 @@ func (m Model) handlePasteModeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyStr := key.String()
 
 	switch {
-	case keyStr == "ctrl+d":
+	case keyStr == keyCtrlD:
 		// End paste mode and process buffer
 		return m.finishPasteMode()
 

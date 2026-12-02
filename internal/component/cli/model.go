@@ -352,6 +352,7 @@ const (
 // Key string constants for v2 bubbletea key matching.
 const (
 	keyCtrlC = "ctrl+c"
+	keyCtrlD = "ctrl+d"
 	keyEsc   = "esc"
 )
 

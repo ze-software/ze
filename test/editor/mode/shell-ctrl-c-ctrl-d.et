@@ -1,0 +1,57 @@
+# Test: Shell-standard Ctrl+C clears line and Ctrl+D exits on empty line
+# VALIDATES: Ctrl+C clears input and overlays without quitting; Ctrl+D exits config mode on an empty line and deletes forward on a non-empty line
+# PREVENTS: Ctrl+C asking to quit mid-line and Ctrl+D doing nothing on an empty prompt
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  session {
+    asn {
+      local 65000;
+    }
+  }
+  router-id 1.2.3.4;
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Start in config mode.
+expect=mode:is=config
+
+# Typing a partial command and pressing Ctrl+C clears the line without quitting.
+input=type:text=set bgp router-id 9.9.9.9
+input=ctrl:key=c
+expect=input:empty
+expect=mode:is=config
+expect=status:empty
+
+# Opening completions and pressing Ctrl+C closes the menu and clears the line.
+input=type:text=set bgp 
+input=tab
+expect=dropdown:visible
+input=ctrl:key=c
+expect=input:empty
+expect=dropdown:hidden
+expect=mode:is=config
+expect=status:empty
+
+# Ctrl+D on a non-empty line deletes forward without leaving config mode.
+input=type:text=set bgp
+input=key:name=home
+input=ctrl:key=d
+expect=input:value=et bgp
+expect=mode:is=config
+
+# Clear the line with Ctrl+C, then Ctrl+D on an empty line leaves config mode.
+input=ctrl:key=c
+expect=input:empty
+input=ctrl:key=d
+expect=mode:is=operational
+
+# In operational mode, Ctrl+C clears a typed command without quitting.
+input=type:text=show bgp
+input=ctrl:key=c
+expect=input:empty
+expect=mode:is=operational
+expect=status:empty

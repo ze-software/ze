@@ -792,12 +792,12 @@ func TestEscapeAfterErrorsReturnsToConfig(t *testing.T) {
 	assert.True(t, m2.confirmQuit, "second Escape should trigger quit confirmation")
 }
 
-// TestCtrlCStillQuitsWithInput verifies that Ctrl+C triggers quit even when
-// there is text in the input (only Escape gets the clear-input behavior).
+// TestCtrlCClearsInputWithoutQuitting verifies that Ctrl+C clears typed input
+// and does not trigger quit confirmation.
 //
-// VALIDATES: Ctrl+C always triggers quit confirmation regardless of input.
-// PREVENTS: Ctrl+C losing its "I want to leave" meaning.
-func TestCtrlCStillQuitsWithInput(t *testing.T) {
+// VALIDATES: Ctrl+C clears the input line without setting confirmQuit.
+// PREVENTS: Ctrl+C prompting to quit instead of canceling the current line.
+func TestCtrlCClearsInputWithoutQuitting(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 	err := os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600)
@@ -818,7 +818,8 @@ func TestCtrlCStillQuitsWithInput(t *testing.T) {
 	m, ok := newModel.(Model)
 	require.True(t, ok)
 
-	assert.True(t, m.confirmQuit, "Ctrl+C should trigger quit even with input text")
+	assert.Equal(t, "", m.InputValue(), "Ctrl+C should clear the input line")
+	assert.False(t, m.confirmQuit, "Ctrl+C must not trigger quit confirmation")
 }
 
 // TestCommandHistoryRecall verifies Up/Down arrows recall previously executed commands.

@@ -336,16 +336,19 @@ func TestTypingDismissesHelpAndReachesTheInput(t *testing.T) {
 	t.Run("ctrl-c", func(t *testing.T) {
 		revealed := revealedModel(t)
 
-		quit, _ := pressKey(t, &revealed, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		cleared, _ := pressKey(t, &revealed, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 
-		if !quit.confirmQuit {
-			t.Error("ctrl-c did not ask for quit confirmation")
+		if cleared.confirmQuit {
+			t.Error("ctrl-c asked for quit confirmation, want clear line without quitting")
 		}
-		if quit.revealLevel() != revealNothing {
-			t.Errorf("reveal level = %d, want revealNothing", quit.revealLevel())
+		if cleared.InputValue() != "" {
+			t.Errorf("input = %q, want ctrl-c to clear the input line", cleared.InputValue())
 		}
-		if strings.Contains(quit.View().Content, "One row per peer") {
-			t.Error("the explanation box is still drawn over the quit confirmation")
+		if cleared.revealLevel() != revealNothing {
+			t.Errorf("reveal level = %d, want revealNothing", cleared.revealLevel())
+		}
+		if strings.Contains(cleared.View().Content, "One row per peer") {
+			t.Error("the explanation box is still drawn after ctrl-c")
 		}
 	})
 }

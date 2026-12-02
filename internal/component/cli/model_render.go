@@ -772,7 +772,7 @@ func (m Model) idleInfoLine() string {
 		info += dimStyle.Render(textbuf.StrIntStr(" ", int64(len(m.validationWarnings)), " warning(s)"))
 	}
 
-	info += dimStyle.Render("  (Tab/?: complete, Enter: execute, Esc: quit)")
+	info += dimStyle.Render("  (Tab/?: complete, Ctrl-C: clear, Ctrl-D: exit)")
 	return dimStyle.Render(info)
 }
 
@@ -1216,7 +1216,10 @@ Keys:
   Tab                  Complete / cycle suggestions
   ↑↓                   Navigate dropdown / scroll output
   Enter                Execute command / accept selection
-  Esc                  Close overlay / quit
+  Ctrl-C               Cancel / clear input line
+  Ctrl-D               Exit current mode / session (on empty line)
+  Ctrl-U / Ctrl-W      Clear before cursor / delete word
+  Esc                  Close overlay / clear input / quit
 
 Press Esc to close this help.`
 	} else {
@@ -1236,7 +1239,10 @@ Keys:
   Shift+↑↓             Scroll viewport one line
   Ctrl+↑↓ / PgUp/PgDn Scroll viewport one page
   Enter                Execute command / accept selection
-  Esc                  Close overlay / quit
+  Ctrl-C               Cancel / clear input line
+  Ctrl-D               Exit CLI (on empty line)
+  Ctrl-U / Ctrl-W      Clear before cursor / delete word
+  Esc                  Close overlay / clear input / quit
 
 Press Esc to close this help.`
 	}

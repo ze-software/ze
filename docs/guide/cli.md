@@ -267,7 +267,8 @@ In `ze cli` interactive mode:
   Storage failures remain visible in the session's close result; reconnect after
   checking the disk holding the configuration store to restore saved recall.
   <!-- source: internal/component/cli/history.go -- Save, Close -->
-- **Ctrl-C** cancels current command, **Ctrl-D** exits
+- **Ctrl-C** cancels an active monitor, overlay, or confirmation and clears the input line without quitting; **Ctrl-D** on an empty line acts like `exit` (returning to operational mode from config mode, or exiting the session from operational mode) and deletes forward when text is present; **Ctrl-U**, **Ctrl-W**, and **Ctrl-K** delete before the cursor, the previous word, and after the cursor
+  <!-- source: internal/component/cli/model_keys.go -- handleKeyMsg, clearInputLine, exitSession -->
 
 ### Keys that reveal help
 
@@ -292,6 +293,8 @@ one carries the summary.
 | Escape, with the explanation on the screen | Removes the explanation. The typed command stays, and so does a menu under it |
 | Escape, with the menu open | Closes the menu |
 | Escape, with nothing revealed | Clears the typed command. An empty input asks to quit |
+| Ctrl-C | Cancels any overlay, confirmation, or running monitor and clears the typed command without quitting |
+| Ctrl-D, on an empty input | Acts like `exit`: leaves config mode for operational mode, or exits the session from operational mode (prompting when changes are pending) |
 | Any text key, or Backspace | Removes the menu or the explanation. The key still reaches the input |
 <!-- source: internal/component/cli/model_keys.go -- handleTab, revealExplanation, revealCandidateExplanation, handleEnter, cursorInQuote -->
 <!-- source: internal/component/cli/model_render.go -- warningText -->
