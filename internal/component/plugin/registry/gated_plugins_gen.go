@@ -100,6 +100,7 @@ var gatedConfigRoots = map[string][]string{
 	"bgp":                      {"bgp", "bgp-bmp", "bgp-filter-aspath", "bgp-filter-aspath-length", "bgp-filter-community", "bgp-filter-community-match", "bgp-filter-family", "bgp-filter-irr", "bgp-filter-modify", "bgp-filter-path-asn", "bgp-filter-prefix", "bgp-filter-remove-private-as", "bgp-gr", "bgp-healthcheck", "bgp-hostname", "bgp-llnh", "bgp-rib", "bgp-role", "bgp-route-refresh", "bgp-rpki", "bgp-rs", "bgp-softver", "bgp-watchdog"},
 	"bgp/epe":                  {"bgp-epe"},
 	"bgp/ls-export":            {"bgp-ls-export"},
+	"bgp/pre-policy-rib":       {"bgp-adj-rib-in"},
 	"class-of-service":         {"cos"},
 	"container":                {"container"},
 	"control-plane-protection": {"copp"},
