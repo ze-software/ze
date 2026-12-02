@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -28,16 +29,27 @@ type watchdogServer struct {
 
 	// send sends a text command to a peer via the engine, and answers the
 	// engine's refusal. In production this calls plugin.UpdateRoute; in tests
-	// it's a hook. The configured pools send through sendRoute, which logs a
-	// refusal; a given route's command answers it to the process (given.go).
+	// it's a hook. The configured pools send through sendRouteBatch, which logs
+	// and raises a refusal; a given route's command answers it to the process (given.go).
 	send func(peer, cmd string) error
 
 	// sessionReady tells the engine this plugin has finished its initial
-	// contribution for one peer. In production it dispatches
-	// `request peer <addr> plugin session ready session <token>`; in tests it is a hook.
+	// contribution for one peer. In production sessionReadyErr dispatches
+	// `request peer <addr> plugin session ready session <token>`; in tests
+	// either sessionReady or sessionReadyErr may be hooked.
 	// Callers MUST pass the token captured from the peer-up event. The engine
 	// credits completion only to the session whose initial routes were replayed.
-	sessionReady func(peer string, initialReplay uint64)
+	sessionReady    func(peer string, initialReplay uint64)
+	sessionReadyErr func(peer string, initialReplay uint64) error
+
+	// issues carries transient error events (AC-18, AC-56) to the daemon's
+	// report bus over the plugin protocol.
+	issues       *issuequeue.Queue
+	endpointName string
+
+	// owedSessionReady records peers whose session-ready report failed until
+	// a later report succeeds or the peer resets (AC-18). Guarded by mu.
+	owedSessionReady map[string]sessionReadyFailure
 
 	// given holds the routes processes gave each watchdog at runtime
 	// (`request bgp watchdog give`), keyed by watchdog name then givenKey.
@@ -52,26 +64,66 @@ type watchdogServer struct {
 // readiness signal. Either hook may be nil in a test that asserts neither.
 func newWatchdogServer(send func(peer, cmd string) error, sessionReady func(peer string, initialReplay uint64)) *watchdogServer {
 	return &watchdogServer{
-		peerPools:    make(map[string]*poolSet),
-		peerUp:       make(map[string]bool),
-		send:         send,
-		sessionReady: sessionReady,
-		given:        make(map[string]map[string]*givenRoute),
+		peerPools:        make(map[string]*poolSet),
+		peerUp:           make(map[string]bool),
+		send:             send,
+		sessionReady:     sessionReady,
+		endpointName:     watchdogPluginName,
+		owedSessionReady: make(map[string]sessionReadyFailure),
+		given:            make(map[string]map[string]*givenRoute),
 	}
 }
 
-// sendRoute sends one command of a configured pool, and logs the engine's
-// refusal: the pools move on peer events no caller waits on, so the log is
-// where an operator reads it.
-func (s *watchdogServer) sendRoute(peer, cmd string) {
-	if err := s.send(peer, cmd); err != nil {
-		logger().Warn("update-route failed", "peer", peer, "error", err)
+// sendPoolEntries sends announce or withdraw commands for entries and reports
+// any engine refusal once per (peer, pool, action) batch.
+func (s *watchdogServer) sendPoolEntries(peer, pool string, announce bool, entries []*PoolEntry) {
+	action := watchdogActionAnnounce
+	if !announce {
+		action = watchdogActionWithdraw
+	}
+	var firstErr error
+	failed := 0
+	for _, entry := range entries {
+		cmd := entry.AnnounceCmd
+		if !announce {
+			cmd = entry.WithdrawCmd
+		}
+		if err := s.send(peer, cmd); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			failed++
+		}
+	}
+	if firstErr != nil {
+		s.reportSendRefused(peer, pool, action, failed, firstErr)
+	}
+}
+
+// sendRouteBatch sends pre-formatted commands for a peer and pool and reports
+// any engine refusal once per batch.
+func (s *watchdogServer) sendRouteBatch(peer, pool, action string, cmds []string) {
+	var firstErr error
+	failed := 0
+	for _, cmd := range cmds {
+		if err := s.send(peer, cmd); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			failed++
+		}
+	}
+	if firstErr != nil {
+		s.reportSendRefused(peer, pool, action, failed, firstErr)
 	}
 }
 
 const (
 	commandRequestWatchdogAnnounce = "request bgp watchdog announce"
 	commandRequestWatchdogWithdraw = "request bgp watchdog withdraw"
+
+	watchdogActionAnnounce = "announce"
+	watchdogActionWithdraw = "withdraw"
 
 	statusDone  = "done"
 	statusError = "error"
@@ -203,7 +255,11 @@ func (s *watchdogServer) handlePoolActionAll(name string, announce bool, medOver
 		_, _, err := s.handlePoolActionSingle(name, addr, announce, medOverride)
 		if err != nil {
 			if !errors.Is(err, ErrWatchdogNotFound) {
-				logger().Warn("watchdog wildcard peer error", "peer", addr, "pool", name, "error", err)
+				logger().Warn("watchdog wildcard peer error",
+					"code", codeDoctorBGPWatchdogRefused,
+					"peer", addr,
+					"pool", name,
+					"error", err)
 			}
 			continue
 		}
@@ -254,13 +310,7 @@ func (s *watchdogServer) handlePoolActionSingle(name, peer string, announce bool
 
 	// Only send if peer is up
 	if isUp {
-		for _, entry := range entries {
-			if announce {
-				s.sendRoute(peer, entry.AnnounceCmd)
-			} else {
-				s.sendRoute(peer, entry.WithdrawCmd)
-			}
-		}
+		s.sendPoolEntries(peer, name, announce, entries)
 		if m := watchdogMetricsPtr.Load(); m != nil {
 			if announce {
 				m.routeAnnouncements.Add(float64(len(entries)))
@@ -309,9 +359,7 @@ func (s *watchdogServer) handleMEDOverride(pool *routePool, peer string, isUp bo
 	count := len(pool.routes)
 	pool.mu.Unlock()
 
-	for _, cmd := range cmds {
-		s.sendRoute(peer, cmd)
-	}
+	s.sendRouteBatch(peer, name, watchdogActionAnnounce, cmds)
 	if len(cmds) > 0 {
 		if m := watchdogMetricsPtr.Load(); m != nil {
 			m.routeAnnouncements.Add(float64(len(cmds)))
@@ -332,6 +380,7 @@ func (s *watchdogServer) handleMEDOverride(pool *routePool, peer string, isUp bo
 func (s *watchdogServer) handlePeerUp(peerAddr, reason string, initialReplay uint64) {
 	if reason == rpc.ReasonAttached {
 		s.markPeerUp(peerAddr)
+		s.clearSessionReadyFailure(peerAddr)
 		return
 	}
 	s.handleStateUp(peerAddr, initialReplay)
@@ -384,6 +433,7 @@ func (s *watchdogServer) handleStateUp(peerAddr string, initialReplay uint64) {
 		// consume it here so the replayed UPDATE carries the same MED
 		// the healthcheck asked for.
 		announced := pools.AnnouncedForPeer(poolName, peerAddr)
+		cmds := make([]string, 0, len(announced))
 		for _, entry := range announced {
 			pool.mu.Lock()
 			med, hasPending := entry.pendingMED[peerAddr]
@@ -394,11 +444,12 @@ func (s *watchdogServer) handleStateUp(peerAddr string, initialReplay uint64) {
 			if hasPending {
 				clone := entry.Route
 				clone.MED = med
-				s.sendRoute(peerAddr, bgp.FormatAnnounceCommand(&clone))
+				cmds = append(cmds, bgp.FormatAnnounceCommand(&clone))
 				continue
 			}
-			s.sendRoute(peerAddr, entry.AnnounceCmd)
+			cmds = append(cmds, entry.AnnounceCmd)
 		}
+		s.sendRouteBatch(peerAddr, poolName, watchdogActionAnnounce, cmds)
 
 		if len(announced) > 0 {
 			if m := watchdogMetricsPtr.Load(); m != nil {
@@ -418,8 +469,17 @@ func (s *watchdogServer) signalReady(peerAddr string, initialReplay uint64) {
 	if initialReplay == 0 {
 		return
 	}
+	if s.sessionReadyErr != nil {
+		if err := s.sessionReadyErr(peerAddr, initialReplay); err != nil {
+			s.recordSessionReadyFailure(peerAddr, initialReplay, err)
+			return
+		}
+		s.clearSessionReadyFailure(peerAddr)
+		return
+	}
 	if s.sessionReady != nil {
 		s.sessionReady(peerAddr, initialReplay)
+		s.clearSessionReadyFailure(peerAddr)
 	}
 }
 
@@ -428,6 +488,7 @@ func (s *watchdogServer) handleStateDown(peerAddr string) {
 	s.mu.Lock()
 	wasUp := s.peerUp[peerAddr]
 	s.peerUp[peerAddr] = false
+	delete(s.owedSessionReady, peerAddr)
 	s.mu.Unlock()
 
 	if wasUp {

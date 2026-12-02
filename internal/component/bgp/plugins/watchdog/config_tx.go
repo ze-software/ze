@@ -7,6 +7,8 @@ package watchdog
 import (
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -63,12 +65,19 @@ func parseWatchdogSections(sections []sdk.ConfigSection) (pools map[string]*pool
 	return nil, false, nil
 }
 
+// verifyWatchdogConfig validates candidate BGP config sections for
+// InProcessConfigVerifier (`ze config validate` and commit verification).
+func verifyWatchdogConfig(sections []rpc.ConfigSection) error {
+	_, _, err := parseWatchdogSections(sections)
+	return err
+}
+
 // configure is Stage 2: no session is up yet and no entry is announced, so
 // the parsed pools are installed whole.
 func (tx *watchdogConfigTx) configure(sections []sdk.ConfigSection) error {
 	pools, present, err := parseWatchdogSections(sections)
 	if err != nil {
-		logger().Error("config parse failed", "error", err)
+		logger().Error("config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 		return err
 	}
 	if !present {
@@ -131,7 +140,20 @@ func (tx *watchdogConfigTx) rollback() error {
 // watchdogServer.mu is released.
 type peerCommand struct {
 	peer    string
+	pool    string
+	action  string
 	command string
+}
+
+type sendRefusalKey struct {
+	peer   string
+	pool   string
+	action string
+}
+
+type sendRefusalSummary struct {
+	count int
+	err   error
 }
 
 // reconcile makes target the running pools and returns the pools it
@@ -161,13 +183,36 @@ func (s *watchdogServer) reconcile(target map[string]*poolSet) map[string]*poolS
 		if _, kept := target[peer]; kept {
 			continue
 		}
+		if !s.peerUp[peer] {
+			delete(s.owedSessionReady, peer)
+		}
 		sends = withdrawRemoved(pools, nil, peer, s.peerUp[peer], sends)
 	}
 	s.peerPools = target
 	s.mu.Unlock()
 
+	var refusalOrder []sendRefusalKey
+	var refusals map[sendRefusalKey]*sendRefusalSummary
 	for _, send := range sends {
-		s.sendRoute(send.peer, send.command)
+		err := s.send(send.peer, send.command)
+		if err == nil {
+			continue
+		}
+		if refusals == nil {
+			refusals = make(map[sendRefusalKey]*sendRefusalSummary)
+		}
+		key := sendRefusalKey{peer: send.peer, pool: send.pool, action: send.action}
+		rec := refusals[key]
+		if rec == nil {
+			rec = &sendRefusalSummary{err: err}
+			refusals[key] = rec
+			refusalOrder = append(refusalOrder, key)
+		}
+		rec.count++
+	}
+	for _, key := range refusalOrder {
+		rec := refusals[key]
+		s.reportSendRefused(key.peer, key.pool, key.action, rec.count, rec.err)
 	}
 	logger().Info("config reloaded", "peers", len(target), "commands", len(sends))
 	return replaced
@@ -182,7 +227,7 @@ func carryPeerState(running, target *poolSet, peer string, up bool, sends []peer
 			old = running.getPool(name)
 		}
 		for _, entry := range target.getPool(name).Routes() {
-			sends = carryEntryState(old.route(entry.Key), entry, peer, up, sends)
+			sends = carryEntryState(old.route(entry.Key), entry, peer, name, up, sends)
 		}
 	}
 	return withdrawRemoved(running, target, peer, up, sends)
@@ -190,7 +235,7 @@ func carryPeerState(running, target *poolSet, peer string, up bool, sends []peer
 
 // carryEntryState gives entry the announce state previous holds for peer, or
 // the Stage 2 state when previous is nil.
-func carryEntryState(previous, entry *PoolEntry, peer string, up bool, sends []peerCommand) []peerCommand {
+func carryEntryState(previous, entry *PoolEntry, peer, poolName string, up bool, sends []peerCommand) []peerCommand {
 	if previous == nil {
 		if !up {
 			return sends
@@ -203,7 +248,7 @@ func carryEntryState(previous, entry *PoolEntry, peer string, up bool, sends []p
 		entry.announced[peer] = announced
 		entry.pool.mu.Unlock()
 		if announced {
-			sends = append(sends, peerCommand{peer: peer, command: entry.AnnounceCmd})
+			sends = append(sends, peerCommand{peer: peer, pool: poolName, action: watchdogActionAnnounce, command: entry.AnnounceCmd})
 		}
 		return sends
 	}
@@ -220,7 +265,7 @@ func carryEntryState(previous, entry *PoolEntry, peer string, up bool, sends []p
 	}
 	entry.pool.mu.Unlock()
 	if up && announced && previous.AnnounceCmd != entry.AnnounceCmd {
-		sends = append(sends, peerCommand{peer: peer, command: entry.AnnounceCmd})
+		sends = append(sends, peerCommand{peer: peer, pool: poolName, action: watchdogActionAnnounce, command: entry.AnnounceCmd})
 	}
 	return sends
 }
@@ -241,7 +286,7 @@ func withdrawRemoved(running, target *poolSet, peer string, up bool, sends []pee
 			if kept.route(entry.Key) != nil {
 				continue
 			}
-			sends = append(sends, peerCommand{peer: peer, command: entry.WithdrawCmd})
+			sends = append(sends, peerCommand{peer: peer, pool: name, action: watchdogActionWithdraw, command: entry.WithdrawCmd})
 		}
 	}
 	return sends

@@ -9,7 +9,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 const (
@@ -24,6 +26,12 @@ const (
 // logged. Tests observe completion through each hook's own side effect (e.g. a
 // marker file), so no completion signal is exposed on the production path.
 func runHooks(cfg ProbeConfig, state State) {
+	runHooksWithIssues(&cfg, state, nil)
+}
+
+// runHooksWithIssues executes hook commands for a state transition and reports
+// any failed or timed-out hook through issues.
+func runHooksWithIssues(cfg *ProbeConfig, state State, issues *issuequeue.Queue) {
 	var stateHooks []string
 	switch state {
 	case StateUp:
@@ -45,21 +53,23 @@ func runHooks(cfg ProbeConfig, state State) {
 		sem <- struct{}{}
 		go func(c string) {
 			defer func() { <-sem }()
-			runSingleHook(cfg.Name, c, sName)
+			runSingleHookWithTimeout(cfg.Name, c, sName, hookTimeout, issues)
 		}(cmd)
 	}
 	for _, cmd := range cfg.OnChange {
 		sem <- struct{}{}
 		go func(c string) {
 			defer func() { <-sem }()
-			runSingleHook(cfg.Name, c, sName)
+			runSingleHookWithTimeout(cfg.Name, c, sName, hookTimeout, issues)
 		}(cmd)
 	}
 }
 
-// runSingleHook executes a single hook command with 30s timeout.
-func runSingleHook(probeName, command, sName string) {
-	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+// runSingleHookWithTimeout executes a single hook command with timeout,
+// logging under codeDoctorBGPHealthcheckHookFailed and raising a transient
+// event through issues on failure or timeout.
+func runSingleHookWithTimeout(probeName, command, sName string, timeout time.Duration, issues *issuequeue.Queue) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // admin-controlled config value
@@ -80,12 +90,52 @@ func runSingleHook(probeName, command, sName string) {
 	}
 
 	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			logger().Warn("hook timed out", "probe", probeName, "command", command, "timeout", hookTimeout)
-			return
-		}
-		logger().Warn("hook failed", "probe", probeName, "command", command, "error", err)
+		timedOut := ctx.Err() != nil
+		reportHookFailure(issues, probeName, command, sName, timeout, timedOut, err)
 	}
+}
+
+func reportHookFailure(issues *issuequeue.Queue, probeName, command, sName string, timeout time.Duration, timedOut bool, err error) {
+	var subjBuf textbuf.Buffer
+	subject := fitReportText(subjBuf.Str(probeName).Byte(':').Str(command).String(), rpc.ReportSubjectMax)
+
+	var msgBuf textbuf.Buffer
+	msgBuf.Str(probeMsgPrefix).Str(probeName).Str(" hook ").Quoted(command)
+	if timedOut {
+		msgBuf.Str(" timed out after ").Str(timeout.String()).Str(" on state ").Str(sName)
+	} else {
+		msgBuf.Str(" failed on state ").Str(sName).Str(" (").Err(err).Byte(')')
+	}
+	msgBuf.Str("; external state-transition action did not complete")
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+
+	reportErr := issues.RaiseError(codeDoctorBGPHealthcheckHookFailed, subject, msg, fixShowErrors, func(cbErr error) {
+		logger().Warn("healthcheck: failed to report hook failure to daemon",
+			"code", codeDoctorBGPHealthcheckHookFailed,
+			"fix", fixShowErrors,
+			"probe", probeName,
+			"command", command,
+			"error", cbErr)
+	})
+	if timedOut {
+		logger().Warn("hook timed out",
+			"code", codeDoctorBGPHealthcheckHookFailed,
+			"fix", fixShowErrors,
+			"probe", probeName,
+			"command", command,
+			"state", sName,
+			"timeout", timeout,
+			issuequeue.Outcome(reportErr))
+		return
+	}
+	logger().Warn("hook failed",
+		"code", codeDoctorBGPHealthcheckHookFailed,
+		"fix", fixShowErrors,
+		"probe", probeName,
+		"command", command,
+		"state", sName,
+		"error", err,
+		issuequeue.Outcome(reportErr))
 }
 
 func stateName(s State) string {

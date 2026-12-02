@@ -8,7 +8,9 @@ package watchdog
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,8 +54,8 @@ func parseConfig(jsonData string) (map[string]*poolSet, error) {
 
 	// Grouped peers: bgp.group.<name>.peer.<addr>
 	if groupsMap, ok := getMap(bgpTree, "group"); ok {
-		for _, groupData := range groupsMap {
-			groupMap, ok := groupData.(map[string]any)
+		for _, groupName := range slices.Sorted(maps.Keys(groupsMap)) {
+			groupMap, ok := groupsMap[groupName].(map[string]any)
 			if !ok {
 				continue
 			}
@@ -75,15 +77,16 @@ func parseConfig(jsonData string) (map[string]*poolSet, error) {
 // parseWatchdogPeers extracts watchdog config from a peer map into the result.
 // groupMap is the enclosing group's config (nil for standalone peers).
 // Both group-level and peer-level update blocks are processed: group first
-// (defaults), then peer (additions/overrides). Duplicate routes log a warning.
+// (defaults), then peer (additions/overrides). Duplicate routes and unknown
+// families are refused (AC-57).
 //
 // The result map is keyed by peer IP address (from remote.ip), not by peer name,
 // because state events and the engine identify peers by IP address.
 //
 // It reports a watchdog route attribute that does not parse.
 func parseWatchdogPeers(peerMap, groupMap map[string]any, result map[string]*poolSet) error {
-	for _, peerData := range peerMap {
-		peerTree, ok := peerData.(map[string]any)
+	for _, peerName := range slices.Sorted(maps.Keys(peerMap)) {
+		peerTree, ok := peerMap[peerName].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -139,10 +142,11 @@ func extractRemoteIP(peerTree map[string]any) string {
 
 // collectWatchdogRoutes scans update blocks for watchdog containers and adds
 // their routes to pools. Creates a new PoolSet if pools is nil and routes are found.
-// It reports a route attribute that does not parse, naming the peer and the watchdog.
+// It refuses a route attribute that does not parse, a duplicate route key, or
+// an unknown address family, naming the peer, watchdog pool, route, and reason.
 func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poolSet) (*poolSet, error) {
-	for _, updateData := range updateMap {
-		updateTree, ok := updateData.(map[string]any)
+	for _, updateKey := range slices.Sorted(maps.Keys(updateMap)) {
+		updateTree, ok := updateMap[updateKey].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -186,7 +190,10 @@ func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poo
 			continue
 		}
 
-		entries := parseNLRIEntries(nlriMap, &base, wdWithdraw)
+		entries, err := parseNLRIEntries(nlriMap, &base, wdWithdraw, peerAddr, wdName)
+		if err != nil {
+			return nil, err
+		}
 		if len(entries) == 0 {
 			continue
 		}
@@ -197,7 +204,18 @@ func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poo
 
 		for _, entry := range entries {
 			if err := pools.AddRoute(wdName, entry); err != nil {
-				logger().Warn("duplicate watchdog route", "peer", peerAddr, "pool", wdName, "key", entry.Key, "error", err)
+				logger().Warn("duplicate watchdog route",
+					"code", codeDoctorBGPWatchdogRouteDropped,
+					"peer", peerAddr,
+					"pool", wdName,
+					"key", entry.Key,
+					"error", err)
+				return nil, opererr.New(
+					textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+						Str(" has duplicate route ").Str(entry.Route.Prefix).Str(" (").Str(entry.Key).Byte(')').String(),
+					"Two watchdog entries for this peer and pool produce the same route key, so the duplicate route cannot be tracked independently.",
+					fixConfigValidate,
+				)
 			}
 		}
 	}
@@ -263,62 +281,37 @@ func buildRouteFromAttrs(attrMap map[string]any) (bgp.Route, error) {
 
 // parseNLRIEntries parses NLRI map entries into PoolEntry objects.
 // Each NLRI entry has family as key and a map with "content" field.
-func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdrawn bool) []*PoolEntry {
+// Refuses any address family the family index does not know (AC-57).
+func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName string) ([]*PoolEntry, error) {
 	var entries []*PoolEntry
 
-	for familyKey, nlriData := range nlriMap {
+	for _, familyKey := range slices.Sorted(maps.Keys(nlriMap)) {
+		nlriData := nlriMap[familyKey]
 		// Strip #N suffix from duplicate family keys
 		famStr := stripKeySuffix(familyKey)
 		fam, ok := family.LookupFamily(famStr)
 		if !ok {
-			logger().Warn("unknown family in watchdog NLRI entry", "family", famStr)
-			continue
+			routeDesc := formatUnknownFamilyRouteDesc(famStr, nlriData)
+			logger().Warn("unknown family in watchdog NLRI entry",
+				"code", codeDoctorBGPWatchdogRouteDropped,
+				"peer", peerAddr,
+				"pool", wdName,
+				"family", famStr)
+			return nil, opererr.New(
+				textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+					Str(" route ").Str(routeDesc).Str(" uses unknown address family ").Quoted(famStr).String(),
+				"The watchdog route index does not recognize this address family, so the route cannot be tracked or advertised.",
+				fixConfigValidate,
+			)
 		}
 
-		nlriTree, ok := nlriData.(map[string]any)
+		prefixes, rd, labels, ok := extractNLRIAddPrefixes(nlriData)
 		if !ok {
 			continue
 		}
 
-		content := getStringAny(nlriTree, "content")
-		if content == "" {
-			continue
-		}
-
-		// Parse content: "add PREFIX1 PREFIX2 ..." or "del PREFIX1 ..."
-		parts := strings.Fields(content)
-		if len(parts) < 2 {
-			continue
-		}
-
-		op := parts[0]
-		if op != "add" {
-			continue // Only announce routes for watchdog
-		}
-
-		// Parse inline rd/label modifiers before prefixes
-		remaining := parts[1:]
-		var rd string
-		var labels []uint32
-
-		for len(remaining) >= 2 {
-			switch remaining[0] {
-			case "rd":
-				rd = remaining[1]
-				remaining = remaining[2:]
-				continue
-			case "label":
-				if n, err := strconv.ParseUint(remaining[1], 10, 32); err == nil {
-					labels = append(labels, uint32(n))
-				}
-				remaining = remaining[2:]
-				continue
-			}
-			break
-		}
-
 		// Remaining items are prefixes
-		for _, prefix := range remaining {
+		for _, prefix := range prefixes {
 			route := *base // Copy struct, don't alias pointer.
 			route.Family = fam
 			route.Prefix = normalizePrefix(prefix)
@@ -337,7 +330,63 @@ func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdraw
 		}
 	}
 
-	return entries
+	return entries, nil
+}
+
+// formatUnknownFamilyRouteDesc describes a watchdog NLRI entry whose family is
+// unknown, including its configured content when present.
+func formatUnknownFamilyRouteDesc(famStr string, nlriData any) string {
+	nlriTree, ok := nlriData.(map[string]any)
+	if !ok {
+		return famStr
+	}
+	content := getStringAny(nlriTree, "content")
+	if content == "" {
+		return famStr
+	}
+	var tb textbuf.Buffer
+	return tb.Str(famStr).Str(" (").Str(content).Byte(')').String()
+}
+
+// extractNLRIAddPrefixes parses an NLRI entry's "content" field for announce
+// ("add ...") routes, returning the prefix tokens plus any inline rd and labels.
+func extractNLRIAddPrefixes(nlriData any) (prefixes []string, rd string, labels []uint32, ok bool) {
+	nlriTree, isMap := nlriData.(map[string]any)
+	if !isMap {
+		return nil, "", nil, false
+	}
+	content := getStringAny(nlriTree, "content")
+	if content == "" {
+		return nil, "", nil, false
+	}
+	parts := strings.Fields(content)
+	if len(parts) < 2 {
+		return nil, "", nil, false
+	}
+	if parts[0] != "add" {
+		return nil, "", nil, false
+	}
+
+	remaining := parts[1:]
+	for len(remaining) >= 2 {
+		switch remaining[0] {
+		case "rd":
+			rd = remaining[1]
+			remaining = remaining[2:]
+			continue
+		case "label":
+			if n, err := strconv.ParseUint(remaining[1], 10, 32); err == nil {
+				labels = append(labels, uint32(n))
+			}
+			remaining = remaining[2:]
+			continue
+		}
+		break
+	}
+	if len(remaining) == 0 {
+		return nil, "", nil, false
+	}
+	return remaining, rd, labels, true
 }
 
 // watchdogRouteKey returns a unique key for a watchdog route.
@@ -416,10 +465,12 @@ func getMap(m map[string]any, key string) (map[string]any, bool) {
 // getString extracts a string value from a map.
 func getString(m map[string]any, key string) string {
 	v, ok := m[key]
+	// refuse-by-default: guards collectWatchdogRoutes -- optional JSON config leaf returns empty string when absent
 	if !ok {
 		return ""
 	}
 	s, ok := v.(string)
+	// refuse-by-default: guards collectWatchdogRoutes -- non-string JSON config leaf is treated as absent by callers that validate presence
 	if !ok {
 		return ""
 	}

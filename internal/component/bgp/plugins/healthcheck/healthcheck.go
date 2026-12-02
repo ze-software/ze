@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -97,7 +98,11 @@ func runHealthcheckPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-healthcheck", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	mgr := newProbeManager(p, true)
+	mgr.issues = issues
 
 	// Stage 2 configure and the reload verify, apply and rollback: one parsed
 	// probe set, installed by applyConfig (config_tx.go).
@@ -137,6 +142,7 @@ func runHealthcheckPlugin(conn net.Conn) int {
 // probeManager manages the lifecycle of healthcheck probes.
 type probeManager struct {
 	plugin     *sdk.Plugin
+	issues     *issuequeue.Queue
 	probes     map[string]*runningProbe // name -> running probe
 	mu         sync.Mutex
 	internal   bool                                                                                                   // true = goroutine mode (ip-setup allowed)
@@ -164,11 +170,47 @@ type runningProbe struct {
 	done     chan struct{}
 	fsmState atomic.Int32 // current FSM state, updated by probe goroutine
 
+	// statusMu guards lastFailure, lastTimedOut, and ipTracker for runtime doctor checks.
+	statusMu     sync.Mutex
+	lastFailure  string
+	lastTimedOut bool
+	ipTracker    *ipTracker
+
 	// predecessors are the done channels of the canceled probes sharing this
 	// probe's name or group when it started. runProbe waits on every one
 	// before its first dispatch, so their exit withdraw and IP removal never
 	// land after this probe's announce.
 	predecessors []<-chan struct{}
+}
+
+// recordProbeResult updates the last failure and timeout state of the probe.
+func (rp *runningProbe) recordProbeResult(res probeResult) {
+	rp.statusMu.Lock()
+	if res.ok {
+		rp.lastFailure = ""
+		rp.lastTimedOut = false
+	} else {
+		rp.lastFailure = res.failure
+		rp.lastTimedOut = res.timedOut
+	}
+	rp.statusMu.Unlock()
+}
+
+// setIPTracker attaches the probe's IP tracker for runtime doctor inspection.
+func (rp *runningProbe) setIPTracker(ipt *ipTracker) {
+	rp.statusMu.Lock()
+	rp.ipTracker = ipt
+	rp.statusMu.Unlock()
+}
+
+// doctorSnapshot returns a consistent view of the probe's runtime health state.
+func (rp *runningProbe) doctorSnapshot() (state State, lastFailure string, lastTimedOut bool, ipt *ipTracker) {
+	rp.statusMu.Lock()
+	lastFailure = rp.lastFailure
+	lastTimedOut = rp.lastTimedOut
+	ipt = rp.ipTracker
+	rp.statusMu.Unlock()
+	return State(rp.fsmState.Load()), lastFailure, lastTimedOut, ipt
 }
 
 // exited reports whether the probe goroutine has returned.
@@ -356,6 +398,7 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 	var ipt *ipTracker
 	if len(cfg.IPs) > 0 && cfg.IPInterface != "" {
 		ipt = newIPTracker(m.ipMgr, cfg.IPInterface, cfg.IPs)
+		rp.setIPTracker(ipt)
 		if !cfg.Disable {
 			ipt.addAll()
 		}
@@ -407,7 +450,13 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 		}
 
 		// Run check.
-		success := runProbeCommand(ctx, cfg.Command, cfg.Timeout)
+		res := runProbeCommandDetail(ctx, cfg.Command, cfg.Timeout)
+		if ctx.Err() != nil {
+			m.handleExit(ctx, cfg, ipt)
+			return
+		}
+		rp.recordProbeResult(res)
+		success := res.ok
 
 		// FSM transition.
 		prevState := f.state
@@ -429,7 +478,7 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 
 		// Hooks on state change (not on count increments like RISING->RISING).
 		if stateChanged {
-			runHooks(cfg, f.state)
+			runHooksWithIssues(&cfg, f.state, m.issues)
 		}
 
 		if cfg.Interval == 0 {
@@ -605,10 +654,10 @@ func (m *probeManager) handleReset(args []string) (string, any, error) {
 func (m *probeManager) dispatchCommand(ctx context.Context, probeName, command string, args []string) {
 	status, _, err := m.dispatchFn(ctx, command, args, "")
 	if err != nil {
-		logger().Warn("dispatch failed", "probe", probeName, "command", command, "args", args, "error", err)
+		m.reportWatchdogDispatchFailed(probeName, command, args, "", err)
 		return
 	}
 	if status != statusDone {
-		logger().Warn("dispatch unexpected status", "probe", probeName, "command", command, "args", args, "status", status)
+		m.reportWatchdogDispatchFailed(probeName, command, args, status, nil)
 	}
 }

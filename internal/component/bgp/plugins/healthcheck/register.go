@@ -31,6 +31,15 @@ func pluginSetup() {
 		RunEngine:    runHealthcheckPlugin,
 		Commands:     commandDecls(),
 		Sends:        healthcheckBusSends(),
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         healthcheckConfigDoctorName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2140,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPHealthcheckGroupUnused},
+			Check:        checkHealthcheckGroupsConfig,
+		}},
 		ConfigureEngineLogger: func(loggerName string) {
 			SetLogger(slogutil.Logger(loggerName))
 		},

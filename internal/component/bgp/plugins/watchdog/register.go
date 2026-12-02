@@ -45,7 +45,17 @@ func pluginSetup() {
 		Receives:     watchdogBusReceives(),
 		// A peer-up resends this peer's announced pool, and the resend reports
 		// when it is out (watchdog.go).
-		SignalsSessionReady: true,
+		SignalsSessionReady:     true,
+		InProcessConfigVerifier: verifyWatchdogConfig,
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         watchdogConfigDoctorName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2145,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPWatchdogRouteDropped},
+			Check:        checkWatchdogRoutesConfig,
+		}},
 		InProcessDecoder: func(input, output *bytes.Buffer) int {
 			return 0
 		},

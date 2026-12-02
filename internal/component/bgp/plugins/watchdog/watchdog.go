@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -79,19 +80,23 @@ func runWatchdogPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-watchdog", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	srv := newWatchdogServer(func(peer, cmd string) error {
 		ctx := context.Background()
 		_, _, err := p.UpdateRoute(ctx, peer, cmd)
 		return err
-	}, func(peer string, initialReplay uint64) {
+	}, nil)
+	srv.issues = issues
+	srv.sessionReadyErr = func(peer string, initialReplay uint64) error {
 		// Report the exact session whose peer-up routes have completed.
 		var tb textbuf.Buffer
 		command := tb.Str("request peer ").Str(peer).Str(" plugin session ready session ").Uint(initialReplay).String()
 		ctx := context.Background()
-		if _, _, err := p.DispatchCommand(ctx, command); err != nil {
-			logger().Warn("plugin session ready failed", "peer", peer, "error", err)
-		}
-	})
+		_, _, err := p.DispatchCommand(ctx, command)
+		return err
+	}
 
 	// Stage 2 installs the per-peer route pools; a reload reconciles them
 	// (config_tx.go).
@@ -130,6 +135,8 @@ func runWatchdogPlugin(conn net.Conn) int {
 		return srv.handleCommand(command, args, peer)
 	})
 
+	p.OnDoctorCheck(srv.doctorCheck)
+
 	logger().Info("watchdog plugin starting")
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -139,6 +146,7 @@ func runWatchdogPlugin(conn net.Conn) int {
 		Commands:            commandDecls(),
 		Sends:               watchdogBusSends(),
 		Receives:            watchdogBusReceives(),
+		DoctorChecks:        watchdogDoctorDeclarations(),
 	})
 	if err != nil {
 		logger().Error("watchdog plugin failed", "error", err)
