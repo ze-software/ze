@@ -191,20 +191,14 @@ func (r *Reactor) readvertises(chain staleChain) bool {
 // and optional rebuilt marker. Unknown keys or mismatched value types fail
 // closed with errReplayMetadata.
 func staleExportMetadata(recorded map[string]any, stale uint8, rebuilt bool) (map[string]any, error) {
-	if len(recorded) == 0 {
-		if !rebuilt && stale == 0 {
-			return nil, nil
-		}
-		meta := make(map[string]any, 2)
-		if rebuilt {
-			meta[filterapi.MetaKeyRebuilt] = true
-		}
-		if stale > 0 {
-			meta[metaStaleKey] = stale
-		}
-		return meta, nil
+	extra := 0
+	if rebuilt {
+		extra++
 	}
-	meta := make(map[string]any, len(recorded)+2)
+	if stale > 0 {
+		extra++
+	}
+	meta := make(map[string]any, len(recorded)+extra)
 	for name, value := range recorded {
 		field, registered := policyview.MetadataNamed(name)
 		if !registered {

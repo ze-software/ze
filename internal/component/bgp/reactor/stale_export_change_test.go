@@ -169,14 +169,12 @@ func answerPolicyWithAutoNextHop(t *testing.T, final routepolicy.Final, names ..
 	return mustPolicy(t, refs, final).WithLibrary(chain)
 }
 
-func buildTestIPv4Attrs(originAS []uint32, nextHop string, med uint32, hasMED bool, localPref uint32, hasLP bool) []byte {
+func buildTestIPv4Attrs(originAS []uint32, nextHop string, med, localPref uint32, hasLP bool) []byte {
 	b := attribute.NewBuilder()
 	b.SetOrigin(uint8(attribute.OriginIGP))
 	b.SetASPath(originAS)
 	b.SetNextHopAddr(netip.MustParseAddr(nextHop))
-	if hasMED {
-		b.SetMED(med)
-	}
+	b.SetMED(med)
 	if hasLP {
 		b.SetLocalPref(localPref)
 	}
@@ -233,12 +231,12 @@ func decodeBodyHasLocalPref(t *testing.T, body []byte) bool {
 func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 	t.Run("local-whole-chain-vs-current-opted-only", func(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med", "as-path", "local-preference", "community")
-		origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, true, 0, false)
-		sentAttrs := buildTestIPv4Attrs([]uint32{65000, 65000}, "10.0.0.1", 200, true, 0, false)
+		origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, 0, false)
+		sentAttrs := buildTestIPv4Attrs([]uint32{65000, 65000}, "10.0.0.1", 200, 0, false)
 
 		f.batch.Wire = attribute.NewAttributesWire(sentAttrs, bgpctx.APIContextID)
 		f.batch.Attrs = nil
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 		f.batch.PrePolicy = wireu.PrePolicyInput{
 			Rail:               wireu.PrePolicyRailAnnounce,
 			ASN4:               true,
@@ -361,12 +359,12 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		f.peer.refreshForwardFacts()
 
 		srcPeer, srcSession, _ := setupReplaySourcePeer(t, f.a, "10.0.0.25", 65025, 0x0a000019)
-		origAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.25", 55, true, 150, true)
-		sentAttrs := buildTestIPv4Attrs([]uint32{65000, 65025}, "10.0.0.1", 999, true, 0, false)
+		origAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.25", 55, 150, true)
+		sentAttrs := buildTestIPv4Attrs([]uint32{65000, 65025}, "10.0.0.1", 999, 0, false)
 
 		f.batch.Wire = attribute.NewAttributesWire(sentAttrs, bgpctx.APIContextID)
 		f.batch.Attrs = nil
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 		f.batch.SourcePolicyEpoch = 1
 		f.batch.PrePolicy = wireu.PrePolicyInput{
 			Rail:               wireu.PrePolicyRailForward,
@@ -460,7 +458,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		// relative to received baseline (10.0.0.25 / 55) -> both are preserved, while
 		// LOCAL_PREF is still stripped and AS_PATH still gets localAS prepend.
 		f.calls = nil
-		overrideAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.99", 77, true, 150, true)
+		overrideAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.99", 77, 150, true)
 		nlriBytes, _ := replayKeyNLRIBytes(f.batch.NLRIs[0], false)
 		rawOverride = makeUpdateBody(nil, overrideAttrs, nlriBytes)
 		// Keep SentOwnerMessage == owner: an in-place adjOutExpected refresh
@@ -486,7 +484,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		// Case C: raw override keeps received NEXT_HOP (10.0.0.25) unchanged ->
 		// trailing next-hop:auto still rewrites NEXT_HOP to self (10.0.0.1).
 		f.calls = nil
-		sameNHAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.25", 88, true, 0, false)
+		sameNHAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.25", 88, 0, false)
 		rawOverride = makeUpdateBody(nil, sameNHAttrs, nlriBytes)
 		f.peer.mu.Lock()
 		f.peer.noteExportPolicyChangeLocked()
@@ -504,8 +502,8 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 
 	t.Run("pending-W-at-unchanged-generation", func(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med", "as-path", "local-preference", "community")
-		origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, true, 0, false)
-		sentAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 200, true, 0, false)
+		origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, 0, false)
+		sentAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 200, 0, false)
 
 		// No reload ever occurred: exportPolicyFrom == 0 and exportGeneration == 0.
 		require.Equal(t, uint64(0), f.peer.exportPolicyFrom.Load())
@@ -534,7 +532,7 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 		wBatch := f.batch
 		wBatch.Wire = attribute.NewAttributesWire(sentAttrs, bgpctx.APIContextID)
 		wBatch.Attrs = nil
-		wBatch.Replay = true
+		wBatch.Replay = bgptypes.ReplayRefresh
 		wBatch.SentOwnerMessage = 0
 		wBatch.ReplayControl.DenialReceipt = "v1:pending-denial-proof"
 		wBatch.PrePolicy = wireu.PrePolicyInput{
@@ -628,11 +626,11 @@ func TestStaleRailReadsPrePolicyOnWholeRun(t *testing.T) {
 func TestStaleDenialWithdrawsHeldRoute(t *testing.T) {
 	t.Run("originated", func(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med")
-		origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, true, 0, false)
-		sentAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 200, true, 0, false)
+		origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, 0, false)
+		sentAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 200, 0, false)
 		f.batch.Wire = attribute.NewAttributesWire(sentAttrs, bgpctx.APIContextID)
 		f.batch.Attrs = nil
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 		f.batch.PrePolicy = wireu.PrePolicyInput{
 			Rail:               wireu.PrePolicyRailAnnounce,
 			ASN4:               true,
@@ -679,11 +677,11 @@ func TestStaleDenialWithdrawsHeldRoute(t *testing.T) {
 		f.peer.refreshForwardFacts()
 
 		srcPeer, srcSession, _ := setupReplaySourcePeer(t, f.a, "10.0.0.25", 65025, 0x0a000019)
-		origAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.25", 55, true, 0, false)
-		sentAttrs := buildTestIPv4Attrs([]uint32{65000, 65025}, "10.0.0.1", 200, true, 0, false)
+		origAttrs := buildTestIPv4Attrs([]uint32{65025}, "10.0.0.25", 55, 0, false)
+		sentAttrs := buildTestIPv4Attrs([]uint32{65000, 65025}, "10.0.0.1", 200, 0, false)
 		f.batch.Wire = attribute.NewAttributesWire(sentAttrs, bgpctx.APIContextID)
 		f.batch.Attrs = nil
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 		f.batch.SourcePolicyEpoch = 1
 		f.batch.PrePolicy = wireu.PrePolicyInput{
 			Rail:               wireu.PrePolicyRailForward,
@@ -741,8 +739,8 @@ func TestStaleDenialWithdrawsHeldRoute(t *testing.T) {
 // session.
 func TestStaleDenialOnNewSessionSendsNothing(t *testing.T) {
 	f := newStaleChangeFixture(t, true, "med")
-	origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, true, 0, false)
-	f.batch.Replay = true
+	origAttrs := buildTestIPv4Attrs([]uint32{65000}, "10.0.0.1", 100, 0, false)
+	f.batch.Replay = bgptypes.ReplayRefresh
 	f.batch.SentOwnerMessage = 0
 	f.batch.PrePolicy = wireu.PrePolicyInput{
 		Rail:               wireu.PrePolicyRailAnnounce,
@@ -784,7 +782,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med")
 		owner := f.seedOwner(t)
 		f.batch.SentOwnerMessage = owner
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 
 		// Install G0 policy: stale + passes.
 		f.peer.settings.ExportPolicy = answerPolicyAt(t, "bgp export", routepolicy.FinalAccept, "stale", "passes")
@@ -821,7 +819,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med")
 		owner := f.seedOwner(t)
 		f.batch.SentOwnerMessage = owner
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 
 		var reloads int
 		f.respond = func(in rpc.FilterUpdateInput) (rpc.FilterUpdateOutput, bool) {
@@ -850,7 +848,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med")
 		owner := f.seedOwner(t)
 		f.batch.SentOwnerMessage = owner
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 
 		var attempts int
 		f.respond = func(in rpc.FilterUpdateInput) (rpc.FilterUpdateOutput, bool) {
@@ -884,7 +882,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med")
 		owner := f.seedOwner(t)
 		f.batch.SentOwnerMessage = owner
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 
 		sink := &syncBuffer{}
 		prevLogger := routesLogger
@@ -925,7 +923,7 @@ func TestStaleWriteRecheckedUnderWriteMu(t *testing.T) {
 		f := newStaleChangeFixture(t, true, "med")
 		owner := f.seedOwner(t)
 		f.batch.SentOwnerMessage = owner
-		f.batch.Replay = true
+		f.batch.Replay = bgptypes.ReplayRefresh
 
 		// Once admitted under writeMu (bufWriter.Write succeeded, before flushWrites),
 		// simulate a concurrent policy publication firing via onWrite.

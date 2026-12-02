@@ -29,20 +29,17 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func setupReplayPeerWithRotatedToken(t *testing.T, addPathIPv4 bool, fams ...family.Family) (*Peer, *reactorAPIAdapter, plugin.Sender) {
+func setupReplayPeerWithRotatedToken(t *testing.T, fams ...family.Family) (*Peer, *reactorAPIAdapter, plugin.Sender) {
 	t.Helper()
 	peer, _ := newInitialSyncPeer(t, true, fams...)
-	caps := make([]capability.Capability, 0, len(fams)+2)
+	caps := make([]capability.Capability, 0, len(fams)+1)
 	for _, fam := range fams {
 		caps = append(caps, &capability.Multiprotocol{
-			AFI:  capability.AFI(fam.AFI),
-			SAFI: capability.SAFI(fam.SAFI),
+			AFI:  fam.AFI,
+			SAFI: fam.SAFI,
 		})
 	}
 	caps = append(caps, &capability.ASN4{ASN: peer.settings.LocalAS})
-	if addPathIPv4 {
-		caps = append(caps, capAddPathIPv4Both())
-	}
 	neg := capability.Negotiate(caps, caps, capability.PeerIdentity{
 		LocalASN: peer.settings.LocalAS,
 		PeerASN:  peer.settings.PeerAS,
@@ -71,7 +68,7 @@ func setupReplayPeerWithRotatedToken(t *testing.T, addPathIPv4 bool, fams ...fam
 	return peer, api, sender
 }
 
-func setupReplaySourcePeer(t *testing.T, api *reactorAPIAdapter, addr string, asn uint32, id uint32) (*Peer, *Session, *liveSourceReceipt) {
+func setupReplaySourcePeer(t *testing.T, api *reactorAPIAdapter, addr string, asn, id uint32) (*Peer, *Session, *liveSourceReceipt) {
 	t.Helper()
 	srcSettings := NewPeerSettings(netip.MustParseAddr(addr), 65001, asn, id)
 	srcPeer := NewPeer(srcSettings)
@@ -121,7 +118,7 @@ func requireValidReplayResult(t *testing.T, peer *Peer, out *rpc.UpdateRouteOutp
 // PREVENTS: opUpdateRoute rejecting valid replay transitions in output.Validate()
 // or beginAdjOut rejecting commits because connectionID != initialReplay.
 func TestReplayResultValidationAcrossAllPhasesAndControls(t *testing.T) {
-	peer, api, sender := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+	peer, api, sender := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 	session := peer.currentSession()
 	sent := captureReplaySentEvents(session)
 
@@ -146,7 +143,7 @@ func TestReplayResultValidationAcrossAllPhasesAndControls(t *testing.T) {
 		return rpc.FilterUpdateOutput{Action: rpc.FilterAccept}
 	}, peer)
 
-	// 1. status & cancel on unknown txID -> valid Cancelled ReplayResult.
+	// 1. status & cancel on unknown txID -> valid Canceled ReplayResult.
 	out, err := api.AnnounceNLRIBatchResult(t.Context(), selector.All(), bgptypes.NLRIBatch{
 		ReplayControl: bgptypes.ReplayControl{Action: bgptypes.ReplayActionStatus, TxID: 1},
 	}, sender)
@@ -166,7 +163,7 @@ func TestReplayResultValidationAcrossAllPhasesAndControls(t *testing.T) {
 	require.Len(t, *sent, 1)
 	heldS := (*sent)[0].msgID
 
-	// 2. offer with mismatched SentOwnerMessage -> valid Cancelled ReplayResult.
+	// 2. offer with mismatched SentOwnerMessage -> valid Canceled ReplayResult.
 	mismatch := batch
 	mismatch.SentOwnerMessage = heldS + 999
 	mismatch.ReplayControl = bgptypes.ReplayControl{Action: bgptypes.ReplayActionOffer, TxID: 3, ConfiguredKey: true}
@@ -174,7 +171,7 @@ func TestReplayResultValidationAcrossAllPhasesAndControls(t *testing.T) {
 	require.NoError(t, err)
 	requireValidReplayResult(t, peer, out, rpc.ReplayPhaseCancelled)
 
-	// 3. offer(deny) -> Prepared -> status(Prepared) -> cancel(Prepared) -> status(Cancelled) must all validate!
+	// 3. offer(deny) -> Prepared -> status(Prepared) -> cancel(Prepared) -> status(Canceled) must all validate!
 	deny.Store(true)
 	offerDeny := batch
 	offerDeny.SentOwnerMessage = heldS
@@ -337,7 +334,7 @@ func TestReplayResultValidationAcrossAllPhasesAndControls(t *testing.T) {
 // PREVENTS: falsely reporting Committed with a stale FinalMessageID when the
 // destination writer suppressed the UPDATE.
 func TestReplayCommitWithheldDoesNotMarkCommitted(t *testing.T) {
-	peer, api, sender := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+	peer, api, sender := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 	session := peer.currentSession()
 	sent := captureReplaySentEvents(session)
 
@@ -411,7 +408,7 @@ func TestReplayCommitWithheldDoesNotMarkCommitted(t *testing.T) {
 		require.Zero(t, commit2.Withdrawn)
 	}
 
-	// Reconciling status(2) must show Cancelled (never Committed or stale FinalMessageID).
+	// Reconciling status(2) must show Canceled (never Committed or stale FinalMessageID).
 	status2, err := api.AnnounceNLRIBatchResult(t.Context(), selector.All(), bgptypes.NLRIBatch{
 		ReplayControl: bgptypes.ReplayControl{Action: bgptypes.ReplayActionStatus, TxID: 2},
 	}, sender)
@@ -439,7 +436,7 @@ func TestReplayCommitWithheldDoesNotMarkCommitted(t *testing.T) {
 // GR and exportOwner (not callerOwner) holds the active retention lease.
 // PREVENTS: falsely revoking valid GR-leased renewals at commit time.
 func TestReplayCommitRenewGRLeasedSourceVerifiesRenewOwner(t *testing.T) {
-	peer, api, _ := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+	peer, api, _ := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 	session := peer.currentSession()
 	sent := captureReplaySentEvents(session)
 
@@ -558,7 +555,7 @@ func TestReplayCommitRenewGRLeasedSourceVerifiesRenewOwner(t *testing.T) {
 // per caller across writeMu release boundaries.
 func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 	t.Run("renew Step 1 idempotent on committed and canceled slots", func(t *testing.T) {
-		peer, api, sender := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+		peer, api, sender := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 		peer.settings.StaticRoutes = []StaticRoute{
 			{Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.1"))},
 		}
@@ -598,7 +595,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 		require.Equal(t, res1.FinalMessageID, repRes.FinalMessageID)
 		require.Equal(t, res1.Digest, repRes.Digest)
 
-		// Ack T=1, then run renew(T=2) with absent configured recipe -> Cancelled.
+		// Ack T=1, then run renew(T=2) with absent configured recipe -> Canceled.
 		_, err = api.AnnounceNLRIBatchResult(t.Context(), selector.All(), bgptypes.NLRIBatch{
 			ReplayControl: bgptypes.ReplayControl{Action: bgptypes.ReplayActionAck, TxID: 1},
 		}, sender)
@@ -610,7 +607,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 		require.NoError(t, err)
 		res2 := requireValidReplayResult(t, peer, out2, rpc.ReplayPhaseCancelled)
 
-		// Restore recipe, then repeat renew(T=2): Step 1 must return existing Cancelled!
+		// Restore recipe, then repeat renew(T=2): Step 1 must return existing Canceled!
 		peer.settings.StaticRoutes = []StaticRoute{
 			{Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.1"))},
 		}
@@ -621,7 +618,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 	})
 
 	t.Run("offer Step 4 re-checks consumedFloor, findSlot, and hasUnresolvedOther", func(t *testing.T) {
-		peer, api, sender := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+		peer, api, sender := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 		session := peer.currentSession()
 		sent := captureReplaySentEvents(session)
 
@@ -674,7 +671,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 		}, sender)
 		require.NoError(t, err)
 
-		// Case C: tx 13 is marked Cancelled while writeMu is released -> Step 4 returns Cancelled without clobbering.
+		// Case C: tx 13 is marked Canceled while writeMu is released -> Step 4 returns Canceled without clobbering.
 		onFilter = func() {
 			session.holdWrites()
 			cut, _ := peer.adjOut.currentOutputCut(session)
@@ -692,7 +689,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 	})
 
 	t.Run("finishRenewPrepare re-checks consumedFloor and hasUnresolvedOther", func(t *testing.T) {
-		peer, api, sender := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+		peer, api, sender := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 		srcPeer, srcSession, liveReceipt := setupReplaySourcePeer(t, api, "10.0.0.21", 65021, 0x0a000015)
 
 		ab := attribute.NewBuilder()
@@ -787,7 +784,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 // labeled withdrawals carrying announcement label stacks instead of 0x800000.
 func TestReplayAdjOutKeyAndLabeledWithdrawal(t *testing.T) {
 	t.Run("overflow FlowSpec key matches fwdPathKeyFor with length set", func(t *testing.T) {
-		peer, _, _ := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+		peer, _, _ := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 		session := peer.currentSession()
 
 		// Build a 40-byte FlowSpec NLRI (> fwdPathNLRIMax=33) so it takes the overflow path.
@@ -809,7 +806,7 @@ func TestReplayAdjOutKeyAndLabeledWithdrawal(t *testing.T) {
 
 	t.Run("RFC 8277 labeled unicast key matching and 0x800000 withdrawal synthesis", func(t *testing.T) {
 		labeledFam := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel}
-		peer, api, sender := setupReplayPeerWithRotatedToken(t, false, labeledFam)
+		peer, api, sender := setupReplayPeerWithRotatedToken(t, labeledFam)
 		session := peer.currentSession()
 		sent := captureReplaySentEvents(session)
 
@@ -911,7 +908,7 @@ func TestReplayAdjOutKeyAndLabeledWithdrawal(t *testing.T) {
 // un-acked Prepared/Committed slots never exhaust the fixed-size register.
 // PREVENTS: permanent errReplayTxStale or errReplayRegisterFull after plugin restarts.
 func TestReplayConsumedFloorPerIncarnationAndDeadSlotReclaim(t *testing.T) {
-	peer, api, _ := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+	peer, api, _ := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 	session := peer.currentSession()
 	sent := captureReplaySentEvents(session)
 
@@ -1006,7 +1003,7 @@ func TestReplayConsumedFloorPerIncarnationAndDeadSlotReclaim(t *testing.T) {
 // PREVENTS: received routes restored via stale rail silently turning into locally
 // originated routes in Adj-RIB-Out.
 func TestReplayStaleRailRestorePreservesReceivedPeer(t *testing.T) {
-	destPeer, api, _ := setupReplayPeerWithRotatedToken(t, false, family.IPv4Unicast)
+	destPeer, api, _ := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 	destSession := destPeer.currentSession()
 	srcPeer, srcSession, liveReceipt := setupReplaySourcePeer(t, api, "10.0.0.25", 65025, 0x0a000019)
 
@@ -1052,7 +1049,7 @@ func TestReplayStaleRailRestorePreservesReceivedPeer(t *testing.T) {
 		sourcePolicyEpoch: 1, sourceReceipt: liveReceipt.ID(), sourceMessageID: 66,
 		sourcePeerStr: srcPeer.addrString,
 	}
-	require.NoError(t, destSession.sendUpdateCounted(t.Context(), firstUpd, nil, false, &firstOwner, (*Session).writeUpdatePreFiltered))
+	require.NoError(t, destSession.sendUpdateCounted(t.Context(), firstUpd, nil, bgptypes.ReplayNone, &firstOwner, (*Session).writeUpdatePreFiltered))
 	require.Len(t, sent, 1)
 	heldS := sent[0].msgID
 

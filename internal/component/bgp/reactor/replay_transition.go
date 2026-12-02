@@ -43,7 +43,7 @@ const (
 	replayDenialCertVersion     = "v1"
 	replayDenialCertDomain      = "ze-bgp-replay-denial-v1\x00"
 	replayDigestDomain          = "ze-bgp-replay-digest-v1\x00"
-	replayCancelledDigestDomain = "ze-bgp-replay-cancelled-v1\x00"
+	replayCancelledDigestDomain = "ze-bgp-replay-canceled-v1\x00"
 	sessionReplayRegisterSlots  = 8
 )
 
@@ -458,7 +458,7 @@ func (r *sessionReplayRegister) allocSlot(callerKey string, owner plugin.Selecte
 			return &r.slots[i], nil
 		}
 	}
-	// Reclaim a cancelled slot if the fixed table is otherwise full.
+	// Reclaim a canceled slot if the fixed table is otherwise full.
 	for i := range r.slots {
 		if r.slots[i].phase == rpc.ReplayPhaseCancelled {
 			r.slots[i] = replaySlotState{owner: owner, ownerKey: callerKey, txID: txID, phase: rpc.ReplayPhaseCancelled}
@@ -829,10 +829,10 @@ func (s *Session) adjOutKeyFor(fam family.Family, rawNLRI []byte, addPath, withd
 
 func canonicalReplayKey(key adjOutKey) []byte {
 	var body []byte
-	if key.path.overflow != "" {
-		body = []byte(key.path.overflow)
-	} else {
+	if key.path.overflow == "" {
 		body = key.path.nlri[:key.path.length]
+	} else {
+		body = []byte(key.path.overflow)
 	}
 	if !key.addPath {
 		return bytes.Clone(body)
@@ -988,41 +988,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 	currentCut = cut
 	exportGen = peer.exportGeneration.Load()
 
-	if batch.SentOwnerMessage != 0 {
-		priorReceipt = batch.SentOwnerMessage
-		peer.adjOut.mu.Lock()
-		entry := peer.adjOut.routes[adjKey]
-		matched := entry != nil && entry.revision == batch.SentOwnerMessage
-		if matched && entry.owner.source != nil {
-			sourceKind = replaySourceKindReceived
-			receivedPeer = entry.owner.source
-			receivedGen = entry.owner.generation
-			sourceOwner = entry.owner.source.sourceOwner
-			sourceConnID = entry.owner.connectionID
-			sourceReceipt = entry.owner.sourceReceipt
-			sourceMessageID = entry.owner.message
-			sourcePolicyEpoch = entry.owner.policyEpoch
-			sourcePathID = entry.owner.received
-			sourceAddPath = entry.owner.addPath
-		}
-		peer.adjOut.mu.Unlock()
-		if !matched {
-			destSession := session.initialReplay.Load()
-			var res *rpc.ReplayResult
-			if slot, allocErr := session.replayRegister.allocSlot(callerKey, callerOwner, ctrl.TxID); allocErr == nil {
-				slot.markCancelled(destSession, peer.sourceOwner, currentCut)
-				res = slot.toReplayResult(peer, session, false, nil)
-			} else {
-				res = cancelledReplayResult(peer, session, ctrl.TxID, currentCut, "", false)
-			}
-			session.releaseWrites()
-			output.ReplayResult = res
-			return nil
-		}
-		if sourceKind == replaySourceKindUnspecified {
-			sourceKind, originReceipt, directSeq, recipeEpoch = a.classifyLocalReplaySource(peer, session, fam, keyNLRI, pathID, addPath, batch)
-		}
-	} else {
+	if batch.SentOwnerMessage == 0 {
 		isRestore = true
 		if ctrl.Cut != currentCut {
 			session.releaseWrites()
@@ -1068,6 +1034,40 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		originReceipt = proof.OriginReceipt
 		directSeq = proof.DirectSeq
 		recipeEpoch = proof.RecipeEpoch
+	} else {
+		priorReceipt = batch.SentOwnerMessage
+		peer.adjOut.mu.Lock()
+		entry := peer.adjOut.routes[adjKey]
+		matched := entry != nil && entry.revision == batch.SentOwnerMessage
+		if matched && entry.owner.source != nil {
+			sourceKind = replaySourceKindReceived
+			receivedPeer = entry.owner.source
+			receivedGen = entry.owner.generation
+			sourceOwner = entry.owner.source.sourceOwner
+			sourceConnID = entry.owner.connectionID
+			sourceReceipt = entry.owner.sourceReceipt
+			sourceMessageID = entry.owner.message
+			sourcePolicyEpoch = entry.owner.policyEpoch
+			sourcePathID = entry.owner.received
+			sourceAddPath = entry.owner.addPath
+		}
+		peer.adjOut.mu.Unlock()
+		if !matched {
+			destSession := session.initialReplay.Load()
+			var res *rpc.ReplayResult
+			if slot, allocErr := session.replayRegister.allocSlot(callerKey, callerOwner, ctrl.TxID); allocErr == nil {
+				slot.markCancelled(destSession, peer.sourceOwner, currentCut)
+				res = slot.toReplayResult(peer, session, false, nil)
+			} else {
+				res = cancelledReplayResult(peer, session, ctrl.TxID, currentCut, "", false)
+			}
+			session.releaseWrites()
+			output.ReplayResult = res
+			return nil
+		}
+		if sourceKind == replaySourceKindUnspecified {
+			sourceKind, originReceipt, directSeq, recipeEpoch = a.classifyLocalReplaySource(peer, session, fam, keyNLRI, pathID, addPath, batch)
+		}
 	}
 	session.releaseWrites()
 
@@ -1444,12 +1444,13 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		sourcePolicyEpoch:  slot.sourcePolicyEpoch,
 		sourceReceipt:      slot.sourceReceipt,
 	}
-	if isDenied {
+	switch {
+	case isDenied:
 		owner.authority = adjOutExpected
 		owner.expectedMessage = slot.priorReceipt
 		owner.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
 		owner.replayPriorReceipt = slot.priorReceipt
-	} else if isRestored {
+	case isRestored:
 		owner.replayTransition = bgptypes.ReplayTransitionPolicyRestored
 		owner.replayPriorReceipt = slot.priorReceipt
 		if slot.sourceKind == replaySourceKindReceived {
@@ -1462,7 +1463,7 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		} else {
 			owner.originated = true
 		}
-	} else {
+	default:
 		owner.authority = adjOutExpected
 		owner.expectedMessage = slot.priorReceipt
 		if !slot.forwardRail {
@@ -1668,11 +1669,12 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		offerOut *rpc.CurrentExportOfferOutput
 		callErr  error
 	)
-	if exportOwner.HasCurrentExportOffer() {
+	switch {
+	case exportOwner.HasCurrentExportOffer():
 		offerOut, callErr = exportOwner.CurrentExportOffer(ctx, offerInput)
-	} else if a.r.api != nil {
+	case a.r.api != nil:
 		offerOut, callErr = a.r.api.CurrentExportOffer(ctx, exportOwner, offerInput)
-	} else {
+	default:
 		return errors.New("current-export-offer: exporting owner has no callback connection")
 	}
 	if callErr != nil {
@@ -2387,7 +2389,7 @@ func synthesizeSingleKeyWithdrawal(fam family.Family, keyNLRI []byte, addPath bo
 	return message.BuildMPUnreachBody(uint16(fam.AFI), uint8(fam.SAFI), withdrawnNLRI), nil
 }
 
-func extractSingleKeyNLRI(body []byte, fam family.Family, _ bool, withdraw bool) ([]byte, error) {
+func extractSingleKeyNLRI(body []byte, fam family.Family, _, withdraw bool) ([]byte, error) {
 	sec, err := wire.ParseUpdateSections(body)
 	if err != nil {
 		return nil, err

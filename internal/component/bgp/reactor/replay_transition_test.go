@@ -170,7 +170,7 @@ func TestOrdinaryRefreshDenialWithdrawsHeldRoute(t *testing.T) {
 		// Flip policy to deny and send an ordinary held refresh.
 		deny.Store(true)
 		refresh := batch
-		refresh.Replay = true
+		refresh.Replay = bgptypes.ReplayRefresh
 		refresh.SentOwnerMessage = heldS
 		require.NoError(t, api.AnnounceNLRIBatch(t.Context(), selector.All(), refresh, plugin.OperatorSender()))
 
@@ -189,7 +189,7 @@ func TestOrdinaryRefreshDenialWithdrawsHeldRoute(t *testing.T) {
 
 		// Unheld prefix with S: must emit nothing.
 		unheld := singleRouteBatch(family.IPv4Unicast, ipv4PrefixNLRI(t, "198.51.100.0/24", 0, false), "192.0.2.1")
-		unheld.Replay = true
+		unheld.Replay = bgptypes.ReplayRefresh
 		unheld.SentOwnerMessage = heldS
 		require.NoError(t, api.AnnounceNLRIBatch(t.Context(), selector.All(), unheld, plugin.OperatorSender()))
 		require.Len(t, *sent, 2, "unheld key must write nothing")
@@ -260,7 +260,7 @@ func TestOrdinaryRefreshDenialWithdrawsHeldRoute(t *testing.T) {
 			receivedPeer: srcPeer, receivedGeneration: 1, sourcePolicyEpoch: 1,
 			sourceReceipt: liveReceipt.ID(), sourceMessageID: 55, sourcePeerStr: srcPeer.addrString,
 		}
-		require.NoError(t, destSession.sendUpdateCounted(t.Context(), firstUpd, nil, false, &firstOwner, (*Session).writeUpdatePreFiltered))
+		require.NoError(t, destSession.sendUpdateCounted(t.Context(), firstUpd, nil, bgptypes.ReplayNone, &firstOwner, (*Session).writeUpdatePreFiltered))
 		require.Len(t, *sent, 1)
 		heldS := (*sent)[0].msgID
 		require.NotZero(t, heldS)
@@ -270,7 +270,7 @@ func TestOrdinaryRefreshDenialWithdrawsHeldRoute(t *testing.T) {
 		refresh := bgptypes.NLRIBatch{
 			Family:            family.IPv4Unicast,
 			NLRIs:             []nlri.NLRI{pfx},
-			Replay:            true,
+			Replay:            bgptypes.ReplayRefresh,
 			SentOwnerMessage:  heldS,
 			SourcePolicyEpoch: 1,
 			DestinationOwner:  destPeer.sourceOwner,
@@ -741,7 +741,7 @@ func TestRefreshDeniedDesiredSourceLifetime(t *testing.T) {
 		}, sender)
 		require.ErrorIs(t, err, errReplayTxUnknown)
 
-		// 2. Absent role -> renew(T=2) returns Cancelled, no write!
+		// 2. Absent role -> renew(T=2) returns Canceled, no write!
 		offerStatus.Store(uint32(rpc.CurrentExportOfferAbsent))
 		renew2 := renew1
 		renew2.ReplayControl.TxID = 2
@@ -873,7 +873,7 @@ func TestOwnerExcludedReofferUsesCurrentExportInput(t *testing.T) {
 
 	makeOffer := func(txID uint64, stale uint8) bgptypes.NLRIBatch {
 		b := baseBatch
-		b.Replay = true
+		b.Replay = bgptypes.ReplayRefresh
 		b.Stale = stale
 		b.SentOwnerMessage = heldS
 		b.PrePolicy = wireu.PrePolicyInput{
