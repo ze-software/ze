@@ -926,7 +926,7 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .router-lab-intro, .router-lab-console { position: absolute; inset: 0; box-sizing: border-box; }
 .router-lab-intro { display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; text-align: center; padding: clamp(0.9rem, 3vw, 1.5rem); isolation: isolate; }
 .router-lab-intro::before { content: ""; position: absolute; inset: clamp(0.5rem, 1.5vw, 1rem); z-index: -1; background: url("product-dashboard.webp") center / contain no-repeat; opacity: 0.09; pointer-events: none; }
-.router-lab-start-content { display: grid; grid-template-rows: auto auto minmax(1.2rem, max-content) auto; justify-items: center; align-items: start; align-content: start; width: 100%; height: min(100%, 18rem); overflow: auto; gap: 0.7rem; }
+.router-lab-start-content { display: grid; grid-template-rows: auto auto minmax(1.2rem, max-content) auto; justify-items: center; align-items: start; align-content: start; width: 100%; height: min(100%, 20.5rem); overflow: auto; gap: 0.7rem; }
 .router-lab-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .site-home .router-lab-intro p { margin: 0; max-width: 36ch; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
 .site-home .router-lab-intro .router-lab-credit { font-size: 0.8rem; max-width: none; }

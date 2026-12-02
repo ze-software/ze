@@ -155,7 +155,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			}
 		}
 		labBaseline, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
-			document.querySelector('.lab-guide-tabs').scrollIntoView({block: 'center'});
+			document.querySelector('.lab-guide-tabs').scrollIntoView({block: 'center', behavior: 'instant'});
 			const explanation = document.querySelector('#hero-lab-explanation').getBoundingClientRect();
 			const tabs = document.querySelector('.lab-guide-tabs').getBoundingClientRect();
 			const nextRow = document.querySelector('.hero-action-row').getBoundingClientRect();
@@ -198,7 +198,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			}
 		}
 		showcaseBaseline, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
-			document.querySelector('.why-demo .screen-tabs').scrollIntoView({block: 'center'});
+			document.querySelector('.why-demo .screen-tabs').scrollIntoView({block: 'center', behavior: 'instant'});
 			const showcase = document.querySelector('.why-demo .showcase').getBoundingClientRect();
 			const tabs = document.querySelector('.why-demo .screen-tabs').getBoundingClientRect();
 			return JSON.stringify({
