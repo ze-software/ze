@@ -6,17 +6,17 @@
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Repair owner-defined display grammar and ambiguous command-name versus selector behavior. |
-| Scope | cli: display selectors only. The action-path move was superseded by `spec-fixit-send-names-its-destination`; current send forms are documented in `docs/architecture/api/commands.md` |
+| Scope | CLI display selectors and BGP family views. The token-position check covers all modeled operational commands. Any action spelling needed to enable the check is a separate decision. Current send forms are documented in `docs/architecture/api/commands.md`. |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-## Owner decisions (2026-09-04 to 2026-11-24)
+## Owner decisions (2026-09-04 to 2026-12-01)
 
-All design questions are settled by Thomas; none remain open.
+The decisions below are settled. Open rollout questions are in Choices for Thomas.
 
 | ID | Decision |
 |----|----------|
@@ -26,6 +26,7 @@ All design questions are settled by Thomas; none remain open.
 | Q2 (`show bgp peer \| extensive`, 2026-11-24) | Make `\| extensive` a server-side declared command-owned pipe operation (like `\| limit`, delivered through `partitionPipeChain` into `ValidatedArgs.PipeOperations()`, never rewriting the command line) so bare `show bgp peer` stays lightweight/fast on routers with many peers and the daemon only gathers/serializes full detail when requested. |
 | Q3 & Q4 (Class K display commands + YANG key naming on `\| limit`, 2026-11-24) | Use `\| limit <key> <val>` naming the YANG key explicitly (e.g. `show bgp rib \| limit peer <sel>`, `show interface \| limit name <n>`, `show bgp peer \| limit peer <sel>`) and convert all Class-K display commands (30 nodes across 18 YANG modules in HEAD) plus rename `show bgp rib \| peer` (and `rib best` / `rib protocol`), **provided** the key name(s) after `\| limit ` are Tab-autocompleted from the command's registered keys / YANG schema (`internal/component/command/completer.go`). |
 | Q5 (old command forms, 2026-11-24) | No compatibility alias or migration shim (per `ai/META-DECISIONS.md` pre-release rule); old forms fail as unknown commands with existing `suggest.Command`. |
+| Q8 (BGP family and token positions, 2026-12-01) | Spell the family view `show bgp family <afi> <safi>`. Expose `\| summary` on both BGP views. A position in the command grammar accepts either keywords or operator-supplied values. See `plan/records/ruling-bgp-family-keyword.md`. |
 
 ## Task
 
@@ -53,6 +54,78 @@ display command answers for the whole subject in lightweight form, so
 `show bgp peer` with nothing after it answers every peer. And no slot in a
 display command path accepts both an operator-supplied name and a fixed
 keyword, nor carries a positional selector that belongs after a pipe.
+
+### BGP family view and shared token positions
+
+`show bgp family <afi> <safi>` selects an address-family view. The `family`
+keyword precedes two required values in AFI, SAFI order. Declare the sequence
+in the command model so usage, completion, dispatch and structured API clients
+use the same grammar. Resolve the pair against the BGP family registry so the
+view includes families registered by plugins. The all-family overview keeps
+its existing `ze-bgp:overview` method. Give the family view a separate method
+so named inputs bind to a schema that requires both values.
+
+Both views expose `| summary` and show router ID, local AS, routing instance,
+table revision, RIB entry count and memory, peer count and memory, and a
+compact per-peer table. Include address, BGP protocol version, remote AS,
+actual FSM state, administrative and family negotiation status, elapsed
+Up/Down, and the timestamp the current session entered Established. A down
+peer has no current establishment timestamp. Distinguish never established
+from time since disconnect. Show received and transmitted wire message
+counts, peer table revision and queue depths with their units. Count an
+End-of-RIB UPDATE once. Show distinct accepted and advertised prefixes per
+family, with path counts available separately for ADD-PATH. An unavailable
+counter is distinct from a measured zero.
+
+The family view identifies the selected AFI/SAFI and includes peers whose
+effective configuration offers that family, including down peers and peers
+that have yet to negotiate it. A supported family with no configured peers
+produces an empty view. Family rejection applies to invalid or unsupported
+pairs. Both views share the overview's structured data source. Accept exactly
+two unlabelled values in the CLI; the structured surfaces accept named AFI and
+SAFI fields and produce the same invocation. Refuse
+`show bgp family afi ipv4 safi unicast` as well as the old forms at `show bgp`.
+
+Thomas asked for exhaustive operational information parity with VyOS on
+2026-12-01, including missing operations where implementable. The remaining
+route-display work covers family tables, exact and longest-match prefix
+detail, policy and regexp filtering, separate pre-policy, accepted and
+advertised routes. The standing [route-flap dampening decision](../../../docs/architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening)
+excludes VyOS dampening reports from parity. Reset work covers individual,
+bulk, external and peer-group scope with hard, inbound and outbound
+semantics. The opt-in retained-route work already has an owner in
+`plan/post-release/features/spec-bgp-filtered-route-storage.md`. Fix wire
+counting at its producer under
+`spec-bgp-received-update-counter-counts-wire-messages.md`. Keep the vendor
+comparison local and have an independent agent check it against implemented,
+verified commands at the end.
+
+The grammar gate compares the next token role across reachable branches of a
+shared prefix. It follows inherited argument positions, optional arguments
+and modifier groups as the runtime consumes them. An optional value can still
+compete with a keyword. A required value shared by all branches occupies its
+own position, as in `request peer <peer> teardown`. Closed keyword alternatives
+share a position with other keywords. Selecting one branch by precedence or
+checking that a value's type rejects the sibling keyword does not clear a
+mixed position. Report the common prefix and the two declarations involved.
+
+Run the same structural check on the merged command model at runtime so that a
+model registered by an external plugin cannot add a conflicting branch. For
+the BGP overview, also refuse trailing words that reach `handleBgpOverview`
+after dispatch has looked for registered children. Its current raw argument
+parser is outside the model and evades a schema check. Other legacy handlers
+that own a raw argument tail must declare that boundary and migrate to modeled
+arguments before strict rejection can be applied to them. The input model work
+is tracked in `spec-yang-command-arguments-by-leaf-name.md`.
+
+The display conversion removes the known `show bgp peer list` collision. The
+gate also finds `show route [<prefix>]` beside `show route lookup <ip>`. The
+prefix belongs in `show route | limit prefix <prefix>` under the display rule.
+The action tree has a separate conflict at `request interface migrate`, where
+`ze:inherit "none"` lets `migrate` occupy the interface name position. The
+action retains its required inputs and stays under `request`. Its replacement
+spelling needs a separate decision because Q1 preserves current action paths.
+Resolve all reported conflicts before making the whole-tree check mandatory.
 
 ### Display-only scope and full population
 
@@ -159,6 +232,8 @@ By Thomas's 2026-11-24 rulings (Q2, Q3, Q4, Q5), this spec converts:
 | Unified pipe-operation catalog & structured `pipe` lists | `internal/component/command/pipe_operations.go` (`PipeOperationsForCommand`, `PipeOperationEntry`), `pipe_list.go` (`WritePipeList`), `argbind.go` (`RefusePipeOperationWords`) | Derives one `pipe-operations` list for `show command help`, `ze help command --json`, completion, and MCP/REST/gRPC structured `pipe` lists, and refuses declared pipe words typed as command arguments | Extends: exposes registered `Keys` on `PipeOperationEntry` so help, catalog, completion, and adapters share one source of truth for `\| limit <key> <val>` |
 | Pipe and sub-argument completion | `internal/component/command/completer.go` (`completePipeForCommand`, `completePipeArg`, `pipeSubArgs`) | Completes pipe operation names from `PipeOperationsForCommand`, `\| display` fields from `ColumnsForCommand`, and static sub-args for `json` and `fill` | Extends: adds registered key completion in `completePipeArg` when completing the first argument of a keyed declared `PipeFilter` (`\| limit <TAB>`) |
 | Static CLI grammar checker | `internal/component/command/grammar/checker.go` (`CheckNode`, `CheckSiblings`), `internal/le/cli/grammar/cligrammar.go` | Enforces R1-R9 over the merged YANG command tree and prints checked population counts | Extends: adds rule R10 forbidding mandatory selector leaves on display (`show`/`monitor`) commands while exempting action commands and Class A inputs |
+| Invocation and binding | `internal/component/command/invocation_match.go` (`MatchInvocationPath`), `argbind.go` (`ValidateArgs`), `internal/component/config/yang/command.go` (`inheritArgDefs`) | Places inherited selectors at earlier keywords and accepts optional positional values that a usage line may render with a keyword | Extends: the shared token position check follows declared invocation roles and binding positions. Display usage provides completion and help, while the accepted grammar drives collision detection |
+| BGP overview and family registry | `internal/component/bgp/plugins/cmd/peer/summary.go` (`handleBgpOverview`, `handleBgpSummary`), `peer.go` (`registerAliases`), `internal/core/family/registry.go` (`LookupFamily`) | A legacy trailing value enables filtering by AFI/SAFI. The summary alias projects a fixed set of aggregate fields | Extends: model the family view and both summary projections. Both use the same BGP and RIB data and validate the selected family against the registry |
 | Peer subcommand collision deriver | `internal/component/plugin/server/rpc_register.go` (`PeerSubcommandKeywords`, `isBGPPeerNode`, `readPeerContainer`) | Computes `Declared` and `Colliding` peer subcommand keywords from the merged YANG tree so config validation refuses peer names that would collide with adjacent subcommands | Extends: restricts `Colliding` to `peer` containers where an operator can actually type a peer selector immediately after `peer` (actions), so converted `show bgp peer` children do not reserve ordinary words |
 | BGP peer selector parser | `internal/core/selector` (`ParseDefault`, `ParseASNSelector`) and `internal/component/bgp/plugins/cmd/peer/peer.go` (`filterPeersBySelectorValue`) | Matches peers by IP, name, ASN, glob, comma list, exclusion, or `*` | Reuses unchanged: handlers extract `<sel>` from `limit peer <sel>` in `ValidatedArgs.PipeOperations()` and pass it to the existing selector parser |
 | ExaBGP `status` peer query | `internal/exabgp/bridge/bridge_status.go` (`StatusPeerCommand`, `StatusPeers`) | Dispatches `"show bgp peer * detail"` to gather `fsm-state` and neighbor fields for ExaBGP `status` | Extends: updates `StatusPeerCommand` to `"show bgp peer \| extensive"`, keeping the same JSON row fields |
@@ -169,9 +244,10 @@ By Thomas's 2026-11-24 rulings (Q2, Q3, Q4, Q5), this spec converts:
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads; covers `resolve/cmd/show_dns.go` | "The CLI, SSH, the web UI, REST, gRPC and MCP dispatch into the same command registry." | agrees | Every converted display command updates its single YANG declaration and `command.RegisterPipeFilters` call; CLI, SSH, web, REST, gRPC, and MCP derive the new paths and `\| limit` / `\| extensive` operations from the same registry without per-surface edits. |
 | `docs/architecture/api/commands.md` | The dispatcher takes the line with its pipe chain | `// Design:` and anchor of `pipe_filter.go`, `pipe_partition.go`, `pipe_operations.go`, `completer.go`, `peer.go`, `summary.go`, `rib.go`, `rib_pipeline.go`, `policy/`, `config/`, `show.go`; modified by this spec | "`Dispatch` accepts a line with a pipe chain from every caller. It reads the line once (`command.ReadDispatchLine`): the command part and the chain under the one grammar, the chain's aliases expanded, and the chain partitioned for the command (`partitionPipeChain`)." | agrees | `\| limit <key> <val>` and `\| extensive` register through `RegisterPipeFilters`, partition via `partitionPipeChain`, and reach handlers via `ValidatedArgs.PipeOperations()` / `CommandContext.PipeOperations()` / `ExecuteCommandInput.Pipe` with zero command-line rewriting; the page is updated for `PipeFilter.Keys` and the converted examples. |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | This spec implements that decision directly across all Class S display commands, `show bgp rib`, and all 30 Class K display commands without rewriting the command line. |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-20 | "A command may override any generic pipe operation that acts on its data, as long as the answer keeps the generic's data format: every data operator of the catalog is overridable, each held to its generic's answer shape; a format, paging, `save` and `log` are the data format or its display, and stay the generic's. In Thomas's words: "I believe it should be possible to overwrite more command as long as their data format is not changed."" | agrees | `limit` and `extensive` are new command-owned pipe operations rather than overrides of formats, paging, `save`, or `log`, and all existing RIB data-operator overrides (`match`, `count`, `first`, `last`) keep their exact generic contracts and shapes. |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-23 | "A pipe operation works on the answer of the command before it. It may narrow the answer, extend it, transform it, or deliver it somewhere, such as saving it to a file. It never changes what the command does" | agrees | `\| limit <key> <val>` narrows the display answer server-side, `\| extensive` extends the display answer with full detail, and no action command is converted or given a pipe operation (Q1, Q2). |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | departs | Q8 puts the AFI/SAFI selector in the declared `show bgp family` view. Summary presentation still follows the pipe. The Class S and Class K narrowing conversions follow the earlier decision. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values." | agrees | The checker enforces the two roles across reachable branches. The BGP family values follow the literal `family`, and both overview views offer the summary pipe. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it." | agrees | `\| limit <key> <val>` narrows the display answer, `\| extensive` extends it, and `\| summary` projects the BGP peer view. Existing RIB operators keep the generic answer formats. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | The BGP change reads session and RIB state and projects display rows. It leaves restart and restore marker admission in the daemon lifecycle. |
 | `docs/architecture/cli/command-verbs.md` | Narrowing and shaping: the pipe layer | anchored to `pipe_filter.go`, `pipe_partition.go`, `pipe_operations.go`, `checker.go`, `ze-peer-cmd.yang`, `rib.go`; modified by this spec | "An owned filter takes the name of the field it selects on." | departs | Thomas's 2026-11-24 decision (Q3 & Q4) settles open position L-6 in favor of a uniform keyed operator `\| limit <key> <val>` (e.g. `show bgp rib \| limit peer <sel>`, `show interface \| limit name <n>`) rather than bare field-named filters (`\| peer <sel>`), and retires the `list` subcommand rule for display commands in favor of bare subject + `\| extensive`. This spec updates `command-verbs.md` to record that settled rule and close T-3 and L-6. |
 | `docs/architecture/cli/root-namespace-grammar.md` | The command shape, and what each feeder checks | modified by this spec | "`show interface name <name> detail`" | departs | The page currently prescribes `<verb> <noun> <selector-kind> <selector-value> <action> [<args>]` for display commands (`show interface name <name> detail`, `show interface name <name> counters`, `show l2tp session id <id> detail`, `show vpn ipsec peer name <name> detail`). Thomas's Q1/Q2/Q3/Q4 decisions replace that display shape with `<verb> <noun> [\| limit <key> <value>] [\| extensive]`, while preserving the positional/typed selector shape for action commands. This spec updates `root-namespace-grammar.md` accordingly. |
 | `docs/architecture/cli/command-namespacing.md` | Which register a token belongs to | `// Design:` page of `checker.go` and `cligrammar.go`; modified by this spec | "Does it change WHICH answer is produced: the object, the sub-section, the selector, the filter, the variant?" | departs | The register table currently places display selectors and answer variants exclusively in Command grammar and limits Pipe operators to an answer already in hand. Under Thomas's Q1-Q4 decisions and `commands.md`'s 2026-08-21 and 2026-11-23 rulings, display narrowing (`\| limit <key> <val>`) and server-side detail extension (`\| extensive`) belong to the pipe register while action selectors and Class A subject inputs stay in Command grammar. This spec updates `command-namespacing.md` to state the display/action split. |
@@ -179,7 +255,7 @@ By Thomas's 2026-11-24 rulings (Q2, Q3, Q4, Q5), this spec converts:
 | `docs/architecture/behavior/fsm.md` | Reading it | anchored to `peer.go`; modified by this spec | "Prometheus publishes it as the `ze_bgp_connect_retry_counter` gauge (`docs/guide/monitoring.md`). It is a gauge rather than a counter because the zeroing clauses make the value go down, which a Prometheus counter may not do." | agrees | Preserves `bfd-sub-state`, `connect-retry-counter` (both CLI detail field and Prometheus gauge), and unnegotiated `remote-as` omission behavior in full on `show bgp peer` and `show bgp peer \| extensive`; updates only the command-spelling citations on the page (`show bgp peer list` / `show bgp peer <address> detail`) to the new display forms. |
 | `docs/architecture/exabgp-bridge.md` | `status` is answered by the bridge | anchored to `checker.go`, `bridge_status.go`, `bridge_event.go`; modified by this spec | "Each name is ExaBGP's `Neighbor.name()`, with `auto` for an absent local address or AS, and each state is the peer's `fsm-state`, the RFC 4271 Section 8.2.2 state as ExaBGP prints it (`IDLE`, `ACTIVE`, `CONNECT`, `OPENSENT`, `OPENCONFIRM`, `ESTABLISHED`)." | agrees | Preserves ExaBGP `status` output, `Neighbor.name()` formatting, `fsm-state` mapping, wire framing, and warning diagnostics while updating the internal daemon query `StatusPeerCommand` (and the page's command citations) from `show bgp peer * detail` to `show bgp peer \| extensive` and from `show bgp peer <peer> capabilities` to `show bgp peer capabilities \| limit peer <peer>`. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config section and the internal bridge mode do not exist" | agrees | Touches no endpoint lifecycle or config root; only updates the CLI command string `StatusPeerCommand` sends to the daemon and the decode warning hint string. |
-| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-26 | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready` using Ze's positional counted wire grammar (`upd <flags> <local-as> <remote-as> <conn-id> <n>:<peer> <n>:<local> <n>:<router-id> <n>:<extra-addpath> <n>:<b64-body>`, zero key names, `0:` when absent) over pooled `WriteBatchFrame` `MuxConn` batching while keeping low-frequency control/session events as JSON; `ze exabgp plugin` renders hot IPv4/IPv6 unicast UPDATEs directly into a `[]byte` buffer from wire bytes and falls back to the wire-backed `Event` renderer for non-unicast families and error cases" | agrees | Touches no UPDATE event wire encoding, batching, or rendering path; preserves `FormatBase64` and `RenderRawUpdate` untouched. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-26 | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready`" | agrees | The bridge status query changes its display command. UPDATE delivery stays on the documented encoding and batching path. |
 | `docs/architecture/api/birdwatcher-compat.md` | 3.2 Which direction each endpoint answers | anchored to `summary.go`, `rib_pipeline.go`, `lg/handler_api.go`; modified by this spec | "Owner decision, 2026-10-08: the looking glass shows what a peer sent Ze and what Ze sent it, each in its own field. So every route endpoint MUST name its scope and MUST NOT rely on the default." | agrees | Looking-glass route endpoints preserve explicit `received`/`sent` scopes and birdwatcher `snake_case` JSON responses unchanged while updating `lg/handler_api.go` and this page's command table from `\| peer <address>` to `\| limit peer <address>`. |
 | `docs/architecture/bfd.md` | Stage 2 complete (production transport hardening) | `// Design:` and anchor of `bfd/cmd/bfd.go`, `bfd/engine/problems.go`; modified by this spec | "A send of the same kind that lands clears that kind's raise and keeps its window (`sendRecord`: `warnAt`, `failedAt`, `raisedAt`), and the entry's removal and its loop's stop clear every kind." | agrees | Preserves BFD transport, FSM, send-failure reporting/clearing semantics, and `show bfd session address <peer>` (Class A) unchanged, converts `show bfd profile name <n>` to `show bfd profile \| limit name <n>`, and updates `sendFailedFix` and line 585's fix command citation from `ze show interface name <interface> detail` to `ze show interface \| limit name <interface> \| extensive`. |
 | `docs/architecture/bgp/filter-path-asn.md` | What an operator can ask | `// Design:` and anchor of `filter_path_asn/register_command.go` and YANG; modified by this spec | "**The value after `name` arrives as a SELECTOR.** `name` is both the last token of the command path and the leaf under it, so `matchCommandTokens` (`internal/component/plugin/server/command.go`) binds the value to that leaf and hands the handler an empty args slice. `forwardShowRejectASNName` reads `ctx.Selector("name")` and passes it to the plugin as its first argument." | departs | Under Thomas's Q3/Q4 decisions, `show bgp reject-asn name <name>` is replaced by `show bgp reject-asn \| limit name <name>`, so `name` is no longer a path selector bound by `matchCommandTokens` or read via `ctx.Selector("name")`; it arrives in `ValidatedArgs.PipeOperations()` / `ExecuteCommandInput.Pipe` as `limit name <name>`. This spec updates `filter-path-asn.md` accordingly while keeping the `reject-asn` matcher, config schema, and curated table unchanged. |
@@ -243,7 +319,8 @@ By Thomas's 2026-11-24 rulings (Q2, Q3, Q4, Q5), this spec converts:
 | `docs/architecture/fleet-config.md` | Device registry | `// Design:` and anchor of `managed/cmd_devices.go`, `cmd_reports.go`, `cmd_divergence_show.go`, `cmd_divergence.go`, `register.go`; anchored to `pki/show.go`, `config/storage/cli/main.go`; modified by this spec | "Each `ManagedDeviceRecord` also holds optional pointers to immutable `ManagedInventorySnapshot` and `ManagedHealthSnapshot` values, each pairing a validated report with the hub's UTC receipt timestamp." | agrees | Preserves the managed device registry, inventory/health snapshot persistence, divergence tracking, and action commands (`update fleet divergence name <client> adopt`, `request fleet divergence name <client> revert`) unchanged while converting the 4 Class K display commands (`show fleet device`, `show fleet device inventory`, `show fleet device health`, `show fleet divergence`) from path `name <name>` to `\| limit name <name>` and updating their command citations on lines 155, 181, 184-185, 698, and 781. |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that reload: the next handshake presents the certificate the configuration names, the listener keeps its socket and no session is closed, as the web and looking glass listeners do. The certificate stays in the configuration's `pki` block. In Thomas's words (voice-transcribed): "Keep the certificate in the configuration." and "In that case on commit we can perform the certificate change on the listener."" | agrees | Touches no managed-listener TLS reload or `pki` config block storage; only updates operational `show pki certificate` and `show fleet` display commands. |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "Thomas chose “Allow first provisioning and later edits from the device’s web Config tab”. An authorized operator can commit the first or a later version of a declared device’s configuration while it is offline, through the post-release fleet web surface." | agrees | Touches no fleet web Config tab or offline device provisioning workflow. |
-| `docs/architecture/doctor-and-health-checks.md` | External plugin and managed fleet checks | anchored to `managed/register.go`, `managed/doctor.go`; modified by this spec | "A client that holds is seen from its hub in that fourth row once the hub keeps its copy" | agrees | Preserves all doctor checks, codes, and hub divergence reporting unchanged while updating the `managed-diverged` fix command string in `managed/doctor.go` and line 1905 of this page from `show fleet divergence name <client>` to `show fleet divergence \| limit name <client>`. |
+| `docs/architecture/doctor-and-health-checks.md` | External plugin and managed fleet checks | anchored to `managed/register.go`, `managed/doctor.go` | "each managed client whose SHA-1 configuration hash chain failed to converge after diff resync and full replay" | agrees | The display path changes for per-client divergence. The diagnosis retains the same condition and evidence. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "After the configured offline grace period from declaration" | agrees | The fleet command grammar changes at the query boundary. The alarm producer still measures the grace period from device declaration. |
 | `ai/rules/repo-maintenance.md` | Directives | `// Design:` of `managed/register.go`, `managed/doctor.go` | "A change that adds or changes a surface future agents use, verify, document or avoid MUST update its discovery path in the same work" | agrees | Updates every owning architecture page, user guide, `ai/rules/cli.md`, `ai/patterns/cli-command.md`, and `R10` grammar gate in the same change. |
 | `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` | Layers | `// Design:` of `plugins/vrrp/cmd_show.go` | — | silent | Covers VRRP wire codec, FSM, macvlan dataplane, and transport sockets; it says nothing about `show vrrp interface` CLI narrowing syntax. |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Decisions | `// Design:` of `pppoe/cmd/pppoe.go` | — | silent | Covers PPPoE RFC obligations, session lifecycle, and VPP recovery; it says nothing about whether `show pppoe session` takes a path leaf `id` or `\| limit id` (its Design decisions rows are judged individually below). |
@@ -476,6 +553,9 @@ All Class A display and action nodes whose mandatory value is the command's subj
 | AC-8 | Old display command spellings (`show bgp peer list`, `show bgp peer edge1 detail`, `show interface name eth0 detail`, `show bgp rib \| peer 10.0.0.1`, etc.) | Refused cleanly as unknown commands (or unknown pipe filter for `\| peer`) with existing `suggest.Command` / valid-filter hint, with zero compatibility aliases or migration shims (Q5); `PeerSubcommandKeywords` marks `Colliding` empty for converted `show bgp peer` children so peers may be named `capabilities`, `history`, `rib`, or `statistics`. | Action commands with mandatory selectors under `request peer`, `create/delete/update bgp peer`, `send bgp`, and `request interface` remain accepted at their current paths. |
 | AC-9 | Every action command in the inventory plus ExaBGP `status` (`bridge_status.go`) | Every action command retains its mandatory positional/typed selector, keeps its `RequiresSelector: true` / `ResolveSinglePeer` fail-closed guard, owns neither `limit` nor `extensive`, and refuses selector-less invocations; ExaBGP `status` calls `show bgp peer \| extensive` and produces the exact expected ExaBGP status text/JSON output. | Only `ze-bgp:peer-history` and `ze-bgp:peer-rib` (both display commands) drop `RequiresSelector: true`; every action registration keeps it. |
 | AC-10 | Architecture docs, rules, patterns, guides, terminal demos, and in-tree fixtures | `docs/architecture/cli/root-namespace-grammar.md`, `command-namespacing.md`, `command-verbs.md`, `command-completion.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/behavior/fsm.md`, `docs/architecture/exabgp-bridge.md`, `docs/architecture/bgp/filter-path-asn.md`, `docs/architecture/fleet-config.md`, `docs/architecture/zefs-format.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/features/ai-first.md`, `docs/guide/mcp/overview.md`, `ai/rules/cli.md`, `ai/patterns/cli-command.md`, guides, `demos/terminal/`, and in-tree test/interop callers all reflect the new display grammar, and `./le doc check all` plus `./le cli dispatch check` pass. | Historical journal entries (`plan/journal/`) and closed-spec records keep their historical wording because they record past events, not current command documentation. |
+| AC-11 | `show bgp \| summary` and `show bgp family ipv4 unicast \| summary` against peers with different families and session states | Both show router context and compact peer rows. The family summary identifies `ipv4/unicast` and counts prefixes for that family. The all-family summary includes all configured peers. A supported pair with no matches reports an empty family view. Test measured zero and unavailable counters separately. | `\| json` remains available for structured data. |
+| AC-12 | `show bgp family l2vpn evpn \| json`, legacy `show bgp ipv4` and `show bgp ipv4/unicast` with and without `\| summary`, and malformed `show bgp family` invocations | A registered pair binds in AFI/SAFI order through positional CLI and named RPC arguments. The legacy forms fail with the new syntax in the diagnostic. Missing, reversed, unregistered and extra values fail. `show bgp rib` and `show bgp rpki status` select their own commands and pipe metadata. | `ze-bgp:overview` continues to serve the all-family view. |
+| AC-13 | Shared command paths in `./le cli grammar` and the merged runtime tree | Reject a literal beside mandatory and optional positional values, including at a navigation-only parent using `ze:inherit "none"`. Include a collision with a literal disallowed by the value's type. Pass a required selector that every branch consumes before the action and pass keyword-only alternatives. The diagnostic identifies the common prefix, keyword and value. Adding a model through a plugin is checked against already registered siblings. | Explicit handler tails still require a declared argument boundary. |
 
 ## End-to-End User Stories
 
@@ -716,6 +796,9 @@ Every operational display command stops at its subject path (`show bgp peer`, `s
 7. **Retired spellings and peer names:**
    - Before: `show bgp peer list` succeeded; removing the selector naively would forbid naming a peer `capabilities`, `history`, `rib`, or `statistics`.
    - After: `show bgp peer list` fails as an unknown command with `suggest.Command`; `PeerSubcommandKeywords` keeps `Colliding` empty for converted `show bgp peer` children.
+8. **BGP overview by family:**
+   - Before: `show bgp ipv4/unicast | summary` uses a value at the subcommand position and projects five aggregate fields.
+   - After: `show bgp family ipv4 unicast | summary` shows the family and compact peer rows. `show bgp | summary` shows all configured peers.
 
 ### Alternatives set aside
 
@@ -735,11 +818,22 @@ Every operational display command stops at its subject path (`show bgp peer`, `s
 3. **`docs/architecture/cli/command-namespacing.md`** (`Which register a token belongs to`): currently places all selectors and variants in Command grammar (`"Does it change WHICH answer is produced: the object, the sub-section, the selector, the filter, the variant?"`) and restricts Pipe operators to reducing an answer already in hand. After this work, the register table states that display narrowing (`| limit <key> <val>`) and server-side detail extension (`| extensive`) belong to the pipe register (aligning with `docs/architecture/api/commands.md`'s 2026-08-21 and 2026-11-23 decisions), while action selectors and Class A subject inputs stay in Command grammar.
 4. **`docs/architecture/bgp/filter-path-asn.md`** (`What an operator can ask`): currently specifies a path-selector mechanism (`"**The value after \`name\` arrives as a SELECTOR.** \`name\` is both the last token of the command path and the leaf under it, so \`matchCommandTokens\` (\`internal/component/plugin/server/command.go\`) binds the value to that leaf and hands the handler an empty args slice. \`forwardShowRejectASNName\` reads \`ctx.Selector(\"name\")\` and passes it to the plugin as its first argument."`) for `show bgp reject-asn name <name>`. After this work (per Thomas's Q3 & Q4 decisions), `show bgp reject-asn name <name>` is replaced by `show bgp reject-asn | limit name <name>`, `name` is no longer a command-path selector bound by `matchCommandTokens` or read via `ctx.Selector("name")`, and the handler reads `limit name <name>` from `ValidatedArgs.PipeOperations()` / `ExecuteCommandInput.Pipe`; `filter-path-asn.md` is updated to document the pipe-based narrowing form.
 
+5. **`docs/architecture/api/commands.md`** (`Design decisions`, 2026-08-21). The general rule places scope after the pipe. Q8 puts the two values required to identify an address-family view after the `family` keyword. The projection still follows `| summary`. Record that specific departure in the implementation alongside the command change.
+
 ### Choices for Thomas
 
-none
+Q8 settles the BGP spelling. The universal gate also requires an unambiguous
+spelling for `request interface migrate`. Decide that spelling before
+activating the whole-tree check. The BGP view and its tests can land first.
 
 ## Implementation Steps
+
+The BGP family view can land before the whole-tree check is made mandatory.
+Model and bind the two values, move the family dispatch out of the overview
+handler, and exercise AC-11 and AC-12 through the daemon. Exercise the shared
+position checker with AC-13 fixtures, then run it in report mode over the merged
+model and migrate the command paths it identifies. Activate CI and runtime
+admission checks when the production model passes.
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- add `PipeFilter.Keys`, keyed `<key> <val>` validation in `partitionPipeChain`, `Keys` on `PipeOperationEntry`, and `| limit <TAB>` key completion in `completer.go`
    - Tests: `TestLimitKeyedValidationAndPartition`, `TestLimitAndExtensivePartitionWithResidualFormat`, `TestLimitAndExtensiveRegistrationDoesNotCollide`, `TestCompletionOffersLimitKeysAfterLimit`
