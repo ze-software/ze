@@ -4,7 +4,11 @@
   "title": "Management",
   "release": false,
   "required": [
+    "openconfig-gnmi-authentication",
     "rfc5905",
+    "rfc6585",
+    "rfc7235",
+    "rfc7617",
     "rfc7950"
   ],
   "optional": []

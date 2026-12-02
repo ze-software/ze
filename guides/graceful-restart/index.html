@@ -88,13 +88,9 @@
 <li><a href="#design-decisions">Design decisions</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="configuration">Configuration</h2>
-<pre><code>plugin {
-    internal gr {
-        use bgp-gr
-    }
-    internal rib {
-        use bgp-rib
-    }
+<pre><code>bus {
+    endpoint gr  { internal bgp-gr; }
+    endpoint rib { internal bgp-rib; }
 }
 
 bgp {
@@ -107,15 +103,6 @@ bgp {
                     restart-time 120;
                 }
             }
-        }
-
-        attach process gr {
-            receive [ open state eor ]
-            send [ update ]
-        }
-        attach process rib {
-            receive [ update state refresh ]
-            send [ update ]
         }
     }
 }
@@ -227,6 +214,27 @@ then the Receiving Speaker MUST immediately remove all the stale routes from the
 peer that it is retaining for that address family". So a peer holds Ze's routes
 while the session is down either way, and a clear bit makes it drop them at
 re-establishment rather than waiting for Ze to re-advertise.</p>
+<p>When the running configuration enables BGP graceful restart, Ze reserves a
+private record beside the database. A restart, reboot or full-data restore
+with a graceful restart window records its expiry before the command succeeds.
+The next start consumes that permission once. An unexpired permission sets the
+Restart State bit. The forwarding plane determines the Forwarding State bit.</p>
+<p>A backup carries no permission to claim a restart. Ze ignores the old
+<code>meta/bgp/gr-marker</code> value in a database or backup created by an older version.
+A full restore can use the permission the receiving daemon recorded for that
+particular replacement.</p>
+<p>If reservation fails, <code>ze show doctor</code> reports <code>doctor-bgp-gr-marker</code>.
+A failed marker preparation rejects the command and keeps the current BGP
+sessions running. If startup cannot read or durably consume the local marker,
+the Restart State and Forwarding State bits stay clear. Read the startup
+failure with <code>ze show errors</code>. Correct the reported filesystem problem, such
+as denied directory access or insufficient space. A new accepted Graceful
+Restart declaration retries the reservation. For an active reservation
+failure, doctor gives the command for the configured endpoint, for example
+<code>ze request plugin restart gr</code> for the <code>gr</code> endpoint above. After the
+reservation succeeds, repeat the original restart, reboot or restore command.</p>
+<!-- test: internal/component/bgp/config/gr_marker_reservation_test.go TestBGPStartupRequiresLocalRestartPermission -->
+<!-- test: internal/component/bgp/config/gr_marker_doctor_test.go TestBGPGRMarkerStartupReportsStorageFailure -->
 <h3 id="normal-session">Normal Session</h3>
 <ol>
 <li>Peer session establishes, GR capability negotiated in OPEN</li>
@@ -304,9 +312,9 @@ identify the same locally advertised LLGR families on both paths.
 For example, GR value <code>000300010180</code> means three seconds and
 <code>ipv4/unicast</code>, with forwarding preserved.</p>
 <h3 id="running-bgp-gr-in-a-child-process">Running bgp-gr in a child process</h3>
-<p>The examples on this page load the plugin with <code>internal &lt;name&gt; { use bgp-gr; }</code>.
-<code>external &lt;name&gt; { run "ze plugin bgp-gr"; }</code> runs the same engine in a child
-process, and it behaves the same way. The RFC 9494 procedures run in the
+<p>The examples on this page load the plugin in-daemon with <code>bus { endpoint gr { internal bgp-gr; } }</code>.
+Adding <code>process separate;</code> runs the same engine in a child process over TLS
+connect-back, and it behaves the same way. The RFC 9494 procedures run in the
 plugin, beside the peer capability state it records, as members of the peers'
 filter lists (see "Long-Lived Stale Routes in the Filter Lists" below), and
 the families it retains for a departed peer reach <code>bgp-rr</code> and <code>bgp-rs</code> as the
@@ -608,6 +616,12 @@ requests. Replacing a destination refuses its remaining old-session output.
 The command reports refreshed and refused destination counts and returns an
 error if any captured operation remains unresolved. It sends no initial
 readiness report for this same-session replay.</p>
+<p>A neighbor that sends ROUTE-REFRESH while a restarting peer's routes are
+retained gets those routes again, before and after they are marked stale (RFC
+2918 Section 4 re-advertises the whole Adj-RIB-Out). The same holds for <code>clear bgp rib out</code> and for a peer whose routes <code>request bgp rib retain-routes</code> keeps.
+Every request of these replays is bound to the neighbor's session, which is
+what lets the engine relay a route whose source session is down under the
+RIB's retained lease.</p>
 <p>Adding NO_EXPORT to a received COMMUNITY preserves its Partial bit, along with
 the retained community values. The community rebuild uses an Extended Length
 header for both complete and partial attributes.</p>
@@ -852,7 +866,7 @@ current lifetime and creates no record.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:15 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

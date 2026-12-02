@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 19 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 19 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 19 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 27 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>22</strong><b>22 of 27 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>20</td>
+<td>22</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc7858.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> DNS over TLS (DoT)</p>
-<p><strong>Test verification:</strong> 7 of 19 MUST proven</p>
-<p><strong>Evidence:</strong> unit 7</p>
+<p><strong>Test verification:</strong> 9 of 19 MUST proven</p>
+<p><strong>Evidence:</strong> unit 9</p>
 <p><strong>Unmet:</strong> RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc7858:must">Ze verified 7, Tests awaiting verification 2, Not built 10</div>
+<div data-ze-rfc-bar="rfc7858:must">Ze verified 9, Not built 10</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc7858:overview">Ze MUST verified 7, Tests awaiting verification 2, Not assessed 19, Not built 10</div>
+<div data-ze-rfc-bar="rfc7858:overview">Ze MUST verified 9, Not assessed 19, Not built 10</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,13 +349,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc7858:must.kept">19</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc7858:must.ze-proven">7</span></td>
+<td><span data-ze-rfc="rfc7858:must.ze-proven">9</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc7858:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc7858:must.proof-pending">2</span></td>
+<td><span data-ze-rfc="rfc7858:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc7858:must.os-gap">0</span></td>
@@ -433,8 +433,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-3.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L379" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDefaultSecureConfig</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L52" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L382" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDefaultSecureConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> affirmative listen mandate. Positive proof: a DoT listener accepts a TCP+TLS connection and answers (internal/core/dnsserver/secure_test.go TestDoTListener) with the default DoT port pinned to 853 (internal/core/dnsserver/secure.go:41, TestDefaultSecureConfig). A &#34;must listen and accept&#34; obligation has no rejecting counter-behavior to assert as a negative.</p></td>
 </tr>
@@ -461,8 +461,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-3.1-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L53" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L642" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L56" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L645" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7858-3.1-6">RFC7858-3.1-6</code></td><td colspan="3"><span class="rfc-subject">DNS clients and servers MUST NOT use port 853 to transport cleartext DNS messages (§3.1)</span></td></tr>
@@ -470,11 +470,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-3.1-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L54" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L57" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go#L91" title="internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestForwardServerOffDoTPortAccepted</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7858_cleartext_port_test.go#L49" title="internal/plugins/geodns/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestGeoDNSListenerOffDoTPortAccepted</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go#L51" title="internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestResolverListenerOffDoTPortAccepted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L643" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L646" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go#L77" title="internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestForwardServerOn853Refused</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7858_cleartext_port_test.go#L36" title="internal/plugins/geodns/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestGeoDNSListenerOn853Refused</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go#L38" title="internal/plugins/dnsresolver/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestResolverListenerOn853Refused</code></a></span></div>
@@ -494,9 +494,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-3.1-8">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L58" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7858_cleartext_port_test.go#L101" title="internal/plugins/geodns/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestGeoDNSListenerOffDoTListenPortAccepted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L644" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L647" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7858_cleartext_port_test.go#L75" title="internal/plugins/geodns/rfc7858_cleartext_port_test.go" target="_blank" rel="noopener"><code>TestGeoDNSListenerOnDoTListenPortRefused</code></a></span></div>
 </div></td>
 </tr>
@@ -505,7 +505,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L56" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L59" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the RFC 1035 4.2.2 two-octet length-prefixed framing is provided by the miekg/dns Server ze hands the TLS listener to (internal/core/dnsserver/secure.go:514-515). A successful DoT round trip (internal/core/dnsserver/secure_test.go TestDoTListener) proves conformant framing; ze has no code path that emits non-length-prefixed framing to exercise as a negative.</p></td>
 </tr>
@@ -532,7 +532,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-3.4-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L718" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRobustToIdleConnectionClose</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L721" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRobustToIdleConnectionClose</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_idle_close_test.go#L29" title="internal/core/dnsserver/rfc7858_idle_close_test.go" target="_blank" rel="noopener"><code>TestRFC7858ServerIdleCloseLeavesTheServerServing</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> server-side liveness property. Positive proof, one per party: after a DoT client abruptly closes an idle connection the server keeps serving and answers a fresh connection (internal/core/dnsserver/secure_test.go TestDoTRobustToIdleConnectionClose), and after the server itself closes an idle connection it answers a fresh one (internal/core/dnsserver/rfc7858_idle_close_test.go TestRFC7858ServerIdleCloseLeavesTheServerServing). Ze runs no DoT client. &#34;Remains robust&#34; has no failure polarity to assert as a negative.</p></td>
@@ -605,9 +605,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7858-8-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L57" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L60" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L24" title="internal/core/dnsserver/rfc7858_bcp195_test.go" target="_blank" rel="noopener"><code>TestRFC7858DoTNegotiatesOnlyBCP195Suites</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L694" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRejectsBelowTLS12</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L697" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRejectsBelowTLS12</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L25" title="internal/core/dnsserver/rfc7858_bcp195_test.go" target="_blank" rel="noopener"><code>TestRFC7858DoTNegotiatesOnlyBCP195Suites</code></a></span></div>
 </div></td>
 </tr>
@@ -845,12 +845,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L379" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDefaultSecureConfig</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L382" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDefaultSecureConfig</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L52" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -889,14 +889,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L642" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L645" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L53" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L56" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -909,7 +909,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L643" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L646" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -929,7 +929,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L54" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L57" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -973,13 +973,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7858-3.1-8"><code>RFC7858-3.1-8</code></a></h3>
 <p>DNS servers MUST NOT respond to cleartext DNS messages on any port used for DNS over TLS (including, for example, after a failed TLS handshake). (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/plugins/geodns/rfc7858_cleartext_port_test.go::TestGeoDNSListenerOffDoTListenPortAccepted, internal/plugins/geodns/rfc7858_cleartext_port_test.go::TestGeoDNSListenerOnDoTListenPortRefused moved. Re-judged 2026-10-15 (subagent, after 14d1c8f19c and 224b0ef514). The tagged unit changed only in its setup call: mgr.apply/applyListeners became reconcile(..., BindLenient), the policy the deleted wrappers passed; the unit binds one free loopback port, where lenient and strict bind alike, and every assertion line is byte-identical. Where this unit carries a revert record (TestDoTListener, TestDoHListener, TestRFC7858DoTNegotiatesOnlyBCP195Suites, the two RFC 2181 4.1-1 units), it was re-observed red today. Prior judgement re-read against the current body and stands: Forbidden: a DNS server responding to a cleartext DNS message on its DoT port, including after the TLS handshake fails. TestDoTRefusesCleartext sends a cleartext query whose bytes fail the TLS handshake and fails at t.Fatalf(&#34;server answered a cleartext DNS query on the DoT port&#34;) on any unpackable reply with the matching Id. Positive: TestDoTListener asserts the TLS-wrapped query on the same kind of port is answered with the expected A record.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2026-11-24 against RFC 7858 Section 3.1 (rfc/full/rfc7858.txt): &#34;DNS clients MUST NOT send and DNS servers MUST NOT respond to cleartext DNS messages on any port used for DNS over TLS (including, for example, after a failed TLS handshake).&#34; Verified changes since dcc219072a (cd9c79b63c): TestDoTListener (positive: TLS-wrapped query on DoT port answered with A record) and TestDoTRefusesCleartext (negative: raw TCP cleartext query failing TLS handshake receives no DNS answer) are unchanged. Two new tagged geodns config tests strengthen the &#34;any port used for DNS over TLS&#34; clause: TestGeoDNSListenerOnDoTListenPortRefused (negative) verifies parseListeners calls dnsserver.RefuseCleartextOnConfiguredDoTPort to refuse a cleartext listener sharing a custom DoT listen-port (8853) with the exact operator fix, and TestGeoDNSListenerOffDoTListenPortAccepted (positive) proves the refusal is gated on DoT being enabled on that port. Verified dnsresolver serves no DoT and as112 cleartext is fixed on port 53 (refused as DoT port). Verdict stands: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L644" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L647" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRefusesCleartext</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -989,7 +989,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L58" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1009,9 +1009,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L56" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L59" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1037,7 +1037,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L718" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRobustToIdleConnectionClose</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L721" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRobustToIdleConnectionClose</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1085,7 +1085,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L694" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRejectsBelowTLS12</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L697" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRejectsBelowTLS12</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1095,7 +1095,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L57" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L60" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1321,7 +1321,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 November 2026 18:36 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

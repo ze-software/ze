@@ -81,6 +81,8 @@ what `show | blame` reports for the changes the console commits.
 | `show bgp rib \| received \| covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| received \| exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
+| `show bgp rib \| regexp <expression>` | Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary |
+| `show bgp rib \| cidr-only` | Show IPv4 unicast prefixes with a non-classful mask |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
 <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- route filters -->

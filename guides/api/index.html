@@ -75,6 +75,7 @@ commands.</p>
 </ol></li>
 <li><a href="#cors">CORS</a></li>
 <li><a href="#environment-variables">Environment Variables</a></li>
+<li><a href="#startup-and-reload-behavior">Startup and Reload Behavior</a></li>
 <li><a href="#input-validation">Input Validation</a></li>
 <li><a href="#differences-between-transports">Differences Between Transports</a></li>
 </ol></details></nav><div class="doc-body">
@@ -541,8 +542,10 @@ grpcurl -plaintext -d '{"command":"show bgp"}' \
     }
 }
 </code></pre>
-<p>Both fields must be set together. Minimum TLS version is 1.2. Startup fails if
-an authenticated non-loopback gRPC listener is configured without TLS.</p>
+<p>Both fields must be set together, and the minimum TLS version is 1.2. At
+<code>ze start</code>, an authenticated non-loopback gRPC listener without TLS leaves only
+gRPC down and reported under <code>doctor-service-not-started</code>, while REST and Ze
+keep running. Reloads still refuse that configuration.</p>
 <h2 id="cors">CORS</h2>
 <p>For browser-based clients, set an allowed origin:</p>
 <pre><code>environment {
@@ -593,6 +596,39 @@ an authenticated non-loopback gRPC listener is configured without TLS.</p>
 </tbody>
 </table>
 <p>Precedence: env &gt; YANG config. Values set in env override YANG.</p>
+<h2 id="startup-and-reload-behavior">Startup and Reload Behavior</h2>
+<p>Ze always starts even when an API transport cannot be served. Only the failing
+transport or breaching address stays down, while the other transport and Ze
+keep running. Ze logs an error with the fix and reports it in <code>ze doctor</code> under
+<code>doctor-service-not-started</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Startup problem</th>
+<th>What <code>ze start</code> does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze.api-server.rest.listen</code> or <code>ze.api-server.grpc.listen</code> does not parse</td>
+<td>That transport is not started, and the other transport still serves</td>
+</tr>
+<tr>
+<td>The REST or gRPC server cannot be built (for example, a non-loopback REST address or a non-loopback gRPC address without TLS)</td>
+<td>That transport is not started, and the other transport still serves</td>
+</tr>
+<tr>
+<td>A non-loopback REST or gRPC address has no authentication</td>
+<td>Only the breaching address is not started, while loopback addresses and other services keep running</td>
+</tr>
+<tr>
+<td>A registered <code>rest</code> or <code>grpc</code> block fails schema or reference validation</td>
+<td><code>LoadConfigForStart</code> drops only that block in memory while leaving the stored file untouched</td>
+</tr>
+</tbody>
+</table>
+<p>A reload carrying any of these problems is refused as a whole, and every
+running listener keeps what it serves.</p>
 <h2 id="input-validation">Input Validation</h2>
 <p>Both transports validate command input against shell injection:</p>
 <ul>
@@ -697,7 +733,7 @@ dispatcher command strings.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

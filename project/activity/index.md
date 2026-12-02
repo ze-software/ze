@@ -6,22 +6,22 @@ How many lines each part of the repository held on every recorded day, and up to
 
 ## Repository size
 
-**9,089,856** lines on **2026-11-23**
+**9,857,769** lines on **2026-12-02**
 
 The figures count the files committed as of that day. Lines include comments and blank lines, and a binary file counts as a file with no lines. Each day is a UTC day by author date, measured at the last commit of that day.
 
-- Third-party Go:** 2,067,063:**
-- Third-party other:** 331,775:**
-- Go tests:** 2,416,413:**
-- Go production:** 1,991,663:**
-- Functional tests:** 314,977:**
-- RFC corpus:** 981,306:**
-- Plans:** 472,204:**
-- Agent rules:** 27,140:**
-- Documentation:** 255,137:**
-- Website:** 49,112:**
-- Schemas:** 46,574:**
-- Other:** 136,492:**
+- Third-party Go:** 2,067,130:**
+- Third-party other:** 624,988:**
+- Go tests:** 2,601,981:**
+- Go production:** 2,173,138:**
+- Functional tests:** 344,920:**
+- RFC corpus:** 1,010,707:**
+- Plans:** 484,992:**
+- Agent rules:** 27,657:**
+- Documentation:** 266,375:**
+- Website:** 56,213:**
+- Schemas:** 48,498:**
+- Other:** 151,170:**
 
 ### Lines per section
 
@@ -31,56 +31,56 @@ The figures count the files committed as of that day. Lines include comments and
 
 ## Commit calendar
 
-- Total commits:** 18,904:**
-- Days with commits:** 339:**
+- Total commits:** 19,803:**
+- Days with commits:** 336:**
 - Peak commit day:** 337:**
-- Days shown:** 359:**
+- Days shown:** 336:**
 
 The lines count every file committed outside the third-party trees (vendor/, third_party/, website/assets/vendor/): the files the Repository size view counts in every section but its third-party ones. Lines include comments and blank lines. A change to a binary file, or one that turns a file between text and binary, counts no lines. A renamed file counts its lines as deleted under the old name and added under the new one. A merge commit counts as a commit, and the lines it changes itself are not counted. Each commit counts on the UTC day of its author date. Under Added Lines, the cumulative curve also draws every committed file, the third-party trees included, as a second line.
 
-Commits in this window added 13,291,956 lines and deleted 6,599,188 lines, a net change of 6,692,768 lines. Under Added Lines, a day's color counts only the lines it added. The window reaches back to the first commit, so the net change is the number of lines these files hold at the newest commit the calendar reads, apart from the lines of a file that turned between text and binary and the lines a merge commit changed itself.
+Commits in this window added 13,745,002 lines and deleted 6,771,694 lines, a net change of 6,973,308 lines. Under Added Lines, a day's color counts only the lines it added.
 
- 2025-12-01 to 2026-11-24 LessMore
+ 2026-01-01 to 2026-12-02 LessMore
 
 ## Go code composition
 
-As committed on 2026-11-23.
+As committed on 2026-12-02.
 
-All Go files, third-party included, hold **6,475,139** lines.
+All Go files, third-party included, hold **6,842,249** lines.
 
 No line is counted twice. In each group, total lines include its code, blank and comment lines, which add up to it. Go production and Go tests is the sum of the two groups after it, and with third-party Go it makes the figure above.
 
 ### Go production and Go tests
 
-- Files:** 20,521:**
-- Total lines:** 4,408,076:**
-- of which code:** 3,238,659:**
-- of which blank:** 356,067:**
-- of which comments:** 813,350:**
+- Files:** 21,255:**
+- Total lines:** 4,775,119:**
+- of which code:** 3,541,965:**
+- of which blank:** 382,489:**
+- of which comments:** 850,665:**
 
 ### Go production
 
-- Files:** 9,089:**
-- Total lines:** 1,991,663:**
-- of which code:** 1,408,355:**
-- of which blank:** 154,191:**
-- of which comments:** 429,117:**
+- Files:** 9,255:**
+- Total lines:** 2,173,138:**
+- of which code:** 1,560,038:**
+- of which blank:** 165,020:**
+- of which comments:** 448,080:**
 
 ### Go tests
 
-- Files:** 11,432:**
-- Total lines:** 2,416,413:**
-- of which code:** 1,830,304:**
-- of which blank:** 201,876:**
-- of which comments:** 384,233:**
+- Files:** 12,000:**
+- Total lines:** 2,601,981:**
+- of which code:** 1,981,927:**
+- of which blank:** 217,469:**
+- of which comments:** 402,585:**
 
 ### Third-party Go
 
 - Files:** 6,875:**
-- Total lines:** 2,067,063:**
-- of which code:** 1,600,268:**
-- of which blank:** 184,056:**
-- of which comments:** 282,739:**
+- Total lines:** 2,067,130:**
+- of which code:** 1,600,324:**
+- of which blank:** 184,061:**
+- of which comments:** 282,745:**
 - Modules:** 302:**
 
 Commits accumulated since the calendar's first day.

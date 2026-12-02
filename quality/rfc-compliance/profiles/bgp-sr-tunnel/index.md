@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-sr-tunnel.json](.
 
 ## Figures
 
-- **MUST bar**: Ze verified 89, Tests awaiting verification 48, Not built 106
-- **Overview bar**: Ze MUST verified 89, SHOULD verified 4, Not owed 1, Tests awaiting verification 48, Not assessed 131, Not built 107
+- **MUST bar**: Ze verified 138, Not built 105
+- **Overview bar**: Ze MUST verified 138, SHOULD verified 4, Not owed 1, Not assessed 131, Not built 106
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-sr-tunnel.json](.
 | Mandatory requirements complete | not complete |
 | MUST rows | 244 |
 | MUST rows kept (the MUST bar) | 243 |
-| Ze verified | 89 |
+| Ze verified | 138 |
 | OS verified | 0 |
-| Tests awaiting verification | 48 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 106 |
+| Not built | 105 |
 | MUST rows not owed | 1 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,7 +52,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 8669](../../rfc8669/) | Segment Routing Prefix Segment Identifier Extensions for BGP | Ze verified 13, Tests awaiting verification 4, Not built 7 | Ze MUST verified 13, SHOULD verified 3, Tests awaiting verification 4, Not assessed 18, Not built 7 |
+| [RFC 8669](../../rfc8669/) | Segment Routing Prefix Segment Identifier Extensions for BGP | Ze verified 17, Not built 7 | Ze MUST verified 17, SHOULD verified 3, Not assessed 18, Not built 7 |
 
 ### Level 9
 
@@ -64,16 +64,16 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9252](../../rfc9252/) | BGP Overlay Services Based on Segment Routing over IPv6 (SRv6) | Ze verified 14, Tests awaiting verification 5, Not built 6 | Ze MUST verified 14, Tests awaiting verification 5, Not assessed 5, Not built 6 |
+| [RFC 9252](../../rfc9252/) | BGP Overlay Services Based on Segment Routing over IPv6 (SRv6) | Ze verified 20, Not built 5 | Ze MUST verified 20, Not assessed 5, Not built 5 |
 
 ### Level 13
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9256](../../rfc9256/) | Segment Routing Policy Architecture | Tests awaiting verification 3, Not built 19 | Tests awaiting verification 3, Not assessed 46, Not built 20 |
+| [RFC 9256](../../rfc9256/) | Segment Routing Policy Architecture | Ze verified 3, Not built 19 | Ze MUST verified 3, Not assessed 46, Not built 20 |
 
 ### Level 14
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9830](../../rfc9830/) | BGP Extensions for the Advertisement of Segment Routing (SR) Policies | Ze verified 37, Tests awaiting verification 36, Not built 24 | Ze MUST verified 37, Tests awaiting verification 36, Not assessed 41, Not built 24 |
+| [RFC 9830](../../rfc9830/) | BGP Extensions for the Advertisement of Segment Routing (SR) Policies | Ze verified 73, Not built 24 | Ze MUST verified 73, Not assessed 41, Not built 24 |

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Deterministic simulation testing for BGP - Ze Blog</title>
+        <meta name="description" content="How Ze adapts TigerBeetle VOPR-style swarm fuzzing, wire-level stream faults, white-box reactor checks and automatic shrinking for BGP in Go, and where standard Go differs from a deterministic hypervisor like Antithesis." />
+        <meta property="og:title" content="Deterministic simulation testing for BGP - Ze Blog" />
+        <meta property="og:description" content="How Ze adapts TigerBeetle VOPR-style swarm fuzzing, wire-level stream faults, white-box reactor checks and automatic shrinking for BGP in Go, and where standard Go differs from a deterministic hypervisor like Antithesis." />
+        <meta property="og:type" content="article" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Deterministic simulation testing for BGP - Ze Blog" />
+        <meta name="twitter:description" content="How Ze adapts TigerBeetle VOPR-style swarm fuzzing, wire-level stream faults, white-box reactor checks and automatic shrinking for BGP in Go, and where standard Go differs from a deterministic hypervisor like Antithesis." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/blog/deterministic-simulation-testing-bgp/" />
+        <meta property="og:url" content="https://ze-software.net/blog/deterministic-simulation-testing-bgp/" />
+        <link rel="stylesheet" href="../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <meta name="author" content="Thomas Mangin" />
+        <meta property="article:published_time" content="2026-11-27" />
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../#top">Ze</a>
+                    <a href="../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../project/roadmap/">Roadmap</a>
+                    <a href="../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="site-main-wide" tabindex="-1">
+            <section class="blog-article-shell has-visual" aria-labelledby="post-title">
+                <div class="blog-article-heading">
+<div class="journey-hero blog-article-hero reveal">
+    <span class="journey-eyebrow">Article</span>
+    <h1 id="post-title">Deterministic simulation testing for BGP</h1>
+    <p>Running one chaos seed shows what happened under one fault mix; deterministic simulation lets a single machine explore many combinations and shrink any failure to its smallest cause.</p>
+</div>
+                <div class="blog-article-meta"><time datetime="2026-11-27">2026-11-27</time><span>by Thomas Mangin</span><a class="blog-article-topic" href="../#topic-testing-and-verification">Testing and verification</a></div>
+                </div>
+<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Three-stage deterministic BGP simulation pipeline showing swarm seed profiles, sub-header wire stream faults, live white-box reactor invariant checks, and two-level automatic shrinking to a minimal seed reproducer."><img class="blog-theme-image-light" src="../../assets/blog/deterministic-simulation-testing-bgp.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/deterministic-simulation-testing-bgp-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
+            </section>
+            <div class="blog-reading-layout">
+                <aside class="blog-reading-rail" aria-label="Article navigation">
+            <nav class="blog-article-toc reveal" aria-label="Article sections">
+                <details class="reading-outline" open>
+                <summary class="blog-article-toc-label">In this article</summary>
+                <ol>
+                    <li><a href="#two-ways-to-make-distributed-systems-deterministic">Two ways to make distributed systems deterministic</a></li>
+                    <li><a href="#fault-injection-belongs-below-the-protocol-frame">Fault injection belongs below the protocol frame</a></li>
+                    <li><a href="#why-one-average-fault-mix-hides-bugs">Why one average fault mix hides bugs</a></li>
+                    <li><a href="#checking-invariants-inside-the-router">Checking invariants inside the router</a></li>
+                    <li><a href="#reducing-a-failing-run-to-its-smallest-cause">Reducing a failing run to its smallest cause</a></li>
+                    <li><a href="#where-standard-go-stops-short">Where standard Go stops short</a></li>
+                </ol>
+                </details>
+            </nav>
+                    <nav class="blog-related-links" aria-label="Related links">
+                        <p class="post-back"><a href="../">&larr; All articles</a></p>
+                        <a href="../feed.xml">Subscribe to the blog</a>
+                        <a href="../../docs/">Explore the documentation</a>
+                    </nav>
+                </aside>
+                <div class="blog-reading-body">
+            <section class="md-content blog-article-content reveal" data-table-columns="off" data-code-copy="off">
+<p>In <a href="../le-chaos/">Breaking BGP on purpose with Le Chaos</a>, we discussed Le Chaos, our seeded chaos runner that drives real and in-process BGP sessions under seventeen fault types. Choosing one seed and one set of fault weights still tests only the scenario someone thought to configure, whereas the defects that reach production networks usually appear where several protocol features and transport failures collide.</p>
+<p>Drawing on TigerBeetle's VOPR simulator and deterministic hypervisors such as Antithesis pushed Ze's testing beyond individual fault runs toward multi-seed swarm exploration and white-box reactor checks, and also showed where standard Go stops short of full determinism.</p>
+<p><em>This article was drafted with Gemini. The architecture, design decisions and conclusions are mine. Models helped with implementation, testing and drafting the text.</em></p>
+<h2 id="two-ways-to-make-distributed-systems-deterministic">Two ways to make distributed systems deterministic</h2>
+<p>Distributed systems teams have approached deterministic fault injection from opposite ends of the stack.</p>
+<p>The first approach lives inside the application. FoundationDB pioneered it with a single-threaded simulation runtime, and <a href="https://github.com/tigerbeetle/tigerbeetle" target="_blank" rel="noopener">TigerBeetle's VOPR</a> (playable in a browser at <a href="https://sim.tigerbeetle.com" target="_blank" rel="noopener">sim.tigerbeetle.com</a>) carries the same idea into a modern financial database. The simulator runs an entire cluster inside one single-threaded process, replacing clocks, network I/O and disk storage with deterministic doubles driven by a pseudorandom seed. Because no real sleeps or OS thread schedules intervene, days of network partitions, packet reordering and storage corruption compress into minutes, and any failure replays from its seed and commit hash.</p>
+<p>The second approach puts determinism underneath unmodified binaries. In talks hosted alongside the TigerBeetle community, Will Wilson described <a href="https://antithesis.com/" target="_blank" rel="noopener">Antithesis</a>, which adapts FreeBSD's <code>bhyve</code> into a deterministic hypervisor so existing multi-process software can run inside a controlled virtual machine with deterministic scheduling, virtual time and injected network or hardware faults. Alex Pshenichkin later detailed the <code>bhyve</code> hypervisor work at the FreeBSD Developer Summit. Meta's <a href="https://github.com/facebookexperimental/hermit" target="_blank" rel="noopener">Hermit</a> explored a related boundary at the Linux syscall layer, and Polar Signals tested Go's <a href="https://www.polarsignals.com/blog/posts/2024/05/28/mostly-dst-in-go" target="_blank" rel="noopener">FrostDB</a> by compiling to single-threaded WebAssembly with a patched Go runtime and fake time.</p>
+<p>Ze is written in standard Go, with concurrent goroutines for peer sessions, listeners, plugins and the forward pool. We did not want to rewrite that engine into a single-threaded event loop or maintain a patched Go runtime, yet we still needed fast local fault exploration inside <code>./le</code>. Because Ze's BGP reactor already accepts an injected clock, dialer and listener factory, we brought the application-level simulation techniques that fit those seams directly into <code>le chaos</code> and left the boundary with Go's goroutine scheduler explicit.</p>
+<h2 id="fault-injection-belongs-below-the-protocol-frame">Fault injection belongs below the protocol frame</h2>
+<p>Protocol-level faults such as route flaps, hold-timer expiry and malformed UPDATEs exercise BGP at the message boundary. In-memory pipes normally deliver complete framed writes from peer to reactor, leaving the byte-stream parser and partial-write paths cleaner than they ever are on a real TCP socket. On a live network, packets split across the 19-byte BGP header boundary, asymmetric links stall in one direction while keepalives keep arriving in the other, and peers drop connections halfway through transmitting an UPDATE.</p>
+<p>To exercise those paths deterministically inside in-process runs, a <a href="https://github.com/ze-software/ze/blob/main/internal/chaos/mocknet/fault_conn.go" target="_blank" rel="noopener">fault-injecting stream wrapper</a> sits on both ends of every simulated connection, driven by per-connection PCG random streams derived from the run seed. It splits reads and writes into sub-header fragments of at most 19 bytes, stalls outbound traffic on the virtual clock to reproduce half-open blackholes without real sleeps, and writes truncated frames before abruptly resetting the connection. Once the active fault window ends, the wrapper pauses new write-side faults so recovering peers and in-flight updates can finish converging before observation closes.</p>
+<h2 id="why-one-average-fault-mix-hides-bugs">Why one average fault mix hides bugs</h2>
+<p>Testing with every fault switched on at a modest probability sounds thorough, yet Alex Groce and colleagues showed in <a href="https://www.cs.utah.edu/~regehr/papers/swarm12.pdf" target="_blank" rel="noopener">Swarm Testing</a> why that can hide defects. When every disruption fires at once, aggressive disconnects interrupt quieter state transitions before they finish; turning one fault class off lets another feature reach deeper states. Sweeping many seeds where each seed activates a different subset of features and fault rates explores extreme combinations that an average configuration never reaches.</p>
+<p>Ze's <a href="https://github.com/ze-software/ze/blob/main/internal/chaos/fuzz/swarm.go" target="_blank" rel="noopener">swarm fuzzer</a> derives a distinct scenario profile from each seed, varying peer counts, eBGP and iBGP mixes, IPv4 and IPv6 unicast alongside multicast families, RFC 4724 Graceful Restart negotiation, RFC 7606 malformed UPDATEs, route churn and wire-stream fault rates. Campaigns can sweep a fixed number of seeds or run for a time budget across parallel workers, compressing hours of virtual BGP time into seconds on a local machine and turning any failure into a single reproducible seed.</p>
+<p>Checking that two independent runs of the same seed reach the same settled state hash immediately exposed wall-clock entropy inside our own peer simulator. Two chaos helpers still mixed system time into their random seeds, and several simulated actions still waited on real wall-clock timers rather than the virtual clock. Replacing those with deterministic per-peer sequence numbers and virtual-clock waits made the simulated peers repeat the same route selections and timing across replays.</p>
+<h2 id="checking-invariants-inside-the-router">Checking invariants inside the router</h2>
+<p>External wire checks catch dropped routes and slow convergence, as described in <a href="../the-proof-is-the-expensive-part/">The proof is the expensive part</a>, yet a router can deliver every expected route on the wire while breaking internal invariants. An illegal state-machine jump, an out-of-range negotiated timer or a leaked read buffer after a storm of mid-frame resets will survive a wire-only test untouched.</p>
+<p>Ze's <a href="https://github.com/ze-software/ze/blob/main/internal/chaos/inprocess/state_checker.go" target="_blank" rel="noopener">online state checker</a> inspects the live reactor directly on every virtual tick and again at settle. On each sample, it checks every peer's recorded FSM transition history against the legal edges of RFC 4271 section 8.2.2, flagging impossible jumps such as moving straight from <code>IDLE</code> to <code>ESTABLISHED</code>. For every established peer, it verifies a non-zero remote router ID and legal negotiated hold and keepalive timers under RFC 4271 section 4.2, and it tracks per-peer lifetime counters across ticks so a counter regression fails the run immediately.</p>
+<p>At settle, the checker queries the live RIB plugin to confirm it is still running with valid route counts and hashes sorted peer states, negotiated hold times and remote router IDs into a deterministic checkpoint digest. After all workers tear down their reactors, a leak check compares Ze's shared 4K and 64K read-buffer pools against the pre-run baseline so leaked buffer references fail the sweep.</p>
+<p>Running the fuzzer early on also revealed a subtle boundary mistake in the harness itself. Stopping chaos injection and cutting off observation the instant a reconnecting peer reached <code>ESTABLISHED</code> caught the route server mid-forward, producing false route-consistency failures on healthy code. Adding a bounded settle window with chaos ticks and stream write faults paused lets legitimately in-flight updates converge, while a genuinely lost route still times out and fails the property.</p>
+<h2 id="reducing-a-failing-run-to-its-smallest-cause">Reducing a failing run to its smallest cause</h2>
+<p>Catching a failure on an eight-peer, three-family run with Graceful Restart, malformed UPDATEs and wire resets all active leaves an engineer facing too many moving parts. Diagnosing the bug quickly depends on stripping away everything the failure did not need.</p>
+<p>Ze's <a href="https://github.com/ze-software/ze/blob/main/internal/chaos/fuzz/shrink.go" target="_blank" rel="noopener">automatic shrinker</a> minimises failures at two levels. First, it probes progressively simpler scenario profiles against the live reactor, removing stream resets, blackholes, fragmentation, Graceful Restart, individual chaos actions and extra address families one by one, then binary-searching peer and route counts down toward the smallest configuration that still fails. Second, it shrinks the pre-cutoff event trace to the shortest sequence of causally linked events that violates the property. What starts as a noisy multi-peer sweep ends as a minimal reproducer small enough to trace directly in the BGP engine.</p>
+<h2 id="where-standard-go-stops-short">Where standard Go stops short</h2>
+<p>Controlling the clock, the network pipes, the peer PRNGs and the stream faults goes a long way in plain Go, though it still leaves goroutine scheduling to the Go runtime.</p>
+<p>Ze's reactor spawns real Go goroutines for peer loops, listeners, plugin IPC and the forward pool, and Go's scheduler chooses freely among runnable goroutines and ready <code>select</code> cases. Replaying a seed therefore verifies deterministic outcomes and settled checkpoint hashes, alongside every FSM transition observed along the way, while a race that depends on one exact goroutine interleaving between a socket read, a hold timer and a configuration reload can still fire on one run and miss on the next.</p>
+<p>Reproducing exact goroutine interleavings requires either a replay-only event queue and scheduler seam inside the reactor (tracked as a deferred engineering spec in the repository so production hot paths stay untouched until we decide on its scope) or running the unmodified Ze binary inside a deterministic hypervisor such as Antithesis. Keeping that boundary plain lets us run fast multi-seed swarm campaigns locally today, with the command syntax and flags documented in the <a href="../../guides/chaos-testing/">chaos testing guide</a>.</p>
+<p>We did report a bug in the Go runtime recently (<a href="https://github.com/golang/go/issues/83101" target="_blank" rel="noopener">golang/go#83101</a>), alongside a fix, though I do not believe we are ready to submit patches to bring deterministic scheduling into Go itself. That sits well beyond my skills, and if an AI can write it, the Go team can run one themselves.</p>
+            </section>
+                </div>
+            </div>
+        </main>
+
+        <script src="../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

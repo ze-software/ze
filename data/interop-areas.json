@@ -1,0 +1,32 @@
+{
+  "families": [
+    {"id": "routing", "label": "Routing"},
+    {"id": "access", "label": "Access"},
+    {"id": "security", "label": "Security"},
+    {"id": "services", "label": "Services"},
+    {"id": "multi-node", "label": "Multi-node"}
+  ],
+  "areas": [
+    {"id": "bgp", "label": "BGP", "family": "routing", "covers": "Route exchange, path attributes, graceful restart, route reflection, route-server and session cases."},
+    {"id": "ospfv2", "label": "OSPFv2", "family": "routing", "covers": "Adjacencies, authentication, areas, LSAs, route policy and recovery."},
+    {"id": "ospfv3", "label": "OSPFv3", "family": "routing", "covers": "IPv6 adjacencies, address families, IPv4 over OSPFv3, IPsec protection and recovery."},
+    {"id": "isis", "label": "IS-IS", "family": "routing", "covers": "Adjacencies, authentication, levels, metrics, route policy and convergence."},
+    {"id": "bfd", "label": "BFD", "family": "routing", "covers": "Sessions, link-local peers and simple-password authentication."},
+    {"id": "bmp", "label": "BMP", "family": "routing", "covers": "Route monitoring, local-RIB export, receivers and statistics."},
+    {"id": "rpki", "label": "RPKI / RTR", "family": "routing", "covers": "Route-origin validation and validator-cache sessions and preference."},
+    {"id": "vrrp", "label": "VRRP", "family": "routing", "covers": "Mastership and VRRPv2 address-owner cases."},
+    {"id": "dns", "label": "DNS", "family": "services", "covers": "Resolver forwarding and DNS service for DHCP clients."},
+    {"id": "dhcpv4", "label": "DHCPv4", "family": "access", "covers": "Renewal, rebinding, NAK handling and shared-segment server cases."},
+    {"id": "dhcpv6", "label": "DHCPv6", "family": "access", "covers": "Client confirmation and renewal against Kea."},
+    {"id": "ldp", "label": "LDP", "family": "routing", "covers": "Session backoff, unknown TLVs and keepalive expiry."},
+    {"id": "as112", "label": "AS112", "family": "services", "covers": "Anycast route announcements, communities, origin attributes and redistribution."},
+    {"id": "gtsm", "label": "GTSM", "family": "security", "covers": "TTL protection for ICMP errors related to a protected BGP session."},
+    {"id": "ipsec", "label": "IPsec", "family": "security", "covers": "Tunnel negotiation, authentication and recovery scenarios."},
+    {"id": "l2tp", "label": "L2TP", "family": "access", "covers": "Access tunnels, sessions and PPP cases."},
+    {"id": "pppoe", "label": "PPPoE", "family": "access", "covers": "Client and access-session scenarios."},
+    {"id": "radius", "label": "RADIUS", "family": "access", "covers": "Operator login, authorization, subscriber accounting, CoA and disconnect cases."},
+    {"id": "rsvpte", "label": "RSVP-TE", "family": "routing", "covers": "Transit, label and signaling scenarios."},
+    {"id": "topology", "label": "Multi-node topologies", "family": "multi-node", "covers": "Links, routes and service interactions between nodes."},
+    {"id": "other", "label": "Other protocols", "covers": "Scenarios whose primary protocol is outside the named rows."}
+  ]
+}

@@ -57,7 +57,20 @@ environment {
 Presence of `l2tp {}` with any content implies the subsystem is
 enabled. Set `enabled false` to disable explicitly. Listener endpoints
 use the standard `zt:listener` grouping (`ip`, `port`) with port
-conflict detection via `ze:listener`.
+conflict detection via `ze:listener`. If the subsystem is enabled and
+no listener is configured, Ze logs a warning and skips starting it.
+<!-- source: internal/component/l2tp/subsystem.go -- Subsystem.Start -->
+
+L2TP programs Linux kernel L2TP/PPP devices only. When an active listener
+(`environment l2tp server`) is configured and `l2tp enabled` is not `false`,
+`ze config validate`, commit, reload, and daemon start refuse the configuration
+under `interface backend vpp` (and `ze doctor` reports
+`doctor-dataplane-mismatch`), with the fix `set interface backend kernel`. An
+`l2tp` block that holds shared subscriber authentication or address-pool
+settings for PPPoE with no L2TP listener stays accepted under `vpp`. See
+[Features by Data Plane](../dataplane-features/index.md).
+<!-- source: internal/component/l2tp/register.go -- l2tpDataPlaneInUse -->
+<!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
 A session that ended keeps its place under `max-sessions` until Ze has
 confirmed that its PPP and kernel resources are released, and a tunnel that
@@ -145,24 +158,29 @@ until the call establishes (returning the local/remote session IDs) or fails
 (returning the cause and RFC 2661 Result Code: tunnel auth reject, tie-breaker
 loss, peer CDN, or timeout). The remote must have `outgoing-calls true`.
 
-A dialed tunnel sends from the L2TP listener socket, so the listener's `ip`
+A dialed tunnel sends from an L2TP listener socket, so the listener's `ip`
 is the tunnel's source address (RFC 2661 Section 8.1 requires the addresses
-and ports to stay static for the life of the tunnel). Every dial, from this
-command or from a relay, uses the first `environment l2tp server`. When that
-listener is on a loopback address it cannot reach another host, so Ze refuses
-a config that pairs it with an off-host remote: Ze does not start with it,
-and a reload that adds such a remote is refused and changes nothing.
-`ze config validate` does not check this yet. A dial that still meets the
-case is refused at once. Each error names the remote, the listener and the fix: bind `environment l2tp server <name> ip`
-to an address that reaches the remote, or to the wildcard of the remote's
-family (`0.0.0.0` for IPv4, `::` for IPv6) to let the route choose it. Ze
-binds a listener only when it starts, so after a reload that moves the
-listener, a dial asks for a restart instead.
+and ports to stay static for the life of the tunnel). Each dial, from this
+command or from a relay, picks a bound `environment l2tp server` listener that
+can reach the remote's IP address family and scope: a loopback remote prefers
+a same-family loopback listener and otherwise uses a non-loopback listener of
+the same family, while an off-host remote requires a non-loopback listener of
+the same family. Ze refuses a config where no declared listener can reach a
+configured remote: `ze config validate`, startup, and reload all enforce the
+same reachability check (reload refuses the change and keeps the running
+config). A dial that still meets an unreachable remote is refused at once.
+Each error names the remote, the listener and the fix: bind
+`environment l2tp server <name> ip` to an address that reaches the remote, or
+to the wildcard of the remote's family (`0.0.0.0` for IPv4, `::` for IPv6) to
+let the route choose it. Ze binds a listener only when it starts, so after a
+reload that moves the listener, a dial asks for a restart instead.
 
 <!-- source: internal/component/l2tp/config.go -- validateDialSources -->
+<!-- source: internal/component/l2tp/config_policy.go -- validateParameters -->
 <!-- source: cmd/ze/hub/register_l2tp.go -- registerBNGSubsystems -->
-<!-- source: internal/component/l2tp/subsystem_reload.go -- Reload, reloadDialSource -->
-<!-- source: internal/component/l2tp/reactor_dial.go -- handleDial, dialSourceUnreachable, wildcardFor -->
+<!-- source: internal/component/l2tp/subsystem_reload.go -- Reload, reloadDialSources -->
+<!-- source: internal/component/l2tp/outgoing_call.go -- reactorForRemoteLocked -->
+<!-- source: internal/component/l2tp/reactor_dial.go -- handleDial, listenerCanReach, wildcardFor -->
 
 The `relay` binding is the LAC path: a PPPoE subscriber whose Service-Name
 matches is relayed into an L2TP incoming call (ICRQ) toward the bound remote
@@ -367,7 +385,15 @@ These are the actual values from normal or accepted proxy negotiation, not
 copies of the configured MRU or preferred method. Both keys are `null`
 before LCP opens and after LCP goes down; negotiated no-auth is the distinct
 value `"none"`. LCP-up precedes authentication, so a reported method does not
-by itself mean the subscriber has authenticated.
+by itself mean the subscriber has authenticated. When the peer renegotiates
+LCP on an established session, `auth-method` keeps the method the subscriber
+authenticated with, although the renegotiated link carries no authentication
+phase without `reauth-interval`.
+<!-- source: internal/component/l2tp/ppp/session_run.go -- applyTransition -->
+<!-- source: internal/component/l2tp/reactor_kernel.go -- handleLCPUp -->
+<!-- source: internal/component/l2tp/snapshot.go -- sessionSnapshot -->
+
+
 The installed IP interface MTU is bounded by both this peer MRU and the
 session's configured MRU, so a reported peer MRU of 1500 can accompany an
 installed MTU of 1492. An omitted peer option is reported as the PPP default
@@ -631,10 +657,33 @@ before clearing their negotiation state and cached frames. An LCP-down event the
 notifies the transport that the previous network phase has ended. If NCP
 had started, PPP waits for the transport to acknowledge resource cleanup
 before continuing LCP. This prevents old cleanup from removing a replacement
-allocation or profile for the same session.
+allocation or profile for the same session. All of this holds for a session
+not yet established, and for a renegotiation that ends the session.
+
+An established session (one that already reported session-up) whose peer
+renegotiates LCP keeps its subscriber session. The PAP reply cache still
+clears, both NCPs still restart and the channel is still disconnected from its
+unit before NCP, but no replacement authentication runs: Ze's renegotiated
+Configure-Request names no Authentication-Protocol (RFC 1661 Section 3.5), so
+the link has no authentication phase and no Access-Request is sent. PPP sends
+no LCP-down and waits for no cleanup acknowledgment. The session keeps its
+username, profile, addresses and network lifetime; the transport learns of the
+restart through each Opened family's release and its acknowledged
+reassignment on the kept addresses, and the reopen is reported as a parameter
+change, never a second session-up. A session under `reauth-interval` keeps its
+Authentication-Protocol and runs one periodic round before NCP, and a
+re-authentication accepted for another User-Name ends the session, and
+`ze show errors` lists it as `doctor-ppp-reauth-username-changed` with both
+names. If no NCP
+reopens within the no-NCP bound, Ze sends an LCP Terminate-Request and the
+session ends with Idle Timeout.
+<!-- source: internal/component/l2tp/ppp/ncp.go -- renegotiateNCP -->
+<!-- source: internal/component/l2tp/ppp/auth.go -- renegotiatedAuthMethod, acceptAuthDecision -->
 
 NCP packets received before the new authentication completes are discarded,
-including while LCP is already Opened. Once NCP restarts, Configure replies
+including while LCP is already Opened; on an established session's
+renegotiation NCP packets are accepted once LCP is Opened again (RFC 1661
+Section 3.4 still discards them while LCP is outside Opened). Once NCP restarts, Configure replies
 must match the Identifier of its latest transmitted request. An Ack must
 also match all request options exactly; Reject options must remain an
 unchanged, ordered subset. These checks prevent an old reply from completing
@@ -729,6 +778,12 @@ Terminate-Request and Idle Timeout.
 ## Authentication
 
 Ze separates PPP authentication wire format from credential validation.
+PPP negotiation settings such as `allow` belong under `l2tp authentication`. The
+`l2tp auth` container belongs to the L2TP schema. The local and RADIUS
+plugins each add their backend settings under it.
+<!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- auth container -->
+<!-- source: internal/component/l2tp/plugins/authlocal/yang/ze-l2tp-auth-local-conf.yang -- local augment -->
+<!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- radius augment -->
 The subsystem handles the PPP auth protocol (PAP/CHAP wire framing),
 then dispatches an `EventAuthRequest` to the registered auth handler.
 The handler responds with accept/reject via a channel.
@@ -929,7 +984,11 @@ Event-Timestamp. User-Name and Calling-Station-Id are added when the session has
 one: a session the LNS never authenticated has no username, a call whose peer
 sent no Calling Number AVP has no station id, and RFC 2866 Section 5 forbids
 sending text of length zero. NAS-Port-Id is added when the operator configured a
-template. Stop and Interim-Update add Acct-Session-Time. Their traffic counters
+template. Each Class attribute of the Access-Accept the session was admitted
+under is repeated in every record, its octets unmodified and in the order the
+Access-Accept carried them (RFC 2865 Section 5.25); Ze never interprets one, and
+a periodic re-authentication round or an LCP renegotiation does not replace
+them. Stop and Interim-Update add Acct-Session-Time. Their traffic counters
 measure the current network lifetime, excluding traffic from an earlier
 lifetime on the same PPP unit. They are read from the PPP unit Ze created for
 the session, never by interface name, so renaming the pppN device or a later
@@ -965,8 +1024,8 @@ random half still tells their ids apart.
 PPP waits for address publication and the L2TP accounting callback to capture the
 initial raw interface counters before it enables forwarding. This includes a
 replacement network lifetime on the same PPP unit. Accounting-Start runs
-asynchronously; forwarding does not wait for a RADIUS server response. PPPoE
-accounting remains unconnected to subscriber events.
+asynchronously; forwarding does not wait for a RADIUS server response. PPPoE accounting runs on the subscriber session events, under the canonical
+subscriber ID, with counters from the source the PPPoE subsystem registers.
 
 Each session's Start, Interim-Update and Stop records come from one task of its
 own, in that order: the Stop leaves only after the session's Start and every
@@ -1047,6 +1106,12 @@ terminates the connection." A CPE that Code-Rejects Echo-Request instead gets
 no further echo probe, so it is never ended for the echo replies it cannot
 send; its session lives on the tunnel's own liveness check.
 <!-- source: internal/component/l2tp/ppp/session_run.go -- lcpCodeRejectEvent, protocolRejectEvent, stopRejectedCode, applyTransition -->
+
+A PPPoE subscriber hanging up sends a PADT, which Ze reports as User Request,
+and a PPPoE session Ze terminates reports the subscriber MAC as its
+Calling-Station-Id. A record sent without counters names a PPPoE session by
+its access interface and PPPoE session ID; inspect it with
+`show pppoe session id <sid>`.
 
 A subscriber hanging up reaches the record through the peer's Call-Disconnect-
 Notify. Ze reads that message's Result Code (RFC 2661 Section 4.4.2) and
@@ -1253,7 +1318,7 @@ a NAK carrying an Error-Cause.
 | The identification attributes Ze evaluates match exactly one session (see below) | NAK 503 for none, NAK 508 for several |
 | Every part of the requested change can be carried out (a CoS profile needs an access interface) | NAK 506 |
 | Each authorization owner confirmed successful backend application | NAK 506 |
-| Disconnect-Request: the matched session was torn down (NAK 504 when its teardown fails, or when the L2TP service stopped after the match) | NAK 504 |
+| Disconnect-Request: the matched session was torn down (NAK 504 when its teardown fails, or when the L2TP service or the PPPoE subsystem stopped after the match) | NAK 504 |
 
 Ze evaluates Acct-Session-Id, User-Name and NAS-Port as identification attributes
 in both CoA and Disconnect requests. Every occurrence narrows the match.
@@ -1266,31 +1331,60 @@ are unsupported on this listener and get NAK 401. Implementing an attribute for
 authentication or accounting does not imply support for its dynamic
 authorization semantics. No accepted identification attribute is ignored.
 
-Before that match, Ze looks the Acct-Session-Id up in the subscriber registry,
-which compares the whole id. A hit must also match every User-Name and NAS-Port
-the request carries; NAS-Port is the local L2TP session ID or PPPoE session ID
-for that access type. A conflicting selector therefore cannot bypass the
-combination match through the registry. A matching Disconnect-Request for a
-PPPoE session still gets NAK 504, because PPPoE teardown from a
-Disconnect-Request is not connected yet.
+The Acct-Session-Id a request can name is the one the session's
+Accounting-Start carried, `tunnelID-sessionID-boottag-sequence`, and Ze keeps
+it in one place: the session's entry in the subscriber registry. The RADIUS
+accountant records it there before it sends the Start, and clears it when it
+retires the session's accounting while the session stays up (the accounting
+plugin stopping, or its RADIUS configuration removed); the entry, and the id
+with it, goes when the session ends. `show subscriber id <id> detail` prints
+that id as `acct-session-id`, and prints none before accounting starts or after
+it was retired. No other id selects a session: the canonical subscriber ID
+`show subscriber` lists, an id from an earlier boot, an earlier incarnation of
+the same tunnel and session numbers, or a retired id each get NAK 503. The
+boot tag and sequence are never discarded, so an old id cannot select a later
+incarnation merely because it reuses the tunnel and session numbers.
 
-For the L2TP fallback, Ze compares the complete Acct-Session-Id with the current
-accountant's issued ID, `tunnelID-sessionID-boottag-sequence`. The registry can
-hold a different internal session identifier, so an exact accountant ID still
-selects its live session after a registry miss. The boot tag and sequence are
-never discarded: an old ID cannot select a later incarnation merely because it
-reuses the tunnel and session numbers. When no authoritative full ID is known,
-an accounting-ID request gets NAK 503.
-The accounting owner binds its issued ID to the original Birth. A numeric
-tunnel/session pair cannot supply an accounting identity for a replacement.
-After matching, the listener captures that same Birth and its original row.
-CoA reads that captured row; Disconnect waits for its captured teardown with
-Admin-Reset cause before acknowledging it. A stale match gets CoA-NAK 503 or
+A CoA-Request that carries an Acct-Session-Id is looked up in the registry by
+the whole id, for PPPoE and L2TP alike. A hit must also match every User-Name
+and NAS-Port the request carries; NAS-Port is the local L2TP session ID or
+PPPoE session ID for that access type. A conflicting selector therefore cannot
+bypass the combination match through the registry. For an L2TP hit the
+listener then captures the original session by the Birth the entry records,
+and answers CoA-NAK 503 when that original is gone or now belongs to another
+subscriber. The registry route refuses a CoS profile for a session whose entry
+carries no access interface (no L2TP session's entry carries one) with
+CoA-NAK 506, and makes no part of the change; a rate change alone is applied.
+
+The walk over the live L2TP sessions answers what that lookup cannot: a
+CoA-Request naming its session by User-Name or NAS-Port with no
+Acct-Session-Id, and every L2TP Disconnect-Request. It matches the same
+selectors, and compares an Acct-Session-Id with the id the registry entry of
+each session holds, so it selects no session the registry would not. It too
+refuses a CoS profile for an L2TP session with CoA-NAK 506, and answers NAK 508
+when the selectors match several sessions. A matching Disconnect-Request for a
+PPPoE session is ended by the PPPoE subsystem: it stops PPP, sends the PADT,
+and the Accounting-Stop carries Admin Reset (6). Ze answers Disconnect-ACK once
+the session is gone. It answers NAK 504 when the PPPoE subsystem is not running,
+or when the session is not gone within two seconds; the second case is logged
+and raised under `doctor-radius-coa-apply`, with `show subscriber` as the
+next inspection step. The session's end clears that finding. A session that
+ended on its own while the PPPoE subsystem was failing to end it leaves no
+finding. An L2TP session whose teardown fails is answered NAK 504 too, and its
+failure is logged and raised under the same code with the same fix, cleared the
+same way.
+
+After matching, the listener captures the original row by its Birth. CoA reads
+that captured row; Disconnect waits for its captured teardown with Admin-Reset
+cause before acknowledging it. A stale match gets CoA-NAK 503 or
 Disconnect-NAK 504 without selecting a replacement.
 
-<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- findSessions, oneSession, findSubscriberSession, coaSupportedAttrs, disconnectSupportedAttrs -->
-<!-- source: internal/component/l2tp/subscriber/registry.go -- LookupByAcctSessionID -->
-<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- currentSessionIDs, genSessionID -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- handleCoA, applySubscriberCoA, findSubscriberSession, findSessions, issuedIDMatches, oneSession, coaSupportedAttrs -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_disconnect.go -- handleDisconnect, disconnectSubscriber, disconnectSupportedAttrs -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_health.go -- recordDisconnectFailure -->
+<!-- source: internal/component/l2tp/subscriber/registry.go -- LookupByAcctSessionID, SetAcctSessionID -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- genSessionID, recordIssuedID, onSessionIPAssigned, detach -->
+<!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- sessionFull -->
 
 A CoA-Request prepares every requested control before changing either one.
 The listener then asks the shaper and class-of-service owners to apply through
@@ -1415,7 +1509,7 @@ Pools are registered via the handler registry and dispatched when
 IPCP negotiation needs to assign an address.
 
 The pool runs inside the daemon. A configured `l2tp pool` loads it automatically.
-An explicit declaration uses `plugin { internal l2tp-pool { use l2tp-pool; } }`.
+An explicit declaration uses `bus { endpoint l2tp-pool { internal l2tp-pool; } }`.
 An external process cannot configure the daemon's address or prefix handlers,
 so the plugin refuses that mode before configuration. `ze doctor` reports it
 as `doctor-plugin-external-unsupported` and names the internal replacement.
@@ -1452,10 +1546,15 @@ slot.
 <!-- source: internal/component/l2tp/plugins/pool/register.go -- handle -->
 <!-- source: internal/component/l2tp/plugins/pool/radius.go -- reserveRADIUSAddressLocked -->
 
-The two special values of RFC 2865 Section 5.8 name no address:
-`255.255.255.254` ("the NAS should select an address for the user") and
-`255.255.255.255` (the user selects) leave the choice to the pool, so the
-accounting records report the address the pool gave (RFC 2866 Section 4.1).
+The two special values of RFC 2865 Section 5.8 name no static address and stay
+unset on `FramedIP` so accounting reports the real assigned address (RFC 2866
+Section 4.1). `255.255.255.254` ("the NAS should select an address for the
+user") leaves the choice to the pool. `255.255.255.255` ("the NAS Should allow
+the user to select an address (e.g. Negotiated)") bypasses pool allocation,
+supplies the selected pool's gateway and DNS, and lets IPCP accept a
+peer-proposed unicast IPv4 address that is distinct from the local gateway,
+outside every configured IPv4 pool, and not already held by another live
+session (releasing it on IPCP down, LCP reset, or session teardown).
 `Framed-IP-Netmask` is parsed into session metadata, but the current IPv4 IPCP
 response has no netmask field to apply.
 
@@ -1463,6 +1562,8 @@ Ze does not read `Delegated-IPv6-Prefix` or `Framed-IPv6-Prefix` from an
 Access-Accept, so no RADIUS-supplied IPv6 prefix reaches a subscriber today.
 L2TP subscribers are IPv4-only.
 <!-- source: internal/component/l2tp/plugins/authradius/extract.go -- extractAuthMetadata -->
+<!-- source: internal/component/l2tp/plugins/pool/radius.go -- peerNegotiatedAnswer, admitPeerAddress, releasePeerAddress -->
+<!-- source: internal/component/l2tp/ppp/ncp.go -- evalIPCPRequest, isValidNegotiatedPeerIPv4 -->
 
 The IPCP DNS offered follows the pool's `dns-source` list. With none written,
 an Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548,
@@ -1538,7 +1639,7 @@ different mechanism.
 The upload direction uses a policer because the ingress hook holds no queue. A
 queueing discipline shapes by delaying a packet, and there is nothing to delay
 into on that hook, so the enforcement available is to drop what exceeds the
-rate. The policer attaches at tc priority 200 on the shared `clsact` qdisc, so
+rate. The policer attaches at traffic-control priority 200 on the shared `clsact` qdisc, so
 interface mirroring (priority 1) and flow-export sampling (priority 100) keep
 working on the same interface.
 
@@ -1549,10 +1650,27 @@ rate. A `10mbit` download therefore programs 1,250,000 bytes/s, not
 10,000,000 bytes/s. The TBF burst is encoded in scheduler ticks, not bytes.
 Invalid or unrepresentable rates are refused before replacing the root, so a
 bad rate cannot install a download qdisc and then abort before upload policing.
-See [TBF root rates and bounds](../traffic-control/index.md#tc-backend-tbf-root-rate).
+See [TBF root rates and bounds](../traffic-control/index.md#kernel-backend-tbf-root-rate).
 
 A PPPoE subscriber gets the same pair of mechanisms. Both access types
 terminate on a `pppN`, so one implementation serves them both.
+
+When the traffic backend refuses to shape a session, the session stays up.
+At session-up it runs unshaped, and at a rate change it keeps its previous
+rate. The shaper logs the refusal and raises the warning
+`doctor-l2tp-shaper-not-applied` for the subscriber, with the interface and the
+backend's cause, and `ze show l2tp shaper` as the fix: that command lists each
+session the shaper holds with the rate in force. The warning is cleared when a
+later rate for the session is applied or when the session ends. A session that
+came up unshaped is shaped when the subscriber reconnects. When the backend
+refuses to put back the interface's original queueing after a session ends,
+the shaper raises `doctor-l2tp-shaper-not-restored` for the interface, with
+`ze show warnings` as the fix. The next session on that `pppN` is limited to the
+departed subscriber's rate until the shaper programs the interface again, and
+that program clears the warning. `ze show doctor` reports both warnings
+through the shaper's `l2tp-shaper-apply` check.
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- reportNotApplied, reportNotRestored, checkShaperHealth -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, rememberQoS -->
 
 Configured under the `l2tp` config tree:
 
@@ -1572,7 +1690,16 @@ parseable rate, otherwise Ze keeps the configured default rate. The forms
 Access-Accept and in a CoA-Request alike. A MikroTik `Mikrotik-Rate-Limit` of
 `10M/5M` is read the same way. The two-value forms set the download rate and the
 upload rate separately. `Session-Timeout`
-and `Idle-Timeout` start per-session teardown timers.
+and `Idle-Timeout` start per-session teardown timers. The `Idle-Timeout` timer
+reads the receive byte counter of the session's `pppN` every second (every half
+second for an `Idle-Timeout` of 1), and ends the session once it has received
+nothing for `Idle-Timeout` seconds: never later, and at most one read interval
+earlier. A subscriber that keeps receiving traffic stays up. When Ze cannot read
+that counter, the session stays up, because Ze cannot tell that it is idle. The
+problem is logged and raised once under `doctor-l2tp-idle-counter-unread`
+(`ze show warnings`), naming the session, the interface and the read error. It
+is cleared at the next good read or when the session ends.
+<!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, watchIdleTimeout, idleReadInterval, idleCounter -->
 `Framed-MTU` (RFC 2865 Section 5.12) lowers the IP MTU of the subscriber's
 `pppN`, as described under PPP negotiation above. A value from 64 to 67 is
 raised to 68, the IPv4 minimum. A value of the wrong length, or outside 64 to

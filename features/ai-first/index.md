@@ -44,6 +44,11 @@ YANG schemas and command registrations. Generation removes a separately
 maintained list of those definitions. Descriptions can still be wrong, and the
 hand-written recipes need updating when command behavior changes.
 
+The reference lists services from the resolved `environment` container in
+service name order. One `api-server` entry lists the shared token and the
+transports included in the build.
+<!-- source: internal/component/aihelp/aihelp.go -- Services -->
+
 `ze help command` is the human-facing catalog. The native
 `./le cli catalog update file <destination>` action renders the corresponding
 Markdown from the live registries.
@@ -92,6 +97,9 @@ probe), for example.
 <!-- source: internal/plugins/dnsresolver/register_doctor_codes.go -- codeDoctorDNSResolverPortUnavailable, codeDoctorDNSResolverUpstreamUnreachable -->
 <!-- source: internal/plugins/dnsresolver/doctor.go -- doctorChecks -->
 
+For an incomplete BGP peer, `doctor-bgp-peer-incomplete` names the setting
+that is missing and gives the editor command to set it.
+<!-- source: internal/component/bgp/config/config_findings_doctor.go -- doctorCheckBGPPeerComplete -->
 
 `ze config fix --plan <file>` reports candidate repairs without editing files.
 The same plan is available through `show config supplied fix-plan content

@@ -64,10 +64,12 @@ including Ze.</p>
 <li><a href="#cross-implementation-comparison">Cross-Implementation Comparison</a>
 <ol>
 <li><a href="#automated-docker-runner">Automated Docker Runner</a></li>
+<li><a href="#route-path-variant-fib-dummy">Route-path variant (fib dummy)</a></li>
 <li><a href="#passes">Passes</a></li>
 <li><a href="#manual-reports">Manual Reports</a></li>
 </ol></li>
 <li><a href="#filter-throughput">Filter throughput</a></li>
+<li><a href="#hot-path-go-performance-samples">Hot-path Go performance samples</a></li>
 <li><a href="#tracking-performance-over-time">Tracking Performance Over Time</a>
 <ol>
 <li><a href="#ndjson-history">NDJSON History</a></li>
@@ -359,6 +361,27 @@ run that died before its removals (SIGKILL, a crash) leaves resources that
 <code>./le test integration clean</code>, or the next lab start, removes. The DUT
 images themselves are kept, so the next <code>step test</code> finds them.</p>
 <p>Results are written to <code>test/perf/results/</code> as JSON files. An HTML comparison report is generated automatically.</p>
+<h3 id="route-path-variant-fib-dummy">Route-path variant (<code>fib dummy</code>)</h3>
+<p>The stock Ze DUT (<code>test/perf/configs/ze.conf</code>) benchmarks route-server forwarding
+(<code>bgp-rs</code> + <code>bgp-adj-rib-in</code>), which does not feed the system RIB or a FIB
+writer. To measure the full route path (<code>bgp-rib</code> -&gt; system RIB -&gt; <code>best-change</code>
+-&gt; <code>fib-dummy</code>) without the cost of programming the kernel, run with the
+route-path overlay:</p>
+<pre><code class="language-bash">PERF_CONFIGS_DIR=test/perf/configs-route-path ./le perf run dut ze
+</code></pre>
+<p>The overlay (<code>test/perf/configs-route-path/ze.conf</code>) configures <code>bgp-rib</code> and <code>fib { dummy { } }</code> (which pulls in <code>rib</code> and suppresses <code>fib-kernel</code> auto-load).
+Neither peer sets <code>rs-client true</code>, so <code>bgp-rib</code> owns best-path selection and dissemination.
+A covering static route for <code>172.31.0.10/32</code> resolves the sender's BGP next hop.
+The loopback SSH CLI account lets the runner query <code>fib-dummy</code>.</p>
+<p>When the mounted <code>ze.conf</code> configures <code>fib { dummy { } }</code>, <code>Runner.measureDUT</code> reads <code>show fib dummy counters | json</code> before and after each pass.
+After each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the runner polls until <code>routes-held</code> returns to its pre-pass value.
+It checks that <code>installs</code> and <code>removals</code> each rose by <code>routes * (1 + repeat)</code> (one warmup plus <code>DUT_REPEAT</code> measured iterations).
+Any shortfall, timeout, or failed counter read marks the pass incomplete and excludes it from comparison reports.
+Runs whose <code>ze.conf</code> does not configure <code>fib dummy</code> run no counter query.</p>
+<p>Every result records its configuration directory in <code>config-dir</code> (empty reads as <code>test/perf/configs</code>).
+<code>./le perf record history</code> and <code>./le perf record evidence</code> refuse any overlay result, so <code>test/perf/history/</code> stays comparable.
+Record throughput figures only from a known host (the owner's Mac).
+Running on an unknown VM proves only that the variant reaches the writer.</p>
 <h3 id="passes">Passes</h3>
 <p>Every result records the pass it measured in its <code>pass</code> field:</p>
 <table>
@@ -474,6 +497,26 @@ reports <code>ns/route</code>, <code>B/route</code> and <code>allocs/route</code
 on the owner's Mac alone, whose hardware is known. The bare form is the check
 an agent runs: it fails when a package no longer builds its benchmarks or a
 benchmark the harness names was renamed.</p>
+<h2 id="hot-path-go-performance-samples">Hot-path Go performance samples</h2>
+<p><code>./le perf samples</code> runs the curated Go benchmark loops registered in
+<code>perf.PerfSamples</code> across Ze's core and protocol hot paths (BGP reactor, wire
+updates, plugin RPC answer streaming, attribute formatting, NLRI splitting,
+<code>textbuf</code> parsing, BFD, and VRRP) with no Docker and no DUT:</p>
+<pre><code class="language-bash"># Verify every registered sample package builds and holds its benchmark names.
+./le perf samples
+
+# Enforce deterministic allocs/op and B/op ceilings on any host.
+./le perf samples check
+
+# Measure ns/op, B/op and allocs/op on macOS and append to test/perf/history/samples.ndjson.
+./le perf samples record
+
+# Compare the latest recorded sample run against the previous baseline.
+./le perf samples report
+</code></pre>
+<p><code>record</code> refuses to run anywhere but macOS because timing figures require known
+hardware, while <code>check</code> runs on any host and shares the exact same <code>allocs/op</code>
+and <code>B/op</code> ceilings enforced by <code>./le verify deps alloc</code> in CI.</p>
 <h2 id="tracking-performance-over-time">Tracking Performance Over Time</h2>
 <h3 id="ndjson-history">NDJSON History</h3>
 <p>Each <code>le perf send --json</code> invocation produces a single JSON object. Append
@@ -624,6 +667,11 @@ the command, including <code>--check</code>, even when it lies outside that wind
 <td><code>live-forwarding</code> or <code>rib-propagation</code> (see "Passes"); absent in a result written before the field existed</td>
 </tr>
 <tr>
+<td><code>config-dir</code></td>
+<td>path</td>
+<td>DUT configuration directory (<code>test/perf/configs</code> when absent or default; overlay path when run under <code>PERF_CONFIGS_DIR</code>)</td>
+</tr>
+<tr>
 <td><code>repeat</code></td>
 <td>count</td>
 <td>Total iterations run</td>
@@ -738,7 +786,7 @@ result inconclusive and say which answer is missing.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

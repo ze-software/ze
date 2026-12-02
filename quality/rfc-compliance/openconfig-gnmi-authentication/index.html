@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>OPENCONFIG-GNMI-AUTHENTICATION requirements and tests - Ze</title>
+        <meta name="description" content="OPENCONFIG-GNMI-AUTHENTICATION: gNMI Authentication and Encryption. 20 mandatory requirements included in automatic checks, 12 declared gaps (0 demonstrated by a test), 8 with no test." />
+        <meta property="og:title" content="OPENCONFIG-GNMI-AUTHENTICATION requirements and tests - Ze" />
+        <meta property="og:description" content="OPENCONFIG-GNMI-AUTHENTICATION: gNMI Authentication and Encryption. 20 mandatory requirements included in automatic checks, 12 declared gaps (0 demonstrated by a test), 8 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="OPENCONFIG-GNMI-AUTHENTICATION requirements and tests - Ze" />
+        <meta name="twitter:description" content="OPENCONFIG-GNMI-AUTHENTICATION: gNMI Authentication and Encryption. 20 mandatory requirements included in automatic checks, 12 declared gaps (0 demonstrated by a test), 8 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/quality/rfc-compliance/openconfig-gnmi-authentication/" />
+        <meta property="og:url" content="https://ze-software.net/quality/rfc-compliance/openconfig-gnmi-authentication/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">gNMI target authentication and transport encryption</span>
+    <h1 id="rfc-detail-title">OPENCONFIG-GNMI-AUTHENTICATION - gNMI Authentication and Encryption</h1>
+    <p>Every requirement listed for OPENCONFIG-GNMI-AUTHENTICATION, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>0</strong><b>of 20 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 20 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 20 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 20 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>0</strong><b>0 of 0 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>20</strong><b>of 20 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 20 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 20 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 20 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer&#39;s behavior on the state Ze installs, with a recorded break, and an OS testing gap until then</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 20 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 20 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>20</strong><b>of 24 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 20 mandatory requirements: they add up to 20. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>gNMI target authentication and transport encryption</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>24</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>20</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>12</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>8</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>0</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>0</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>0</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>0</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>rfc/short/openconfig-gnmi-authentication.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>rfc/requirements/openconfig-gnmi-authentication.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>rfc/full/openconfig-gnmi-authentication.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: The authentication and encryption contract a gNMI target obeys, and Ze&#39;s gNMI server (internal/component/gnmi) is a gNMI target. The text has no numbered sections and states its obligations in lowercase prose and imperative requirement bullets, so every row anchors to `x` and the sign-off is a prose walk. Every MUST-level row is classified. Server TLS material (OPENCONFIG-GNMI-AUTHENTICATION-x-2), the single gNMI service (x-6), gRPC authentication (x-8), TLS 1.2 on the channel (x-9, x-10), no clear-text fallback (x-12), stream-level rather than per-message authentication (x-21) and telemetry on an authenticated channel (x-22) are met on the default configuration and carry no tagged test yet. The username and password and AAA rows (x-3, x-4, x-5, x-17, x-18, x-19, x-20, x-23) are gaps owned by plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; the client certificate and bundle rows (x-13, x-14, x-15, x-16) are gaps owned by plan/post-release/features/spec-mgmt-mtls-client-certificate.md.</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> gNMI target authentication and transport encryption</p>
+<p><strong>Test verification:</strong> 0 of 20 MUST proven</p>
+<p><strong>Evidence:</strong> -</p>
+<p><strong>Unmet:</strong> OPENCONFIG-GNMI-AUTHENTICATION-x-13, OPENCONFIG-GNMI-AUTHENTICATION-x-14, OPENCONFIG-GNMI-AUTHENTICATION-x-15, OPENCONFIG-GNMI-AUTHENTICATION-x-16, OPENCONFIG-GNMI-AUTHENTICATION-x-17, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19, OPENCONFIG-GNMI-AUTHENTICATION-x-20, OPENCONFIG-GNMI-AUTHENTICATION-x-23, OPENCONFIG-GNMI-AUTHENTICATION-x-3, OPENCONFIG-GNMI-AUTHENTICATION-x-4, OPENCONFIG-GNMI-AUTHENTICATION-x-5</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>12</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>8</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>1</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>20</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (12):</strong> <a href="#openconfig-gnmi-authentication-x-3"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-3</code></a>, <a href="#openconfig-gnmi-authentication-x-4"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-4</code></a>, <a href="#openconfig-gnmi-authentication-x-5"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-5</code></a>, <a href="#openconfig-gnmi-authentication-x-13"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-13</code></a>, <a href="#openconfig-gnmi-authentication-x-14"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-14</code></a>, <a href="#openconfig-gnmi-authentication-x-15"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-15</code></a>, <a href="#openconfig-gnmi-authentication-x-16"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-16</code></a>, <a href="#openconfig-gnmi-authentication-x-17"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-17</code></a>, <a href="#openconfig-gnmi-authentication-x-18"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-18</code></a>, <a href="#openconfig-gnmi-authentication-x-19"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-19</code></a>, <a href="#openconfig-gnmi-authentication-x-20"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-20</code></a>, <a href="#openconfig-gnmi-authentication-x-23"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-23</code></a></p>
+<p class="rfc-id-list"><strong>No test and no annotation (8):</strong> <a href="#openconfig-gnmi-authentication-x-2"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-2</code></a>, <a href="#openconfig-gnmi-authentication-x-6"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-6</code></a>, <a href="#openconfig-gnmi-authentication-x-8"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-8</code></a>, <a href="#openconfig-gnmi-authentication-x-9"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-9</code></a>, <a href="#openconfig-gnmi-authentication-x-10"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-10</code></a>, <a href="#openconfig-gnmi-authentication-x-12"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-12</code></a>, <a href="#openconfig-gnmi-authentication-x-21"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-21</code></a>, <a href="#openconfig-gnmi-authentication-x-22"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-22</code></a></p>
+<p class="rfc-id-list"><strong>Derived from other rows (1):</strong> <a href="#openconfig-gnmi-authentication-x-1"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-1</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="openconfig-gnmi-authentication:must">Not assessed 8, Not built 12</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="openconfig-gnmi-authentication:overview">Not assessed 11, Not built 12</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.total">20</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.kept">20</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.ze-proven">0</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.os-verified">0</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.not-assessed">8</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.not-built">12</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.total">3</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.not-assessed">3</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="openconfig-gnmi-authentication:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-1">OPENCONFIG-GNMI-AUTHENTICATION-x-1</code></td><td colspan="3"><span class="rfc-subject">Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{rollup}:</strong> OPENCONFIG-GNMI-AUTHENTICATION-x-9, OPENCONFIG-GNMI-AUTHENTICATION-x-10, OPENCONFIG-GNMI-AUTHENTICATION-x-12, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19; the Background sentence states the aim the Encryption and Credentials rows make concrete, so it asserts nothing of its own</p><p class="rfc-mark"><strong>derived:</strong> gap: OPENCONFIG-GNMI-AUTHENTICATION-x-18 is annotated {gap}</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-2">OPENCONFIG-GNMI-AUTHENTICATION-x-2</code></td><td colspan="3"><span class="rfc-subject">Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-3">OPENCONFIG-GNMI-AUTHENTICATION-x-3</code></td><td colspan="3"><span class="rfc-subject">Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs, and internal/component/gnmi/server.go checkAuth accepts only a shared bearer token, so neither a user and password nor a client certificate CN authenticates; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns user and password, plan/post-release/features/spec-mgmt-mtls-client-certificate.md owns the client certificate</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-4">OPENCONFIG-GNMI-AUTHENTICATION-x-4</code></td><td colspan="3"><span class="rfc-subject">Accept username / password credentials for authentication operations.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/server.go checkAuth reads only the authorization metadata as Bearer token and never reads username or password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-5">OPENCONFIG-GNMI-AUTHENTICATION-x-5</code></td><td colspan="3"><span class="rfc-subject">Accept username to authorize operations against the device&#39;s standard AAA (generally, TACACS) mechanisms.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> no gNMI request reaches the AAA chain: checkAuth in internal/component/gnmi/server.go compares one token and the caller carries no username; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-6">OPENCONFIG-GNMI-AUTHENTICATION-x-6</code></td><td colspan="3"><span class="rfc-subject">Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations).</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-8">OPENCONFIG-GNMI-AUTHENTICATION-x-8</code></td><td colspan="3"><span class="rfc-subject">Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-9">OPENCONFIG-GNMI-AUTHENTICATION-x-9</code></td><td colspan="3"><span class="rfc-subject">All communication between gRPC client and server must be encrypted by TLS (TLS 1.2).</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-10">OPENCONFIG-GNMI-AUTHENTICATION-x-10</code></td><td colspan="3"><span class="rfc-subject">The gRPC channel must be in an encrypted state before it is considered usable.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-12">OPENCONFIG-GNMI-AUTHENTICATION-x-12</code></td><td colspan="3"><span class="rfc-subject">Fallback to unencrypted communication is prohibited.</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-13">OPENCONFIG-GNMI-AUTHENTICATION-x-13</code></td><td colspan="3"><span class="rfc-subject">The network element will perform certificate based validation of the connecting network management system to ensure the endpoint is an authorized entity.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-13">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/tls.go loadTLSCredentials sets no ClientAuth, so the handshake never asks for a client certificate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-14">OPENCONFIG-GNMI-AUTHENTICATION-x-14</code></td><td colspan="3"><span class="rfc-subject">The target must provide a means for the operator to install a certificate bundle on the network element</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-14">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/yang/ze-gnmi-conf.yang holds a server certificate and key and no CA bundle leaf; plan/post-release/features/spec-mgmt-mtls-client-certificate.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-15">OPENCONFIG-GNMI-AUTHENTICATION-x-15</code></td><td colspan="3"><span class="rfc-subject">the target must use the supplied bundle to validate incoming connections to the network element.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-15">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> no bundle exists, and internal/component/gnmi/tls.go loadTLSCredentials sets no ClientCAs to validate an incoming connection against; plan/post-release/features/spec-mgmt-mtls-client-certificate.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-16">OPENCONFIG-GNMI-AUTHENTICATION-x-16</code></td><td colspan="3"><span class="rfc-subject">The target must support a process to periodically rotate the keyfile/certificate bundle.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-16">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/server.go Serve reads the certificate and key once through loadTLSCredentials, so a rotated file takes effect only after a restart of ze, and there is no client bundle to rotate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md, which rotates the listener TLS material the way docs/architecture/pki/tls-listeners.md describes</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-17">OPENCONFIG-GNMI-AUTHENTICATION-x-17</code></td><td colspan="3"><span class="rfc-subject">Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-17">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/server.go checkAuth reads no username or password metadata, only authorization as Bearer token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-18">OPENCONFIG-GNMI-AUTHENTICATION-x-18</code></td><td colspan="3"><span class="rfc-subject">Configuration changes require a user with Read-Write permission.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-18">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/set.go Set admits any holder of the shared token and refuses only a tokenless server, with no per-user write permission; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md adds api.AuthorizeConfigWrite</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-19">OPENCONFIG-GNMI-AUTHENTICATION-x-19</code></td><td colspan="3"><span class="rfc-subject">The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-19">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> no gNMI operation is authorized through AAA: the caller carries no credentials beyond the shared token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-20">OPENCONFIG-GNMI-AUTHENTICATION-x-20</code></td><td colspan="3"><span class="rfc-subject">The network element uses the local AAA configuration to determine where and what type of AAA request to issue.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-20">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> gNMI issues no AAA request, so the AAA configuration decides nothing for it; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md routes gNMI logins through the live AAA chain with Service gnmi</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-21">OPENCONFIG-GNMI-AUTHENTICATION-x-21</code></td><td colspan="3"><span class="rfc-subject">Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution.</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-21">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-22">OPENCONFIG-GNMI-AUTHENTICATION-x-22</code></td><td colspan="3"><span class="rfc-subject">Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-22">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-23">OPENCONFIG-GNMI-AUTHENTICATION-x-23</code></td><td colspan="3"><span class="rfc-subject">Telemetry &lt;code&gt;&lt;em&gt;Subscribe()&lt;/em&gt;&lt;/code&gt; RPCs require a username/password credential inside the metadata.</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-23">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> internal/component/gnmi/server.go authStreamInterceptor checks the shared bearer token, never a username and password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-11">OPENCONFIG-GNMI-AUTHENTICATION-x-11</code></td><td colspan="3"><span class="rfc-subject">If the client and server are unable to negotiate an encrypted channel, the channel establishment should fail with an error.</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-24">OPENCONFIG-GNMI-AUTHENTICATION-x-24</code></td><td colspan="3"><span class="rfc-subject">The Subscribe and Get RPCs do not make configuration changes to a device and thus should be allowed for users with Read-Only or Read-Write permissions.</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-24">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="openconfig-gnmi-authentication-x-7">OPENCONFIG-GNMI-AUTHENTICATION-x-7</code></td><td colspan="3"><span class="rfc-subject">Each client (e.g., telemetry collector or configuration system) may open a separate channel with its own authentication credentials.</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>x</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to OPENCONFIG-GNMI-AUTHENTICATION-x-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#openconfig-gnmi-authentication-x-1"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-1</code></a> Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations.</td>
+<td>no test</td>
+<td>no test carries this requirement id; annotated {rollup}: OPENCONFIG-GNMI-AUTHENTICATION-x-9, OPENCONFIG-GNMI-AUTHENTICATION-x-10, OPENCONFIG-GNMI-AUTHENTICATION-x-12, OPENCONFIG-GNMI-AUTHENTICATION-x-18, OPENCONFIG-GNMI-AUTHENTICATION-x-19; the Background sentence states the aim the Encryption and Credentials rows make concrete, so it asserts nothing of its own</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-2"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-2</code></a> Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection.</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-3"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-3</code></a> Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/tls.go loadTLSCredentials builds a server-only tls.Config with no ClientAuth and no ClientCAs, and internal/component/gnmi/server.go checkAuth accepts only a shared bearer token, so neither a user and password nor a client certificate CN authenticates; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns user and password, plan/post-release/features/spec-mgmt-mtls-client-certificate.md owns the client certificate</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-4"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-4</code></a> Accept username / password credentials for authentication operations.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/server.go checkAuth reads only the authorization metadata as Bearer token and never reads username or password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-5"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-5</code></a> Accept username to authorize operations against the device&#39;s standard AAA (generally, TACACS) mechanisms.</td>
+<td>{gap}, no test</td>
+<td>no gNMI request reaches the AAA chain: checkAuth in internal/component/gnmi/server.go compares one token and the caller carries no username; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-6"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-6</code></a> Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations).</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-8"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-8</code></a> Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support.</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-9"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-9</code></a> All communication between gRPC client and server must be encrypted by TLS (TLS 1.2).</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-10"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-10</code></a> The gRPC channel must be in an encrypted state before it is considered usable.</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-12"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-12</code></a> Fallback to unencrypted communication is prohibited.</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-13"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-13</code></a> The network element will perform certificate based validation of the connecting network management system to ensure the endpoint is an authorized entity.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/tls.go loadTLSCredentials sets no ClientAuth, so the handshake never asks for a client certificate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-14"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-14</code></a> The target must provide a means for the operator to install a certificate bundle on the network element</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/yang/ze-gnmi-conf.yang holds a server certificate and key and no CA bundle leaf; plan/post-release/features/spec-mgmt-mtls-client-certificate.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-15"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-15</code></a> the target must use the supplied bundle to validate incoming connections to the network element.</td>
+<td>{gap}, no test</td>
+<td>no bundle exists, and internal/component/gnmi/tls.go loadTLSCredentials sets no ClientCAs to validate an incoming connection against; plan/post-release/features/spec-mgmt-mtls-client-certificate.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-16"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-16</code></a> The target must support a process to periodically rotate the keyfile/certificate bundle.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/server.go Serve reads the certificate and key once through loadTLSCredentials, so a rotated file takes effect only after a restart of ze, and there is no client bundle to rotate; plan/post-release/features/spec-mgmt-mtls-client-certificate.md, which rotates the listener TLS material the way docs/architecture/pki/tls-listeners.md describes</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-17"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-17</code></a> Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/server.go checkAuth reads no username or password metadata, only authorization as Bearer token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-18"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-18</code></a> Configuration changes require a user with Read-Write permission.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/set.go Set admits any holder of the shared token and refuses only a tokenless server, with no per-user write permission; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md adds api.AuthorizeConfigWrite</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-19"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-19</code></a> The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element.</td>
+<td>{gap}, no test</td>
+<td>no gNMI operation is authorized through AAA: the caller carries no credentials beyond the shared token; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-20"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-20</code></a> The network element uses the local AAA configuration to determine where and what type of AAA request to issue.</td>
+<td>{gap}, no test</td>
+<td>gNMI issues no AAA request, so the AAA configuration decides nothing for it; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md routes gNMI logins through the live AAA chain with Service gnmi</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-21"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-21</code></a> Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution.</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-22"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-22</code></a> Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated.</td>
+<td>no test</td>
+<td>no test carries this requirement id</td>
+</tr>
+<tr><td><a href="#openconfig-gnmi-authentication-x-23"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-23</code></a> Telemetry &lt;code&gt;&lt;em&gt;Subscribe()&lt;/em&gt;&lt;/code&gt; RPCs require a username/password credential inside the metadata.</td>
+<td>{gap}, no test</td>
+<td>internal/component/gnmi/server.go authStreamInterceptor checks the shared bearer token, never a username and password; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-1"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-1</code></a></h3>
+<p>Network devices managed by the gRPC Network Management Interface ([gNMI](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)) must support secure bidirectional communication over a [gRPC](http://www.grpc.io/) channel, along with standard authorization and accounting of all management operations.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-1, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-2"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-2</code></a></h3>
+<p>Allow installation of an X.509 PEM certificate and private key to enable server authentication for the TLS connection.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-2, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-3"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-3</code></a></h3>
+<p>Verify that certificates are valid on both sides and authenticate either with the gRPC-contained user and password, or the CN in the client certificate.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-3, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-4"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-4</code></a></h3>
+<p>Accept username / password credentials for authentication operations.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-4, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-5"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-5</code></a></h3>
+<p>Accept username to authorize operations against the device&#39;s standard AAA (generally, TACACS) mechanisms.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-5, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-6"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-6</code></a></h3>
+<p>Use a single gRPC endpoint service for all operations (with separate RPCs supporting configuration and telemetry operations).</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-6, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-8"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-8</code></a></h3>
+<p>Leverage [gRPC authentication](http://www.grpc.io/docs/guides/auth.html) support.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-8, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-9"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-9</code></a></h3>
+<p>All communication between gRPC client and server must be encrypted by TLS (TLS 1.2).</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-9, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-10"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-10</code></a></h3>
+<p>The gRPC channel must be in an encrypted state before it is considered usable.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-10, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-12"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-12</code></a></h3>
+<p>Fallback to unencrypted communication is prohibited.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-12, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-13"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-13</code></a></h3>
+<p>The network element will perform certificate based validation of the connecting network management system to ensure the endpoint is an authorized entity.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-13, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-14"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-14</code></a></h3>
+<p>The target must provide a means for the operator to install a certificate bundle on the network element</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-14, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-15"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-15</code></a></h3>
+<p>the target must use the supplied bundle to validate incoming connections to the network element.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-15, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-16"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-16</code></a></h3>
+<p>The target must support a process to periodically rotate the keyfile/certificate bundle.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-16, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-17"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-17</code></a></h3>
+<p>Configuration operations carried over the encrypted connection will carry credentials (username/password) in the metadata of each gRPC message.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-17, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-18"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-18</code></a></h3>
+<p>Configuration changes require a user with Read-Write permission.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-18, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-19"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-19</code></a></h3>
+<p>The target will use these credentials to authorize the configuration operation using currently available AAA methods on the network element.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-19, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-20"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-20</code></a></h3>
+<p>The network element uses the local AAA configuration to determine where and what type of AAA request to issue.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-20, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-21"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-21</code></a></h3>
+<p>Each telemetry message will not be authenticated with a username/password, as this is redundant and will not be a performant solution.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-21, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-22"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-22</code></a></h3>
+<p>Each telemetry message will only be carried over the encrypted gRPC streaming channel which was previously authenticated.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-22, so there is no linked test.</p>
+<h3><a href="#openconfig-gnmi-authentication-x-23"><code>OPENCONFIG-GNMI-AUTHENTICATION-x-23</code></a></h3>
+<p>Telemetry &lt;code&gt;&lt;em&gt;Subscribe()&lt;/em&gt;&lt;/code&gt; RPCs require a username/password credential inside the metadata.</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-23, so there is no linked test.</p>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-11-29</td>
+</tr>
+<tr><td>Register</td>
+<td>prose</td>
+</tr>
+<tr><td>Source</td>
+<td>rfc/full/openconfig-gnmi-authentication.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>307f04ebf0f9ed94</td>
+</tr>
+<tr><td>Record</td>
+<td>rfc/extraction/openconfig-gnmi-authentication.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>3</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>0</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<p>The review of OPENCONFIG-GNMI-AUTHENTICATION excluded no sentences: every sentence identified as an obligation is linked to a requirement.</p>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes OPENCONFIG-GNMI-AUTHENTICATION, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../../quality/">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../quality/rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../quality/verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

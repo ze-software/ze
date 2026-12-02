@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>5</strong><b>of 41 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 41 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 41 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>61</strong><b>61 of 85 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>70</strong><b>70 of 85 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -260,7 +260,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>31</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>61</td>
+<td>70</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc1195.md</code></td>
@@ -280,8 +280,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Integrated IS-IS for IPv4</p>
-<p><strong>Test verification:</strong> 25 of 41 MUST proven</p>
-<p><strong>Evidence:</strong> unit 25</p>
+<p><strong>Test verification:</strong> 34 of 41 MUST proven</p>
+<p><strong>Evidence:</strong> unit 34</p>
 <p><strong>Unmet:</strong> RFC1195-1.2-1, RFC1195-1.4-1, RFC1195-1.4-3, RFC1195-3.10.2-1, RFC1195-3.2-3, RFC1195-8-1, RFC1195-8-2</p>
 
 </section>
@@ -327,9 +327,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc1195:must">Ze verified 25, Tests awaiting verification 9, Not built 7</div>
+<div data-ze-rfc-bar="rfc1195:must">Ze verified 34, Not built 7</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc1195:overview">Ze MUST verified 25, Tests awaiting verification 9, Not assessed 1, Not built 7</div>
+<div data-ze-rfc-bar="rfc1195:overview">Ze MUST verified 34, Not assessed 1, Not built 7</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,13 +350,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc1195:must.kept">41</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc1195:must.ze-proven">25</span></td>
+<td><span data-ze-rfc="rfc1195:must.ze-proven">34</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc1195:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc1195:must.proof-pending">9</span></td>
+<td><span data-ze-rfc="rfc1195:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc1195:must.os-gap">0</span></td>
@@ -465,8 +465,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.3.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-5.3.4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L311" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L410" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195InternalOriginatorClearsExternalMetric</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L320" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L419" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195InternalOriginatorClearsExternalMetric</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1195-5.3.4-2">RFC1195-5.3.4-2</code></td><td colspan="3"><span class="rfc-subject">IP Internal Reachability Information -- IP addresses within the routing domain reachable directly via one or more interfaces on this Intermediate system. This is permitted to appear multiple times, and in an LSP with any LSP number. However, this field must not appear in pseudonode LSPs. (§5.3.4)</span></td></tr>
@@ -474,8 +474,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5.3.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-5.3.4-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L445" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L446" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L454" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L455" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1195-5.3.5-2">RFC1195-5.3.5-2</code></td><td colspan="3"><span class="rfc-subject">IP External Reachability Information -- IP addresses outside the routing domain reachable via interfaces on this Intermediate system. This is permitted to appear multiple times, and in an LSP with any LSP number. However, this field must not appear in pseudonode LSPs. (§5.3.5)</span></td></tr>
@@ -483,8 +483,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5.3.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-5.3.5-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L447" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L448" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L456" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L457" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1195-3.4-2">RFC1195-3.4-2</code></td><td colspan="3"><span class="rfc-subject">The inter- domain routing protocol information field is not included in pseudonode LSPs. (§3.4)</span></td></tr>
@@ -492,7 +492,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>3.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-3.4-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L449" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L458" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze originates TLV 131 in no LSP (the IS-IS codec has no TLV 131 type, internal/plugins/isis/packet/tlv.go), so no input can drive a producer toward placing one in a pseudonode LSP and no refusal path exists; the positive proves the pseudonode LSP Ze builds carries none</p></td>
 </tr>
@@ -510,8 +510,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-3.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L310" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L319" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricBelowCeiling</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L319" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L328" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricBelowCeiling</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1195-3.9-1">RFC1195-3.9-1</code></td><td colspan="3"><span class="rfc-subject">If a packet is received which contains invalid authentication information, then the entire packet is discarded. (§3.9)</span></td></tr>
@@ -577,7 +577,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-3.2-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_level2_reach_test.go#L50" title="internal/plugins/isis/rfc1195_level2_reach_test.go" target="_blank" rel="noopener"><code>TestRFC1195Level2OneEntryPerPrefix</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L435" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195SpecificLeakCollapsesDuplicatePrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L444" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195SpecificLeakCollapsesDuplicatePrefix</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L123" title="internal/plugins/isis/rfc1195_selection_test.go" target="_blank" rel="noopener"><code>TestRFC1195SpecificLeakKeepsOnlyMinimum</code></a></span></div>
 </div></td>
 </tr>
@@ -712,10 +712,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-4.5-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go#L38" title="internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go" target="_blank" rel="noopener"><code>TestFIBOnLinkAdjacencyAndUnsupportedPrefix</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L495" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L504" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_adjacency_protocol_test.go#L39" title="internal/plugins/isis/rfc1195_adjacency_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1195OSINeighborIsTerminalIPv4NextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go#L39" title="internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go" target="_blank" rel="noopener"><code>TestFIBOnLinkAdjacencyAndUnsupportedPrefix</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L496" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L505" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_adjacency_protocol_test.go#L56" title="internal/plugins/isis/rfc1195_adjacency_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1195NeighborProtocolTransitions</code></a></span></div>
 </div></td>
 </tr>
@@ -742,7 +742,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>C.1 - Annex subsection C.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1195-7-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L331" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PeriodicSPFRecoversMissedUpdate</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L340" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PeriodicSPFRecoversMissedUpdate</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L172" title="internal/plugins/isis/rfc1195_selection_test.go" target="_blank" rel="noopener"><code>TestRFC1195PeriodicSPFRemovesMissedWithdrawal</code></a></span></div>
 </div></td>
 </tr>
@@ -945,12 +945,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L410" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195InternalOriginatorClearsExternalMetric</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L419" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195InternalOriginatorClearsExternalMetric</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L311" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L320" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -965,14 +965,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L446" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L455" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L445" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L454" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -985,12 +985,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L448" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L457" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L447" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L456" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1005,7 +1005,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L449" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L458" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PseudonodeCannotInheritRouterPrefixes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1040,14 +1040,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L319" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricBelowCeiling</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L328" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricBelowCeiling</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L310" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L319" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195NarrowLeakedMetricClamps</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1129,7 +1129,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L191" title="internal/plugins/isis/protocol_rfc1195_test.go" target="_blank" rel="noopener"><code>TestRFC1195PureIPAdvertisesIPv4</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1152,7 +1152,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L435" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195SpecificLeakCollapsesDuplicatePrefix</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L444" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195SpecificLeakCollapsesDuplicatePrefix</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1178,7 +1178,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_ish_test.go#L15" title="internal/plugins/isis/packet/rfc1195_ish_test.go" target="_blank" rel="noopener"><code>TestRFC1195ISHGOSIPReservedZero</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1193,7 +1193,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_ish_test.go#L84" title="internal/plugins/isis/packet/rfc1195_ish_test.go" target="_blank" rel="noopener"><code>TestRFC1195ISHDoesNotReverseIdentifierBits</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_ish_test.go#L60" title="internal/plugins/isis/packet/rfc1195_ish_test.go" target="_blank" rel="noopener"><code>TestRFC1195ISHCanonicalIEEEIdentifier</code></a></td>
@@ -1218,7 +1218,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L148" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195ExternalMetricBeforeExitCost</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1258,7 +1258,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L169" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195InternalMetricOutranksExternal</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1339,7 +1339,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1195-4.4-1"><code>RFC1195-4.4-1</code></a></h3>
 <p>IP-capable IS-IS routers therefore must be able to forward IP packets over existing adjacencies to routers with which they share physical connectivity, even when the IP address of the adjacent interface of the neighboring router is on a different logical IP subnet. (Section 4.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-30 by an independent auditor after the userns conversion. The unit&#39;s only change since the last verdict is userns.Enter(t) as its first statement (the child re-runs the whole body in its own user, network and mount namespace; a child failure or skip propagates to the parent, and a child that ran nothing fails it) plus removal of EPERM/EACCES skips, so a refused privilege now fails instead of skipping. Assertions are byte-identical. Section 4.4: &#39;IP-capable IS-IS routers therefore must be able to forward IP packets over existing adjacencies to routers with which they share physical connectivity, even when the IP address of the adjacent interface of the neighboring router is on a different logical IP subnet.&#39; Re-read all four units. Root TestRFC1195OffSubnetNeighborIsOnLinkNextHop (positive) and TestRFC1195OffSubnetNeighborNotResolvedBySubnet (negative) pin ResolveNextHop&#39;s Up-adjacency circuit with OnLink. TestFIBOnLinkAdjacencyAndUnsupportedPrefix drives Loc-RIB, sysrib&#39;s JSON event and the real FIB writer into a netns and reads the kernel&#39;s own RouteGet decision: an off-subnet 192.0.2.2 gateway on the 172.31.254.0/24 link is installed with RTNH_F_ONLINK (single and multipath), and clearing only OnLink flips the decision to the covering route&#39;s gateway with no ONLINK flag, so a writer that drops the mark goes red.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment on 2026-11-25 against RFC 1195 Section 4.4 (&#39;IP-capable IS-IS routers therefore must be able to forward IP packets over existing adjacencies to routers with which they share physical connectivity, even when the IP address of the adjacent interface of the neighboring router is on a different logical IP subnet.&#39;). In TestFIBOnLinkAdjacencyAndUnsupportedPrefix, commit 1f82b2727d only renamed iface.LoadBackend(&#34;netlink&#34;) to iface.LoadBackend(&#34;kernel&#34;) (the same newNetlinkBackend in internal/plugins/iface/netlink) and reworded two comments; every setup step and kernel RouteGet assertion is unchanged. Positive: off-subnet gateway 192.0.2.2 on the 172.31.254.0/24 link is installed through Loc-RIB, sysrib JSON events, and the real FIB writer with RTNH_F_ONLINK (single and multipath), alongside unchanged TestRFC1195OffSubnetNeighborIsOnLinkNextHop. Negative: clearing only OnLink flips kernel forwarding to the covering route&#39;s gateway 172.31.254.2 with RTNH_F_ONLINK clear (and sibling promotion retains RTNH_F_ONLINK), alongside unchanged TestRFC1195OffSubnetNeighborNotResolvedBySubnet.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1422,14 +1422,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L135" title="internal/plugins/isis/protocol_rfc1195_test.go" target="_blank" rel="noopener"><code>TestRFC1195NodeProtocolsAcrossInterfaces</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1195-4.5-1"><code>RFC1195-4.5-1</code></a></h3>
 <p>There may be times when a dual router has to forward an IP packet to an OSI-only router, or forward an OSI packet to an IP-only router. In this case the packet must be discarded. (§4.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-30 by an independent auditor after the userns conversion. The unit&#39;s only change since the last verdict is userns.Enter(t) as its first statement (the child re-runs the whole body in its own user, network and mount namespace; a child failure or skip propagates to the parent, and a child that ran nothing fails it) plus removal of EPERM/EACCES skips, so a refused privilege now fails instead of skipping. Assertions are byte-identical. Section 4.5: &#39;There may be times when a dual router has to forward an IP packet to an OSI-only router, or forward an OSI packet to an IP-only router. In this case the packet must be discarded.&#39; IP half: TestRFC1195OSINeighborIsTerminalIPv4NextHop and TestRFC1195NeighborProtocolTransitions (unchanged) pin that an OSI-only neighbor yields no usable IPv4 next hop; TestRFC1195CapabilityChangesInstalledRouteDisposition fails unless the installed route becomes Unreachable and returns to unicast. TestFIBOnLinkAdjacencyAndUnsupportedPrefix installs a usable default as positive control, then the Unreachable route, and fails unless the kernel answers EHOSTUNREACH for 203.0.113.9 instead of the default; withdrawing it must restore the same default gateway, so neither a disappearing route nor a stale discard passes. OSI half: Ze forwards no CLNP packets.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment on 2026-11-25 against RFC 1195 Section 4.5 (&#39;There may be times when a dual router has to forward an IP packet to an OSI-only router, or forward an OSI packet to an IP-only router. In this case the packet must be discarded.&#39;). In TestFIBOnLinkAdjacencyAndUnsupportedPrefix, commit 1f82b2727d only renamed iface.LoadBackend(&#34;netlink&#34;) to iface.LoadBackend(&#34;kernel&#34;) (the same newNetlinkBackend) and reworded two comments; all assertions are unchanged. Positive: installs a usable default route as control, installs routetype.Unreachable for 203.0.113.0/24, and asserts kernel RouteGet(203.0.113.9) returns unix.EHOSTUNREACH rather than falling through to the default; unchanged IS-IS units TestRFC1195OSINeighborIsTerminalIPv4NextHop and TestRFC1195CapabilityChangesInstalledRouteDisposition pin OSI-only next-hop rejection and Unreachable disposition. Negative: withdrawing the Unreachable route restores forwarding for 203.0.113.9 via the same default gateway, alongside unchanged TestRFC1195NeighborProtocolTransitions and TestRFC1195CapabilityChangesInstalledRouteDisposition#2. OSI half: Ze forwards no CLNP packets.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1445,7 +1445,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L496" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L505" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1460,7 +1460,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L495" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L504" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195CapabilityChangesInstalledRouteDisposition</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1520,7 +1520,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L331" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PeriodicSPFRecoversMissedUpdate</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L340" title="internal/plugins/isis/rfc1195_spf_test.go" target="_blank" rel="noopener"><code>TestRFC1195PeriodicSPFRecoversMissedUpdate</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2474,7 +2474,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 November 2026 22:35 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

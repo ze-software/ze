@@ -22,7 +22,7 @@ System RIB: resolves authoritative routes and publishes forwarding changes
 
 ## Used by
 
-- Required dependency for: [`fib-kernel`](../fib-kernel/index.md), [`fib-p4`](../fib-p4/index.md), [`fib-vpp`](../fib-vpp/index.md), [`static`](../static/index.md)
+- Required dependency for: [`fib-dummy`](../fib-dummy/index.md), [`fib-kernel`](../fib-kernel/index.md), [`fib-p4`](../fib-p4/index.md), [`fib-vpp`](../fib-vpp/index.md), [`static`](../static/index.md)
 - Optional dependency for: None
 
 ## Startup ordering

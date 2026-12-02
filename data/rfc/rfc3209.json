@@ -8,10 +8,10 @@
   "must": {
     "total": 59,
     "kept": 59,
-    "ze-proven": 23,
+    "ze-proven": 25,
     "os-verified": 0,
     "os-gap": 2,
-    "proof-pending": 2,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 32,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 23
+    "unit": 25
   },
   "unmet": [
     "RFC3209-2.6-1",

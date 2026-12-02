@@ -87,7 +87,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 ## Automatic checks
 
-Included in automatic checks: PPPoE MRU/MTU above 1492: the PPP-Max-Payload discovery tag and the LCP MRU ceiling it lifts. Every MUST-level row is classified: the 1492 ceiling rows roll up to RFC 2516 and RFC 1661, the server-side larger-MRU rows and the client tag row (RFC4638-4-1) are gaps owned by plan/release/fixes/spec-pppoe-rfc4638-max-payload.md, because no owner ruling names an MTU above 1492 unwanted on either side (ai/META-DECISIONS.md, Goal and scope).
+Included in automatic checks: PPPoE MRU/MTU above 1492: the PPP-Max-Payload discovery tag and the LCP MRU ceiling it lifts. Every MUST-level row is classified: the 1492 ceiling rows roll up to RFC 2516 and RFC 1661, the server-side larger-MRU rows and the client tag row (RFC4638-4-1) are gaps owned by plan/post-release/features/spec-pppoe-rfc4638-max-payload.md, because no owner ruling names an MTU above 1492 unwanted on either side (ai/META-DECISIONS.md, Goal and scope).
 
 ## Published support status
 

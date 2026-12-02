@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 5 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 5 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 5 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 10 | 10 of 10 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 10 | 10 of 18 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 | Audit verdicts | 5 | of 5 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
@@ -71,8 +71,8 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 10 |
-| Tests linked to requirements | 10 |
+| Test tags | 18 |
+| Tests linked to requirements | 18 |
 | Recorded audit verdicts | 5 |
 | Fault test records | 10 |
 | Summary | `rfc/short/rfc8097.md` |
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 ## Automatic checks
 
-Included in automatic checks: BGP Prefix Origin Validation State Extended Community: five MUST-level requirements implemented across core attribute encoding/decoding (`internal/core/bgp/attribute/origin_validation_state.go`, `extcomm_hex.go`, `community.go`) and reactor receive sanitization (`internal/component/bgp/reactor/session_origin_validation.go`), with `session accept-origin-validation-state` EBGP override (default false) in `ze-bgp-conf.yang`.
+Included in automatic checks: BGP Prefix Origin Validation State Extended Community: five MUST-level requirements plus outbound EBGP boundary stripping (`RFC8097-2-9`) and independent send/accept EBGP overrides (`RFC8097-2-10`) implemented across core attribute encoding/decoding (`internal/core/bgp/attribute/origin_validation_state.go`, `extcomm_hex.go`, `community.go`) and reactor receive/egress sanitization (`internal/component/bgp/reactor/session_origin_validation.go`, `session_egress_normalize.go`), with `session accept-origin-validation-state` and `session send-origin-validation-state` EBGP overrides (both default false) in `ze-bgp-conf.yang`.
 
 ## Published support status
 
@@ -112,7 +112,7 @@ Included in automatic checks: BGP Prefix Origin Validation State Extended Commun
 ## Figures
 
 - **MUST bar**: Ze verified 5
-- **Overview bar**: Ze MUST verified 5, Not assessed 5
+- **Overview bar**: Ze MUST verified 5, Tests awaiting verification 2, Not assessed 3
 
 | Figure | Rows |
 |---|---|
@@ -140,9 +140,9 @@ Included in automatic checks: BGP Prefix Origin Validation State Extended Commun
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 0 |
-| SHOULD tests awaiting verification | 0 |
+| SHOULD tests awaiting verification | 2 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 5 |
+| SHOULD not assessed | 3 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -154,15 +154,15 @@ Source: [data/rfc/rfc8097.json](../../../data/rfc/rfc8097.json).
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
 | `RFC8097-2-1` | The Reserved field MUST be set to 0 (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097ReservedFieldZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8097_origin_validation_state_test.go#L27). **negative:** `unit/verify` [`TestRFC8097ReservedFieldZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8097_origin_validation_state_test.go#L28) |
-| `RFC8097-2-2` | The Reserved field MUST be set to 0 and ignored upon the receipt of this community. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L185). **negative:** `unit/verify` [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L186) |
-| `RFC8097-2-3` | However, if more than one instance is received, an implementation MUST disregard all instances other than the one with the numerically greatest validation state value. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L255). **negative:** `unit/verify` [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L256) |
-| `RFC8097-2-4` | By default, implementations MUST drop the origin validation state extended community if received from an External BGP (EBGP) peer, without processing it further. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L324). **negative:** `unit/verify` [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L325) |
-| `RFC8097-2-5` | If the value received is greater than the largest specified value (2), the implementation MUST apply a strategy similar to attribute discard [RFC7606] by discarding the erroneous community and logging the error for further analysis. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L402). **negative:** `unit/verify` [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L403) |
+| `RFC8097-2-2` | The Reserved field MUST be set to 0 and ignored upon the receipt of this community. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L187). **negative:** `unit/verify` [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L188) |
+| `RFC8097-2-3` | However, if more than one instance is received, an implementation MUST disregard all instances other than the one with the numerically greatest validation state value. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L257). **negative:** `unit/verify` [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L258) |
+| `RFC8097-2-4` | By default, implementations MUST drop the origin validation state extended community if received from an External BGP (EBGP) peer, without processing it further. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L326). **negative:** `unit/verify` [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L327) |
+| `RFC8097-2-5` | If the value received is greater than the largest specified value (2), the implementation MUST apply a strategy similar to attribute discard [RFC7606] by discarding the erroneous community and logging the error for further analysis. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L404). **negative:** `unit/verify` [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L405) |
 | `RFC8097-2-6` | If the router is configured to support the extensions defined in this document, it SHOULD attach the origin validation state extended community to BGP UPDATE messages sent to IBGP peers by mapping the computed validation state in the last octet of the extended community. (§2) | SHOULD | 2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC8097-2-7` | Similarly, a receiving BGP speaker, in the absence of validation state set based on local data, SHOULD derive a validation state from the last octet of the extended community, if present. (§2) | SHOULD | 2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC8097-2-8` | An implementation SHOULD NOT send more than one instance of the origin validation state extended community. (§2) | SHOULD NOT | 2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC8097-2-9` | Similarly, by default, an implementation SHOULD NOT send the community to EBGP peers. (§2) | SHOULD NOT | 2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC8097-2-10` | However, it SHOULD be possible to configure an implementation to send or accept the community when warranted. (§2) | SHOULD | 2 | **positive:** no positive test. **negative:** no negative test |
+| `RFC8097-2-9` | Similarly, by default, an implementation SHOULD NOT send the community to EBGP peers. (§2) | SHOULD NOT | 2 | **positive:** `functional/verify` [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L16). **negative:** `functional/verify` [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L21). **positive:** `interop/nightly` [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L49). **negative:** `interop/nightly` [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L53) |
+| `RFC8097-2-10` | However, it SHOULD be possible to configure an implementation to send or accept the community when warranted. (§2) | SHOULD | 2 | **positive:** `functional/verify` [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L24). **negative:** `functional/verify` [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L27). **positive:** `interop/nightly` [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L56). **negative:** `interop/nightly` [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L61) |
 
 ## Gaps and untested MUSTs
 
@@ -191,8 +191,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L186) | unit/verify | revert, verified |
-| positive | [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L185) | unit/verify | revert, verified |
+| negative | [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L188) | unit/verify | revert, verified |
+| positive | [`TestRFC8097ReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L187) | unit/verify | revert, verified |
 
 ### [`RFC8097-2-3`](#rfc8097-2-3)
 
@@ -202,8 +202,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L256) | unit/verify | revert, verified |
-| positive | [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L255) | unit/verify | revert, verified |
+| negative | [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L258) | unit/verify | revert, verified |
+| positive | [`TestRFC8097MultipleInstancesSelectGreatest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L257) | unit/verify | revert, verified |
 
 ### [`RFC8097-2-4`](#rfc8097-2-4)
 
@@ -213,8 +213,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L325) | unit/verify | revert, verified |
-| positive | [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L324) | unit/verify | revert, verified |
+| negative | [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L327) | unit/verify | revert, verified |
+| positive | [`TestRFC8097EBGPDropsOriginValidationByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L326) | unit/verify | revert, verified |
 
 ### [`RFC8097-2-5`](#rfc8097-2-5)
 
@@ -224,8 +224,34 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L403) | unit/verify | revert, verified |
-| positive | [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L402) | unit/verify | revert, verified |
+| negative | [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L405) | unit/verify | revert, verified |
+| positive | [`TestRFC8097ValueAboveTwoDiscardedAndLogged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go#L404) | unit/verify | revert, verified |
+
+### [`RFC8097-2-9`](#rfc8097-2-9)
+
+Similarly, by default, an implementation SHOULD NOT send the community to EBGP peers. (§2)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L53) | interop/nightly | not verified |
+| negative | [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L21) | functional/verify | not verified |
+| positive | [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L49) | interop/nightly | not verified |
+| positive | [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L16) | functional/verify | not verified |
+
+### [`RFC8097-2-10`](#rfc8097-2-10)
+
+However, it SHOULD be possible to configure an implementation to send or accept the community when warranted. (§2)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L61) | interop/nightly | not verified |
+| negative | [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L27) | functional/verify | not verified |
+| positive | [`checkRPKIOVEBGPBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc8097.go#L56) | interop/nightly | not verified |
+| positive | [`rpki-ov-community-ebgp-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rpki-ov-community-ebgp-boundary.ci#L24) | functional/verify | not verified |
 
 ## Requirement list review
 

@@ -172,6 +172,7 @@ The election needs `bgp-rib` loaded and attached to every source peer with `rece
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- decide -->
 
 A family Ze holds no NLRI decoder for cannot be counted path by path, so Ze never advertises a receive limit for it. A `limit { receive N; }` that would reach such a family, on the family entry or through the add-path container, is refused when the config loads, with an error naming the family and the fix: remove the receive limit for that family, set its add-path direction to `send`, or load the plugin that decodes it. A send limit the peer advertises for such a family is negotiated but not enforced, and the session logs one warning naming the family when it reaches Established.
+The warning gives a `mode disable` edit that overrides inheritance. The edit uses the configured family key while its registration is absent.
 <!-- source: internal/component/bgp/reactor/session_paths_limit.go -- pathsLimitEnforceable, newPathsLimitAdmission, warnPathsLimitUnenforced -->
 <!-- source: internal/component/bgp/reactor/config_capabilities.go -- parseAddPathFromTree -->
 

@@ -50,7 +50,13 @@ Use `ze show diagnostic <code>` for remediation guidance.
 | `doctor-store-integrity` | `database/` store corruption |
 | `doctor-config-missing` | Config file resolution |
 | `doctor-config-parse` | The config file parses, and then passes the same load validation the daemon applies at startup. A syntax error or a load refusal is reported under this code, and no `post-config` check runs after it <!-- source: internal/component/doctor/doctor.go -- runChecks --> |
-| `doctor-config-reference` | Dangling policy/filter references, reported before load validation can refuse the configuration <!-- source: internal/component/bgp/config/filter_reference_doctor.go -- filterReferenceDoctorCheck --> |
+| `doctor-config-reference` | A BGP filter chain names an undefined filter. Open the file with `ze config edit <file>` and correct the reference or define the intended policy. If doctor could not build the policy namespace, `ze config validate <file>` reports the load error. <!-- source: internal/component/bgp/config/filter_reference_doctor.go -- filterReferenceDoctorCheck --> |
+| `doctor-config-bgp-peer` | The BGP configuration was rejected. Use the correction supplied by the peer validator. For errors that name only the offending setting, open the named configuration in the editor. <!-- source: internal/component/bgp/config/doctor_checks.go -- doctorCheckBGPPeerConfig --> |
+| `doctor-bgp-peer-incomplete` | The named peer lacks a required address or AS, or uses a dynamic address in a static peer definition. Enter the editor command in the finding and commit. <!-- source: internal/component/bgp/config/config_findings_doctor.go -- doctorCheckBGPPeerComplete --> |
+| `doctor-bgp-peers-not-started` | The daemon is running, but the named peers are waiting because a configured family has no loaded decoder. Correct the family or load its decoder, then commit. <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- peersNotStartedFinding --> |
+| `doctor-bgp-md5` | This Ze platform cannot install the peer's configured TCP MD5 key. Run the authenticated peering on Linux and check the same file there with `ze doctor config <file>`. <!-- source: internal/component/bgp/config/doctor_checks.go -- md5Unsupported --> |
+| `doctor-bgp-bfd-strict-without-engine` | The listed peers wait for BFD, but the configuration has no BFD engine. In the configuration editor, run `set bfd enabled true` and commit. <!-- source: internal/component/bgp/config/bfd_strict_doctor.go -- checkBFDStrictHasEngine --> |
+| `doctor-bgp-neighbor-table` | BGP cannot read the IPv6 neighbor table to obtain a next hop's link-local address. The message identifies the missing component or kernel backend. After correcting it, check the table with `ze show neighbor ipv6`. <!-- source: internal/component/bgp/config/neighbor_table_doctor.go -- checkBGPNeighborTable --> |
 | `doctor-tls-*` | TLS cert existence, expiry, validity |
 | `doctor-plugin-missing` | Plugin binary on PATH |
 | `doctor-plugin-shell-missing` | The shell an external plugin is started with. Ze runs the `run` string as `/bin/sh -c <run>`, so a host with no shell, such as a gokrazy appliance image, starts none of them <!-- source: internal/component/plugin/doctor/check_shell.go -- diagnosePluginShell --> |
@@ -67,14 +73,16 @@ Use `ze show diagnostic <code>` for remediation guidance.
 | `doctor-plugin-stopped` | Inside the daemon only (`show doctor`): each configured plugin that is not running, with why (its failure policy after an exit, the respawn limit, a failed restart, a failed startup handshake), the exit status and since when. An error, fixed by `ze request plugin restart <name>` <!-- source: internal/component/plugin/doctor/checks_runtime.go -- checkPluginStopped, pluginStoppedRow --> |
 | `doctor-plugin-command-not-registered` | Inside the daemon only: a command or deprecated alias a running plugin declared was refused because another plugin, or a builtin, owns the name. A warning naming both, fixed by removing or renaming one of them <!-- source: internal/component/plugin/doctor/checks_delivery.go -- commandRefusalRows --> |
 | `doctor-plugin-subscription-dropped` | Inside the daemon only: a plugin's event subscriptions were dropped (unknown namespace, no default namespace, ready parameters that did not parse), so it receives none of those events. An error <!-- source: internal/component/plugin/doctor/checks_delivery.go -- subscriptionDropRows --> |
-| `doctor-plugin-delivery-disagreement` | Inside the daemon only: a peer's `attach process` block and the events a plugin declared do not meet, so the event is never delivered. A warning per finding, fixed by the `attach process` change it names <!-- source: internal/component/plugin/doctor/checks_delivery.go -- deliveryDisagreementRows --> |
+| `doctor-plugin-delivery-disagreement` | Inside the daemon only: a participant's `bus` delivery filter and the messages a plugin declared do not meet, so the event is never delivered. A warning per finding, fixed by the `bus` filter change it names <!-- source: internal/component/plugin/doctor/checks_delivery.go -- deliveryDisagreementRows --> |
 | `doctor-plugin-claim-unbacked` | Inside the daemon only: an exclusive role is claimed and no claimant runs, so nobody performs it. An error naming the role and the claimants <!-- source: internal/component/plugin/doctor/checks_delivery.go -- unbackedClaimRows --> |
 | `doctor-plugin-poststartup-undelivered` | Inside the daemon only: a running plugin's post-startup callback failed, so the work it starts after startup never ran. An error, fixed by `ze request plugin restart <name>` <!-- source: internal/component/plugin/doctor/checks_delivery.go -- postStartupRows --> |
 | `doctor-plugin-panic` | Inside the daemon only: a plugin failed to apply an event, or an engine event handler panicked and was recovered. An error naming the plugin, or the handler's namespace and event type, and the first error <!-- source: internal/component/plugin/doctor/checks_delivery.go -- panicRows --> |
 | `doctor-plugin-delivery-failed` | Inside the daemon only: in the last five minutes, event batches failed with no caller waiting, or took over 500 ms. A warning naming the counts, the slowest batch and the last error <!-- source: internal/component/plugin/doctor/checks_delivery.go -- deliveryFailedRows --> |
 | `doctor-plugin-enricher-unavailable` | Inside the daemon only: a plugin's `show` enricher failed to register or its last call failed, so the command answers without its field. A warning naming plugin, command and key, and one counting the failing enrichers past the 16 listed <!-- source: internal/component/plugin/doctor/checks_delivery.go -- enricherRows --> |
 | `doctor-plugin-config-unapplied` | Inside the daemon only: a running plugin was not told its last transaction committed, so it keeps that transaction's undo set. A warning naming the transaction and the daemon's last one, fixed by `ze request plugin restart <name>`: a reload of an unchanged config tells no plugin anything <!-- source: internal/component/plugin/doctor/checks_delivery.go -- configUnappliedRows --> |
-| `doctor-hub-managed-collision` | A `plugin/hub/server` block declares managed clients on the address the plugin acceptor binds, so its managed listener cannot bind and its clients are refused <!-- source: internal/component/plugin/doctor/check_managed_listener.go -- diagnoseManagedListener --> |
+| `doctor-hub-managed-collision` | A `bus/hub/server` block declares managed clients on the address the bus acceptor binds, so its managed listener cannot bind and its clients are refused <!-- source: internal/component/plugin/doctor/check_managed_listener.go -- diagnoseManagedListener --> |
+| `doctor-managed-chain-drift` | Inside the daemon (`show doctor`): a managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (`managed-chain-drift` on the hub, `managed-client-chain-drift` on the client) <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedChainDrift --> <!-- source: internal/component/managed/doctor.go -- checkManagedChainDrift --> |
+| `doctor-managed-chain-unreadable` | A persisted managed configuration hash chain key (`meta/managed/chain-state` on a client via post-config `managed-chain`, or `meta/managed/client/<name>/chain` on a hub via runtime `managed-chain-unreadable`) failed storage read, write, or strict JSON decode; healed on the next confirmed full replay <!-- source: internal/component/managed/doctor.go -- checkManagedChain --> <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedChainUnreadable --> |
 | `doctor-service-executable` | Installed systemd unit `ExecStart` points to an executable ze binary, and every `ExecReload` program exists and is executable |
 | `doctor-service-user` / `doctor-service-group` | User/group referenced by installed `ze.service` exists |
 | `doctor-service-stop` | The stop settings systemd applies to the installed `ze.service` (`systemctl show -p TimeoutStopUSec -p KillMode`, drop-ins included) give ze its whole stop: a timeout of at least 90 s (60 s drain ceiling plus 30 s teardown) and `KillMode=mixed`. A host with no `systemctl` is told it does not run systemd and that the unit file is stale; any other failed query carries systemctl's own error <!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, stopQueryFailure --> |
@@ -153,7 +161,7 @@ measured.
 The report bus surfaces individual anomalies:
 
 - **Warnings** are state-based (raised when a condition exists, cleared when it
-  resolves). Example: `session-stuck` clears when the peer reaches Established.
+  resolves). Example: `doctor-bgp-session-stuck` clears when the peer reaches Established.
 - **Errors** are event-based (recorded when something happens). Example:
   `fib-sync-failure` fires once per failed route install.
 
@@ -169,12 +177,12 @@ show warnings source bgp
 
 | Code | Source | Type | Trigger |
 |------|--------|------|---------|
-| `session-stuck` | bgp | warning | Peer non-Established >5 min |
-| `session-flap` | bgp | warning | >3 transitions in 5 min |
-| `eor-timeout` | bgp | warning | EOR incomplete after GR restart-time |
-| `route-count-anomaly` | bgp | error | >50% prefix drop (min 100 prefixes) |
-| `prefix-threshold` | bgp | warning | Prefix count at warning level |
-| `prefix-stale` | bgp | warning | Prefix data >180 days old |
+| `doctor-bgp-session-stuck` | bgp | warning | Peer non-Established >5 min |
+| `doctor-bgp-session-flap` | bgp | warning | >3 transitions in 5 min |
+| `doctor-bgp-eor-timeout` | bgp | warning | EOR incomplete after GR restart-time |
+| `doctor-bgp-route-count-anomaly` | bgp | error | >50% prefix drop (min 100 prefixes) |
+| `doctor-bgp-prefix-threshold` | bgp | warning | Prefix count at warning level |
+| `doctor-bgp-prefix-stale` | bgp | warning | Prefix data >180 days old |
 | `fib-sync-failure` | fib | error | Backend add/replace/delete failed |
 | `fib-orphan` | fib | warning | Orphan routes swept at startup |
 | `fib-programming-lag` | fib | warning | Routes pending >30s |
@@ -199,6 +207,7 @@ show warnings source bgp
 | `doctor-plugin-schema-undeclared` | plugin-server | warning | ze holds no config schema of an external plugin the configuration declares: its program could not be started, it sent no declaration within its bound, its connection ended first, or its declaration carries no YANG module. A configuration section only that plugin's schema defines is then an unknown keyword and ze refuses to start with it; the refusal on the terminal and in the log carries this code beside the unknown keyword, and `ze doctor` reports the plugin from the record that refusal leaves, until ze next starts cleanly. With no such section ze starts, the plugin that sent no declaration does not run, and the warning stays until ze restarts. The fix is the conformance check of the plugin's run line, `ze show plugin conformance run "<command>"`, which shows what the declaration lacks |
 | `doctor-plugin-schema-refused` | plugin-server | error | At start ze refused the YANG module an external plugin declared: it does not compile, its name or namespace is held by another module, it defines a top-level node another module defines, it names a validator ze does not hold, or it adds nothing to the configuration schema. ze does not start with a refused module, so no daemon runs to answer `ze show doctor`. The refusal, on the terminal and in the log, names the plugin, the module, the cause and the fix; ze records it before it exits, and `ze doctor` reports it from that record until ze next starts cleanly |
 | `doctor-build-registration-unheld` | plugin-server | error | This ze was built wrong: a YANG module compiled into it names a `ze:validate` function or a `ze:reference` source that no package in it registers, so that leaf would be checked by nothing or refuse every value. ze refuses to start before it reads the configuration, which is not at fault. The refusal names the module, the extension, the name and the schema path; ze records it before it exits, and `ze doctor` reports it from that record until ze next starts cleanly. The fix is a ze built with the package that registers the name |
+| `doctor-managed-chain-drift` | managed | warning | A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject `chain` with fix `ze show fleet status` and cleared automatically when a later resync or reconnect converges (`persistChainState`) <!-- source: internal/component/managed/chain.go -- recordChainDriftFailure, persistChainState --> <!-- source: internal/component/plugin/server/register.go -- serverEventCodes --> |
 | `iface-errors` | iface | warning | RX/TX error counters increasing |
 
 The bus holds at most `ze.report.warnings.max` active warnings (default 1024)
@@ -296,8 +305,12 @@ p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
 })
 ```
 
-The engine invokes plugin checks only at runtime (`show doctor`), not
-during offline `ze doctor`. Set `Fix` to the command that clears the finding,
+The daemon invokes plugin checks during `show doctor`, and local `ze doctor`
+asks the running daemon over SSH first. When no daemon answers, `ze doctor`
+runs local checks and adds `doctor-runtime-not-checked`
+(`docs/architecture/doctor-and-health-checks.md`).
+
+Set `Fix` to the command that clears the finding,
 alone, with no `fix:` label. A check that reads live state the daemon holds
 (not the config file) declares `Phase: rpc.DoctorPhaseRuntime`; the same phase
 is open to an in-tree check registered with `diagnostic.RegisterDoctorCheck`,

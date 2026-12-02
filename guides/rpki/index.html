@@ -68,7 +68,7 @@ received prefix.</p>
 <li><a href="#per-peer-and-per-group-actions">Per-peer and per-group actions</a></li>
 <li><a href="#blackhole-exemption">Blackhole exemption</a></li>
 </ol></li>
-<li><a href="#plugin-bindings">Plugin Bindings</a></li>
+<li><a href="#bus-delivery">Bus Delivery</a></li>
 </ol></li>
 <li><a href="#how-it-works">How It Works</a>
 <ol>
@@ -110,12 +110,12 @@ outcomes. A session-down event still removes retained routes when its peer AS
 is unknown.</p>
 <h2 id="configuration">Configuration</h2>
 <p>Add the <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> plugins, then configure one or more RTR cache servers under <code>bgp { rpki { ... } }</code>.</p>
-<pre><code>plugin {
-    internal rpki {
-        use bgp-rpki
+<pre><code>bus {
+    endpoint rpki {
+        internal bgp-rpki;
     }
-    internal adj-rib-in {
-        use bgp-adj-rib-in
+    endpoint adj-rib-in {
+        internal bgp-adj-rib-in;
     }
 }
 
@@ -149,13 +149,6 @@ bgp {
                     }
                 }
             }
-        }
-
-        attach process rpki {
-            receive [ update-received state ]
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ]
         }
     }
 }
@@ -407,16 +400,17 @@ nothing: it would accept a route it would have rejected and discard nothing. See
 Invalid. Replacing a length-only authorization with one for a different origin
 makes the retained route ineligible; restoring the correct origin can admit it
 again without another UPDATE.</p>
-<h3 id="plugin-bindings">Plugin Bindings</h3>
-<p>Bind the rpki plugin with <code>attach process rpki { receive [ update-received state ]; }</code>. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths. Bind adj-rib-in with <code>attach process adj-rib-in { receive [ update-received state ]; }</code> too: it owns the validation gate and retained received routes.</p>
-<p>Both bindings grant no send type and do not receive the OPEN, so adding them to
-a peer whose session is already up does not reset that session. A commit or
-reload that attaches them tells each newly attached process the session is up,
-then asks the peer to send its routes again with one ROUTE-REFRESH per
-negotiated family, so the routes the peer announced before the change are
-validated too. A peer that did not advertise Route Refresh and has already
-announced routes cannot be asked again, so that peer is restarted (Cease
-subcode 6) instead. The full rule is in <a href="https://github.com/ze-software/ze/blob/main/docs/guide/config-reload.md" target="_blank" rel="noopener">Config Reload</a>.</p>
+<h3 id="bus-delivery">Bus Delivery</h3>
+<p>Both <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> register <code>bgp:update-received</code> and <code>bgp:state</code> on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; <code>bgp-adj-rib-in</code> owns the validation gate and retained received routes.</p>
+<p>Neither plugin sends toward peers or requires OPEN events, so widening a peer's
+receive-only <code>bus</code> filter to deliver to them while the session is already up
+can take effect on the established session. A commit or reload that brings a peer
+into scope tells each newly receiving endpoint the session is up, then asks the
+peer to send its routes again with one ROUTE-REFRESH per negotiated family, so
+the routes the peer announced before the change are validated too. A peer that
+did not advertise Route Refresh and has already announced routes cannot be asked
+again, so that peer is restarted (Cease subcode 6) instead. The full rule is in
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/config-reload.md" target="_blank" rel="noopener">Config Reload</a>.</p>
 <h2 id="how-it-works">How It Works</h2>
 <h3 id="validation-states">Validation States</h3>
 <p>Each received route gets one of three states (RFC 6811):</p>
@@ -661,25 +655,21 @@ between polls even after a successful sync.</p>
 <p>When the ROA cache is empty: <code>"rpki": {"status": "unavailable"}</code>.</p>
 <h2 id="merged-events-bgp-rpki-decorator">Merged Events (bgp-rpki-decorator)</h2>
 <p>Instead of receiving separate UPDATE and rpki events, you can use the <code>bgp-rpki-decorator</code> plugin to get a single <code>update-rpki</code> event containing both the UPDATE data and the RPKI validation state:</p>
-<pre><code>plugin {
-    internal rpki-decorator {
-        use bgp-rpki-decorator
+<pre><code>bus {
+    endpoint rpki {
+        internal bgp-rpki;
     }
-}
-
-bgp {
-    peer peer1 {
-        attach process my-consumer {
-            receive [ update-rpki ]
-        }
-        attach process rpki {
-            receive [ update-received state ]
-        }
-        attach process rpki-decorator {
-            receive [ update-received rpki ]
-        }
-        attach process adj-rib-in {
-            receive [ update-received state ]
+    endpoint rpki-decorator {
+        internal bgp-rpki-decorator;
+    }
+    endpoint adj-rib-in {
+        internal bgp-adj-rib-in;
+    }
+    endpoint my-consumer {
+        external { run "/usr/local/bin/my-consumer"; }
+        encoding json;
+        receive {
+            allow [ rpki:update-rpki ];
         }
     }
 }
@@ -1074,8 +1064,8 @@ must succeed before this source is published as a recording.</code></pre>
 </tr>
 <tr>
 <td>Routes accepted without validation</td>
-<td>rpki plugin not bound to peer</td>
-<td>Add <code>attach process rpki { receive [ update-received state ]; }</code> to peer config; the change applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Plugin Bindings)</td>
+<td><code>bgp-rpki</code> endpoint not loaded or peer excluded by a <code>bus</code> filter override</td>
+<td>Ensure <code>bgp-rpki</code> is loaded and no <code>bus</code> block excludes <code>/bus/endpoint/rpki</code> from receiving <code>bgp:update-received</code> and <code>bgp:state</code>; widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Bus Delivery)</td>
 </tr>
 </tbody>
 </table>
@@ -1164,7 +1154,7 @@ requested serial and checks the resulting received-route and socket state.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

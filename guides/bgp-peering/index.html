@@ -56,7 +56,7 @@
 <li><a href="#dynamic-peer-groups">Dynamic peer groups</a></li>
 <li><a href="#address-families">Address families</a></li>
 <li><a href="#prefix-limits-are-per-family">Prefix limits are per family</a></li>
-<li><a href="#attached-programs">Attached programs</a></li>
+<li><a href="#message-bus-delivery">Message bus delivery</a></li>
 <li><a href="#add-path">ADD-PATH</a></li>
 <li><a href="#bgp-role">BGP Role</a></li>
 <li><a href="#session-lifecycle">Session lifecycle</a>
@@ -210,10 +210,6 @@ bgp {
                 final accept;
             }
         }
-        attach process rs {
-            receive [ update-received state open-received refresh ]
-            send [ update ]
-        }
     }
 }
 </code></pre>
@@ -273,7 +269,7 @@ provider set is derived.</p>
 <li>import and export filter chains</li>
 <li>static routes</li>
 <li>MD5, BFD and capture</li>
-<li><code>attach process</code> blocks</li>
+<li><code>bus</code> block overrides</li>
 <li>community send, AS override, route reflector client and cluster ID</li>
 <li>the local-AS options</li>
 </ul>
@@ -383,7 +379,7 @@ provider set is derived.</p>
 <td><code>count</code></td>
 <td>enum</td>
 <td><code>offered</code></td>
-<td><code>offered</code> counts each announcement on the wire. <code>installed</code> counts the prefix set this family holds.</td>
+<td><code>offered</code> counts each announcement on the wire. <code>installed</code> counts the prefix set this family holds. Exported as the <code>mode</code> label on count-derived prefix-limit Prometheus metrics (<code>ze_bgp_prefix_count</code>, <code>ze_bgp_prefix_ratio</code>, <code>ze_bgp_prefix_warning_exceeded</code>, <code>ze_bgp_prefix_maximum_exceeded_total</code>).</td>
 </tr>
 <tr>
 <td><code>idle-timeout</code></td>
@@ -402,12 +398,19 @@ provider set is derived.</p>
 <p><code>reconnect</code> with no value means <code>timer</code> when <code>idle-timeout</code> is above zero, and <code>never</code> when it is zero. A family that configured nothing therefore stays down after a teardown, and the peer state reads <code>idle-hold</code> until an operator restarts it. <code>ze show warnings</code> carries the prefix-hold warning for the whole hold.</p>
 <p>Both reconnect waits forget their history after a stable session. Ze waits 5 seconds before it redials a peer whose session failed, and doubles the wait after each new failure, up to 60 seconds. A <code>timer</code> wait doubles the same way, up to one hour. When a session stayed established for at least 60 seconds before it ended, the next wait starts again from 5 seconds, and the <code>timer</code> wait from <code>idle-timeout</code>. A session that ends sooner keeps the longer wait, so a peer that flaps is still slowed down. A teardown you request and an inbound connection from the peer still redial at once.</p>
 <p>The teardown NOTIFICATION and the log line name the family that exceeded its maximum.</p>
-<h2 id="attached-programs">Attached programs</h2>
-<p><code>attach process &lt;name&gt;</code> states which events a peer feeds a program, and which message types that program can originate toward the peer. Ze reads both halves at delivery.</p>
+<h2 id="message-bus-delivery">Message bus delivery</h2>
+<p>Every BGP peer, BGP group, and configured plugin is a participant on Ze's message bus. With nothing written on a peer, each configured plugin automatically receives and sends the messages it registered for, and <code>show configuration | implied</code> shows those defaults beside what you wrote.</p>
+<p>Write a <code>bus { ... }</code> block on a peer or group only when you want to override defaults — to narrow allowed message names, restrict which endpoints receive the peer's events (<code>send { to [ ... ]; }</code>), limit which endpoints may address the peer (<code>receive { from [ ... ]; }</code>), or filter by message tags:</p>
 <pre><code class="language-text">peer transit-a {
-    attach process rib {
-        receive [ update-received state refresh ]
-        send [ update ]
+    bus {
+        receive {
+            allow [ bgp:update ];
+            from  [ /bus/endpoint/rib ];
+        }
+        send {
+            allow [ bgp:update-received bgp:state bgp:refresh ];
+            to    [ /bus/endpoint/rib ];
+        }
     }
 }
 </code></pre>
@@ -421,20 +424,17 @@ provider set is derived.</p>
 <tbody>
 <tr>
 <td><code>receive</code></td>
-<td>The event types this peer feeds the program.</td>
+<td>Which messages and senders (<code>allow</code>, <code>from</code>, per-message <code>message &lt;name&gt;</code>) may address this peer.</td>
 </tr>
 <tr>
 <td><code>send</code></td>
-<td>The message types the program can send toward this peer.</td>
+<td>Which messages and destinations (<code>allow</code>, <code>to</code>, per-message <code>message &lt;name&gt;</code>) this peer sends on the bus.</td>
 </tr>
 </tbody>
 </table>
-<p>A peer that attaches no program feeds it no peer-scoped event, and that program cannot announce to the peer. An event that carries no peer address is not peer-scoped, so an attach block describes none of them, and every subscriber still receives them.</p>
-<p>The BGP namespace registers <code>update</code>, <code>open</code>, <code>notification</code>, <code>keepalive</code>, <code>refresh</code>, <code>state</code>, <code>negotiated</code>, <code>eor</code>, <code>congested</code>, <code>resumed</code>, <code>rpki</code>, <code>listener-ready</code>, <code>update-notification</code>, <code>connected</code> (a peer's TCP connection is up, before OPEN), <code>fsm</code> (each FSM state change), and <code>signal</code> (each operating-system signal the daemon takes, told per peer). Plugins register more, such as <code>update-rpki</code>.</p>
-<p>An event type carries the direction it is fed in. <code>update</code> means both directions. <code>update-received</code> and <code>update-sent</code> mean one. A type a plugin registers keeps its whole name, so a plugin type that ends in <code>-sent</code> is never read as a direction. <code>*</code> feeds every type in both directions. <code>all</code> is not accepted, and a bare <code>sent</code> or <code>received</code> is refused with a message that names the token to write instead.</p>
-<p>Both directions of <code>update</code> deadlock <code>bgp-rs</code> and <code>bgp-rr</code>, because forwarding an UPDATE raises the sent event the forward is waiting on. Give those programs <code>update-received</code>.</p>
-<p>Ze logs a warning when the two halves disagree: a grant the plugin never declared, a declaration no peer grants, a direction mismatch, and a plugin no peer attaches at all.</p>
-<p>An operator command is not gated by <code>send</code>. The <code>send</code> list grants authority to a program, and AAA already checks the operator.</p>
+<p><code>send &gt; to</code> replaces the registered destination set whole (there is no add form); <code>none</code> sends to nobody. <code>receive &gt; from</code> defaults to everybody; <code>none</code> accepts from nobody. On a group, each field is inherited item by item, and any field a member peer writes replaces that field from its group whole.</p>
+<p>The BGP namespace registers <code>bgp:update</code> (<code>bgp:update-received</code>, <code>bgp:update-sent</code>), <code>bgp:open</code>, <code>bgp:notification</code>, <code>bgp:keepalive</code>, <code>bgp:refresh</code>, <code>bgp:state</code>, <code>bgp:negotiated</code>, <code>bgp:eor</code>, <code>bgp:raw</code>, <code>bgp:congested</code>, <code>bgp:resumed</code>, <code>bgp:rpki</code>, <code>bgp:listener-ready</code>, <code>bgp:update-notification</code>, <code>bgp:connected</code>, <code>bgp:fsm</code>, and <code>bgp:signal</code>. Plugins register additional messages in their own namespaces, such as <code>rpki:update-rpki</code>.</p>
+<p>An operator command is not gated by a peer's <code>bus</code> block. The bus filter governs plugin and participant messages, while AAA checks the operator.</p>
 <h2 id="add-path">ADD-PATH</h2>
 <p>ADD-PATH is configured per family. The peers must negotiate compatible send and receive modes before additional paths can be exchanged. See the <a href="../add-path/">ADD-PATH guide</a> for the mode matrix, path limits, and verification commands.</p>
 <h2 id="bgp-role">BGP Role</h2>
@@ -480,6 +480,11 @@ ze cli -c "show bgp rib status"
 <li>Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.</li>
 <li><code>show warnings</code> and <code>show errors</code> are clean.</li>
 </ol>
+<p>If the daemon reports <code>doctor-bgp-peers-not-started</code> in <code>show doctor</code>, read
+the configured family, the peer list and the editor command in the finding.
+Correct the family or load its decoder, then commit. The accepted correction
+starts eligible peers. Run <code>show doctor</code> again to confirm that the finding
+cleared.</p>
 <h2 id="related-guides">Related guides</h2>
 <ul>
 <li><a href="../configuration-model/">Configuration</a> covers syntax and the full configuration model.</li>
@@ -536,7 +541,7 @@ ze cli -c "show bgp rib status"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

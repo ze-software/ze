@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 31 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 31 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 31 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>22</strong><b>22 of 43 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>29</strong><b>29 of 43 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>22</td>
+<td>29</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc8414.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> OAuth 2.0 Authorization Server Metadata (MCP resource server)</p>
-<p><strong>Test verification:</strong> 9 of 31 MUST proven</p>
-<p><strong>Evidence:</strong> unit 9</p>
+<p><strong>Test verification:</strong> 16 of 31 MUST proven</p>
+<p><strong>Evidence:</strong> unit 16</p>
 <p><strong>Unmet:</strong> RFC8414-2-13, RFC8414-2.1-1, RFC8414-2.1-2</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc8414:must">Ze verified 9, Tests awaiting verification 7, Exclusion unchecked 12, Not built 3</div>
+<div data-ze-rfc-bar="rfc8414:must">Ze verified 16, Exclusion unchecked 12, Not built 3</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc8414:overview">Ze MUST verified 9, Tests awaiting verification 7, Exclusion unchecked 12, Not assessed 2, Not built 3</div>
+<div data-ze-rfc-bar="rfc8414:overview">Ze MUST verified 16, Exclusion unchecked 12, Not assessed 2, Not built 3</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,13 +349,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc8414:must.kept">31</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc8414:must.ze-proven">9</span></td>
+<td><span data-ze-rfc="rfc8414:must.ze-proven">16</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc8414:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc8414:must.proof-pending">7</span></td>
+<td><span data-ze-rfc="rfc8414:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc8414:must.os-gap">0</span></td>
@@ -434,9 +434,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_as_metadata_test.go#L67" title="internal/component/mcp/rfc8414_as_metadata_test.go" target="_blank" rel="noopener"><code>TestFetchASMetadata_Success</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L417" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L422" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_as_metadata_test.go#L87" title="internal/component/mcp/rfc8414_as_metadata_test.go" target="_blank" rel="noopener"><code>TestFetchASMetadata_MissingIssuer</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L418" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L423" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3-1">RFC8414-3-1</code></td><td colspan="3"><span class="rfc-subject">Authorization servers supporting metadata MUST make a JSON document containing metadata as specified in Section 2 available at a path formed by inserting a well-known URI string into the authorization server&#39;s issuer identifier between the host component and the path component, if any. (§3)</span></td></tr>
@@ -453,8 +453,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L271" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L272" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L272" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L273" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3.3-2">RFC8414-3.3-2</code></td><td colspan="3"><span class="rfc-subject">The &#34;issuer&#34; value returned MUST be identical to the authorization server&#39;s issuer identifier value into which the well-known URI string was inserted to create the URL used to retrieve the metadata. If these values are not identical, the data contained in the response MUST NOT be used. (§3.3)</span></td></tr>
@@ -463,10 +463,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3.3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L172" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestNewStreamable_OAuth_AcceptsValidToken</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L374" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L379" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L161" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestNewStreamable_OAuth_RejectsIssuerMismatch</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L897" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestOAuthRejectsIssuerAliases</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L375" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L380" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-2-2">RFC8414-2-2</code></td><td colspan="3"><span class="rfc-subject">This is REQUIRED unless no grant types are supported that use the authorization endpoint. (§2)</span></td></tr>
@@ -619,7 +619,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L78" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestIsGETAtWellKnownPath</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L155" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L156" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3-3">RFC8414-3-3</code></td><td colspan="3"><span class="rfc-subject">An OAuth 2.0 application using this specification MUST specify what well-known URI suffix it will use for this purpose (§3)</span></td></tr>
@@ -628,7 +628,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L79" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestIsGETAtWellKnownPath</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L156" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L157" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3.1-1">RFC8414-3.1-1</code></td><td colspan="3"><span class="rfc-subject">An authorization server metadata document MUST be queried using an HTTP &#34;GET&#34; request at the previously specified path (§3.1)</span></td></tr>
@@ -637,7 +637,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L74" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestIsGETAtWellKnownPath</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L102" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestUsesNoOtherVerbOrPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L103" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestUsesNoOtherVerbOrPath</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3.1-2">RFC8414-3.1-2</code></td><td colspan="3"><span class="rfc-subject">If the issuer identifier value contains a path component, any terminating &#34;/&#34; MUST be removed before inserting &#34;/.well-known/&#34; and the well-known URI suffix between the host component and the path component (§3.1)</span></td></tr>
@@ -645,8 +645,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L128" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathInsertedBeforeIssuerPath</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L151" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L129" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathInsertedBeforeIssuerPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L152" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3.2-1">RFC8414-3.2-1</code></td><td colspan="3"><span class="rfc-subject">A successful response MUST use the 200 OK HTTP status code and return a JSON object using the &#34;application/json&#34; content type that contains a set of claims as its members that are a subset of the metadata values defined in Section 2. (§3.2)</span></td></tr>
@@ -654,8 +654,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-3.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L325" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L326" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L330" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L331" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-3.2-2">RFC8414-3.2-2</code></td><td colspan="3"><span class="rfc-subject">Claims with zero elements MUST be omitted from the response (§3.2)</span></td></tr>
@@ -673,9 +673,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L75" title="internal/component/mcp/rfc8414_jwt_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerCompareUnescapesJSON</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L469" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L474" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L99" title="internal/component/mcp/rfc8414_jwt_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerCompareNotOnJSONText</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L470" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L475" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-4-2">RFC8414-4-2</code></td><td colspan="3"><span class="rfc-subject">Unicode Normalization [USA15] MUST NOT be applied at any point to either the JSON string or the string it is to be compared against. (§4)</span></td></tr>
@@ -684,9 +684,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-4-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L120" title="internal/component/mcp/rfc8414_jwt_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerCompareNoNormalizationAccepts</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L376" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L381" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L130" title="internal/component/mcp/rfc8414_jwt_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerCompareNoNormalizationRejects</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L377" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L382" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-4-3">RFC8414-4-3</code></td><td colspan="3"><span class="rfc-subject">Comparisons between the two strings MUST be performed as a Unicode code-point-to-code-point equality comparison (§4)</span></td></tr>
@@ -695,9 +695,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-4-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L145" title="internal/component/mcp/rfc8414_jwt_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerCompareCodePointsEqual</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L378" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L383" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L154" title="internal/component/mcp/rfc8414_jwt_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerCompareCodePointsDiffer</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L379" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L384" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-6.1-1">RFC8414-6.1-1</code></td><td colspan="3"><span class="rfc-subject">Implementations MUST support TLS (§6.1)</span></td></tr>
@@ -705,8 +705,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-6.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L180" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchOverTLS</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L204" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchNeverDowngradesToCleartext</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L181" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchOverTLS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L205" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchNeverDowngradesToCleartext</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-6.1-2">RFC8414-6.1-2</code></td><td colspan="3"><span class="rfc-subject">The authorization server MUST support TLS version 1.2 (§6.1)</span></td></tr>
@@ -723,8 +723,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-6.1-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L226" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchAcceptsTrustedCertificate</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L244" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchRefusesUntrustedCertificate</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L227" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchAcceptsTrustedCertificate</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L245" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchRefusesUntrustedCertificate</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8414-6.1-4">RFC8414-6.1-4</code></td><td colspan="3"><span class="rfc-subject">To protect against information disclosure and tampering, confidentiality protection MUST be applied using TLS with a ciphersuite that provides confidentiality and integrity protection. (§6.1)</span></td></tr>
@@ -732,8 +732,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8414-6.1-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L495" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L496" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L500" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L501" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></span></div>
 </div></td>
 </tr>
 </tbody>
@@ -824,7 +824,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L418" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L423" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -834,7 +834,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L417" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L422" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -847,20 +847,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC8414-3-1, so there is no linked test.</p>
 <h3><a href="#rfc8414-3.3-1"><code>RFC8414-3.3-1</code></a></h3>
 <p>This path MUST use the &#34;https&#34; scheme. (§3; historical section-3.3 ID retained)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Quote is the §3 sentence &#39;This path MUST use the https scheme.&#39; Forbidden: fetching the metadata path over http. TestRFC8414MetadataRequiresHTTPS asserts fetchASMetadata errs and returns zero metadata for an http issuer and for an https-to-http redirect, and plainHits==0; positive decodes metadata from a trusted https server. The §6.1 confidentiality clause the old row text also named is not in this quote (reported as split needed).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Metadata URL construction must yield an absolute HTTPS URL. The positive fixture also fetches metadata from its valid TLS issuer, while the HTTP issuer is refused. These assertions cover the HTTPS metadata path in RFC 8414 section 3 and preserve the end-to-end transport controls.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L272" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L273" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L271" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L272" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequiresHTTPS</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -883,9 +883,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L375" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L380" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L172" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestNewStreamable_OAuth_AcceptsValidToken</code></a></td>
@@ -893,7 +893,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L374" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L379" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -914,7 +914,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC8414-2-4, so there is no linked test.</p>
 <h3><a href="#rfc8414-2-7"><code>RFC8414-2-7</code></a></h3>
 <p>This URL MUST use the &#34;https&#34; scheme. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a jwks_uri that does not use https. TestRFC8414JWKSMetadataSecurity &#39;HTTP keys&#39; subtest serves jwks_uri on http and asserts NewStreamable returns an error, no server, and plainHits==0; &#39;redirect to HTTP&#39; asserts the same for an https jwks_uri redirecting to http. Positive &#39;labeled keys&#39; verifies a token with the key fetched over https.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. The local HTTPS metadata fixture advertises either an acceptable JWKS URL or an HTTP JWKS URL. The negative case now checks metadata fetching itself rejects the HTTP URL before the independent key-set fetcher&#39;s guard can mask the outcome; the original startup and end-to-end cases remain. This covers the jwks_uri transport scheme required in RFC 8414 section 2.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -922,7 +922,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L936" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestRFC8414JWKSMetadataSecurity</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L935" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestRFC8414JWKSMetadataSecurity</code></a></td>
@@ -942,7 +942,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L938" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestRFC8414JWKSMetadataSecurity</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L937" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestRFC8414JWKSMetadataSecurity</code></a></td>
@@ -996,14 +996,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L155" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L156" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L78" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestIsGETAtWellKnownPath</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1016,14 +1016,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L156" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L157" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L79" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestIsGETAtWellKnownPath</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1036,14 +1036,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L102" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestUsesNoOtherVerbOrPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L103" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestUsesNoOtherVerbOrPath</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L74" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataRequestIsGETAtWellKnownPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1056,12 +1056,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L151" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L152" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathNeverAppendedToIssuerPath</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L128" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathInsertedBeforeIssuerPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L129" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataPathInsertedBeforeIssuerPath</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1076,12 +1076,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L326" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L331" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L325" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L330" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataHTTPResponse</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1105,7 +1105,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L470" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L475" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1115,7 +1115,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L469" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L474" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerUnescapedBeforeCompare</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1135,7 +1135,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L377" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L382" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1145,7 +1145,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L376" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L381" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1165,7 +1165,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L379" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L384" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1175,7 +1175,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L378" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L383" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataIssuerIdentity</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1190,12 +1190,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L204" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchNeverDowngradesToCleartext</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L205" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchNeverDowngradesToCleartext</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L180" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchOverTLS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L181" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchOverTLS</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1214,12 +1214,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L244" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchRefusesUntrustedCertificate</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L245" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchRefusesUntrustedCertificate</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L226" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchAcceptsTrustedCertificate</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L227" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchAcceptsTrustedCertificate</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1234,12 +1234,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L496" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L501" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L495" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L500" title="internal/component/mcp/rfc8414_metadata_request_test.go" target="_blank" rel="noopener"><code>TestRFC8414MetadataFetchUsesConfidentialIntegritySuite</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1513,7 +1513,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

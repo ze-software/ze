@@ -1,6 +1,6 @@
 # Plugin catalog
 
-98 runtime plugins generated from `data/plugin-registry.json`. 77 runtime plugins declare configuration roots and 79 ship YANG modules.
+98 runtime plugins generated from `data/plugin-registry.json`. 78 runtime plugins declare configuration roots and 80 ship YANG modules.
 
 The HTML page includes browser-side search across name, purpose, config roots, dependencies, YANG files, and source directories. Clicking a plugin opens its generated local detail page.
 
@@ -25,21 +25,21 @@ Generated group for registry entries mapped to the BFD area. Config roots: `bfd`
 - [`bfd`](bfd/index.md): Start after `interface` (order only).
 ## BGP
 
-Generated group for registry entries mapped to the BGP area. Config roots: `bgp`, `bgp-epe`, `bgp-ls-export`, `environment`. Source area: `internal/component/bgp`.
+Generated group for registry entries mapped to the BGP area. Config roots: `bgp`, `environment`. Source area: `internal/component/bgp`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
 | [`bgp`](bgp/index.md) | BGP routing daemon | `bgp` | `policy` | `internal/component/bgp/plugin` |
-| [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (raw hex replay) | None | None | `internal/component/bgp/plugins/adj_rib_in` |
+| [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (raw hex replay) | `bgp/pre-policy-rib` | None | `internal/component/bgp/plugins/adj_rib_in` |
 | [`bgp-aigp`](bgp-aigp/index.md) | Accumulated IGP Metric (RFC 7311) | None | None | `internal/component/bgp/plugins/aigp` |
 | [`bgp-bmp`](bgp-bmp/index.md) | BMP receiver and sender (RFC 7854, 8671) | `bgp`, `environment/bmp` | None | `internal/component/bgp/plugins/bmp` |
 | [`bgp-capa`](bgp-capa/index.md) | Core BGP capability decoding (multiprotocol, asn4, add-path, paths-limit, extended-nexthop, extended-message) | None | None | `internal/component/bgp/plugins/capa` |
-| [`bgp-epe`](bgp-epe/index.md) | Native BGP Egress Peer Engineering segments | `bgp-epe` | None | `internal/component/bgp/plugins/epe` |
+| [`bgp-epe`](bgp-epe/index.md) | Native BGP Egress Peer Engineering segments | `bgp/epe` | None | `internal/component/bgp/plugins/epe` |
 | [`bgp-gr`](bgp-gr/index.md) | Graceful Restart capability and mechanism plugin | `bgp` | `bgp`, `bgp-rib`, `policy` | `internal/component/bgp/plugins/gr` |
 | [`bgp-healthcheck`](bgp-healthcheck/index.md) | Service healthcheck plugin with watchdog route control | `bgp` | `bgp`, `bgp-watchdog` | `internal/component/bgp/plugins/healthcheck` |
 | [`bgp-hostname`](bgp-hostname/index.md) | FQDN capability decoding | `bgp` | `bgp` | `internal/component/bgp/plugins/hostname` |
 | [`bgp-llnh`](bgp-llnh/index.md) | Link-Local Next-Hop capability plugin | `bgp` | `bgp` | `internal/component/bgp/plugins/llnh` |
-| [`bgp-ls-export`](bgp-ls-export/index.md) | Export native routing databases through BGP-LS | `bgp-ls-export` | `bgp-nlri-ls` | `internal/component/bgp/plugins/ls_export` |
+| [`bgp-ls-export`](bgp-ls-export/index.md) | Export native routing databases through BGP-LS | `bgp/ls-export` | `bgp-nlri-ls` | `internal/component/bgp/plugins/ls_export` |
 | [`bgp-rib`](bgp-rib/index.md) | Route Information Base storage | `bgp` | None | `internal/component/bgp/plugins/rib` |
 | [`bgp-role`](bgp-role/index.md) | RFC 9234 BGP Role capability | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/role` |
 | [`bgp-route-refresh`](bgp-route-refresh/index.md) | Route Refresh capability decoding | `bgp` | `bgp` | `internal/component/bgp/plugins/route_refresh` |
@@ -139,7 +139,7 @@ Generated group for registry entries mapped to the DDoS area. Config roots: `ddo
 | [`ddos-detect`](ddos-detect/index.md) | Automatic DDoS attack detector with two-stage detection | `ddos/detect` | `interface` | `internal/plugins/ddos/detect` |
 | [`ddos-flowspec`](ddos-flowspec/index.md) | DDoS FlowSpec/RTBH responder: upstream mitigation with leak-probe clear | `ddos/flowspec` | None | `internal/plugins/ddos/flowspec` |
 | [`ddos-flowtriq`](ddos-flowtriq/index.md) | DDoS incident reporter for Flowtriq cloud API | `ddos/flowtriq` | None | `internal/plugins/ddos/flowtriq` |
-| [`ddos-local`](ddos-local/index.md) | DDoS local responder: on-host nft drop on attack detection | `ddos/local` | `firewall` | `internal/plugins/ddos/local` |
+| [`ddos-local`](ddos-local/index.md) | DDoS local responder: on-host nftables drop on attack detection | `ddos/local` | `firewall` | `internal/plugins/ddos/local` |
 | [`ddos-observe`](ddos-observe/index.md) | DDoS observability: incident store and show ddos status/incidents CLI | `ddos/observe` | None | `internal/plugins/ddos/observe` |
 
 ## Environment
@@ -150,20 +150,13 @@ Generated group for registry entries mapped to the Environment area. Config root
 |--------|----------|--------|------------|-------------|
 | [`ntp`](ntp/index.md) | NTP client: system clock synchronization | `environment/ntp` | None | `internal/plugins/ntp` |
 
-## Exabgp
-
-Generated group for registry entries mapped to the Exabgp area. Config roots: `exabgp`. Source area: `internal/plugins/exabgp`.
-
-| Plugin | Used for | Config | Depends on | Source path |
-|--------|----------|--------|------------|-------------|
-| [`exabgp-bridge`](exabgp-bridge/index.md) | In-process ExaBGP compatibility bridge: runs an operator ExaBGP-format script as a subprocess and translates to/from ze events (RFC-agnostic transport shim) | `exabgp` | `bgp` | `internal/plugins/exabgp/bridgeplugin` |
-
 ## FIB
 
 Generated group for registry entries mapped to the FIB area. Config roots: `fib`. Source area: `internal/plugins/fib`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
+| [`fib-dummy`](fib-dummy/index.md) | FIB dummy: holds selected system RIB routes in memory and programs no forwarding table | `fib/dummy` | `rib` | `internal/plugins/fib/dummy` |
 | [`fib-kernel`](fib-kernel/index.md) | FIB kernel: programs OS routes from system RIB via netlink/route socket | `fib/kernel` | `rib`, `sysctl` | `internal/plugins/fib/kernel` |
 | [`fib-p4`](fib-p4/index.md) | FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime | `fib/p4` | `rib` | `internal/plugins/fib/p4` |
 | [`fib-vpp`](fib-vpp/index.md) | FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API | `fib/vpp` | `rib`, `vpp` | `internal/plugins/fib/vpp` |
@@ -357,7 +350,7 @@ Generated group for registry entries mapped to the Traffic area. Config roots: `
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`traffic`](traffic/index.md) | Traffic control (tc) qdisc, class, and filter management | `traffic/control` | None | `internal/component/traffic` |
+| [`traffic`](traffic/index.md) | Traffic control qdisc, class, and filter management | `traffic/control` | None | `internal/component/traffic` |
 | [`traffic-usage`](traffic-usage/index.md) | eBPF TCX per-port and per-IP byte accounting | `traffic/usage` | `interface` | `internal/plugins/trafficusage` |
 
 ## VPN

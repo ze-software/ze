@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>How Ze isolates faults and keeps diagnostics alive - Ze Blog</title>
+        <meta name="description" content="How Ze pairs task-level panic containment, optional separate plugin processes, lock-free diagnostics and bounded memory rings so a local fault stays contained and observable." />
+        <meta property="og:title" content="How Ze isolates faults and keeps diagnostics alive - Ze Blog" />
+        <meta property="og:description" content="How Ze pairs task-level panic containment, optional separate plugin processes, lock-free diagnostics and bounded memory rings so a local fault stays contained and observable." />
+        <meta property="og:type" content="article" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="How Ze isolates faults and keeps diagnostics alive - Ze Blog" />
+        <meta name="twitter:description" content="How Ze pairs task-level panic containment, optional separate plugin processes, lock-free diagnostics and bounded memory rings so a local fault stays contained and observable." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/blog/fault-isolation-and-live-diagnostics/" />
+        <meta property="og:url" content="https://ze-software.net/blog/fault-isolation-and-live-diagnostics/" />
+        <link rel="stylesheet" href="../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <meta name="author" content="Thomas Mangin" />
+        <meta property="article:published_time" content="2026-11-27" />
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../#top">Ze</a>
+                    <a href="../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../project/roadmap/">Roadmap</a>
+                    <a href="../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="site-main-wide" tabindex="-1">
+            <section class="blog-article-shell has-visual" aria-labelledby="post-title">
+                <div class="blog-article-heading">
+<div class="journey-hero blog-article-hero reveal">
+    <span class="journey-eyebrow">Article</span>
+    <h1 id="post-title">How Ze isolates faults and keeps diagnostics alive</h1>
+    <p>Sharing a Go process by default raises the stakes when something crashes or hangs, so Ze builds fault containment and bounded diagnostics into the same boundaries.</p>
+</div>
+                <div class="blog-article-meta"><time datetime="2026-11-27">2026-11-27</time><span>by Thomas Mangin</span><a class="blog-article-topic" href="../#topic-architecture-and-performance">Architecture and performance</a></div>
+                </div>
+<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Three-stage fault isolation architecture showing taskguard and optional separate plugin processes, always-on zero-allocation bad-packet and crash capture, lock-free live plugin introspection, and hard memory, disk, and time bounds."><img class="blog-theme-image-light" src="../../assets/blog/fault-isolation-and-live-diagnostics.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/fault-isolation-and-live-diagnostics-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
+            </section>
+            <div class="blog-reading-layout">
+                <aside class="blog-reading-rail" aria-label="Article navigation">
+            <nav class="blog-article-toc reveal" aria-label="Article sections">
+                <details class="reading-outline" open>
+                <summary class="blog-article-toc-label">In this article</summary>
+                <ol>
+                    <li><a href="#comparing-single-process-and-multi-daemon-designs">Comparing single-process and multi-daemon designs</a></li>
+                    <li><a href="#isolating-one-bad-bgp-packet-borrowed-from-exabgp">Isolating one bad BGP packet, borrowed from ExaBGP</a></li>
+                    <li><a href="#optional-process-isolation-and-safe-plugin-introspection">Optional process isolation and safe plugin introspection</a></li>
+                    <li><a href="#staying-reachable-when-a-lock-or-handler-wedges">Staying reachable when a lock or handler wedges</a></li>
+                    <li><a href="#bounded-by-design">Bounded by design</a></li>
+                </ol>
+                </details>
+            </nav>
+                    <nav class="blog-related-links" aria-label="Related links">
+                        <p class="post-back"><a href="../">&larr; All articles</a></p>
+                        <a href="../feed.xml">Subscribe to the blog</a>
+                        <a href="../../docs/">Explore the documentation</a>
+                    </nav>
+                </aside>
+                <div class="blog-reading-body">
+            <section class="md-content blog-article-content reveal" data-table-columns="off" data-code-copy="off">
+<p>Ze runs a router's protocols inside one Go binary by default. That layout brings low latency, shared packet buffers and simple deployment, yet it also raises an obvious risk. If one malformed packet or panicking handler brings down the process, every peering session on the router drops with it.</p>
+<p>This post explains how Ze isolates faults in that architecture and keeps live diagnostics working even when a lock or a separate plugin process is stuck. <a href="../debugging-a-live-router/">Debugging a live router at two in the morning</a> walks through what those tools look like during an incident.</p>
+<p><em>This article was co-authored with an AI assistant. The architecture, design decisions and conclusions are mine. The assistant helped organise the material and draft the text.</em></p>
+<h2 id="comparing-single-process-and-multi-daemon-designs">Comparing single-process and multi-daemon designs</h2>
+<p>FRR splits routing protocols across separate daemons (<code>bgpd</code>, <code>ospfd</code>, <code>isisd</code>, <code>zebra</code>), and IOS-XR does the same, so a crash in one protocol stays out of the others. Junos takes a middle path, separating chassis and management daemons while running its routing protocols together inside <code>rpd</code>.</p>
+<p>Ze's default single-process layout puts more at risk when something goes wrong, because compiled-in plugins share one Go binary by default. Most compiled-in plugins can be moved into their own OS process with <code>process separate;</code> (external plugins already run in separate processes), though that is an operator choice rather than the default.</p>
+<p>Because sharing a process raises the stakes, we designed fault isolation and live diagnostics together. Recovery boundaries keep a local failure from taking down the rest of the router. At the same time, catching a panic silently or restarting a plugin in the background without clear records hides bugs that keep coming back while the dashboard stays green. Every isolation boundary in Ze therefore feeds directly into read-only diagnostic commands defined in YANG (<a href="../reference-from-the-system/">Keeping documentation in step with the code</a>).</p>
+<h2 id="isolating-one-bad-bgp-packet-borrowed-from-exabgp">Isolating one bad BGP packet, borrowed from ExaBGP</h2>
+<p>A single BGP peer bouncing is rarely an emergency on its own. Traffic shifts to another transit or peering session, the neighbour reconnects, and most customers never notice.</p>
+<p>One malformed BGP UPDATE turns into an outage when a parser bug crashes the whole BGP process and drops every session at once. It also hurts when a peer stays stuck in a reset loop over an attribute nobody captured. Unless debug logging, <code>traceoptions</code> or BMP was already turned on, that bad UPDATE is gone by the time you log in.</p>
+<p>In Ze, every loop that reads network input (a BGP session, a protocol receiver or a request handler) sits behind a recovery boundary (<a href="https://github.com/ze-software/ze/blob/main/internal/core/taskguard/guard.go" target="_blank" rel="noopener"><code>taskguard</code></a>). That idea comes straight from ExaBGP, where Python's <code>try</code>/<code>except</code> around each peer isolated one peer's failure into its own failure domain inside a single process. In Go, a panic inside that boundary closes only that single session or request. Every other peer and route keeps working, turning a potential router-wide crash back into a minor single-peer bounce.</p>
+<p>That recovery is never silent. Before the session closes, Ze writes an error log line, increments a panic counter and saves a short flight-recorder trace of recent runtime activity. It raises the <code>doctor-internal-defect</code> diagnostic code so <code>show doctor</code> and <code>show errors</code> flag it immediately. It also writes a recovered crash report (<code>crash-&lt;time&gt;-recovered.log</code>) in its own rotation pool, governed by <code>ze.crash.keep</code> (default 5). Because fatal crash files use a separate pool, a noisy peer cannot overwrite the report of a real daemon crash.</p>
+<p>Ze also copies the offending wire bytes into an always-on circular buffer (<a href="https://github.com/ze-software/ze/blob/main/internal/core/badpacket/badpacket.go" target="_blank" rel="noopener"><code>internal/core/badpacket</code></a>). It holds the last 16 bad packets, up to 4 KiB each (64 KiB in total), with zero heap allocation on normal traffic. The same buffer captures BGP RFC 7606 malformed UPDATEs (<code>treat-as-withdraw</code>, <code>attribute-discard</code>, <code>session-reset</code>) and bad BGP headers on both the standard and coalesced read paths. When a read-loop panic happens, Ze copies the frame only if the read goroutine still owns the buffer, never touching a buffer already handed off to forwarding.</p>
+<h2 id="optional-process-isolation-and-safe-plugin-introspection">Optional process isolation and safe plugin introspection</h2>
+<p>When you want OS-level isolation for a third-party or high-risk plugin, <code>process separate;</code> moves a compiled-in plugin into its own subprocess over TLS and RPC (external plugins already run that way). Each separate-process plugin declares a <code>failure-policy</code> of <code>restart</code>, <code>ignore</code> or <code>fatal</code> (<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md" target="_blank" rel="noopener">process protocol</a>). Its crash or memory leak stays outside the engine.</p>
+<p>Separate processes create a well-known debugging gap. When a daemon hangs or leaks memory, operators usually reach for shell tools such as <code>pprof</code>, <code>gcore</code>, <code>perf</code> or <code>/proc/&lt;pid&gt;/stack</code>. Otherwise, they take a blind restart that wipes out the state in memory. Sending <code>SIGQUIT</code> to dump stacks is even harsher: under both <a href="https://man7.org/linux/man-pages/man7/signal.7.html" target="_blank" rel="noopener">Linux <code>signal(7)</code></a> and <a href="https://pkg.go.dev/os/signal#hdr-Default_behavior_of_signals_in_Go_programs" target="_blank" rel="noopener">Go's default signal handling</a>, <code>SIGQUIT</code> terminates the process and closes every TCP and BGP session it owns. Shell tools are also absent on locked-down appliances, and a router CLI rarely reaches inside child processes.</p>
+<p>In Ze, you can inspect any plugin directly from the CLI or MCP without a shell or <code>go tool pprof</code>.</p>
+<pre><code class="language-sh">show system goroutines mode blocked | plugin bgp-ext
+show system profile type heap | plugin bgp-ext | summary
+show log recent level err | plugin bgp-ext
+</code></pre>
+<p>The <code>| summary</code> pipe turns a Go profile into a short JSON list of top functions, while bare <code>show system profile</code> still returns raw pprof data for <code>go tool pprof</code>. The <code>| plugin &lt;name&gt;</code> pipe works identically whether the plugin runs inside the daemon or in a separate process. It answers from a dedicated worker inside the plugin, so it still responds even if the plugin's main loop is deadlocked.</p>
+<p>If a separate plugin process is frozen, disconnected or written in another language, Ze never sends <code>SIGQUIT</code> or kills it to get a trace. It returns <code>fallback: true</code> with the reason, Linux <code>/proc/&lt;pid&gt;</code> stats (state, wait channel, threads, memory, open file count) and the last 32 lines of stderr.</p>
+<h2 id="staying-reachable-when-a-lock-or-handler-wedges">Staying reachable when a lock or handler wedges</h2>
+<p>Diagnostics fail hardest when a configuration lock is stuck. On Ze, core diagnostic commands never wait on the configuration lock. <code>show system watchdog</code>, <code>show system reload status</code> and <code>show system reload history</code> read only lightweight leaf locks and atomics. <code>show system triage</code> avoids the configuration lock too, bounding its sub-queries and marking any timed-out section <code>available: false</code>.</p>
+<p>Operator commands also time out after 60 seconds. If a handler refuses to stop, Ze returns a timeout error carrying its <code>operation-id</code>, raises <code>doctor-command-handler-hung</code> and saves a trace. Alongside that, an always-on watchdog checks every 2 seconds for stuck config locks (past 45 seconds), hung commands and pauses when the Go runtime stops scheduling work cleanly. When a stall happens, it saves stack dumps and traces into <code>show system watchdog</code> and <code>show system trace id &lt;id&gt;</code>.</p>
+<p>An unrecovered panic or fatal error can still kill the whole daemon, including on a minimal, shell-less gokrazy Linux appliance. To catch that case, Ze keeps a crash file pre-armed through <code>debug.SetCrashOutput</code> (<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/crash-capture.md" target="_blank" rel="noopener">crash capture</a>). The Go runtime writes the crash dump straight into that file before exiting, and the next boot moves it into <code>show crashes</code> so <code>show system triage</code> shows it right away.</p>
+<h2 id="bounded-by-design">Bounded by design</h2>
+<p>Every diagnostic buffer and check in Ze has hard size and time limits so debugging can never exhaust memory, fill the disk or slow the router down. Bad packets cap at 16 slots of 4 KiB. Drift checks cap at 64 findings and 5 seconds per subsystem, and firewall traces stop at 16 jumps. Crash files rotate under <code>ze.crash.keep</code>. Regular daemon logs go only to <code>stderr</code>, <code>stdout</code>, <code>syslog</code> or <code>kmsg</code> (with a 4 MiB non-blocking <code>stderr</code> relay), never to unbounded files. Other dataplane engines (<code>vpp</code>, <code>ipsec</code>, <code>mpls</code>) can plug into the same drift callback once their live readback APIs are ready. Live push notifications over MCP are on the roadmap.</p>
+<p>A lab can only take a router design so far, because live networks always turn up failure modes nobody thought to simulate. If you run routers in production and spot a blind spot, a missing signal or a limit that feels wrong, please come tell us on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a> or open an <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">issue</a>. Your war stories from real networks are the best help you can give us to make Ze safer and easier to live with.</p>
+<p><em>Originally written: 27 November 2026. The history of this article is available in the <a href="https://github.com/ze-software/ze/commits/main/website/blog/posts/fault-isolation-and-live-diagnostics.md" target="_blank" rel="noopener">project's Git repository</a>.</em></p>
+            </section>
+                </div>
+            </div>
+        </main>
+
+        <script src="../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

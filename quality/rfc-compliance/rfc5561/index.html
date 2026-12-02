@@ -275,7 +275,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: ze implements base LDP (RFC 5036) only and has no RFC 5561 capability mechanism. 17 MUST-level rows stand after the 2026-09-21 extraction walk. On 2026-09-21 the owner ruled that every MUST is a requirement until he declines it, so all 17 carry {gap} naming one of two skeleton specs, plan/post-release/features/spec-ldp-capability-advertisement.md and plan/release/fixes/spec-ldp-capability-status-codes.md. Four of them read {not-applicable} against the absent code path until that ruling: RFC5561-3-1 (the F-bit of a Capability Parameter TLV MUST be 0), RFC5561-3-2 (MUST NOT include two instances of one Capability Parameter), RFC5561-4-1 (Backward Compatibility TLVs MUST NOT be included in Capability messages) and RFC5561-4-2 (MUST NOT send a Capability message to a peer that did not advertise Dynamic Capability Announcement). Each cites the absence of any capability-TLV or Capability-message code path in internal/plugins/ldp/wire.go (EncodeInit:293, EncodeTLV:166, DecodeTLV:174, DecodeInit:324) and internal/plugins/ldp/session.go:419 (no 0x0202 encoder; no 0x0506 capability constant exists). The other 13 rows the walk added from §3, §6, §8, §9 and §10, and none carries a test. Three rows the walk deleted because RFC 5561 states no such rule: RFC5561-x-1 (reserved bits zero; the document describes no Reserved field), RFC5561-4-3 (SHOULD support the capability) and RFC5561-3-3 (MAY tear the session down). The two earlier claims this reason made are corrected by the document&#39;s own text: §3 sets the F-bit to 0, not 1, and leaves the U-bit to each capability document, and the Dynamic Capability Announcement Parameter is a MAY in §9, now RFC5561-9-4.</p>
+<p>Included in automatic checks: ze implements base LDP (RFC 5036) only and has no RFC 5561 capability mechanism. 17 MUST-level rows stand after the 2026-09-21 extraction walk. On 2026-09-21 the owner ruled that every MUST is a requirement until he declines it, so all 17 carry {gap} naming one of two skeleton specs, plan/post-release/features/spec-ldp-capability-advertisement.md and plan/post-release/features/spec-ldp-capability-status-codes.md. Four of them read {not-applicable} against the absent code path until that ruling: RFC5561-3-1 (the F-bit of a Capability Parameter TLV MUST be 0), RFC5561-3-2 (MUST NOT include two instances of one Capability Parameter), RFC5561-4-1 (Backward Compatibility TLVs MUST NOT be included in Capability messages) and RFC5561-4-2 (MUST NOT send a Capability message to a peer that did not advertise Dynamic Capability Announcement). Each cites the absence of any capability-TLV or Capability-message code path in internal/plugins/ldp/wire.go (EncodeInit:293, EncodeTLV:166, DecodeTLV:174, DecodeInit:324) and internal/plugins/ldp/session.go:419 (no 0x0202 encoder; no 0x0506 capability constant exists). The other 13 rows the walk added from §3, §6, §8, §9 and §10, and none carries a test. Three rows the walk deleted because RFC 5561 states no such rule: RFC5561-x-1 (reserved bits zero; the document describes no Reserved field), RFC5561-4-3 (SHOULD support the capability) and RFC5561-3-3 (MAY tear the session down). The two earlier claims this reason made are corrected by the document&#39;s own text: §3 sets the F-bit to 0, not 1, and leaves the U-bit to each capability document, and the Dynamic Capability Announcement Parameter is a MAY in §9, now RFC5561-9-4.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> LDP</p>
@@ -480,7 +480,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5561-3-5">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5561-4-1">RFC5561-4-1</code></td><td colspan="3"><span class="rfc-subject">Note that Backward Compatibility TLVs (see Section 3.1) MUST NOT be included in Capability messages. (§4)</span></td></tr>
 <tr><td></td>
@@ -507,7 +507,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5561-6-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5561-6-3">RFC5561-6-3</code></td><td colspan="3"><span class="rfc-subject">An LDP speaker that supports capability advertisement and includes a Capability Parameter in its Initialization message MUST set the TLV U-bit to 0 or 1, as specified by Capability document. (§6)</span></td></tr>
 <tr><td></td>
@@ -525,7 +525,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5561-8-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5561-8-2">RFC5561-8-2</code></td><td colspan="3"><span class="rfc-subject">When the Notification message specifies the unsupported capabilities, it MUST include a Returned TLVs TLV. (§8)</span></td></tr>
 <tr><td></td>
@@ -534,7 +534,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5561-8-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5561-8-3">RFC5561-8-3</code></td><td colspan="3"><span class="rfc-subject">The Returned TLVs TLV MUST include only the Capability Parameters for unsupported capabilities, and the Capability Parameter for each such capability SHOULD be encoded as received from the peer. (§8)</span></td></tr>
 <tr><td></td>
@@ -543,7 +543,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5561-8-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5561-8-4">RFC5561-8-4</code></td><td colspan="3"><span class="rfc-subject">When the Notification message specifies the TLV that was unknown, it MUST include the unknown TLV in a Returned TLVs TLV. (§8)</span></td></tr>
 <tr><td></td>
@@ -552,7 +552,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5561-8-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5561-9-1">RFC5561-9-1</code></td><td colspan="3"><span class="rfc-subject">(0x0506) | Length (1) | +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+ |1| Reserved | +-+-+-+-+-+-+-+-+ The value of the U-bit for the Dynamic Capability Announcement Parameter TLV MUST be set to 1 so that a receiver MUST silently ignore this TLV if unknown to it, and continue processing the rest of the message. (§9)</span></td></tr>
 <tr><td></td>
@@ -613,7 +613,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc5561-3-5"><code>RFC5561-3-5</code></a> If an LDP speaker receives more than one instance of the same Capability Parameter type in a message, it SHOULD send a Notification message to the peer before terminating the session with the peer. The Status Code in the Status TLV of the Notification message MUST be Malformed TLV value, and the message SHOULD contain the second Capability Parameter TLV of the same type (code point) that is received in the message. (§3)</td>
 <td>{gap}, no test</td>
-<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</td>
+<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</td>
 </tr>
 <tr><td><a href="#rfc5561-4-1"><code>RFC5561-4-1</code></a> Note that Backward Compatibility TLVs (see Section 3.1) MUST NOT be included in Capability messages. (§4)</td>
 <td>{gap}, no test</td>
@@ -625,7 +625,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc5561-6-2"><code>RFC5561-6-2</code></a> The Status Code in the Status TLV of the Notification message MUST be Unsupported Capability, and the message SHOULD contain the unsupported capability (see Section 8 for more details). (§6)</td>
 <td>{gap}, no test</td>
-<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</td>
+<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</td>
 </tr>
 <tr><td><a href="#rfc5561-6-3"><code>RFC5561-6-3</code></a> An LDP speaker that supports capability advertisement and includes a Capability Parameter in its Initialization message MUST set the TLV U-bit to 0 or 1, as specified by Capability document. (§6)</td>
 <td>{gap}, no test</td>
@@ -633,19 +633,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc5561-8-1"><code>RFC5561-8-1</code></a> The E-bit of the Status TLV carried in a Notification message that includes this status code MUST be set to 0. (§8, Unsupported Capability)</td>
 <td>{gap}, no test</td>
-<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</td>
+<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</td>
 </tr>
 <tr><td><a href="#rfc5561-8-2"><code>RFC5561-8-2</code></a> When the Notification message specifies the unsupported capabilities, it MUST include a Returned TLVs TLV. (§8)</td>
 <td>{gap}, no test</td>
-<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</td>
+<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</td>
 </tr>
 <tr><td><a href="#rfc5561-8-3"><code>RFC5561-8-3</code></a> The Returned TLVs TLV MUST include only the Capability Parameters for unsupported capabilities, and the Capability Parameter for each such capability SHOULD be encoded as received from the peer. (§8)</td>
 <td>{gap}, no test</td>
-<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</td>
+<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</td>
 </tr>
 <tr><td><a href="#rfc5561-8-4"><code>RFC5561-8-4</code></a> When the Notification message specifies the TLV that was unknown, it MUST include the unknown TLV in a Returned TLVs TLV. (§8)</td>
 <td>{gap}, no test</td>
-<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/release/fixes/spec-ldp-capability-status-codes.md</td>
+<td>ze parses no Capability Parameter, so the capability error status codes and the Returned TLVs TLV are absent; plan/post-release/features/spec-ldp-capability-status-codes.md</td>
 </tr>
 <tr><td><a href="#rfc5561-9-1"><code>RFC5561-9-1</code></a> (0x0506) | Length (1) | +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+ |1| Reserved | +-+-+-+-+-+-+-+-+ The value of the U-bit for the Dynamic Capability Announcement Parameter TLV MUST be set to 1 so that a receiver MUST silently ignore this TLV if unknown to it, and continue processing the rest of the message. (§9)</td>
 <td>{gap}, no test</td>
@@ -988,7 +988,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

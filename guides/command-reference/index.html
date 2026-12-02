@@ -76,6 +76,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#request-fleet-disable">request fleet disable</a></li>
 <li><a href="#request-fleet-enable">request fleet enable</a></li>
 <li><a href="#show-fleet-status">show fleet status</a></li>
+<li><a href="#show-fleet-devices">show fleet devices</a></li>
 <li><a href="#show-fleet-divergence-list">show fleet divergence list</a></li>
 <li><a href="#show-fleet-divergence-name">show fleet divergence name</a></li>
 <li><a href="#update-fleet-divergence-name-adopt">update fleet divergence name adopt</a></li>
@@ -128,6 +129,11 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#show-vpn-ipsec-dataplane">show vpn ipsec dataplane</a></li>
 <li><a href="#clear-vpn-ipsec-sa">clear vpn ipsec sa</a></li>
 <li><a href="#show-system-profile">show system profile</a></li>
+<li><a href="#show-system-trace">show system trace</a></li>
+<li><a href="#request-system-trace-snapshot">request system trace snapshot</a></li>
+<li><a href="#show-system-reload-status">show system reload status</a></li>
+<li><a href="#show-system-reload-history">show system reload history</a></li>
+<li><a href="#show-system-watchdog">show system watchdog</a></li>
 <li><a href="#show-system-memory">show system memory</a></li>
 <li><a href="#show-system-update">show system update</a></li>
 <li><a href="#show-system-update-history">show system update history</a></li>
@@ -186,6 +192,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#del-commands">Del Commands</a></li>
 <li><a href="#route-injection">Route Injection</a></li>
 <li><a href="#rib-commands">RIB Commands</a></li>
+<li><a href="#fib-dummy-commands">FIB Dummy Commands</a></li>
 <li><a href="#irr-filter-commands">IRR Filter Commands</a></li>
 <li><a href="#reject-asn-filter-commands">Reject-ASN Filter Commands</a></li>
 <li><a href="#healthcheck-commands">Healthcheck Commands</a></li>
@@ -384,7 +391,7 @@ Press Escape to move back through the menu and return to the shell.</code></pre>
 </tr>
 <tr>
 <td><code>--plugin &lt;name&gt;</code></td>
-<td>Load plugin before starting a YANG/native config (repeatable). Hub/orchestrator configs reject this; use <code>plugin { internal ... }</code> or <code>plugin { external ... }</code> in the config instead.</td>
+<td>Load plugin before starting a YANG/native config (repeatable). Hub/orchestrator configs reject this; use <code>bus { endpoint ... }</code> in the config instead.</td>
 </tr>
 <tr>
 <td><code>--pprof &lt;addr:port&gt;</code></td>
@@ -502,7 +509,7 @@ validates on the host it is written for:</p>
 </tr>
 <tr>
 <td><code>config-host-backend</code></td>
-<td>A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to netlink, nft and tc on Linux only), or a hardware inventory a verifier reads (the CPU list for VPP) is absent here</td>
+<td>A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), or a hardware inventory a verifier reads (the CPU list for VPP) is absent here</td>
 </tr>
 </tbody>
 </table>
@@ -742,13 +749,14 @@ plaintext is deliberately returned to the requesting caller.</p>
 <h3 id="request-restart">request restart</h3>
 <p><code>ze request restart</code> restarts the daemon in place through the same dispatcher
 as SSH and the browser CLI. It requires permission to run <code>request restart</code>.
-The daemon answers <code>restart initiated</code> before it prepares its graceful stop.
-With BGP, the existing restart action writes the graceful-restart marker and
-closes sessions without a shutdown notification. Starting the process again
-uses exit 75 after teardown. The generated systemd unit and gokrazy's normal
-supervision loop start the next process; a foreground caller must start it
-again itself. The command
-does not reboot the host and takes no arguments.</p>
+When BGP graceful restart is enabled, Ze saves the restart marker on this
+router before it accepts the request. If the write fails, Ze reports the
+storage error and keeps the daemon and its peers running. On success, Ze
+writes <code>restart initiated</code>, then closes BGP sessions without sending a
+shutdown notification. The daemon exits with status 75 and the host stays
+running. The generated systemd unit and gokrazy start the next process.
+When running Ze in the foreground, the caller must start it again.
+The command takes no arguments.</p>
 <h3 id="ze-signal">ze signal</h3>
 <p>Send commands to the running daemon via SSH.</p>
 <pre><code>ze signal reload                 # Reload configuration
@@ -997,7 +1005,10 @@ ze show warnings source bgp            # only warnings from the bgp subsystem
 ze show errors                         # JSON: {"errors":   [...], "count": N}
 ze show errors source l2tp             # only errors from the l2tp subsystem
 ze show errors source l2tp count 5     # last 5 errors from l2tp
+ze cli -c "show errors | operation &lt;id&gt;"  # errors correlated with one operation ID
 </code></pre>
+<p><code>show errors</code> accepts the command-owned <code>| operation &lt;id&gt;</code> pipe filter
+(over MCP: <code>pipe: [{"name": "operation", "args": ["&lt;id&gt;"]}]</code>).</p>
 <p><strong>Issue shape</strong> (every entry in both responses):</p>
 <table>
 <thead>
@@ -1044,6 +1055,11 @@ ze show errors source l2tp count 5     # last 5 errors from l2tp
 <td>Optional: the command that fixes the subject, when the producer knows one; omitted when empty</td>
 </tr>
 <tr>
+<td><code>operation-id</code></td>
+<td>string</td>
+<td>Optional: process-scoped correlation ID (<code>op-&lt;N&gt;</code>) of the command or reload that raised the issue; omitted when empty</td>
+</tr>
+<tr>
 <td><code>raised</code></td>
 <td>RFC 3339 time</td>
 <td>When the issue first appeared on the bus</td>
@@ -1068,31 +1084,31 @@ ze show errors source l2tp count 5     # last 5 errors from l2tp
 <tbody>
 <tr>
 <td>warning</td>
-<td><code>bgp / prefix-threshold</code></td>
+<td><code>bgp / doctor-bgp-prefix-threshold</code></td>
 <td>Per-family prefix count crosses the configured warning threshold upward</td>
 <td>Per-family count drops below threshold</td>
 </tr>
 <tr>
 <td>warning</td>
-<td><code>bgp / prefix-stale</code></td>
+<td><code>bgp / doctor-bgp-prefix-stale</code></td>
 <td><code>peer { prefix { updated ... } }</code> date is older than 180 days</td>
 <td>Peer re-added with a fresher date, or peer removed</td>
 </tr>
 <tr>
 <td>error</td>
-<td><code>bgp / notification-sent</code></td>
+<td><code>bgp / doctor-bgp-notification-sent</code></td>
 <td>This ze instance sends a NOTIFICATION to a peer (code/subcode in <code>detail</code>)</td>
 <td>Never (errors are events)</td>
 </tr>
 <tr>
 <td>error</td>
-<td><code>bgp / notification-received</code></td>
+<td><code>bgp / doctor-bgp-notification-received</code></td>
 <td>A peer sends a NOTIFICATION to this ze instance</td>
 <td>Never</td>
 </tr>
 <tr>
 <td>error</td>
-<td><code>bgp / session-dropped</code></td>
+<td><code>bgp / doctor-bgp-session-dropped</code></td>
 <td>An Established session ends without a NOTIFICATION exchange (TCP loss, hold-timer with no notification, peer FIN) and no other event reported the close</td>
 <td>Never</td>
 </tr>
@@ -1148,11 +1164,14 @@ warnings collapse to a count line pointing at <code>show warnings</code>.</p>
 ze show audit action config-commit
 ze show audit actor alice surface web count 20
 ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
+ze cli -c "show audit | operation &lt;id&gt;"
 ze show aaa accounting
 </code></pre>
 <p><code>show audit</code> returns <code>entries</code> and <code>count</code>. Each entry includes <code>timestamp</code>,
-<code>actor</code>, <code>remote-addr</code>, <code>surface</code>, <code>action</code>, <code>detail</code>, and <code>outcome</code>.
-Filters are optional and can be combined. Time filters use RFC 3339.</p>
+<code>actor</code>, <code>remote-addr</code>, <code>surface</code>, <code>action</code>, <code>detail</code>, <code>outcome</code>, and optional
+<code>operation-id</code>. Filters are optional and can be combined, including the
+command-owned <code>| operation &lt;id&gt;</code> pipe filter (over MCP:
+<code>pipe: [{"name": "operation", "args": ["&lt;id&gt;"]}]</code>). Time filters use RFC 3339.</p>
 <p><code>show aaa accounting</code> currently reports TACACS+ accounting queue drops:
 <code>dropped-records</code> is the number of START/STOP accounting records that could not
 be queued because the worker was stopped or the queue was full.</p>
@@ -1160,10 +1179,17 @@ be queued because the worker was stopped or the queue was full.</p>
 <p>Daemon process introspection for the running ze process. <code>show runtime memory</code> is the Go allocator view; <code>show system memory</code> (below) is the
 OS view. Available via daemon SSH (online RPC); YANG registration only.</p>
 <pre><code>ze show runtime memory             # runtime.MemStats (alloc, heap, GC) + hardware enrichment
+ze cli -c "show runtime memory | plugin &lt;name&gt;"  # Go runtime memory and CPU vitals of one plugin process
 ze show system cpu                 # goroutine count, logical CPUs, GOMAXPROCS + hardware
 ze show system date                # wall-clock time: RFC3339, Unix, timezone
 ze show system platform            # runtime platform type and capabilities
 ze show system dns                 # learned resolver records and each dns-source consumer's selection
+ze show system triage              # single-call bounded live triage snapshot (10 sections)
+ze show system reload status       # reload generation fence, last outcome, and last-operation-id
+ze show system reload history      # bounded 32-entry reload transaction journal (optional count &lt;N&gt; and | operation &lt;id&gt;)
+ze show system watchdog            # daemon liveness watchdog status, probes, hung handlers, and recent stalls
+ze show system drift               # read-only dataplane drift check across registered subsystems (| subsystem &lt;name&gt;)
+ze show system bad-packets         # recent malformed or task-panic wire frames (count &lt;1..16&gt;, | protocol &lt;name&gt;)
 </code></pre>
 <p>Each response is a flat JSON map with kebab-case keys:</p>
 <table>
@@ -1176,7 +1202,7 @@ ze show system dns                 # learned resolver records and each dns-sourc
 <tbody>
 <tr>
 <td><code>show runtime memory</code></td>
-<td><code>alloc</code>, <code>total-alloc</code>, <code>sys</code>, <code>heap-alloc</code>, <code>heap-sys</code>, <code>heap-in-use</code>, <code>heap-objects</code>, <code>stack-in-use</code>, <code>num-gc</code>, <code>gc-cpu-pct</code>, <code>hardware</code> (optional: physical memory + ECC from <code>host.DetectMemory()</code>)</td>
+<td><code>alloc</code>, <code>total-alloc</code>, <code>sys</code>, <code>heap-alloc</code>, <code>heap-sys</code>, <code>heap-in-use</code>, <code>heap-objects</code>, <code>stack-in-use</code>, <code>num-gc</code>, <code>gc-cpu-pct</code>, <code>hardware</code> (optional: physical memory + ECC from <code>host.DetectMemory()</code>); with <code>| plugin &lt;name&gt;</code>, inspects that plugin process and includes <code>plugin</code>, <code>process-mode</code>, <code>pid</code>, <code>num-goroutines</code>, <code>num-cpu</code>, <code>max-procs</code>, <code>go-version</code> (or <code>fallback: true</code> host snapshot if an external plugin cannot answer)</td>
 </tr>
 <tr>
 <td><code>show system cpu</code></td>
@@ -1197,6 +1223,30 @@ ze show system dns                 # learned resolver records and each dns-sourc
 <tr>
 <td><code>show system conntrack</code></td>
 <td><code>count</code>, <code>max</code>, <code>buckets</code>, <code>expect-max</code>, <code>accounting</code>, <code>timestamp</code>, <code>checksum</code>, <code>log-invalid</code>, <code>modules</code> (loaded nf_conntrack_* list), <code>helpers</code> (one row per assigned kernel helper: <code>module</code>, <code>kernel-helper</code>, <code>protocol</code>, <code>ports</code>, <code>families</code>), <code>timeouts</code> (per-protocol), <code>tcp-behavior</code> (be-liberal, loose, max-retrans, ignore-invalid-rst)</td>
+</tr>
+<tr>
+<td><code>show system triage</code></td>
+<td><code>version</code>, <code>health</code>, <code>doctor</code>, <code>errors</code>, <code>warnings</code>, <code>crashes</code>, <code>plugins</code>, <code>reload</code>, <code>recent-logs</code>, <code>runtime</code> (includes <code>watchdog-running</code>, <code>stall-count</code>, <code>hung-handler-count</code>, and <code>bad-packet-count</code>; bounded newest-first lists with <code>total-count</code> and <code>truncated</code>; unavailable sources return <code>available: false</code>)</td>
+</tr>
+<tr>
+<td><code>show system reload status</code></td>
+<td><code>generation</code>, <code>last-outcome</code>, <code>last-reload-at</code>, <code>last-operation-id</code> (optional)</td>
+</tr>
+<tr>
+<td><code>show system reload history</code></td>
+<td><code>entries</code> (newest-first, up to 32: <code>generation</code>, <code>operation-id</code>, <code>trigger</code>, <code>outcome</code>, <code>started-at</code>, <code>finished-at</code>, <code>duration-ms</code>, <code>changed-roots</code>, <code>tx-state</code>, <code>plugins</code>, <code>error</code>), <code>count</code>; accepts <code>count &lt;N&gt;</code> and <code>| operation &lt;id&gt;</code></td>
+</tr>
+<tr>
+<td><code>show system watchdog</code></td>
+<td><code>running</code>, <code>interval-ms</code>, <code>stall-threshold-ms</code>, <code>ticks</code>, <code>stall-count</code>, <code>last-tick-at</code>, <code>probes</code>, <code>hung-handlers</code>, <code>recent-stalls</code></td>
+</tr>
+<tr>
+<td><code>show system drift</code></td>
+<td><code>status</code> (<code>clean</code>, <code>drifted</code>, or <code>error</code>), <code>subsystems</code> (per-subsystem <code>subsystem</code>, <code>status</code>, <code>checked</code>, <code>drifted</code>, <code>truncated</code>, <code>findings</code>, <code>error</code>), <code>count</code>, <code>drifted-count</code>; accepts <code>| subsystem &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>show system bad-packets</code></td>
+<td><code>packets</code> (newest-first, up to 16: <code>id</code>, <code>captured-at</code>, <code>protocol</code>, <code>peer</code>, <code>message-type</code>, <code>action</code>, <code>reason</code>, <code>length</code>, <code>truncated</code>, <code>hex</code>), <code>count</code>, <code>total-recorded</code>, <code>capacity</code>; accepts <code>count &lt;1..16&gt;</code> and <code>| protocol &lt;name&gt;</code></td>
 </tr>
 </tbody>
 </table>
@@ -1243,7 +1293,7 @@ applies to the answer: <code>show plugin list | json</code>, <code>| yaml</code>
 <tbody>
 <tr>
 <td><code>name</code></td>
-<td>The plugin name, as <code>plugin { internal ... }</code> spells it</td>
+<td>The plugin name, as <code>bus { endpoint &lt;name&gt; { internal ... } }</code> spells it</td>
 </tr>
 <tr>
 <td><code>description</code></td>
@@ -1453,7 +1503,7 @@ Stage 1. It needs no daemon and no config file.</p>
 <pre><code>ze show plugin conformance run "./my-plugin --flag"                     # judge the program
 ze show plugin conformance run "./my-plugin --flag" name acme-monitor   # name the plugin in the report
 </code></pre>
-<p>The value after <code>run</code> is the run string of <code>plugin { external &lt;name&gt; { run ...; } }</code>, as one quoted token. A shell starts it. Without <code>name</code>, the plugin
+<p>The value after <code>run</code> is the run string of <code>bus { endpoint &lt;name&gt; { external { run ...; } } }</code>, as one quoted token. A shell starts it. Without <code>name</code>, the plugin
 name is the file name of the program. The budget is <code>ze.plugin.query.timeout</code>,
 5 seconds by default.</p>
 <p>The answer holds one row for each check, with these keys:</p>
@@ -1631,6 +1681,10 @@ configuration, and answers <code>plugin &lt;name&gt; started again</code>, or <c
 <tr>
 <td><code>plugin &lt;name&gt; cannot be restarted: plugin startup has not begun</code></td>
 <td>the daemon has not handed its plugins to a process manager yet</td>
+</tr>
+<tr>
+<td><code>plugin &lt;name&gt; cannot be restarted while startup is in progress</code></td>
+<td>plugin startup has not finished wiring runtime supervision yet; wait for startup to finish, run <code>ze show doctor</code>, then run <code>ze request plugin restart &lt;name&gt;</code></td>
 </tr>
 <tr>
 <td><code>plugin &lt;name&gt; did not start again</code></td>
@@ -1821,12 +1875,61 @@ two you are reading.</p>
 <td><code>revert-offered</code></td>
 <td>What the hub's last fetch answer said of a revert (<code>discard-version</code>): <code>none</code> when it offered none, <code>offered</code> when it offered to discard the version this device runs, <code>stale</code> when it named another version, so the offer does not apply to what the device runs now. <code>not-fetched</code> and <code>no-daemon</code> as for <code>held-by-hub</code></td>
 </tr>
+<tr>
+<td><code>chain-hash</code></td>
+<td>The persisted or runtime 40-character lowercase hex SHA-1 configuration hash chain head (<code>meta/managed/chain-state</code>), or <code>none</code> when unanchored</td>
+</tr>
+<tr>
+<td><code>chain-state</code></td>
+<td>Runtime hash-chain synchronization state: <code>in-sync</code> (client and hub chains agree), <code>mismatched</code> (chains disagree or resync failed), <code>uninitialized</code> (not yet anchored), or <code>no-daemon</code> when no daemon answered</td>
+</tr>
+<tr>
+<td><code>last-resync</code></td>
+<td>Delivery method of the last configuration change applied in this daemon run: <code>none</code>, <code>diff</code>, or <code>full-replay</code></td>
+</tr>
 </tbody>
 </table>
 <p>The command refuses, and prints no status, when the store cannot be opened or
 one of the keys above cannot be read: <code>ze show data check</code> says why. It also
 refuses when the <code>plugin</code> block of the configuration cannot be read, and names
 <code>ze config validate</code>.</p>
+<h3 id="show-fleet-devices">show fleet devices</h3>
+<p>Run <code>ze cli -c "show fleet devices"</code> on the hub to list devices by name.
+The table includes disconnected devices, declarations that have never
+connected and retained records whose client entry was removed. Use
+<code>ze cli -c "show fleet devices | label site=lon"</code> for devices whose
+declaration assigns the label <code>site=lon</code>. A removed device has no labels.</p>
+<table>
+<thead>
+<tr>
+<th>Columns</th>
+<th>What they tell you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connected</code>, <code>ever-connected</code>, <code>connected-since</code>, <code>last-seen</code>, <code>source-address</code></td>
+<td>Whether the device has a session now, whether it has ever authenticated, when the most recent session opened and closed, and which address the hub saw</td>
+</tr>
+<tr>
+<td><code>hub-version</code>, <code>device-version</code>, <code>last-fetch</code>, <code>last-fetch-result</code></td>
+<td>The hash the hub currently serves, the hash the device presented on its last fetch, when it fetched, and whether the hub served a configuration, confirmed it was current or returned an error</td>
+</tr>
+<tr>
+<td><code>config-state</code>, <code>diverged</code></td>
+<td>A held configuration is <code>diverged</code>. Otherwise a device that has never fetched is <code>never-fetched</code>, a refused acknowledgement is <code>rejected</code>, and an applied acknowledgement for the hub's current hash is <code>in-sync</code>. The other devices are <code>pending</code></td>
+</tr>
+<tr>
+<td><code>labels</code>, <code>removed</code></td>
+<td>The labels on the current declaration and whether the hub retains history for a device whose declaration is gone</td>
+</tr>
+</tbody>
+</table>
+<p>Run <code>ze cli -c "show fleet device name edge-01"</code> to read the same fields
+for one device with its first connection, most recent acknowledgement,
+fetch and acknowledgement errors, removal time, and record storage status.
+An unknown name directs you to the list. When the running hub cannot supply
+its registry, the error directs you to <code>ze show doctor</code>.</p>
 <h3 id="show-fleet-divergence-list">show fleet divergence list</h3>
 <p>On a hub: every managed client whose held configuration the hub keeps. A
 managed client that holds, because its own configuration was changed on the
@@ -2298,7 +2401,7 @@ it says the daemon is needed, because the history lives in the daemon.</p>
 <p>Generate a tech-support archive for troubleshooting. Collects system state,
 health checks, configuration, logs, and diagnostics into a compressed tar.gz
 with one JSON file per module. No shell-outs; gokrazy-safe.</p>
-<pre><code>ze request support archive                             # Full bundle, all 20 modules
+<pre><code>ze request support archive                             # Full bundle, all registered modules (20 static + live runtime)
 ze request support archive --module version,doctor     # Only named modules
 ze request support archive --exclude dmesg             # All except named modules
 ze request support archive --json                      # Output manifest JSON to stdout
@@ -2308,6 +2411,11 @@ ze request support archive --sensitive                 # Include passwords (defa
 ze request support archive --since 2h                  # Time scope for log collection
 ze request support archive --output /var/support/      # Output directory (default: cwd)
 </code></pre>
+<p>Alongside the 20 static host/config modules, <code>internal/core/supportreg</code>
+registers 10 bounded live runtime modules: 7 core modules (<code>log-ring</code>,
+<code>report</code>, <code>health</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>goroutines</code>) always
+present, plus 3 daemon-backed modules (<code>event-ring</code>, <code>plugins</code>,
+<code>reload-history</code>) registered while the plugin server is running.</p>
 <p>Through the daemon (SSH, <code>ze cli -c</code>, MCP, REST, gRPC, the web), the caller's
 host is not the router, so no directory of the caller's can be named. The
 daemon keeps the archive in its store under <code>support/archive/&lt;name&gt;</code> and
@@ -2318,6 +2426,7 @@ is refused there by name. An archive larger than one remote answer carries
 (8 MiB) is refused with its size: narrow it with <code>module</code> or <code>exclude</code>, or run
 the local command on the router.</p>
 <pre><code>ze cli -c "request support archive module version,doctor reason 'BGP flap'"
+ze cli -c "request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history"
 ze cli -c "show data cat support/archive/ze-support-router1-20261102-101500.tar.gz"
 </code></pre>
 <h3 id="ze-thanks-ze-thanks-licence">ze thanks / ze thanks licence</h3>
@@ -2419,12 +2528,24 @@ whose <code>RxErrors</code>, <code>RxDropped</code>, <code>TxErrors</code>, <cod
 zero. The response includes only the four counter fields per interface
 for compact diffing across snapshots.</p>
 <h3 id="show-traffic-control">show traffic control</h3>
-<p>Traffic control (TC) state. Queries the active TC backend for qdisc, class,
-and filter state per interface. Returns "traffic control not available on
-this platform" when no TC backend is loaded (e.g. on macOS).</p>
+<p>Traffic control (TC) state and live qdisc/class statistics. Queries the active
+traffic-control backend when configured, or falls back to the stateless
+read-only <code>kernel</code> reader on Linux even when <code>traffic { control { } }</code> is absent.
+Returns <code>"traffic control not available on this platform"</code> when neither an active
+backend nor a platform reader is registered (e.g. on macOS).</p>
 <pre><code>ze show traffic control            # Summary of all interfaces with qdiscs
-ze show traffic control &lt;ifname&gt;   # Detail for one interface
+ze show traffic control &lt;ifname&gt;   # Detail for one interface (with stats and classes)
 </code></pre>
+<p>Each summary row reports <code>interface</code>, <code>qdisc</code> (the real kernel qdisc kind such as
+<code>htb</code>, <code>tbf</code>, <code>fq_codel</code>, <code>pfifo_fast</code>, or <code>noqueue</code>), <code>handle</code>, <code>rate-bps</code>,
+<code>class-count</code>, and <code>filter-count</code>. When the backend reports queue statistics
+(Linux kernel), summary rows also carry flat <code>bytes</code>, <code>packets</code>, <code>qlen</code>,
+<code>backlog</code>, <code>drops</code>, <code>overlimits</code>, and <code>requeues</code> fields. Single-interface detail
+returns <code>interface</code>, <code>qdisc</code>, <code>handle</code>, <code>rate-bps</code>, <code>class-count</code>,
+<code>default-class</code>, a <code>stats</code> object (when available), and a <code>classes</code> array where
+each entry carries <code>name</code>, <code>handle</code>, <code>rate-bps</code>, <code>ceil-bps</code>, <code>priority</code>, and its
+own <code>stats</code> object (when available). Under <code>backend vpp</code>, <code>stats</code> is omitted
+rather than reporting synthetic zeros.</p>
 <p>For a Linux TBF root, <code>rate-bps</code> reports the kernel's rate in bits per second,
 not its native byte-per-second unit. It is zero when the root has no TBF rate.
 TBF has no configured classes; its rate is a root property.</p>
@@ -2503,7 +2624,7 @@ value is <code>text</code>. The full pipe operator set applies. See the
 <a href="../traffic-usage/">Traffic Usage guide</a>.</p>
 <h3 id="show-route-show-neighbor">show route / show neighbor</h3>
 <p>Kernel routing and neighbor tables. These commands are object-rooted (no
-<code>ip</code> namespace); they dispatch through the iface backend; on the netlink
+<code>ip</code> namespace); they dispatch through the iface backend; on the kernel
 backend they read the live kernel state, on VPP they reject under
 exact-or-reject since the kernel FIB/ARP table is not the authoritative
 forwarding source there.</p>
@@ -2579,7 +2700,7 @@ ze show mpls forwarding limit 500       # Cap the response size
 applied (<code>swap</code> when an outgoing label stack is programmed, <code>pop</code> for
 disposition / implicit-null), any <code>out-labels</code>, the <code>next-hop</code>, and the
 egress <code>device</code>. The table is the one used by the data plane that
-<code>interface { backend }</code> selects: the kernel MPLS FIB under <code>netlink</code>, and
+<code>interface { backend }</code> selects: the kernel MPLS FIB under <code>kernel</code>, and
 VPP MPLS table 0 plus VPP's labeled IP routes under <code>vpp</code>. The rows have the
 same format on both. When the table cannot be read, the command fails and
 says why. That happens on a non-Linux host (the error names the OS), when VPP
@@ -2678,7 +2799,7 @@ the <code>pki {}</code> config section.</p>
 <pre><code>ze show pki certificates                                # List all loaded certs (CA + device)
 ze show pki certificate name &lt;name&gt;                     # Full details for a named certificate
 ze show pki certificate name &lt;name&gt; pem                 # PEM-encoded certificate (+ intermediate)
-ze show pki certificate name &lt;name&gt; bundle pem          # Certificate + private key in one PEM
+ze show pki certificate name &lt;name&gt; bundle pem confirm  # Certificate + private key (explicit RBAC + confirm)
 ze show pki certificate name &lt;name&gt; fingerprint         # SHA-256 fingerprint (colon-separated hex)
 ze show pki certificate name &lt;name&gt; fingerprint sha512  # SHA-512 fingerprint
 ze show pki local-ca pem                                # Root of the local certificate authority
@@ -2691,9 +2812,13 @@ issuer, serial, validity period, key algorithm, key size, SANs,
 key usage, private key presence, and chain validation status.</p>
 <p><strong><code>show pki certificate name &lt;name&gt; pem</code></strong> returns the certificate in PEM
 format. Includes the intermediate certificate if one is stored.</p>
-<p><strong><code>show pki certificate name &lt;name&gt; bundle pem</code></strong> returns the certificate
-and its private key concatenated in PEM format (device certificates
-only). Useful for clients that need a single PEM file (e.g. OpenConnect).</p>
+<p><strong><code>show pki certificate name &lt;name&gt; bundle pem confirm</code></strong> returns the
+certificate and its PKCS#8 private key in one PEM stream (device certificates
+only). This command requires both an explicit RBAC <code>edit</code> grant and the
+<code>confirm</code> keyword. Every allowed export and every refused attempt writes a
+redacted <code>pki-private-key-export</code> audit entry with zero private-key bytes.
+Certificate-only <code>show pki certificate name &lt;name&gt; pem</code> needs neither grant nor
+<code>confirm</code>.</p>
 <p><strong><code>show pki certificate name &lt;name&gt; fingerprint [sha256|sha384|sha512]</code></strong>
 returns the DER fingerprint as colon-separated hex. Defaults to SHA-256.</p>
 <p><strong><code>show pki local-ca pem</code></strong> returns the root certificate of the local
@@ -2712,21 +2837,32 @@ without it the handlers reject under exact-or-reject.</p>
 <pre><code>ze show firewall ruleset &lt;name&gt;         # Rules + per-term counters for table &lt;name&gt;
 ze show firewall group                  # List all known group names (applied sets)
 ze show firewall group &lt;name&gt;           # Elements of a named group
+ze show firewall trace table &lt;name&gt; ... # Read-only synthetic packet trace against applied rules
 </code></pre>
 <p><strong><code>show firewall ruleset</code></strong> joins the applied desired state (chains +
-terms) with kernel counters read back via the nft backend's <code>GetCounters</code>
+terms) with kernel counters read back via the kernel firewall backend's <code>GetCounters</code>
 call. Every rule is auto-instrumented with an anonymous counter
 expression when applied. The expression sits after the term's matches
 and ahead of its actions, so the row reports the packets that term
 matched and not the packets the chain saw. The term name is stored in
 nftables' <code>Rule.UserData</code> and recovered on readback so the join is
 explicit (not index-based). Rejects when no firewall backend is loaded or when the
-active backend is not <code>nft</code>.</p>
+active backend is not <code>kernel</code>.</p>
 <p><strong><code>show firewall group</code></strong> reads from the applied-state snapshot, not
 the kernel -- groups (nftables named sets) are part of the desired
 state the operator typed into config. Calling with no argument returns
 <code>{ name, tables[], members }</code> per group; a positional name returns the
 raw elements.</p>
+<p><strong><code>show firewall trace</code></strong> evaluates a synthetic packet read-only against
+<code>firewall.LastApplied()</code> across both kernel and VPP backends without touching
+nftables or VPP. Accepts mandatory <code>table &lt;name&gt;</code> (bare table name without
+<code>ze_</code>) and optional <code>chain &lt;name&gt;</code>, <code>protocol &lt;tcp|udp|icmp|icmpv6&gt;</code>,
+<code>source-address &lt;ip&gt;</code>, <code>destination-address &lt;ip&gt;</code>, <code>source-port &lt;1..65535&gt;</code>,
+<code>destination-port &lt;1..65535&gt;</code>, <code>input-interface &lt;if&gt;</code>, <code>output-interface &lt;if&gt;</code>,
+and <code>connection-state &lt;new|established|related|invalid&gt;</code>. Returns <code>table</code>,
+<code>family</code>, <code>chain</code>, <code>verdict</code>, <code>steps</code>, and optional <code>matched-chain</code>,
+<code>matched-term</code>, <code>default-policy</code>, and <code>incomplete</code> (set when a term relies on a
+kernel-only predicate marked <code>unevaluated: true</code>).</p>
 <h3 id="show-update-and-clear-irr">show, update and clear irr</h3>
 <p>The IRR datasets the <code>irr</code> plugin fetches, schedules and stores for every IRR
 consumer. One stored dataset serves every consumer that names its AS-SET, and a
@@ -2786,10 +2922,10 @@ holding no address are different facts: the first says nothing was asked, the
 second says the name holds no address of that family. An entry whose name has
 stopped answering also carries <code>failing-since</code>.</p>
 <p><strong><code>update firewall domain-group &lt;name&gt;</code></strong> resolves every name in the group at
-once rather than waiting for a TTL. It is the only path back from a cold cache,
-because a commit naming a group Ze has never resolved is refused. A name that
-fails keeps the addresses Ze already had for it, and the command reports what
-did resolve beside what did not.</p>
+once rather than waiting for a TTL. Resolve a new group before committing a
+rule that names it. When every name and family has returned an empty answer,
+Ze installs both empty sets with the rules. A name that fails keeps its
+previous answer, and the command reports which names resolved.</p>
 <p><strong><code>clear firewall domain-group &lt;name&gt;</code></strong> is how addresses are removed. It drops
 them from memory and from ZeFS and re-applies the tables. Use it when a name is
 gone upstream for good: only an NXDOMAIN removes addresses on its own, and a
@@ -2820,9 +2956,13 @@ Levels: emerg, alert, crit, err, warning, notice, info, debug. Linux only.</p>
 <pre><code>ze show system goroutines summary    # Count by state
 ze show system goroutines blocked    # Only waiting goroutines
 ze show system goroutines full       # Full stack dump
+ze cli -c "show system goroutines mode blocked | plugin &lt;name&gt;"  # Goroutines of one plugin process
 </code></pre>
 <p>The <code>full</code> mode uses singleflight deduplication: concurrent requests share
-a single 16 MB allocation.</p>
+a single 16 MB allocation. Pipe through <code>| plugin &lt;name&gt;</code> to inspect an internal
+or forked plugin process on its independent runtime-inspect worker (returning
+<code>plugin</code>, <code>process-mode</code>, and <code>pid</code>, or a non-destructive <code>fallback: true</code> host
+<code>/proc/&lt;pid&gt;</code> and <code>stderr-tail</code> snapshot if an external plugin cannot answer).</p>
 <h3 id="show-tcp-check">show tcp-check</h3>
 <pre><code>ze show tcp-check &lt;host&gt; &lt;port&gt;                    # Basic connectivity test
 ze show tcp-check &lt;host&gt; &lt;port&gt; timeout 3s         # Custom timeout (1s-30s)
@@ -2830,44 +2970,54 @@ ze show tcp-check &lt;host&gt; &lt;port&gt; source 10.0.0.1    # Bind source IP
 </code></pre>
 <p>Returns result (connected/refused/timeout) and latency-ms.</p>
 <h3 id="show-mtu">show mtu</h3>
-<pre><code>ze show mtu                          # Measure every IPsec peer and the reference address
-ze show mtu host 192.0.2.1           # Measure one address instead of the peers
-ze show mtu exhaustive               # Probe every size on the wire, discarding the cached and the reported path MTU
+<pre><code>ze show mtu                          # Measure every IPsec and non-IPsec tunnel endpoint plus the reference address
+ze show mtu host 192.0.2.1           # Measure one address instead of the tunnel endpoints
+ze show mtu exhaustive               # Probe every size on the wire, discarding cached and reported path MTU
 ze show mtu host 2001:db8::1 detail  # Report every probe sent and every reply received
 </code></pre>
-<p><code>host</code> takes one IPv4 or IPv6 address, and a value that is not an address is
-refused by the grammar. <code>exhaustive</code> and <code>detail</code> are bare words and go with either
-form. The answer is one document: <code>status</code>, <code>measurements</code>, <code>tunnels</code>,
-<code>commands</code>, <code>notes</code> and <code>caveats</code> always; <code>inventory</code>, <code>verdict</code> and
-<code>reference</code> on a run over the peers; <code>underlay</code> once the route's interface
-was read. Every measurement row says which prober produced its figure:
-<code>prober: ike</code> when the peer's live IKE SA confirmed or measured the path with
-a padded exchange (<code>ike-confirmed</code> is the largest size it proved; <code>path-mtu</code>
-stays the ICMP figure unless IKE refuted it), <code>prober: icmp</code> otherwise, with
-<code>ike-declined</code> saying why a live SA was not used and each row's <code>caveats</code>
-naming what its prober cannot see. The
-reference address is the <code>environment { mtu { reference-address } }</code> leaf, or
-the first <code>system { name-server }</code> when the leaf is not set; with neither, a run
-over the peers is refused before any probe is sent. The
-payload keys, the run and its outcomes are
-<code>docs/architecture/diagnostics/path-mtu.md</code>. The command changes nothing on
-the router: the commands it lists are for the operator to apply.</p>
+<p><code>host</code> takes one IPv4 or IPv6 address, and the grammar refuses non-address
+values. <code>exhaustive</code> and <code>detail</code> are bare words that work with either form.
+A default run measures every IPsec peer and every GRE, GRETap, IP6GRE,
+IP6GRETap, VXLAN, WireGuard, IPIP, SIT, IP6Tnl, and IPIP6 tunnel with a
+unicast remote endpoint. Multi-peer WireGuard interfaces size to the tightest
+peer ceiling and emit one <code>set interface wireguard</code> command. The answer is one
+document with <code>status</code>, <code>measurements</code>, <code>tunnels</code>, <code>commands</code>, <code>notes</code>, and
+<code>caveats</code>. A default run adds <code>inventory</code>, <code>reference</code>, and <code>verdict</code> (when
+IPsec inventory is registered or any non-IPsec tunnel exists). <code>underlay</code>
+appears once Ze reads the route interface. Every measurement row names its
+prober (<code>ike</code> when a live IKE SA confirmed or measured the path, <code>icmp</code>
+otherwise). The reference address comes from <code>environment { mtu { reference-address } }</code> or the first <code>system { name-server }</code>. Without either,
+Ze refuses a default run before it sends any probe. See
+<code>docs/architecture/diagnostics/path-mtu.md</code> for all keys and outcomes. The
+command changes nothing on the router and lists remediation commands for the
+operator to apply.</p>
+<p>For IPsec, <code>encapsulation</code> says whether the child receives ESP in UDP.
+<code>outbound-encapsulation</code> says whether this router sends ESP in UDP and
+determines the UDP contribution to <code>overhead</code>. A padded IKE exchange on the UDP/4500 socket can still
+carry a different-path caveat. On an untranslated MOBIKE path the router sends
+bare ESP, which a middlebox can handle differently from IKE. The caveat clears
+when IKE and outbound ESP-in-UDP use the same UDP endpoints.</p>
+<p>When several tunnels share a remote address, Ze measures ICMP once. The IKE
+measurement names the <code>peer</code> that confirmed it. Other tunnels using that
+peer's figure report <code>assumed: true</code>. If the IKE destination moves after the
+ICMP measurement, <code>ike-declined</code> reports <code>target-moved</code> and the ICMP figure stands.</p>
 <p>A run over two aes128gcm tunnels whose path is clamped at 1400, as
 <code>test/plugin/show-mtu-oversized-tunnels.ci</code> builds it, answers (the notes, the
-caveats and each row's <code>exchanges</code> elided; the IKE SAs are aes256-cbc, so the
-padded exchange asked at 1400 left at the 1388 grid point and confirmed it):</p>
+caveats and each row's <code>exchanges</code> elided). The two far peers initiate plain
+IKE sessions. With aes256-cbc and SHA-256 integrity, an unmarked exchange
+requested at 1400 octets fits the 1388-octet grid point.</p>
 <pre><code class="language-json">{
   "status": "ok",
   "inventory": "registered",
   "verdict": "action-needed",
   "measurements": [
-    {"target": "10.99.2.1", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "ike-confirmed": 1388},
-    {"target": "10.99.2.3", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "ike-confirmed": 1388}
+    {"target": "10.99.2.1", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "peer": "site-b", "ike-confirmed": 1388},
+    {"target": "10.99.2.3", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "peer": "site-c", "ike-confirmed": 1388}
   ],
   "reference": {"host": "10.99.2.9", "path-mtu": 1400, "method": "via ICMP", "prober": "icmp"},
   "underlay": {"interface": "sr0", "kind": "veth", "mtu": 1600, "source": "route to 10.99.2.1", "advice": "circuit-clamped"},
   "tunnels": [
-    {"peer": "site-b", "remote": "10.99.2.1", "interface": "xa", "mode": "tunnel", "encapsulation": false, "transform": "aes128gcm/none",
+    {"kind": "ipsec", "peer": "site-b", "remote": "10.99.2.1", "interface": "xa", "overhead": 52, "mode": "tunnel", "encapsulation": false, "outbound-encapsulation": false, "transform": "aes128gcm/none",
      "path-mtu": 1400, "assumed": false, "current-mtu": 1500, "ceiling": 1346, "recommended": 1314, "mss": 1274,
      "verdict": "oversized", "octets": 154, "sized": true}
   ],
@@ -3071,18 +3221,81 @@ automatically; <code>respond</code>-only peers wait for the remote side.</p>
 <p>Peer name must be 1-255 characters. A missing name after <code>peer</code>
 returns an error. An unknown peer name returns "peer not found".</p>
 <h3 id="show-system-profile">show system profile</h3>
-<pre><code>ze show system profile heap                     # Heap profile
+<pre><code>ze show system profile heap                     # Heap profile (base64 pprof)
 ze show system profile cpu duration 10s         # CPU profile (1s-60s)
 ze show system profile goroutine                # Goroutine profile
 ze show system profile allocs                   # Allocation profile
+ze show system profile mutex                    # Contended mutex profile
+ze show system profile block                    # Blocking wait profile
+ze cli -c "show system profile type heap | summary"   # Top 32 functions in JSON
+ze cli -c "show system profile type mutex | summary"  # Top contended mutex stacks
+ze cli -c "show system profile type heap | plugin &lt;name&gt; | summary"  # Top functions in one plugin process
 </code></pre>
-<p>Returns base64-encoded pprof data. CPU profiling is mutex-protected:
-concurrent requests return an error.</p>
+<p>Bare output returns base64-encoded pprof bytes (<code>format: "pprof-base64"</code>) for
+<code>go tool pprof</code>. Pipe through <code>| summary</code> to decode the profile inside the
+daemon and return up to 32 top functions sorted by cumulative then flat total
+(<code>format: "summary"</code>, <code>sample-type</code>, <code>sample-unit</code>, <code>total</code>, <code>top-functions</code>,
+and <code>truncated</code>). <code>mutex</code> and <code>block</code> responses also include <code>sampling-rate</code>.
+Pipe through <code>| plugin &lt;name&gt;</code> (composable with <code>| summary</code> in either order) to
+profile an internal or forked plugin process; unreachable external plugins
+return a non-destructive <code>fallback: true</code> host snapshot.
+CPU profiling is mutex-protected: concurrent requests return an error.</p>
+<h3 id="show-system-trace">show system trace</h3>
+<pre><code>ze show system trace                  # Flight-recorder status and snapshot metadata
+ze show system trace id &lt;id&gt;          # Fetch one snapshot (go-trace-base64)
+</code></pre>
+<p>Without <code>id</code>, returns recorder status (<code>enabled</code>, <code>min-age</code>, <code>max-bytes</code>,
+<code>snapshot-count</code>, <code>max-snapshots</code>) and metadata for retained snapshots without
+raw trace bytes. With <code>id &lt;id&gt;</code>, returns that snapshot's metadata plus
+<code>format: "go-trace-base64"</code> and base64-encoded Go execution trace bytes for
+<code>go tool trace</code>.</p>
+<h3 id="request-system-trace-snapshot">request system trace snapshot</h3>
+<pre><code>ze request system trace snapshot      # Capture a flight-recorder snapshot now
+</code></pre>
+<p>Freezes the daemon's rolling Go execution flight recorder into the 4-slot
+in-memory snapshot ring immediately (bypassing the automatic capture cooldown)
+and returns the captured snapshot's <code>id</code>, <code>captured-at</code>, <code>trigger</code>, <code>detail</code>,
+and <code>bytes</code>.</p>
+<h3 id="show-system-reload-status">show system reload status</h3>
+<pre><code>ze show system reload status          # Reload generation counter, last outcome, timestamp, and last-operation-id
+</code></pre>
+<p>Returns <code>generation</code>, <code>last-outcome</code> (<code>applied</code>, <code>failed</code>, or <code>none</code>),
+<code>last-reload-at</code>, and optional <code>last-operation-id</code> (<code>op-&lt;N&gt;</code>) of the most recent
+processed reload. Reads only under a leaf lock and never acquires
+<code>Server.txLock</code>.</p>
+<h3 id="show-system-reload-history">show system reload history</h3>
+<pre><code>ze show system reload history                              # Recent reload transactions (up to 32, newest first)
+ze show system reload history count 5                      # Last 5 reload transactions
+ze cli -c "show system reload history | operation &lt;id&gt;"    # Filter to one reload operation-id
+</code></pre>
+<p>Returns <code>entries</code> (newest-first, bounded to 32) and <code>count</code>, recording
+<code>generation</code>, <code>operation-id</code>, <code>trigger</code>, <code>outcome</code>, <code>started-at</code>, <code>finished-at</code>,
+<code>duration-ms</code>, <code>changed-roots</code>, <code>tx-state</code> (<code>committed</code>, <code>aborted</code>,
+<code>rolled-back</code>, or <code>no-op</code>), per-plugin <code>plugins</code> steps (<code>verify-ms</code>,
+<code>apply-ms</code>, <code>rollback-ms</code>, <code>status</code>, <code>error</code>), and optional top-level <code>error</code>.
+Accepts the command-owned <code>| operation &lt;id&gt;</code> pipe filter (over MCP:
+<code>pipe: [{"name": "operation", "args": ["&lt;id&gt;"]}]</code>) and never acquires
+<code>Server.txLock</code>.</p>
+<h3 id="show-system-watchdog">show system watchdog</h3>
+<pre><code>ze show system watchdog               # Liveness watchdog status, probes, hung handlers, and recent stalls
+</code></pre>
+<p>Returns live status from the always-on daemon liveness watchdog (<code>running</code>,
+<code>interval-ms</code>, <code>stall-threshold-ms</code>, <code>ticks</code>, <code>stall-count</code>, <code>last-tick-at</code>,
+<code>probes</code>), the 16-slot <code>hung-handlers</code> ring (operator handlers that ignored
+cancellation past their bounded timeout and raised
+<code>doctor-command-handler-hung</code>), and the 8-slot <code>recent-stalls</code> ring (captured
+goroutine stacks capped at <code>256 KiB</code> and any auto-captured <code>trace-snapshot-id</code>
+when <code>doctor-daemon-stall-detected</code> fired). Reads only under leaf locks and
+never acquires <code>Server.txLock</code>.</p>
 <h3 id="show-system-memory">show system memory</h3>
 <pre><code>ze show system memory        # OS process memory (VmRSS/VmSize) from /proc/self/status
+ze cli -c "show system memory | plugin &lt;name&gt;"  # OS memory, wchan, and FD count of one plugin process
 </code></pre>
 <p>Returns vm-rss-kb, vm-size-kb, vm-swap-kb, vm-peak-kb, vm-data-kb,
-vm-stack-kb, threads. Linux only.</p>
+vm-stack-kb, threads. With <code>| plugin &lt;name&gt;</code>, reads <code>/proc/&lt;pid&gt;/status</code>,
+<code>wchan</code>, and <code>fd-count</code> for forked external plugins (<code>process-mode: "external"</code>),
+or reads <code>/proc/self/status</code> with <code>shared-daemon-process: true</code> for in-daemon
+plugins. Linux only.</p>
 <h3 id="show-system-update">show system update</h3>
 <pre><code>ze show system update           # Firmware update status
 ze show system update | json    # Machine-readable output
@@ -3130,16 +3343,16 @@ refused until <code>stop</code>. A signal sent to the daemon reaches the daemon,
 replaces <code>SIGUSR1</code> there. The <code>update-paused</code> file beside the binary pauses
 either form. See <a href="../self-update/">self-update</a>.</p>
 <h3 id="show-bgp">show bgp</h3>
-<pre><code>ze show bgp                          # Every configured peer
-ze show bgp ipv4                     # Expanded to ipv4/unicast
-ze show bgp ipv6                     # Expanded to ipv6/unicast
-ze show bgp l2vpn                    # Expanded to l2vpn/evpn
-ze show bgp &lt;afi&gt;/&lt;safi&gt;             # Full AFI/SAFI form (e.g. ipv4/vpn)
+<pre><code>ze show bgp
+ze show bgp family ipv4 unicast
+ze show bgp family ipv6 unicast
+ze show bgp family l2vpn evpn
 </code></pre>
-<p>The family argument is validated against the families any peer has
-actually negotiated; unknown or un-negotiated families reject with the
-sorted set of currently-negotiated families so the operator sees
-exactly what is reachable on the running daemon.</p>
+<p>The family view names a registered AFI and SAFI. It shows configured peers
+including those that are down, with <code>family-negotiated</code> indicating whether
+the selected family was negotiated. When no peer is configured for a
+registered family, the peer table is empty. A rejected pair lists the
+registered families.</p>
 <p>The answer carries the aggregate fields and the peer rows as siblings, with no
 wrapper around them:</p>
 <pre><code class="language-json">{"router-id": "…", "local-as": 64500, "uptime": "4h",
@@ -3177,33 +3390,41 @@ counters:</p>
 the session stays up.</p>
 <p>Until 2026-11 <code>description</code> held the group name and the row had no <code>group</code>
 key. A script that read the group from <code>description</code> reads <code>group</code> now.</p>
-<p>A family argument adds <code>family</code> and <code>peers-in-family</code> beside them. Two aliases
-name the halves, so an operator asks for one half and names no field:</p>
-<pre><code>ze show bgp | peers      # the peer rows alone, as a table
-ze show bgp | summary    # the aggregate fields alone
+<p>The family view adds <code>family</code> and <code>peers-in-family</code> beside them. The same
+pipe aliases are available on both commands.</p>
+<pre><code>ze show bgp | peers
+ze show bgp | summary
+ze show bgp family ipv4 unicast | summary
 </code></pre>
-<p><code>show bgp</code> takes an optional family argument and carries no subcommand of its
-own. A token that names no family and no subcommand comes back as an unknown
-command, so a mistyped subcommand is not reported as an invalid family. The
-family is the last token the command reads, so a token after it is refused the
-same way: <code>show bgp ipv4 rubbish</code> names no command and answers no summary.</p>
-<p>The two aliases and the column order are declared on <code>show bgp</code>, and a command
-inherits a declaration from its own path or an ancestor of it. The BGP owner
-confines the parent's metadata with an inheritance boundary. The first keyword
-under <code>show bgp</code> supplies an empty floor: <code>show bgp peer</code> covers
-<code>show bgp peer 192.0.2.1 detail</code>, including selector spellings and newly
-registered branches. So no child command under <code>show bgp</code> inherits the parent's
-<code>| summary</code> or <code>| peers</code>.</p>
-<p>A single accepted family token remains an argument of <code>show bgp</code>, so
-<code>show bgp ipv4 | peers</code> keeps the summary's aliases, columns, shape and address
-fields. The boundary uses the same family predicate as the overview handler;
-a token after the family still meets the child floor. A child's own declaration
-on an equal or longer path takes precedence.</p>
-<p>That empty floor is not a claim about a child's answer. A command on the branch
-root or deeper declares its own order and keeps it. Twenty
-commands under <code>show bgp</code> declare one, and each of the twenty also declares
-whether its answer holds rows. <code>ze help command "&lt;path&gt;" --json</code> answers what one
-of them declares.</p>
+<p><code>| peers</code> selects the complete peer rows. <code>| summary</code> keeps router and table
+context and the peer session fields, including the actual BGP FSM state,
+administrative status, and elapsed up or down time. An Established session has
+an <code>established-at</code> UTC timestamp. Message counters count complete frames read
+or accepted by the transport. The End-of-RIB UPDATE counts once. The
+<code>messages-received</code> and <code>messages-sent</code> totals follow the configured peer across
+reconnects. Use either overview without <code>| summary</code> for the current connection's
+<code>session-messages-received</code> and <code>session-messages-sent</code> totals. The family view
+includes peers configured for the family and reports whether each negotiated it.</p>
+<p><code>InQ (UPDATEs)</code> counts UPDATEs waiting in the peer's receive queue.
+<code>OutQ (work items)</code> counts entries waiting in the outbound worker's queue and
+overflow buffer, including synchronization entries. Both depths cover the
+whole peer, including in a family summary.</p>
+<p>With the BGP RIB running, the summary shows distinct accepted and sent prefixes
+per peer. The table revision and destination count describe the learned
+best-path records in the selected family or across all families. The byte
+totals <code>rib-record-bytes</code> and <code>peer-record-bytes</code> cover the inline records
+in the displayed scope. <code>peer-outgoing-buffer-bytes</code> measures the backing
+arrays allocated for the selected peers' outbound buffers.</p>
+<p>The bare output retains the underlying peer diagnostics. Former spellings
+such as <code>show bgp ipv4</code> and <code>show bgp ipv4/unicast</code> report the replacement
+<code>show bgp family ipv4 unicast</code>.</p>
+<p>Both overview commands declare their columns and aliases. Other branches
+declare their own metadata, including selector spellings and newly
+registered branches.</p>
+<p>A former one-token family spelling still routes through the overview's
+diagnostic when followed by a pipe. It is refused with the replacement
+syntax. A branch with its own declaration takes precedence.</p>
+<p><code>ze help command "&lt;path&gt;" --json</code> shows a command's declared metadata.</p>
 <p><code>show bgp rpki</code> declares an alias of its own on that same branch root, so
 <code>show bgp rpki | summary</code> answers the RPKI counters and not the peer aggregates.</p>
 <p>That bare command answers the seven validation counters and one row for each
@@ -3213,11 +3434,8 @@ every reader that links the composition root sees, so <code>ze help command --js
 and <code>./le cli list</code> both list <code>summary</code> on the command. Each row carries the
 command's summary under <code>description</code> and its long explanation under
 <code>description</code>. The full RPKI command list is in <code>docs/guide/rpki.md</code>.</p>
-<p><code>show bgp summary</code> was a second spelling of this command until 2026-08. It is
-removed, not aliased, so it answers an unknown-command error. <code>show bgp</code> gives
-the ordered table, and <code>show bgp | summary</code> gives the aggregate fields that
-<code>show bgp summary | summary</code> gave. An authorization entry keyed on the literal
-<code>show bgp summary</code> matches nothing after the removal; key it on <code>show bgp</code>.</p>
+<p><code>show bgp summary</code> was removed in 2026-08. Use <code>show bgp | summary</code>.
+An authorization entry for this view keys on <code>show bgp</code>.</p>
 <h3 id="ping-traceroute">ping / traceroute</h3>
 <p><code>show ping</code> and <code>show traceroute</code> use Ze's internal ICMP engine and work without
 the daemon running (registered as local handlers). <code>monitor ping</code> and <code>monitor traceroute</code> also work offline, streaming results until Ctrl-C. Through the
@@ -3350,7 +3568,7 @@ line rather than silently defaulting to "all".</p>
 <p>The <code>clear</code> verb resets runtime/operational state without touching
 configuration. Backends that expose a real counter-reset syscall
 (VPP's <code>sw_interface_clear_stats</code>, once wired) zero the kernel
-counters directly. Linux netlink has no generic counter-reset, so ze
+counters directly. Linux netlink API has no generic counter-reset, so ze
 falls back to a per-interface baseline: the current raw counter
 values are captured, and every subsequent <code>show interface [counters]</code>
 read subtracts the baseline before returning so the operator sees
@@ -4078,8 +4296,10 @@ that the record cannot be read) and the live route,
 commits one config from it as a new version of this device's config (the name
 in <code>meta/instance/name</code>, or <code>ze.conf</code>). The active pointer moves to the new
 version, the previous active becomes the rollback, and <code>file/active/&lt;name&gt;</code>
-holds the new bytes. Credentials, identity, runtime state and every other
-version are unchanged. The artifact's config is its active version, or its
+holds the new bytes. Ze also installs the saved IRR lists and firewall DNS
+answers the configuration references. Credentials, identity, unrelated
+configuration and unrelated filter data stay on the destination. The artifact's
+config is its active version, or its
 <code>file/active/&lt;name&gt;</code> mirror when it has no pointer (a seed). <code>name &lt;source-name&gt;</code> selects one config from an artifact that holds several. Without
 it the artifact's only config is taken, else the one named like this device;
 any other case is refused, listing the artifact's configs. A differing source
@@ -4088,6 +4308,10 @@ while a daemon owns the store it names the live route, <code>request data restor
 device's config refuses it with that window's refusal, naming
 <code>ze start &lt;config&gt;</code>, because that daemon's next start reverts the commit and
 would undo the restore.</p>
+<p>A backup with complete saved filter inputs works while the IRR and DNS
+servers are unavailable. If a required record is absent or invalid, Ze names
+the selected configuration and the affected reference before writing the
+destination. Refresh that input on the source and take a new backup.</p>
 <p><code>ze data restore &lt;file&gt; full</code> replaces the whole live tree with every key of the
 artifact, history, credentials and identity included. The previous tree moves to
 <code>database.replaced-&lt;stamp&gt;</code>, and an unrelated <code>database.zefs</code> beside it moves to
@@ -4095,9 +4319,10 @@ artifact, history, credentials and identity included. The previous tree moves to
 artifact that fails <code>ze data check</code> is refused before anything is written. The
 canonical seed name <code>&lt;configdir&gt;/database.zefs</code> is refused before the store lock,
 because the live store refuses that name: import it with <code>ze init --from</code>, or
-move it to another name and restore that. A full restore is offline only: while
-a daemon owns the store it names the daemon's SSH endpoint and asks you to stop
-the daemon; there is no live full restore. The restore records a durable
+move it to another name and restore that. While a daemon owns the store,
+<code>ze data restore &lt;file&gt; full</code> asks that daemon to stage the artifact. A
+successful reply confirms the daemon accepted the full restore. It applies the
+recovery after clean shutdown. An offline restore records a durable
 <code>database.import-intent</code> before it moves anything. When it is interrupted, every
 opener, <code>ze start</code> included, refuses and prints <code>ze data restore &lt;file&gt; full</code>,
 and that command alone finishes the restore.</p>
@@ -4154,6 +4379,7 @@ MCP, the web), acting on the store it owns. The <code>request data</code> comman
 or write a file on the daemon's own host:</p>
 <pre><code>request data backup path &lt;absolute-file&gt; [spare &lt;n&gt;] [force]
 request data restore path &lt;absolute-file&gt; config [name &lt;source-name&gt;] [client &lt;name&gt;]
+request data restore path &lt;absolute-file&gt; full
 request data repair path &lt;absolute-output&gt;
 delete data key &lt;key&gt;
 update data key &lt;key&gt; content &lt;base64&gt;
@@ -4166,10 +4392,12 @@ request config artifact restore config artifact &lt;id&gt; [name &lt;source-name
 </code></pre>
 <p>Import accepts complete raw input under one basename, including unvalidated
 configuration bytes. Existing configurations gain a native active version;
-new names gain their active file key. Restore checks and selects the artifact's
-active configuration, then uses the current daemon's ordinary candidate and
-reload. An unserved managed client, ambiguous source, pending candidate, open
-confirmed-commit window or missing reload owner refuses the affected restore.
+new names gain their active file key. Restore selects the active configuration
+and checks its required saved filter inputs while the private artifact is open.
+It applies that selection through the same live restore as a daemon-host path.
+An unserved managed client, ambiguous source, missing or invalid required input,
+pending candidate, open confirmed-commit window or missing runtime owner
+refuses the affected restore.
 Both commands require edit authorization and retain their source unchanged.
 Abort completed source transfers after use and delete artifacts when finished.</p>
 <p><code>request data repair path &lt;absolute-output&gt;</code> writes the salvage <code>ze data repair --output</code> writes, from the store the daemon owns, while it runs. The
@@ -4257,20 +4485,31 @@ denied the command.</p>
 <p>Both refuse a relative path, a <code>..</code> element and a symlink, each naming the
 rule. <code>backup</code> walks the daemon's own store under its write lock and answers
 <code>path</code>, <code>keys</code> and <code>bytes</code>. <code>force</code> replaces an existing file and never lifts
-the refusal of a name the store owns. <code>restore</code> stages the artifact's config
-as the candidate and runs the reload a SIGHUP runs: the config becomes active
-only when that reload accepts it, and a refused config leaves the active config
-and its pointers as they were. It answers <code>path</code>, <code>source-name</code>, <code>config-name</code>
-and <code>version</code>.</p>
-<p><code>client &lt;name&gt;</code> restores the config a hub serves to one managed client instead
-of the hub's own. The selected config becomes a new active version of
-<code>client-&lt;name&gt;.conf</code> under the store guard, and <code>file/active/client-&lt;name&gt;.conf</code>
-holds it. The hub does not reload. The write pushes <code>config-changed</code> to the
-client, which fetches the config and applies it through its own reload. The
+the refusal of a name the store owns. A <code>config</code> restore stages the artifact's
+configuration and any required saved IRR prefixes and firewall DNS answers. Ze
+holds affected BGP route evaluations while the firewall switches its rules and
+sets, even when the configuration text matches the running version. A
+config-only restore uses the ordinary candidate and reload. The answer contains
+<code>path</code>, <code>source-name</code>, <code>config-name</code> and <code>version</code>.</p>
+<p>For example, <code>request data restore path /var/backups/router.zefs config name router.conf</code> can restore the firewall's saved DNS answers while its resolver
+is unavailable. If the backup lacks a valid answer for a required name and
+address family, Ze names the configuration and reference and refuses before
+staging. Refresh the required input on the source and take a new backup.</p>
+<p>A <code>full</code> restore stages the entire artifact. The daemon returns an acceptance
+receipt with its byte count and digest and applies the recovery after a clean
+shutdown. This form takes neither a config name nor a managed client.</p>
+<p><code>client &lt;name&gt;</code> restores the config a hub serves to one managed client when
+the selected config requires no saved filter inputs. It becomes a new active
+version of <code>client-&lt;name&gt;.conf</code> under the store guard, and
+<code>file/active/client-&lt;name&gt;.conf</code> holds it. The hub does not reload. The write
+pushes <code>config-changed</code> to the client, which fetches the config and applies it
+through its own reload. The
 source selection is the same, with <code>client-&lt;name&gt;.conf</code> in place of the
 device's name. A daemon that serves no managed client refuses, and so does a
-hub with no <code>client &lt;name&gt;</code> entry under <code>plugin hub server</code>. The answer also
-carries <code>client</code>.</p>
+hub with no <code>client &lt;name&gt;</code> entry under <code>bus hub server</code>. The hub also refuses
+before staging if the selected configuration needs saved filter inputs because
+managed delivery carries only text. To restore those inputs directly on a
+client, run <code>ze request fleet disable</code> there, stop Ze, and use <code>ze data restore &lt;file&gt; config</code> on the client. A successful hub restore also answers <code>client</code>.</p>
 <h3 id="ze-plugin">ze plugin</h3>
 <p>Plugin management.</p>
 <pre><code>ze plugin &lt;name&gt; [args]          # Run plugin CLI handler
@@ -4855,7 +5094,7 @@ format is rendered in the configured default, the <code>environment cli format d
 <tr>
 <td><code>show bgp peer &lt;sel&gt; detail</code></td>
 <td>read-only</td>
-<td>Detailed peer info (config, state, counters, <code>prefix-updated</code> date, <code>prefix-stale</code> warning)</td>
+<td>Detailed peer info (config, state, counters, <code>prefix-updated</code> date, <code>doctor-bgp-prefix-stale</code> warning)</td>
 </tr>
 <tr>
 <td><code>show bgp peer &lt;sel&gt; capabilities</code></td>
@@ -4883,9 +5122,9 @@ format is rendered in the configured default, the <code>environment cli format d
 <td>The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (<code>converged</code>, <code>establish-wait</code>, <code>max-delay</code>), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon</td>
 </tr>
 <tr>
-<td><code>show bgp &lt;afi/safi&gt;</code></td>
+<td><code>show bgp family &lt;afi&gt; &lt;safi&gt;</code></td>
 <td>read-only</td>
-<td>Per-family summary: filter to peers that negotiated this AFI/SAFI. Shorthands <code>ipv4</code>, <code>ipv6</code>, <code>l2vpn</code> expand to <code>ipv4/unicast</code>, <code>ipv6/unicast</code>, <code>l2vpn/evpn</code>. Unknown or un-negotiated families reject with the list of families currently negotiated on this daemon. Response adds <code>family</code> + <code>peers-in-family</code>; <code>peers-established</code> is the filtered count. A token after the family is refused as an unknown command</td>
+<td>Select peers configured for the registered family, including down sessions, and show whether they negotiated it. The payload adds <code>family</code> and <code>peers-in-family</code>. Use <code>| summary</code> for a compact session view.</td>
 </tr>
 <tr>
 <td><code>request peer &lt;sel&gt; pause</code></td>
@@ -5001,6 +5240,9 @@ export policy, an internal destination rejects learned routes and permits
 local routes, while an external destination rejects both. An internal
 learned-route rejection reports <code>policy.final-source: learned-export-policy</code>.</p>
 <p>Output is structured JSON with fields: <code>direction</code>, <code>peer</code>, <code>action</code> (accept/reject/modify/undetermined), <code>trace</code> (per-filter decisions), <code>text-before</code>, <code>text-after</code>, <code>changed-attrs</code>, and <code>wire-changes</code> (the wire-level attribute operations the chain applies, such as <code>AS_PATH set</code>, which <code>text-before</code> and <code>text-after</code> cannot show). An export dry-run toward an internal peer lists no <code>AS_PATH</code> operation, because the export chain applies no <code>as-path-prepend</code> or <code>remove-private</code> toward one (RFC 4271 Section 5.1.2).</p>
+<p>If the dry-run discards AS4_PATH during reconstruction, <code>reason</code> gives the
+cause and the route text shows the encoded AS_PATH. An attribute the display
+had to omit is also named in <code>reason</code>. The policy decision appears in <code>action</code>.</p>
 <p>If the remote AS is unresolved, <code>action</code> is <code>undetermined</code> and <code>reason</code> tells you
 to wait for establishment and repeat <code>show policy test</code>. No filter executes,
 including a single-filter override. Trace and text are empty, with no wire
@@ -5270,6 +5512,11 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <td>Stream Adj-RIB-In and Adj-RIB-Out routes</td>
 </tr>
 <tr>
+<td><code>show bgp adj-rib-in pre-policy</code></td>
+<td>read-only</td>
+<td>Show the original routes retained by <code>bgp pre-policy-rib</code>. Use <code>peer</code>, <code>family</code>, or <code>exact</code> pipes to select routes. <code>selection-totals</code> counts the retained destinations and paths for that selection, and <code>coverage</code> reports which snapshots are complete.</td>
+</tr>
+<tr>
 <td><code>show bgp rib | received</code></td>
 <td>read-only</td>
 <td>Stream received routes only. Each row carries <code>age</code>, the whole seconds since the route's stored attributes last changed: an equal re-announcement keeps it growing, and a daemon restart starts every route again</td>
@@ -5278,6 +5525,21 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <td><code>show bgp rib | advertised</code></td>
 <td>read-only</td>
 <td>Stream advertised routes only</td>
+</tr>
+<tr>
+<td><code>show bgp rib | candidates | family &lt;family&gt;</code></td>
+<td>read-only</td>
+<td>Show accepted paths and locally originated contributions for the family, with <code>exact</code> for one prefix or <code>covering</code> for an address. Local rows identify the destination peer and receipt of the origination.</td>
+</tr>
+<tr>
+<td><code>show bgp rib | family &lt;family&gt; | detail &lt;prefix-or-address&gt;</code></td>
+<td>read-only</td>
+<td>Show available paths for one prefix. An address selects the longest match per selected family. The report includes the learned-path selection and peers with advertisements for the prefix.</td>
+</tr>
+<tr>
+<td><code>show bgp rib | family &lt;family&gt; | totals</code></td>
+<td>read-only</td>
+<td>Count distinct destinations and individual matching paths after applying the preceding RIB filters. A destination can have several paths, including paths with different ADD-PATH IDs.</td>
 </tr>
 <tr>
 <td><code>show bgp rib | peer &lt;selector&gt;</code></td>
@@ -5298,6 +5560,26 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <td><code>show bgp rib | path &lt;pattern&gt;</code></td>
 <td>read-only</td>
 <td>Stream the routes whose AS path matches the pattern: AS numbers joined by commas, matched as a run anywhere in the path. <code>^</code> first ties the run to the start of the path and <code>$</code> last ties it to the end, so <code>path 65001$</code> lists the routes AS 65001 originates and <code>path ^65010,65001$</code> lists the routes whose path is exactly those two AS numbers. A <code>$</code> anywhere but directly after the last AS number is refused. <code>show bgp rib best</code> takes the same filter</td>
+</tr>
+<tr>
+<td><code>show bgp rib | regexp &lt;expression&gt;</code></td>
+<td>read-only</td>
+<td>Match an RE2 expression against space-separated decimal ASNs. For example, <code>regexp _65001$</code> selects paths ending with AS 65001. Quote expressions containing whitespace or pipes</td>
+</tr>
+<tr>
+<td><code>show bgp rib | cidr-only</code></td>
+<td>read-only</td>
+<td>Select IPv4 unicast prefixes that differ from the natural /8, /16 or /24 mask for their address class</td>
+</tr>
+<tr>
+<td><code>show bgp rib | community-list &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Select retained candidates permitted by the named <code>policy community-match</code> list, using its ordered standard, extended or large community entries. Use <code>received</code> for accepted learned paths only</td>
+</tr>
+<tr>
+<td><code>show bgp rib | as-path-list &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Select retained candidates permitted by the named <code>policy as-path-list</code>. Use <code>received</code> for accepted learned paths only</td>
 </tr>
 <tr>
 <td><code>show bgp rib best</code></td>
@@ -5391,6 +5673,32 @@ and <code>show ecmp-groups</code> in either internal or external placement. Cand
 queries read the daemon's full Loc-RIB. The other commands read the selected
 worker's route cache, recursive next hops and equal-cost groups. An unavailable
 authority returns an error, rather than an empty candidate table.</p>
+<h3 id="fib-dummy-commands">FIB Dummy Commands</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Access</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show fib dummy</code></td>
+<td>read-only</td>
+<td>Table of selected system RIB routes held in memory by <code>fib-dummy</code> and written nowhere. Columns: <code>table</code>, <code>prefix</code>, <code>protocol</code>, <code>route-type</code> (omitted for ordinary routes, otherwise <code>blackhole</code>, <code>unreachable</code>, or <code>prohibit</code>), <code>next-hop</code> (omitted when none), <code>interface</code> (omitted when none), <code>paths</code>, and <code>programmed</code> (always <code>no</code>).</td>
+</tr>
+<tr>
+<td><code>show fib dummy counters</code></td>
+<td>read-only</td>
+<td>Document reporting <code>forwarding</code> (always <code>none</code>), <code>routes-held</code>, <code>installs</code>, <code>replaces</code>, <code>removals</code>, <code>invalid-changes</code>, <code>label-entries-refused</code>, and <code>since</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Both commands are declared once by <code>fib-dummy</code> and support generic pipes such as
+<code>| count</code>, <code>| json</code>, and <code>| match</code> on every command surface. Named-table static
+routes, policy routing, IPsec tunnel-source guards, and interface addresses are
+outside the system RIB and do not appear in <code>show fib dummy</code>.</p>
 <h3 id="irr-filter-commands">IRR Filter Commands</h3>
 <table>
 <thead>
@@ -5630,7 +5938,7 @@ a keyword.</p>
 </tr>
 </tbody>
 </table>
-<p>The static route plugin programs routes directly to the kernel (netlink multipath) or VPP. It auto-loads when the config contains a <code>static { }</code> section. See <a href="../static-routes/">Static Routes Guide</a>.</p>
+<p>The static route plugin programs routes directly to the kernel (netlink route multipath) or VPP. It auto-loads when the config contains a <code>static { }</code> section. See <a href="../static-routes/">Static Routes Guide</a>.</p>
 <h3 id="sysctl-kernel-tunables">Sysctl (Kernel Tunables)</h3>
 <table>
 <thead>
@@ -6057,7 +6365,7 @@ malformed AVPs; stderr carries the reason.</p>
 <tr>
 <td><code>show log recent</code></td>
 <td>read-only</td>
-<td>Show recent log entries from in-memory ring</td>
+<td>Show recent log entries from in-memory ring; supports <code>| plugin &lt;name&gt;</code> to query one plugin process's log ring (with non-destructive host <code>stderr-tail</code> fallback for unreachable external plugins) and <code>| operation &lt;id&gt;</code> (composable with <code>| plugin &lt;name&gt;</code>, MCP <code>pipe: [{"name": "operation", "args": ["&lt;id&gt;"]}]</code>) to filter by <code>operation-id</code></td>
 </tr>
 <tr>
 <td><code>request log level &lt;subsystem&gt; &lt;level&gt;</code></td>
@@ -6170,6 +6478,61 @@ active after enabling debug or applying a profile.</p>
 <td>Whether this device follows a hub, the hub its configuration declares, and its baseline and active hashes: the same answer <code>ze show fleet status</code> gives</td>
 </tr>
 <tr>
+<td><code>show fleet devices</code></td>
+<td>read-only</td>
+<td>List declared and remembered managed devices on a hub (<code>| label &lt;key&gt;=&lt;value&gt;</code> narrows by declared label)</td>
+</tr>
+<tr>
+<td><code>show fleet device name &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Connection, configuration, fetch, and acknowledgement history of one managed device on a hub</td>
+</tr>
+<tr>
+<td><code>show fleet device inventory name &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Latest reported hardware and software inventory of one managed device on a hub, or explicit <code>not-reported</code></td>
+</tr>
+<tr>
+<td><code>show fleet device health name &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Latest reported per-component health of one managed device on a hub, or explicit <code>not-reported</code></td>
+</tr>
+<tr>
+<td><code>show fleet health</code></td>
+<td>read-only</td>
+<td>Aggregated healthy, degraded, down, and unreported device counts plus the degraded and down device rows on a hub</td>
+</tr>
+<tr>
+<td><code>show fleet sample latest</code></td>
+<td>read-only</td>
+<td>Latest metric observations reported by authorized managed devices on a hub (<code>| device</code>, <code>| label</code>, <code>| figure</code>, <code>| reduce</code>, <code>| rank</code>)</td>
+</tr>
+<tr>
+<td><code>show fleet sample series</code></td>
+<td>read-only</td>
+<td>Dual-resolution metric history series across authorized managed devices over a half-open UTC range (<code>| device</code>, <code>| label</code>, <code>| figure</code>, <code>| from</code>, <code>| until</code>, <code>| reduce</code>, <code>| points</code>)</td>
+</tr>
+<tr>
+<td><code>show fleet sample storage</code></td>
+<td>read-only</td>
+<td>Hub-wide metric history budgets, effective retention, checkpoint health, and caller-scoped per-device byte usage</td>
+</tr>
+<tr>
+<td><code>show fleet alarm</code></td>
+<td>read-only</td>
+<td>Open hub-derived fleet alarms visible to the caller, with derived <code>hidden-behind</code> cause IDs, complete authorized counts, and continuation pagination (<code>| severity</code>, <code>| kind</code>, <code>| device</code>, <code>| hidden true|false</code>, <code>| cursor</code>, <code>| limit</code>)</td>
+</tr>
+<tr>
+<td><code>show fleet alarm history device &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Retained alarm openings and clearings for one authorized managed device, with derived cause-overlap fields (<code>hidden</code>, <code>hidden-behind</code>, <code>hidden-unknown</code>), <code>retained-since</code>, <code>truncated</code>, and pagination (<code>| cursor</code>, <code>| limit</code>)</td>
+</tr>
+<tr>
+<td><code>show fleet audit</code></td>
+<td>read-only</td>
+<td>Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (<code>| device</code>, <code>| type</code>, <code>| since</code>, <code>| until</code>)</td>
+</tr>
+<tr>
 <td><code>show event list</code></td>
 <td>read-only</td>
 <td>List available event types</td>
@@ -6178,6 +6541,11 @@ active after enabling debug or applying a profile.</p>
 <td><code>show event delivery</code></td>
 <td>read-only</td>
 <td>Show which peers feed which attached processes</td>
+</tr>
+<tr>
+<td><code>show event recent [namespace &lt;name&gt;] [count &lt;n&gt;]</code></td>
+<td>read-only</td>
+<td>Show recent events from the global event ring with <code>timestamp</code>, <code>namespace</code>, <code>event-type</code>, and optional <code>source</code>, <code>subject</code>, <code>direction</code>, and <code>operation-id</code>; supports <code>| operation &lt;id&gt;</code> (MCP <code>pipe: [{"name": "operation", "args": ["&lt;id&gt;"]}]</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -6393,7 +6761,7 @@ reaches, where the daemon expands the chain.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -50,12 +50,94 @@
     <h1 id="blog-title">The Ze blog.</h1>
     <p>Design notes, deep dives, and engineering essays on how Ze is built. For week-by-week shipping notes, read the <a href="../project/changes/">changelog</a>.</p>
 </div>
-                <h2 class="sr-only">Articles</h2>
-                <div class="blog-list reveal">
-                    <article class="card card-post blog-card cat-platform">
+                <nav class="blog-topic-nav reveal" aria-label="Blog topics">
+                    <a href="#topic-architecture-and-performance">Architecture and performance <span class="blog-topic-count">5</span></a>
+                    <a href="#topic-testing-and-verification">Testing and verification <span class="blog-topic-count">3</span></a>
+                    <a href="#topic-development-methodology">Development methodology <span class="blog-topic-count">5</span></a>
+                </nav>
+                <section class="blog-topic reveal" id="topic-architecture-and-performance" aria-labelledby="topic-architecture-and-performance-title">
+                    <div class="blog-topic-head">
+                        <h2 id="topic-architecture-and-performance-title">Architecture and performance</h2>
+                        <p>Memory reuse, wire formats, and configuration design inside Ze.</p>
+                    </div>
+                    <div class="blog-list">
+                    <article class="card card-post blog-card has-media cat-observe">
+                        <div class="blog-card-meta"><time datetime="2026-11-27">2026-11-27</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Three-stage live debugging flow showing three human entry commands (show system triage, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data."><img class="blog-theme-image-light" src="../assets/blog/debugging-a-live-router.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/debugging-a-live-router-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="debugging-a-live-router/">Debugging a live router at two in the morning</a></h3>
+                        <p>How Ze gives operators three simple debugging commands and lets an AI assistant narrow down an outage over CLI or MCP without guessing through logs.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    <article class="card card-post blog-card has-media cat-platform">
+                        <div class="blog-card-meta"><time datetime="2026-11-27">2026-11-27</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Anatomy of Ze&#39;s positional base64 wire line for BGP UPDATEs alongside the 3.68x throughput speedup over full JSON across twenty ExaBGP scripts."><img class="blog-theme-image-light" src="../assets/blog/exabgp-bridge-performance.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/exabgp-bridge-performance-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="exabgp-bridge-performance/">Giving ExaBGP scripts the performance Python could not</a></h3>
+                        <p>How Ze redesigned its ExaBGP bridge around a positional ASCII wire line, direct unicast rendering and a zero-allocation text buffer parser so ExaBGP scripts handle full routing tables.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    <article class="card card-post blog-card has-media cat-observe">
+                        <div class="blog-card-meta"><time datetime="2026-11-27">2026-11-27</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Three-stage fault isolation architecture showing taskguard and optional separate plugin processes, always-on zero-allocation bad-packet and crash capture, lock-free live plugin introspection, and hard memory, disk, and time bounds."><img class="blog-theme-image-light" src="../assets/blog/fault-isolation-and-live-diagnostics.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/fault-isolation-and-live-diagnostics-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="fault-isolation-and-live-diagnostics/">How Ze isolates faults and keeps diagnostics alive</a></h3>
+                        <p>How Ze pairs task-level panic containment, optional separate plugin processes, lock-free diagnostics and bounded memory rings so a local fault stays contained and observable.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    <article class="card card-post blog-card has-media cat-platform">
                         <div class="blog-card-meta"><time datetime="2026-11-22">2026-11-22</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Three-stage configuration pipeline showing shared YANG validation, ordered cross-plugin apply, and automatic rollback via commit confirmed."><img class="blog-theme-image-light" src="../assets/blog/one-engine-any-plugin.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/one-engine-any-plugin-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
                         <h3><a href="one-engine-any-plugin/">One configuration engine, many protocols</a></h3>
                         <p>How Ze uses YANG to validate changes across plugins, orders their application and lets operators roll back an unconfirmed remote change.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    <article class="card card-post blog-card has-media cat-platform">
+                        <div class="blog-card-meta"><time datetime="2026-08-04">2026-08-04</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Readers share a received BGP UPDATE while it remains in the cache. Changed messages and routes kept in the RIB use separate storage."><img class="blog-theme-image-light" src="../assets/blog/how-ze-manages-memory.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/how-ze-manages-memory-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="how-ze-manages-memory/">How Ze reuses memory for BGP UPDATEs</a></h3>
+                        <p>From the Amiga demo scene to BGP UPDATEs, earlier experience informs how Ze reuses memory and avoids unnecessary allocation in Go.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    </div>
+                </section>
+                <section class="blog-topic reveal" id="topic-testing-and-verification" aria-labelledby="topic-testing-and-verification-title">
+                    <div class="blog-topic-head">
+                        <h2 id="topic-testing-and-verification-title">Testing and verification</h2>
+                        <p>How Ze establishes protocol compliance, chaos resilience, and reproducible failure proofs.</p>
+                    </div>
+                    <div class="blog-list">
+                    <article class="card card-post blog-card has-media cat-observe">
+                        <div class="blog-card-meta"><time datetime="2026-11-27">2026-11-27</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Three-stage deterministic BGP simulation pipeline showing swarm seed profiles, sub-header wire stream faults, live white-box reactor invariant checks, and two-level automatic shrinking to a minimal seed reproducer."><img class="blog-theme-image-light" src="../assets/blog/deterministic-simulation-testing-bgp.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/deterministic-simulation-testing-bgp-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="deterministic-simulation-testing-bgp/">Deterministic simulation testing for BGP</a></h3>
+                        <p>How Ze adapts TigerBeetle VOPR-style swarm fuzzing, wire-level stream faults, white-box reactor checks and automatic shrinking for BGP in Go, and where standard Go differs from a deterministic hypervisor like Antithesis.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    <article class="card card-post blog-card has-media cat-observe">
+                        <div class="blog-card-meta"><time datetime="2026-11-27">2026-11-27</time><span>Article</span></div>
+<div class="blog-card-media"><img src="../assets/blog/le-chaos-dashboard.webp" alt="Le Chaos live web dashboard in Panels view showing twelve simulated BGP peers, per-family route propagation, convergence latency histogram, manual triggers, and live throughput counters." width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="le-chaos/">Breaking BGP on purpose with Le Chaos</a></h3>
+                        <p>How Le Chaos tests BGP routing under deterministic faults, from virtual-clock simulations and a live HTMX dashboard to Linux netlink interface flaps and synchronous MCP control.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    <article class="card card-post blog-card has-media cat-meta">
+                        <div class="blog-card-meta"><time datetime="2026-08-06">2026-08-06</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Diagram tracing a public RFC 7606 support claim back to its requirement ID, positive and negative tests, disclosed partial status, and commit snapshot."><img class="blog-theme-image-light" src="../assets/blog/the-proof-is-the-expensive-part.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/the-proof-is-the-expensive-part-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="the-proof-is-the-expensive-part/">The proof is the expensive part</a></h3>
+                        <p>Ze aims to meet every applicable mandatory RFC requirement. Interoperability labs and tests tied to the RFC text help establish what the running router does and which claims remain unverified.</p>
+                        <span class="post-more">Read the article</span>
+                    </article>
+                    </div>
+                </section>
+                <section class="blog-topic reveal" id="topic-development-methodology" aria-labelledby="topic-development-methodology-title">
+                    <div class="blog-topic-head">
+                        <h2 id="topic-development-methodology-title">Development methodology</h2>
+                        <p>How Ze is built with AI: repository conventions, development rules, and generated documentation.</p>
+                    </div>
+                    <div class="blog-list">
+                    <article class="card card-post blog-card has-media cat-meta">
+                        <div class="blog-card-meta"><time datetime="2026-11-27">2026-11-27</time><span>Article</span></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Two charts from Ze&#39;s Git history showing first-party Go lines growing from 98,000 to 4.58 million between December 2025 and November 2026 alongside the share of commits touching AI rules and le tooling peaking at 47.5 per cent in July before autumn commit volume rose past 5,100 per month."><img class="blog-theme-image-light" src="../assets/blog/a-year-of-building-ze-with-ai.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/a-year-of-building-ze-with-ai-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
+                        <h3><a href="a-year-of-building-ze-with-ai/">How better models and repository rules accelerated Ze</a></h3>
+                        <p>Eleven months of Ze&#39;s Git history show two curves moving together: more capable AI models, and months spent building repository rules and the le tooling that now let agents handle high-level work unsupervised.</p>
                         <span class="post-more">Read the article</span>
                     </article>
                     <article class="card card-post blog-card has-media cat-meta">
@@ -79,19 +161,6 @@
                         <p>Ze&#39;s development rules define what an AI agent must achieve and how to check the result, including the qualities a working demonstration can leave untested.</p>
                         <span class="post-more">Read the article</span>
                     </article>
-                    <article class="card card-post blog-card cat-meta">
-                        <div class="blog-card-meta"><time datetime="2026-08-06">2026-08-06</time><span>Article</span></div>
-                        <h3><a href="the-proof-is-the-expensive-part/">The proof is the expensive part</a></h3>
-                        <p>Ze aims to meet every applicable mandatory RFC requirement. Interoperability labs and tests tied to the RFC text help establish what the running router does and which claims remain unverified.</p>
-                        <span class="post-more">Read the article</span>
-                    </article>
-                    <article class="card card-post blog-card has-media cat-platform">
-                        <div class="blog-card-meta"><time datetime="2026-08-04">2026-08-04</time><span>Article</span></div>
-<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Readers share a received BGP UPDATE while it remains in the cache. Changed messages and routes kept in the RIB use separate storage."><img class="blog-theme-image-light" src="../assets/blog/how-ze-manages-memory.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/how-ze-manages-memory-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
-                        <h3><a href="how-ze-manages-memory/">How Ze reuses memory for BGP UPDATEs</a></h3>
-                        <p>From the Amiga demo scene to BGP UPDATEs, earlier experience informs how Ze reuses memory and avoids unnecessary allocation in Go.</p>
-                        <span class="post-more">Read the article</span>
-                    </article>
                     <article class="card card-post blog-card has-media cat-meta">
                         <div class="blog-card-meta"><time datetime="2026-08-03">2026-08-03</time><span>Article</span></div>
 <div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Generated code is checked against protocol requirements, fuzz tests, integration tests and benchmarks."><img class="blog-theme-image-light" src="../assets/blog/ai-slop-is-the-wrong-test.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/ai-slop-is-the-wrong-test-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
@@ -99,7 +168,8 @@
                         <p>AI often writes better code than I would, and far more tests per feature. I judge that code by what it does and the evidence behind it, and remain responsible for what Ze releases.</p>
                         <span class="post-more">Read the article</span>
                     </article>
-                </div>
+                    </div>
+                </section>
             </section>
         </main>
 
@@ -111,7 +181,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

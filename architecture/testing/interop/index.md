@@ -14,6 +14,24 @@ This page is the infrastructure it is owed against.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec) | Refusing a pure-BGP or other unrelated interop suite because the host kernel lacks an unrelated enrolled capability (for example SRv6 forwarding patches); leaving a suite's unset `KernelCapabilities` to skip checks instead of failing closed to all capabilities; silently ignoring an unknown subsystem selector | plan/records/ruling-interop-scoped-kernel-capabilities.md | 2026-11-23 |
+| End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal. Thomas approved “Approve exact wire allowances, full fixture comparison, and diagnostic matching for migration refusals.” and then said “Yes. Stop once we’ve seen the first route added back.” Applied together, those decisions require a failed historical verdict if a positive is still owed at restoration. The independent acknowledged case observes its full silence interval. | Completing with either End-of-RIB or the independent B announcement still owed, accepting an extra frame, or shortening the acknowledged case’s silence check | e5f81a992f, 64fdde8592 | 2026-11-30 |
+| Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it within #4”. | Changing the historical fixture to accept a lost first command or moving this repair outside #4 | ede0b9630d, 5844138922 | 2026-11-30 |
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Outside save mode the ExaBGP frame matcher returns at the first unexpected frame in a group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the unmatched-frame branch after the keepalive and End-of-RIB exceptions | 2026-11-30 |
+| In save mode the ExaBGP frame matcher counts an unexpected frame and continues reading the group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the capturing-recorder branch and its continuation | 2026-11-30 |
+| Before the repair, both the original 4.2 api-flow helper and a helper that waited for each of the same seven commands to be acknowledged made Ze repeat the 255.255.255.255/32 source-and-destination FlowSpec announcement. | test/exabgp-compat/old-4.2/etc/run/api-flow.run, test/exabgp-compat/old-4.2/api-flow.ci, internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames | verified: the mock rejected the duplicate with three frames still owed on the original helper. The second helper waited for the FlowSpec End-of-RIB, received seven acknowledgements, and the mock rejected the same duplicate with one withdrawal still owed. | 2026-11-30 |
+| In one ExaBGP 4.2.25 release run, the original api-flow helper executed three times before its seven-frame fixture passed. A separate extended observation counted six helper executions and fourteen frames before EOF. In the extended capture, frames 5 through 14 were five pairs of the original 63-byte withdrawal of A followed by its 76-byte reannouncement. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run at eda7420752 | verified: in session 2026-11-27-223303, capture reference-4.2.25-dp_d3_f_, counted successful helper execs in both 4.2.25 process traces. The original mock reported success. The extended capture contains fourteen frame lines (SHA-256 `78b4643d7ad48d03a201023e6db7630466669caa30d4c4aeb0a2ce863e602a33`), and the mock reported EOF while waiting for the extra sentinel. | 2026-11-30 |
+| After the selected-writer repair, a single 4.2 api-flow helper that waited for each of the seven commands to be acknowledged produced five frames through the full omission interval: FlowSpec End-of-RIB, announcement of A, announcement of B, withdrawal of A and reannouncement of A. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run | verified: session 2026-11-27-223303, observation-vxa72u1m, seven command acknowledgements in one helper, five captured frames and successful mock completion | 2026-11-30 |
+| With API 4 pinned at migration, one run of the original 4.2 api-flow helper announced A then B and later repeated withdrawals and announcements of A. In another native run, the first UPDATE after End-of-RIB announced B while A was still owed. With the version unset, Ze withdrew B while the withdrawal and reannouncement of A were still owed. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run, internal/exabgp/migration/migrate_bus.go resolveEndpointOnExit | verified: the original helper makes no withdrawal of B. The API-4 migrated configuration in observation-5pfa453y contained on-exit keep and the capture recorded ten additional withdrawal/announcement pairs. In job-historical-42-original-prefix-11f7b225.log the mock received the 255.255.255.255/32 flow while it still expected the port-3128 flow | 2026-11-30 |
+| In a native run of the unmodified 4.2 api-flow helper, the first UPDATE after FlowSpec End-of-RIB announced B while the comparator was expecting A. All seven release records belong to one unordered group. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run | verified: job-historical-42-original-prefix-11f7b225.log shows the 255.255.255.255/32 UPDATE with four positives outstanding, including the expected port-3128 flow. The original fixture puts each raw line in sequence 1. | 2026-11-30 |
+| The original 4.2 api-flow helper sleeps two seconds before its first command. It does not wait for the FlowSpec End-of-RIB. Ze’s initial synchronization sends its own marker independently of later process-originated routes. | test/exabgp-compat/old-4.2/etc/run/api-flow.run, internal/component/bgp/reactor/peer_initial_sync.go sendInitialRoutes | verified: read the sleep and command loop in the helper and the queue drain, forwarding wake and marker phase in the reactor | 2026-11-30 |
+| The deciding RIB iterates a map when selecting distinct pending destination keys. The bridge dispatches the surviving FlowSpec commands serially, and an accepted origin waits for settlement for its key on the matching destination. | internal/component/bgp/plugins/rib/rib_selected_dispatch.go pendingItemsLocked, internal/component/bgp/plugins/rib/rib_selected_refresh.go itemsForKeysLocked, internal/exabgp/bridge/bridge_lines.go ScriptLines.dispatch, internal/component/bgp/plugins/rib/rib_origins.go originBarrier | verified: traced the source from destination.pending through the unsorted key iteration, synchronous dispatch of each command set and the origin settlement checks. No arrival order for the historical helper was inferred from the map. | 2026-11-30 |
+| In round 36 of the native 4.2 repetition, the unchanged api-attributes-vpn helper’s first announcement was refused because its selector matched no peer, and the mock reported an outstanding VPN UPDATE. | test/exabgp-compat/old-4.2/api-attributes-vpn.ci, test/exabgp-compat/old-4.2/etc/api-attributes-vpn.conf, test/exabgp-compat/old-4.2/etc/run/api-attributes-vpn.run | verified: session 2026-11-27-223303, repetitions-old-4.2-h5g9sfc2/036.log lines 30 and 93. The log records the refusal and missing frame, but does not identify the installed participant-filter snapshot. | 2026-11-30 |
+| The Ze BGP lab image installs tcpdump and GNU coreutils. The native capture helper runs tcpdump on eth0 under GNU timeout and checks its listening marker in the Ze container. | test/interop/Dockerfile.ze, internal/le/interoplab/bgp/check_packet_capture.go packetCapture.command and packetCapture.waitActivated | verified: read the image package list, the bounded GNU timeout and tcpdump invocation, and the activation probe that reads the Ze container’s capture log | 2026-11-30 |
 
 ## The suites, one per protocol area
 
@@ -45,6 +63,17 @@ configured 500 ms retransmission, exact three-request budget and subsequent
 CDN from the relay's monotonic wire observations. The lab page describes the
 peer source and the final kernel cleanup assertion.
 <!-- source: internal/le/interoplab/l2tp/lcp_restart.go -- checkLCPRestart -->
+
+Its `l2tp-renegotiation-xl2tpd` and `l2tp-renegotiation-reauth-xl2tpd`
+scenarios have the relay inject one LCP Configure-Request on a live,
+RADIUS-authenticated session and forward everything else, so Ze and pppd 2.5.5
+both renegotiate. The scenarios require LCP and IPCP to reopen on the same
+address and traffic to flow again. After the operator's clear, the RADIUS
+backend must hold one Accounting-Start and one Stop with the same
+`Acct-Session-Id`. It must hold one Access-Request with `reauth-interval` 0,
+and two for the same User-Name, with one fresh CHAP round on the wire, when
+periodic re-authentication is in force.
+<!-- source: internal/le/interoplab/l2tp/lcp_renegotiation.go -- runLCPRenegotiation -->
 
 Every suite discovers its scenarios the same way. `Discover`
 (`internal/le/interoplab/discover.go`) reads the scenario directory, keeps the
@@ -706,6 +735,43 @@ reject the fifth UPDATE because an announcement escaped instead of a withdrawal.
 <!-- source: internal/le/interoplab/bgp/check_as_zero_wire.go -- checkASZeroRawFRR -->
 <!-- source: internal/le/interoplab/bgp/check_as_zero_wire_oracle.go -- judgeASZeroWire -->
 
+### Raw VPNv6 family admission observed before FRR
+
+`bgp-raw-vpnv6-family-admission-frr` exercises operator `send bgp ... raw hex ...`
+commands in both body (`type update`) and full-packet forms against two FRR 10.7.1
+peers behind transparent wire relays (`speaker` at `.10` to `frr` at `.3`, and
+`speaker2` at `.11` to `frr-sink` at `.15`). `frr` negotiates both `ipv4/unicast`
+(AFI 1 / SAFI 1) and `ipv6/mpls-vpn` (AFI 2 / SAFI 128); `frr-sink` negotiates
+`ipv4/unicast` only. After both sessions reach Established and emit their initial
+End-of-RIB markers, Ze sends valid labeled VPNv6 raw UPDATEs (`2001:db8:4659::/48`
+in body form and `2001:db8:465a::/48` in full-packet form, RD `65001:100`, labels
+1000 and 1001, third-party global next hop `2001:db8:ffff::1`) and an IPv4 fence
+(`10.46.1.0/24`) to `frr`, which must decode both VPNv6 routes and the IPv4 fence
+verbatim. On `frr-sink`, Ze sends the same pure VPNv6 body and full-packet
+commands, a mixed raw UPDATE carrying both unnegotiated VPNv6 (`2001:db8:465b::/48`)
+and negotiated IPv4 (`10.46.2.0/24`), and a standalone IPv4 control/fence
+(`10.46.255.0/24`). The transparent capture on `speaker2` must show zero wire
+frames for the pure VPNv6 commands, the mixed UPDATE emitted with its VPNv6
+`MP_REACH_NLRI` stripped and only `10.46.2.0/24` retained, and `10.46.255.0/24`
+delivered cleanly with both sessions uninterrupted.
+
+In FRR 10.7.1, [`bgp_update_receive`](https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_packet.c)
+skips `NLRI_MP_UPDATE` when `!peer->afc[afi][safi]` before calling `bgp_nlri_parse`,
+so checking `frr-sink`'s empty VPNv6 table alone cannot detect a leaked VPNv6 frame.
+On the negotiated session, `bgp_mp_reach_parse` (`bgpd/bgp_attr.c`) decodes the
+24-octet `BGP_ATTR_NHLEN_VPNV6_GLOBAL` next hop, `bgp_nlri_parse_vpn`
+(`bgpd/bgp_mplsvpn.c`) decodes the labeled VPNv6 NLRI, and `bgp_show_table_rd` /
+`route_vty_out_detail` (`bgpd/bgp_route.c`) expose the RD table, remote label,
+AS_PATH and next hop in JSON. The native scenario passed against FRR 10.7.1.
+Restoring the `!w.raw` bypass in `adjOutWrite.section` and rebuilding the Ze
+image made `judgeRawVPNv6Wire` reject the first UPDATE on `speaker2` because the
+unnegotiated VPNv6 `MP_REACH_NLRI` escaped onto the IPv4-only wire.
+<!-- source: internal/le/interoplab/bgp/register_raw_vpnv6_admission.go -- init -->
+<!-- source: internal/le/interoplab/bgp/check_raw_vpnv6_admission.go -- checkRawVPNv6FamilyAdmissionFRR -->
+<!-- source: internal/le/interoplab/bgp/check_raw_vpnv6_admission_oracle.go -- judgeRawVPNv6Wire, requireRawVPNv6FRRRoute -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.section -->
+<!-- source: test/interop/scenarios/bgp-raw-vpnv6-family-admission-frr/ze.conf -- frr-vpnv6, frr-v4only -->
+
 ## Prerequisites
 
 | Requirement | Used By | Notes |
@@ -798,7 +864,7 @@ these diagnostics do not replace the forwarding assertion or extend its deadline
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6CLIOutput, vppSRv6Diagnostics -->
 
 The external-VPP configuration activates the real `connected` producer and
-netlink interface monitor. A test-only SDK plugin waits for all plugins to be
+netlink link monitor. A test-only SDK plugin waits for all plugins to be
 ready, adds the Linux covering addresses through real netlink events, and queries
 `show rib` until both next-hop and SID covering prefixes have protocol `connected`.
 The BGP probe waits for that result before sending service announcements. After
@@ -824,28 +890,48 @@ and require the packet proof to pass before claiming closure.
 <!-- source: internal/le/test/deployment/vpp_srv6_oracle_integration_linux_test.go -- TestVPPSRv6StateOracle, TestVPPSRv6PacketOracle -->
 <!-- source: internal/le/test/deployment/vpp_srv6_integration_test.go -- TestVPPSRv6ServiceRoute -->
 
-## Real VPP label pop proof (`mpls-label-pop`)
+## Real VPP label pop, ECMP, and stale-sweep proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`)
 
-`./le test deployment vpp` runs nine scenarios in order against one VPP
-container. `mpls-label-pop` is the fourth, after `mpls-fib`, and it proves
-that an LDP egress pop reaches VPP's MPLS table 0 when the engine, not a
-`fib { }` block, chooses the label writer.
+`./le test deployment vpp` runs eleven scenarios in order against one VPP
+container, or a chosen subset in declaration order when repeatable
+`scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
+`vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
+skip the host kernel-capabilities probe. `mpls-label-pop` is the fourth
+scenario, after `mpls-fib`, and proves that an LDP egress pop reaches VPP's
+MPLS table 0 when the engine, not a `fib { }` block, chooses the label writer
+and that `ze show mpls forwarding` reads that live table back from VPP.
 
 Before Ze starts, the harness creates the packet-generator interface `pg0`, so
 the VPP interface backend's first interface dump names it. Ze then runs with
 `interface { backend vpp; ethernet pg0 { unit default { mpls { enable true; } } } }`
 and `ldp { lsr-id 10.0.0.1; transport-address 10.0.0.1; interfaces lo; }`, and
 no `fib { }` block. The container's Linux loopback offers LDP no advertisable
-prefix, so the LSR-ID host route is the only FEC LDP originates. Every verdict
-comes from VPP's own CLI:
+prefix, so the LSR-ID host route is the only FEC LDP originates. Five verdicts
+come from VPP's own CLI and two from `ze cli -c "show mpls forwarding | json"`:
 
-| Check | VPP query | What passes |
-|-------|-----------|-------------|
+| Check | Query | What passes |
+|-------|-------|-------------|
 | `installed` | `show mpls fib table 0` | Exactly one label of 16 or above holds an `eos` entry whose path is an `ip4` deag and a `neos` entry whose path is an `mpls` deag |
 | `mpls-input` | `show mpls interface` | `pg0` is followed by `MPLS enabled` |
+| `mpls-forwarding-show` | `ze cli -c "show mpls forwarding \| json"` | The live JSON array lists the LDP label with `operation` `"pop"` |
 | `popped` | `show trace` | A frame carrying that label, S set, reaches `mpls-lookup` and then `lookup-ip4-dst` or `ip4-lookup` |
 | `unprogrammed-drop` | `show trace` | A frame carrying label 999999 reaches `mpls-lookup`, then `mpls-drop`, and no IPv4 lookup |
 | `removed` | `show mpls fib table 0` | After the configuration loses `ldp { }` and the running daemon gets SIGHUP, the label has neither entry |
+| `mpls-forwarding-removed` | `ze cli -c "show mpls forwarding \| json"` | After the reload removes `ldp { }`, the LDP label no longer appears in `show mpls forwarding` |
+
+Two FIB parity scenarios follow `mpls-label-pop`:
+
+- **`fib-ecmp`** (`ecmp-installed`, `member-withdrawn`, `withdrawn`): installs
+  a two-path static ECMP route (`10.28.0.0/24` via `10.28.98.1` and
+  `10.28.99.1`) under FIB source `ze-fib-vpp`, reloads to remove one member
+  while keeping the surviving next hop, and reloads again to withdraw the
+  prefix.
+- **`fib-stale-sweep`** (`installed`, `survived-stop`, `control-installed`,
+  `stale-swept`, `control-preserved`): installs `10.29.0.0/24` under
+  `ze-fib-vpp`, kills Ze with `SIGKILL` so graceful shutdown cannot remove the
+  route, confirms the orphan survives in VPP, starts a second Ze with only a
+  control route (`10.29.1.0/24`), waits past the 30-second sweep window for
+  `10.29.0.0/24` to disappear, and confirms the live control route remains.
 
 The parsers follow VPP's formatters in FDio/vpp v26.06, the release of the
 `ligato/vpp-base:26.06-release` image. `mpls_fib_show` prints each entry with
@@ -871,8 +957,10 @@ with the `(mpls-fib, entry)` subscription in fib-vpp's `register.go` removed,
 or when LDP names `fib-kernel` in `Dependencies` again: `installed` then fails.
 The daemon binary is rebuilt by the run itself, so reverting the source and
 rerunning `./le test deployment vpp` is enough to show it.
-<!-- source: internal/le/test/deployment/vppevidencempls.go -- runMPLSLabelPop, singlePoppedLabel, traceMPLSFrame, vppMPLSInputEnabled -->
-<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- vppMPLSLabelPopConfig -->
+<!-- source: internal/le/test/deployment/vppevidencempls.go -- runMPLSLabelPop, singlePoppedLabel, traceMPLSFrame, vppMPLSInputEnabled, queryMPLSForwarding -->
+<!-- source: internal/le/test/deployment/vppevidencefib.go -- runFIBECMP, runFIBStaleSweep, vppFIBSourceNextHops -->
+<!-- source: internal/le/test/deployment/vppevidence.go -- VPP, selectedScenarioRuns -->
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- vppMPLSLabelPopConfig, vppStaticFIBConfig -->
 
 ## Real VPP cleartext proof (part of `ipsec`)
 
@@ -956,7 +1044,8 @@ via each daemon's native CLI.
 
 The native `internal/le/interoplab/bgp` package discovers scenario directories in
 `test/interop/scenarios/`. Before any scenario, the shared `interoplab.Suite`
-engine reports what a killed earlier run left behind ("Crash-safe teardown"
+engine probes the Docker daemon ("The Docker probe" below), reports what a
+killed earlier run left behind ("Crash-safe teardown"
 below), runs the lab's preflight (which stages ze and le, and runs le's start
 probe: "The start probe" below), checks the Docker daemon's kernel with that
 ze ("The Docker host kernel check" below), and builds the images. For each
@@ -973,9 +1062,10 @@ scenario it then:
 5. Tears down the containers and the network this scenario created, including
    after setup or checker failure and after a Ctrl-C or SIGTERM, which cancel
    the run rather than end the process. A resource is recorded for teardown
-   only once its create succeeds, or for a container once `docker run` was
-   issued and failed for a reason other than the daemon refusing the name as
-   taken (`ContainerMayExist`): the daemon may have created it. A failure
+   only once its create succeeds, or for a container once its `docker create`
+   or `docker start` was issued and failed for a reason other than the daemon
+   refusing the name as taken (`ContainerMayExist`): the daemon may have
+   created it. A failure
    before docker ran (an address, a mount or an AppArmor option the wrapper
    could not render) records nothing. So a name the pre-clean refused, one
    another run took first, or one never created is never removed. `Docker.CreateNetwork` refuses a
@@ -985,6 +1075,42 @@ scenario it then:
 <!-- source: internal/le/interoplab/lab.go -- Suite.Run, Lab.preClean, Lab.cleanup, createdResources -->
 <!-- source: internal/le/interoplab/docker.go -- Docker.CreateNetwork, ContainerMayExist, containerNameTaken -->
 <!-- source: internal/le/test/integration/actions.go -- nativeRunner, signalContext -->
+
+A detached container, a lab peer or a `Docker.RunDetached` one, starts in two
+steps with a bound each: `docker create --pull=never` under
+`dockerCreateTimeout` (2 minutes), then `docker start <name>` under
+`dockerStartTimeout` (2 minutes). The create covers the name, the read-write
+layer and, on a daemon that keeps images in containerd, the unpack of a freshly
+built image; the start covers the network attach at the declared address, the
+mounts, the security profile and the runtime's task. Until 2026-11-29 one 60 s
+`docker run -d` bound covered both, and with no `--pull` flag a pull of a
+missing image too; it ended a BGP peer start twice on an idle Linux server
+(`bgp-med-ibgp-ordinary-post-selection-removal-gobgp`, `bgp-routes-from-bird`)
+where a rerun passed, and nothing said which step was slow. The bounds exist
+to catch a wedged daemon, so they are generous, and every lab peer that starts
+logs both times on the suite's progress sink:
+
+```
+interop: bgp-routes-from-bird: peer bird started: docker create 412ms, docker start 1.873s
+```
+
+A full suite run on the server gives the measurement the bounds are sized
+from. A create never pulls: the suite builds or pulls every image before its
+scenarios start (`Suite.prepareImages`, or `Suite.preparePeerImages` for a
+selector run), and every `RunDetached` caller prepares its image first (the
+deployment proofs' `ensureImage`, `labtest.Start`, and the perf runner's
+builds and `readySenderImage`, which pulls the sender's `alpine` image under
+the pull's own bound when the daemon lacks it). So an absent image fails at
+once with docker's "No such image", and the error says the create never pulls
+and names `docker image inspect <image>`. A step that fails names the step,
+how long it ran, the container and the image; one that hit its bound adds
+that the bound catches a wedged daemon and the commands that inspect it
+(`docker container inspect <name>`, `docker events --since 15m --filter
+container=<name>`) and `./le test integration clean`. `Lab.Start`, which
+restarts a stopped peer, runs under `dockerStartTimeout` as well.
+<!-- source: internal/le/interoplab/docker.go -- dockerCreateTimeout, Docker.createAndStart, containerPhaseError -->
+<!-- source: internal/le/interoplab/lab.go -- Suite.runScenario -->
+<!-- source: internal/test/perfrunner/run.go -- Runner.readySenderImage -->
 
 An exact BGP-lab scenario selector, whether passed explicitly or through
 `INTEROP_SCENARIO`, changes image preparation to the selected peers' dependency
@@ -1174,8 +1300,8 @@ before its own removal is reaped like a lab's. Commands inside it run through
 root on SIGINT and SIGTERM, remove their container on a context the signal
 does not reach, and name a failed removal in the report's
 `container-removal-error`, exiting 1. The removal is owed from the moment
-`docker run -d` was issued, under the same `ContainerMayExist` test a lab uses:
-the daemon creates the container before it starts it, so a start it refuses
+its `docker create` was issued, under the same `ContainerMayExist` test a lab
+uses: the daemon creates the container before it starts it, so a start it refuses
 (a device the host lacks, such as `/dev/vhost-net`) or a Ctrl-C during the
 start still removes the container. A run that returned an error (a step it
 could not perform, or an interrupt) reached no verdict, so it prints none: the
@@ -1185,7 +1311,7 @@ exits 1.
 <!-- source: internal/le/test/deployment/deployment.go -- startProofContainer, removeContainer -->
 
 Killing the docker client does not cancel a create the daemon already
-accepted, so after a Ctrl-C during `docker run` the container can appear after
+accepted, so after a Ctrl-C during `docker create` the container can appear after
 the first `docker rm -f` answered that no container has that name. Docker
 29.9 gives that answer as exit 0 with no output, and prints the name only for a
 container it removed; older releases refuse with "No such container", and both
@@ -1288,6 +1414,32 @@ dry` lists what would go and what stays, removes nothing, and also lists
 removes. Both render through `| json`.
 <!-- source: internal/le/test/integration/cleanup.go -- labCleanup -->
 
+### The Docker probe
+
+`Suite.Run` first asks the daemon `docker info`, and nothing else starts until
+it answers. `./le test integration clean`, the VPP PPPoE proof and every
+`labtest` server ask it the same way (`Docker.Probe`), and so does the kernel
+check's read of the daemon's security options, which decides the probe
+container's argv (`dockerAppArmor`). Several sessions share one daemon, and a
+load spike can make one answer slow while the daemon is alive: one 15 s probe
+failed an hour-long `./le feature run feature bgp-protocol` three times by
+2026-11-30, and `docker info` answered in 0.85 s moments later.
+
+Each attempt is bounded at 15 s (`dockerInfoTimeout`). An attempt that its own
+bound ended is made again, up to 8 attempts, which is a 2-minute wait in all
+(`dockerInfoWaitMax`), in line with the 2-minute `docker create` and `docker
+start` bounds. A daemon that answers none fails with the command, the attempts
+and the total wait, "`docker info` got no answer from the Docker daemon in 8
+attempts of 15s each (2m0s in all)", and names `docker info` as the command to
+run until it answers quickly. Every other answer ends the probe at its first
+attempt, because a second would answer the same: a refused socket or a docker
+error exits at once with a code and its stderr, a cancel stops the run, and a
+caller's deadline that cut the attempt short has no time left to give. The
+daemon's kernel release, which only adds context to a kernel-check refusal,
+is read once.
+<!-- source: internal/le/interoplab/docker_info.go -- Docker.Probe, Docker.dockerInfo, boundEndedCommand, dockerInfoUnanswered, dockerInfoWaitMax -->
+<!-- source: internal/le/interoplab/kernelcheck.go -- dockerAppArmor, dockerKernelRelease -->
+
 ### The Docker host kernel check
 
 A container runs on the Docker daemon's kernel, so a kernel feature a scenario
@@ -1321,7 +1473,7 @@ docker run --rm --cap-add NET_ADMIN --cap-add SYS_ADMIN --network none \
 `internal/component/kernelcap` when no `subsystem` selector is passed, or only
 the exact/trailing-wildcard selectors requested (`kernelcap.ProbeSubsystems`),
 refusing any selector that matches no enrolled capability
-(`docs/architecture/doctor-and-health-checks.md`). `NET_ADMIN` lets the netlink
+(`docs/architecture/doctor-and-health-checks.md`). `NET_ADMIN` lets the netlink API
 probes ask, and `SYS_ADMIN` lets namespace probes unshare a network namespace.
 `TUNDeviceArguments` (`--device /dev/net/tun`, from
 `internal/le/interoplab/tundevice.go`) is added when probing all capabilities or
@@ -1838,14 +1990,16 @@ check that only looked for the wanted grants would pass a container that also
 held `--cap-add ALL` or `--privileged`; comparing the whole set fails on any
 extra.
 
-`grantcheck.Parse` reads a `docker run` argv, or a lab peer's extra arguments,
+`grantcheck.Parse` reads a `docker create` or `docker run` argv (a detached
+lab container starts as `docker create --pull=never`, then `docker start`), or
+a lab peer's extra arguments,
 in every spelling Docker reads (`--flag value`, `--flag=value`, a short flag
 with its value joined or separate, combined short booleans). A flag that can
 widen what the container may do fills one list: capabilities, devices,
 security options, sysctls, host namespaces, networks, device cgroup rules,
 mounts, or other grants (`--user`, `--volumes-from`, `--runtime` and the like).
 `--privileged` counts in any spelling Docker reads as true. A flag classified
-as no grant (`--name`, `--env`, `--rm`...) is skipped. Every other flag is
+as no grant (`--name`, `--env`, `--rm`, `--pull`...) is skipped. Every other flag is
 unclassified, and `grantcheck.Problems` reports each one whatever the wanted
 set, so a flag nobody classified fails the check rather than passing unread:
 classifying it is an edit to `grantFlags` or `nonGrantFlags`. A leading
@@ -2475,8 +2629,29 @@ A scenario whose `ze.conf` runs the BMP sender (`bgp bmp sender`) and carries
 no `pmbmpd.conf` starts `le test interop-bgp bmp-collector`. The lab reads that
 from the parsed config, so a commented-out `bmp` block starts no collector, a
 receiver-only `environment bmp` starts none either, and a `ze.conf` that cannot
-be read or parsed fails the scenario's preparation, naming the file. Announcement and
-observer process plugins use `le test interop-bgp process <scenario> <plugin>`.
+be read or parsed fails the scenario's preparation, naming the file.
+
+That collector listens on port 11019 and accepts one connection, so its
+readiness probe lists the container's listeners with `ss -ltn` rather than
+connecting: a probe connection would be the one session it takes. The lab
+starts Ze only after that probe passes, so Ze's first dial is accepted rather
+than refused into the sender's 30-second redial. After each message the
+collector rewrites `/tmp/bmp-collector.json` as `{"types": [...]}`, one entry
+per message in arrival order, each the RFC 7854 Section 4.1 name of its type
+(`route-monitoring`, `statistics-report`, `peer-down`, `peer-up`,
+`initiation`, `termination`, `route-mirroring`, or `type-<n>` for an undefined
+one), plus `error` when the read ended on one. It stops reading once it holds
+an Initiation, a Peer Up and a Route Monitoring, and exits 180 seconds after it
+started. `bmp-frr` waits up to 120 seconds for the file to hold
+`"initiation"`, `"peer-up"` and `"route-monitoring"`, quotes included, which
+covers one refused dial and the delivery after it.
+<!-- source: internal/le/interoplab/bgp/names.go -- bmpCollectorPort, bmpCollectorStatusPath, bmpCollectorRequired -->
+<!-- source: internal/le/interoplab/bgp/helper.go -- runBMPCollector, writeBMPCollectorStatus, bmpMessageKind, bmpCollectorStatusNeedles -->
+<!-- source: internal/le/interoplab/bgp/ze_ready.go -- listenerReadyProbe -->
+<!-- source: internal/le/interoplab/bgp/check_extras.go -- scenarioExtras -->
+
+Announcement and observer process plugins use
+`le test interop-bgp process <scenario> <plugin>`.
 These personalities are compiled into `le`; no interpreter or source mount
 is present in the Ze image.
 <!-- source: internal/le/interoplab/bgp/prepare.go -- sidecar startup -->
@@ -2663,7 +2838,7 @@ unchanged, and `sendZone` returning `""` with `pinsToLink` returning false
 `bgp-role-reload-frr` and `bgp-role-reload-frr-forked` keep FRR configured as
 Customer in non-strict mode. Ze starts without a Role, adds Provider through
 SIGHUP, then removes it through a second SIGHUP. Each reload must advance
-`show reload-status` by one applied generation. FRR must report a new
+`show system reload status` by one applied generation. FRR must report a new
 established-session generation and the received `remoteRole` at each step:
 `undefined`, `provider`, then `undefined`. The two scenarios use the same
 checker over the internal plugin and real TLS connect-back transports.
@@ -2797,7 +2972,7 @@ A scenario added to ALREADY-WORKING code never had a red phase, so its
 discrimination is unproven until you force one. That is not TDD's red-then-green:
 a regression test and a scenario for existing behaviour both start green.
 
-Six traps make a scenario pass whatever the code does. Check each by its tell
+Seven traps make a scenario pass whatever the code does. Check each by its tell
 before you call the scenario evidence:
 
 | Vacuity trap | Why it passes anyway | The tell |
@@ -2808,6 +2983,7 @@ before you call the scenario evidence:
 | A test whose data reaches the peer by a DIFFERENT path than the one changed | The unchanged path still delivers | Trace which code path actually produces the asserted bytes. A scenario proving two peers are NOT merged is this trap when they are already kept apart by another fact: `local-as-replace-as-partition` passed with the group key's prepend zeroed until BIRD was made to advertise the RFC 8654 capability FRR advertises by default, because the two sessions differed in `announceFacts.extended`. Log each peer's key in the red build |
 | An assertion whose clauses are all satisfied by ONE stimulus | Each clause reads as an independent observation, and they are one observation written twice | Name the single event that satisfies every clause. Then ask which clause a peer that did nothing would still satisfy |
 | A counterfactual that fails at a step BEFORE the assertion it is meant to prove | The run is red, so the proof looks discriminating, yet the assertion under test never ran | Read which step the red run names. The Compose proof's `break-volume` failed at import, so its second-login checks had never been seen red until `break-commit` failed at second-login (`internal/le/test/deployment/compose.go`) |
+| A concurrency test whose operations never contend: each goroutine finishes before the next one starts, or they touch disjoint state | A race, a lost update or an ordering defect needs two operations inside one critical window, and a serialized run never opens it | Make the overlap observable: both operations reach a barrier before either proceeds, or the test counts the operations that were in flight at once and asserts that count is above one. Remove the lock or the ordering the test is about: a test that stays green never contended |
 <!-- source: internal/core/bgp/capability/negotiated.go -- Negotiate (ExtendedMessageSend follows the peer's advertisement) -->
 <!-- source: test/interop/scenarios/local-as-replace-as-partition/bird.conf -- enable extended messages -->
 
@@ -3961,6 +4137,59 @@ were not changed by these private build overlays.
 <!-- source: internal/le/interoplab/pppoe/check_lifecycle.go -- checkCHAPRechallenge, checkPeerTerminate -->
 <!-- source: internal/le/interoplab/pppoe/check_lifecycle_wire.go -- rechallengeEvidence, terminateEvidence -->
 
+### PPPoE accounting against FreeRADIUS
+
+`pppoe-accounting-freeradius` is the PPPoE suite's one three-peer scenario.
+Ze is the access concentrator. pppd 2.5.5 (the `ze-pppoe-client` image) dials
+it with CHAP, and FreeRADIUS 3.2.10 checks the CHAP Response and records
+accounting. The scenario's `ze.conf` sets `nas-identifier bng1`,
+`nas-port-id-format "{nas-id}:{tunnel-id}.{session-id}"` and
+`acct-interval 60`, the floor RFC 2869 Section 5.16 allows. Ze's `eth0`
+carries no unit, so Ze keeps the address Docker gave it and reaches the server
+at 172.30.0.3 over the same link the PPPoE frames use.
+
+The scenario carries its own FreeRADIUS files. Its users file answers alice
+with two Class attributes, the second holding NUL, 0xff, DEL and 0x80. Two
+detail instances write two files: `ze_auth_detail` runs first in `authorize`
+and records each Access-Request as Ze sent it, and `ze_detail` records each
+Accounting-Request. The suite pulls the FreeRADIUS image only when a selected
+scenario plans a peer that uses it (`plannedImages`).
+
+The checker dials and reads the PPPoE session ID from `show pppoe sessions`.
+It then waits for the Start and sends ten 1000-octet Echo-Requests, waits for
+the first Interim-Update and sends ten more. Last, it ends pppd with SIGTERM.
+pppd's `handle_events` turns the signal into `lcp_close(0, "User request")`,
+and the rp-pppoe plugin's `PPPOEDisconnectDevice` sends PADT. Once the Stop
+has arrived, `judgeAccounting` requires all of the following:
+
+- the records are exactly one Start, at least one Interim-Update and one Stop,
+  in that order, under one Acct-Session-Id that opens with
+  `<eth0 ifindex>-<session ID>-`
+- every record carries NAS-Port and NAS-Port-Id `bng1:<ifindex>.<session ID>`,
+  equal to those of the Access-Request
+- every record carries the client's `eth0` MAC as Calling-Station-Id and both
+  Class values in the Access-Accept's order
+- no record carries a Gigawords attribute, because no count reaches 2^32
+- the Start carries no counter, and each later record carries all four,
+  cumulatively
+- the first Interim-Update counts at least one round of Echo traffic in each
+  direction and the Stop two, each within ten packets of slack
+- the Stop carries Acct-Terminate-Cause `User-Request`
+
+The checker reads the detail files in the format of rlm_detail at 3.2.10.
+`detail_do` writes a header line, then one tab-indented `Name = value` line
+per attribute through `vp_print`, then a Timestamp and a blank line.
+`value_data_prints` quotes strings, prints integers by their VALUE names and
+prints octets as `0x` followed by hex. `mod_authorize` logs the request with a
+`Packet-Type` line, and `mod_accounting` logs it in compatibility mode,
+without one. `TestJudgeAccountingFreeRADIUSDetail` judges the checker on
+detail text in that format. The forced red for the scenario is the removal of
+the counter source PPPoE registers under `subscriber.AccessPPPoE`. Not yet run.
+<!-- source: internal/le/interoplab/pppoe/accounting_freeradius.go -- accountingPlan, accountingServerPeer, checkPPPoEAccountingFreeRADIUS -->
+<!-- source: internal/le/interoplab/pppoe/accounting_freeradius_judge.go -- parseDetailRecords, judgeAccounting -->
+<!-- source: internal/le/interoplab/pppoe/register_accounting_freeradius.go -- the scenario's registration -->
+<!-- source: internal/le/interoplab/pppoe/pppoe.go -- plannedImages -->
+
 ### The FreeRADIUS admin-login suite
 
 `internal/le/interoplab/radius/` runs ze's operator login against a real
@@ -4382,7 +4611,7 @@ for every suite, so a directory with no declaration is an error.
 
 | Scenario | Nodes and links | What the checker proves |
 |----------|-----------------|-------------------------|
-| `ze-static-link-chain` | Ze nodes `ze-a`, `ze-b`, `ze-c` on links `a-b` (VLAN 181, `10.181.1.0/24`) and `b-c` (VLAN 182, `10.181.2.0/24`), B forwarding; `outside` on `eth0` alone, running only tcpdump on `ip net 10.181.1.0/24 or arp net 10.181.1.0/24`. A ping from `outside` to a link address proves nothing: Linux answers ARP for any local address on any interface (`arp_ignore` 0), so `ze-b` answers `10.181.1.3` from its own `eth0`. The checker flushes `ze-a`'s neighbours on the link so its ARP for `ze-b`, a tagged broadcast, reaches `outside`'s port. Each node's file carries `interface { backend netlink; }`: with no `interface` block the interface component loads no backend, and `show interface brief` answers `iface: no backend loaded` | each node answers `show interface brief` by name; A pings C through B; `outside`'s capture (`tcpdump -e`) holds a frame of link `a-b` with its 802.1Q tag, and none without it |
+| `ze-static-link-chain` | Ze nodes `ze-a`, `ze-b`, `ze-c` on links `a-b` (VLAN 181, `10.181.1.0/24`) and `b-c` (VLAN 182, `10.181.2.0/24`), B forwarding; `outside` on `eth0` alone, running only tcpdump on `ip net 10.181.1.0/24 or arp net 10.181.1.0/24`. A ping from `outside` to a link address proves nothing: Linux answers ARP for any local address on any interface (`arp_ignore` 0), so `ze-b` answers `10.181.1.3` from its own `eth0`. The checker flushes `ze-a`'s neighbours on the link so its ARP for `ze-b`, a tagged broadcast, reaches `outside`'s port. Each node's file carries `interface { backend kernel; }`: with no `interface` block the interface component loads no backend, and `show interface brief` answers `iface: no backend loaded` | each node answers `show interface brief` by name; A pings C through B; `outside`'s capture (`tcpdump -e`) holds a frame of link `a-b` with its 802.1Q tag, and none without it |
 | `two-ze-pppoe-link` | a Ze PPPoE client and a Ze PPPoE server on a link with no prefix; an observer on `eth0` alone | the client holds an address from the server's pool on a ppp device (assigned only once IPCP is Opened), the server's kernel PPPoE table holds the session on the link device, and the observer received no untagged PPPoE discovery frame. Its capture filter also matches the link's own tagged frames, because veth hands the tag to the packet socket out of band, so the checker reads the capture with `tcpdump -e` and counts only lines without an 802.1Q header |
 | `pppoe-mss-pmtu` | Ze CPE `ze-cpe` dialing accel-ppp `accel` on link `access` (VLAN 184, no prefix) with MTU 1492; `lan-host` behind Ze on link `lan` (VLAN 185, `10.185.1.0/24`); `server` beyond accel-ppp on link `core` (VLAN 186, `10.186.1.0/24`), capturing SYNs | Ze's `pppoe0` holds an IPCP address and reports MTU 1492, its table lists `tcp option maxseg size set rt mtu`, and the server captures the SYN lan-host offered with MSS 1460 as 1452 and the one offered with 1200 as 1200 |
 | `access-up` | the access chain (below): Ze CPE `ze-cpe`, running the home-CPE lab's converted configuration with one lab addition (subnet `10.77.0.0/24` on `br0`, with no `dns-server` and no `dns-source`, reserving `10.77.0.50` for `lan-res-c`), on link `access` (VLAN 191, no prefix) and on link `lan` (VLAN 197, no prefix) with `lan-client` and `lan-res-c` (dhcpcd), to Ze LAC `ze-lac`, which relays the empty Service-Name over link `core` (VLAN 192, `192.0.2.0/24`) to Ze LNS `ze-lns`, which checks CHAP with `freeradius` on the same link | the LAC's access capture holds a PADO with a zero-length Service-Name and a PADS with a non-zero session; the LAC holds one tunnel to the LNS with one session, the kernel PPPoE session on its access device, and no addressed PPP device; FreeRADIUS logged an Accept for `cpe@lab.example.net` with a CHAP-Password, no User-Password, NAS-Identifier `ze-lns` and NAS-IP-Address and source `192.0.2.3`; the LNS session names the user and holds `203.0.113.1`, its detail reports `mru` 1492 and `auth-method` `chap-md5`, its core capture holds its LCP Configure-Request with MRU 1492; the CPE's `pppoe0` holds `203.0.113.1` with MTU 1492, its `show interface pppoe-client` reports `pppoe0` up with `dns-servers` `192.0.2.53` then `192.0.2.54`, the two servers the LNS offered in IPCP, while its resolv.conf holds only the converted configuration's static `system name-server 192.0.2.53`, because a static server wins over every learned one; `lan-res-c` then binds `10.77.0.50` and its `dhcpcd --dumplease` holds `domain_name_servers` exactly `192.0.2.53 192.0.2.54`, the IPCP pair in order, which only the subnet default reaching its `received` class hands out (the host fallback alone gives `192.0.2.53`); the CPE's eth0 holds no address, its route to `100.64.0.1` leaves on `pppoe0`, it pings that address with no loss, and the LNS's PPP device toward the subscriber received at least the pings sent |
@@ -4728,8 +4957,8 @@ the peer and interface-label series.
 <!-- source: internal/le/interoplab/ipsec/checkers.go -- checkDataplaneMonitoring, requireLiveDataplaneHealth -->
 
 An unreadable observation is induced inside the Ze scenario container by
-temporarily setting only the daemon's soft `RLIMIT_NOFILE` to zero. The netlink
-package's default handle opens a socket for each XFRM dump. A Python helper
+temporarily setting only the daemon's soft `RLIMIT_NOFILE` to zero. The netlink library's
+default handle opens a socket for each XFRM dump. A Python helper
 finds the daemon as the one `ze` process whose parent pid in `/proc/<pid>/stat`
 is tini, because `/proc/<pid>/task/<tid>/children` exists only with
 `CONFIG_PROC_CHILDREN`, which Ze's runtime kernel does not set. The helper
@@ -4809,7 +5038,8 @@ snapshots beyond its 256-line bound rather than silently truncating them.
 Only the newest route in the current Loc-RIB epoch may satisfy the assertion,
 and its absolute file position must follow the checkpoint. A matching Peer Down,
 stream reset or replacement Peer Up invalidates an earlier winner. AS_PATH,
-NEXT_HOP and ORIGIN identify the source because Loc-RIB reports omit MED.
+NEXT_HOP and ORIGIN identify the source: the Loc-RIB reports carry MED as well,
+and these three name the source whichever path won.
 All four original baseline assertions run before and after the cycle.
 <!-- source: internal/le/interoplab/bgp/check_med_pmacct.go -- checkMEDWholeSet, medWholeSetBaselineOperations -->
 <!-- source: internal/le/interoplab/bgp/check_med_pmacct_selected.go -- waitMEDWholeSetSelected, readMEDWholeSetLocEpoch, medWholeSetSelectedCriteria -->
@@ -4864,9 +5094,10 @@ turns the direction around, so FRR's `bmpd` drives Ze's BMP receiver and
 family; `bgp-addpath-best-path-pmacct` has the raw injector announce one prefix
 under two ADD-PATH identifiers, MED 10 then MED 50, and requires pmacct's reading
 of the Loc-RIB stream to carry the MED 10 best and never the MED 50 path, told
-apart by their AS_PATHs since Ze's Loc-RIB Route Monitoring carries no MED, because
-Ze advertises no best path to a BGP peer and the Loc-RIB feed is where a foreign
-implementation can observe its election), an RFC 8277 labelled withdrawal
+apart by their AS_PATHs, which name each path whatever else the row carries
+(the Loc-RIB rows carry MED as well). Ze also advertises its best to its BGP
+peers, but an Adj-RIB-Out row says what one peer was sent, and the Loc-RIB feed
+is where a foreign implementation reads the election itself), an RFC 8277 labelled withdrawal
 (`bgp-labeled-withdraw-compatibility-frr` has the raw injector announce 10.10.0.0/24 under
 label 100 and 10.11.0.0/24 under label 101 in ipv4/mpls-label, then withdraw 10.10.0.0/24 alone
 with the Compatibility value 0x800000 in the label field. FRR, fed through bgp-rs, must hold both
@@ -5235,7 +5466,7 @@ is not packet-forwarding evidence.
 | 09 | bgp-route-withdrawal-frr | Ze, FRR | Route withdrawal propagation |
 | 10 | bgp-ipv6-ebgp-frr | Ze, FRR | IPv6 eBGP session and route exchange |
 | 11 | bgp-addpath-frr | Ze, FRR | ADD-PATH capability (RFC 7911) |
-| 12 | bgp-route-refresh-frr | Ze, FRR | Route Refresh (RFC 2918) |
+| 12 | bgp-route-refresh-frr | Ze, FRR | Ordinary local origin reissue and negotiated IPv4 unicast refresh (RFC 2918 and RFC 7313). FRR holds three prefixes before the authenticated producer repeats the first. The ordinary deciding RIB must settle that target at a newer origin generation for the same peer. FRR then issues an inbound soft clear. The capture on Ze’s eth0 must show one established TCP session, both OPENs advertising refresh and enhanced refresh, the initial IPv4 End-of-RIB, exactly one target before the FRR request, and exactly one replay between Ze’s BoRR and EoRR. Any target withdrawal fails. The checker joins tcpdump, checks packet and drop counts, and reads all three routes and session state from FRR again. |
 | 13 | bgp-graceful-restart-frr | Ze, FRR | Graceful Restart negotiation (RFC 4724) |
 | 14 | bgp-route-server-frr | Ze, FRR, BIRD | Route server: forwards without inserting own ASN |
 | 15 | bgp-community-frr | Ze, FRR | Standard community propagation |
@@ -5257,7 +5488,7 @@ is not packet-forwarding evidence.
 | 31 | bgp-multihop-ebgp-bird | Ze, BIRD | Multi-hop eBGP with outgoing-ttl |
 | 32 | bgp-multihop-ebgp-gobgp | Ze, GoBGP | Multi-hop eBGP with outgoing-ttl |
 | 33 | bfd-frr | Ze, FRR | BFD opt-in and BFD-triggered BGP teardown |
-| 34 | bgp-ecmp-frr | Ze (bgp-rib, rib, fib-kernel, connected), FRR 10.7.1, FRR-sink 10.7.1, GoBGP 4.11.0 | Symmetric eBGP ECMP FIB parity and member withdrawal (`spec-fib-depth` AC-3, AC-14): both Ze (`.2`, AS 65001, `multipath { maximum-paths 2; relax-as-path true; }`) and FRR (`.3`, AS 65002, `bgp bestpath as-path multipath-relax`, `maximum-paths 2`) peer with `frr-sink` (`.15`, AS 65003) and GoBGP (`.5`, AS 65004). Equal-cost `10.100.0.0/24` must land in both FRR (`show ip route 10.100.0.0/24 json`, active+fib) and Ze's kernel FIB (`ip -4 -j -N route show exact 10.100.0.0/24`, proto 250) with exact nexthop set `{.5, .15}`, and appear in `show ecmp-groups`. Unequal-cost control `10.100.2.0/24` (`frr-sink` prepends 65003) must install sole nexthop `{.5}` on both. Withdrawing `10.100.0.0/24` on GoBGP must transition both kernel FIBs to sole nexthop `{.15}`. Describes scenario assertions; live run pending |
+| 34 | bgp-ecmp-frr | Ze (bgp-rib, rib, fib-kernel, connected, interface), FRR 10.7.1, FRR-sink 10.7.1, GoBGP 4.11.0 | Symmetric eBGP ECMP FIB parity and member withdrawal (`spec-fib-depth` AC-3, AC-14): both Ze (`.2`, AS 65001, `multipath { maximum-paths 2; relax-as-path true; }`) and FRR (`.3`, AS 65002, `bgp bestpath as-path multipath-relax`, `maximum-paths 2`) peer with `frr-sink` (`.15`, AS 65003) and GoBGP (`.5`, AS 65004). Equal-cost `10.100.0.0/24` must land in both FRR (`show ip route 10.100.0.0/24 json`, active+fib) and Ze's kernel FIB (`ip -4 -j -N route show exact 10.100.0.0/24`, proto 250) with exact nexthop set `{.5, .15}`, and appear in `show ecmp-groups`. Unequal-cost control `10.100.2.0/24` (`frr-sink` prepends 65003) must install sole nexthop `{.5}` on both. Withdrawing `10.100.0.0/24` on GoBGP must transition both kernel FIBs to sole nexthop `{.15}`. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): PASS (5m37s, ze image `sha256:d682d3a20001`); discriminated RED when `sysRIB.ecmpGroup` skips `winner.ecmpNextHops` (`sha256:ffaf84805df2`, assertion 8: `show ecmp-groups` returned `null`) |
 | 35 | bgp-srv6-frr | Ze, FRR | SRv6 VPNv6 route exchange and Prefix-SID handling |
 | 36 | bgp-remove-private-as-frr | Ze, FRR, GoBGP | remove-private-as export policy to FRR |
 | 37 | bgp-remove-private-as-as4path-frr | Ze, FRR, BIRD | remove-private-as handling for AS4_PATH private ASNs |
@@ -5272,6 +5503,7 @@ is not packet-forwarding evidence.
 | 44 | bgp-rfc7999-blackhole-readvertise-frr | Ze, BIRD, FRR 10.7.1 | RFC 7999 Section 3.1: a BLACKHOLE-tagged route from BIRD is never re-advertised to FRR, an eBGP neighbor with no agreement; the untagged control is. Results on 2026-11-14 (arm64, QEMU docker-lab guest): with `blackholeReadvertiseRefused` returning false, FAIL after 2m2s at assertion 5, FRR holding 10.200.0.1/32, which must be absent; the real build passes (1m34s) |
 | 45 | bgp-sr-policy-gobgp | Ze, GoBGP | RFC 9830: GoBGP's RIB, read through `gobgp-paths` (`Dockerfile.gobgp`, a gRPC ListPath reader, because no gobgp CLI release names an SR Policy family), holds Ze's configured IPv4 and IPv6 SR Policies with their distinguisher, color and endpoint, Binding SID label 1048575 and Type A segment labels 16 and 1048575, and a third IPv4 policy (color 300) whose SRv6 BSID 2001:db8::b5 rides the type-13 Binding SID sub-TLV at Length 18 (RFC 9830 Section 2.4.2), which GoBGP prints through its type-13 decoder with no B-Flag. Every policy must also carry the configured Route Target as GoBGP types it, `{"type":1,"subtype":2,"value":"172.30.0.5:0"}` (RFC 9830 Section 1, RFC 4360 Section 4). Red with `parseConfigRoute` writing sub-type 3 (Route Origin) into the community it appends: GoBGP still holds every policy and `String()` still prints `[172.30.0.5:0]`. Removing the append is not a red for this assertion, because the config parser then refuses the configured extended community and Ze never starts. Goal validation for origination: in-range labels never reach the 20-bit range check, so no revert turns the label checks red |
 | 46 | bgp-sr-policy-malformed-receive-gobgp | Ze, GoBGP, raw injector | RFC 9830 Section 5: after policies A, B and control C reach GoBGP, A beside a 13-octet NLRI and then B without its Tunnel Encapsulation attribute are each treat-as-withdraw, so GoBGP loses A, then B, keeps C, and its session with Ze stays up: Ze's peer detail for GoBGP shows one connection established and none dropped (GoBGP resets a session that carries an SR Policy NLRI whose length is neither 96 nor 192 bits) |
+| 72 | bgp-ls-receive-gobgp | Ze (route server), GoBGP v4.11.0, raw injector | RFC 9552 Section 8.2.2: GoBGP sends a `10.20.0.0/24` startup barrier to wake the raw injector. The injector sends valid BGP-LS Node (`10.95.52.1`) and Link (`10.95.52.11->10.95.52.12`) controls. It then sends one combined UPDATE with a malformed Node NLRI (`10.95.52.9`, TLV 256 overrun) and a valid survivor (`10.95.52.3`). A trailing `10.10.0.0/24` IPv4 fence closes the sequence. After GoBGP holds `10.10.0.0/24`, `gobgp-paths 16388 71` holds all three positive controls and omits `10.95.52.9`. Ze's `show bgp peer 172.30.0.5 detail` reports `connections-established: 1` and `connections-dropped: 0` so a session reset cannot pass vacuously |
 | 47 | bfd-link-local-frr | Ze, FRR bfdd | RFC 5881 Section 3: a BFD-plugin-pinned single-hop session to FRR's IPv6 link-local on `eth0` reaches Up, each side holding the other's discriminator. Acceptance, not discrimination (see "BFD over link-local") |
 | 48 | bfd-link-local-two-links-frr | Ze, FRR bfdd | RFC 5881 Section 3: two sessions to ONE link-local address, one each on `eth1` and `eth2`, reach Up on their own link with their own discriminators crossed, while Ze's Your-Discriminator-zero sends are dropped. Discriminates the receive-side zone reconciliation and the send-side link pinning (see "BFD over link-local") |
 | 49 | bgp-exabgp-bridge-sr-policy-gobgp | Ze (exabgp bridge), GoBGP | RFC 9830: an ExaBGP API script writes `announce ipv4 sr-policy ... preference 300` with two Type A segment lists and a Route Target; the bridge hands it to `update text`, whose sr-policy section reaches the registered config-route parser, and GoBGP's RIB (through `gobgp-paths`) holds the NLRI (color 300, endpoint 10.0.0.3), the Preference sub-TLV, labels 16001 and 16002, and the Route Target typed as sub-type 2. Red with the sr-policy registration's `NLRISectionCarriesAttributes` set false, which stops the hand-off. The Route Target on this path comes from `update text`'s own attribute block, not from `parseConfigRoute`: red with the `extended-community` case of `update_text.go` writing sub-type 3, and green with the same change made in `parseConfigRoute` |
@@ -5295,8 +5527,11 @@ is not packet-forwarding evidence.
 | 67 | bgp-rapid-reconnect-initial-sync-frr | Ze, FRR 10.7.1 | A session's initial sync ends with its session: FRR runs `clear bgp <ze>` three times, each on the first probe (every 100 ms) that shows the next session Established by its `connectionsEstablished` count, so each clear lands inside ze's initial sync. On the fourth session FRR's `show bgp neighbor <ze> json` must count four establishments and three drops, report `gracefulRestartInfo.endOfRibRecv` for `ipv4Unicast` and `ipv6Unicast` and no other family, and, in that same answer, an `acceptedPrefixCounter` equal to the prefixes ze.conf originates in each family (three IPv4, two IPv6). `show bgp <afi> unicast neighbors <ze> routes json` must then hold each of those prefixes with exactly one path from ze and nothing else, and a last read of the neighbor must still pass. ze advertises Graceful Restart because FRR prints End-of-RIB received only for a peer whose Graceful Restart capability it received (`bgp_show_peer_gr_extra_info`), and FRR clears those flags when a session stops (`bgp_stop`), so the flags read belong to the fourth session. Claimed for the positive outcome only (spec R-9). Results, 2026-11-14, QEMU docker-lab on arm64: pass with ze image `sha256:5f80bd3c10b4`. Revert run with the join of the initial sync removed from the `runOnce` session-end defer through a build overlay, ze image `sha256:484c9683e046`: also pass, so the scenario does not discriminate the fix; the unit test `TestPredecessorSyncWritesNothingOnSuccessor` does |
 | 68 | peer-stops-reading-bird | Ze, BIRD 3.4.0 | RFC 4271 Section 8.2.2, Event 10, when the peer has stopped reading and ze still has routes to write to it: the hold timer must drop the TCP connection behind the blocked writer. A frozen BIRD and an idle ze cannot show that, because with nothing to write no writer holds ze's write path and the close succeeds on any build (`bgp-holdtime-deadpeer-frr` is that case). So the checker first requires the session up with two routes held on each side, freezes BIRD's container, and reloads ze with `ze-reload.conf`, which adds 131072 routes to the peer (two /8 split into /24, one UPDATE of 451 octets each, about 56 MiB). The reload delivers them on the running session and is not waited for: it is the writer that blocks. Ze must log `session closed` for BIRD (`Peer.sessionDown`, logged once `Session.Run` has returned) between 5 s and 20.5 s after the freeze. The hold time is 9 s and BIRD's last KEEPALIVE is at most 3 s old at the freeze, so the timer expires 6 s to 9 s after it and the close may take two more; a close that waits for the blocked write instead comes no sooner than the 30 s write budget (`ze.fwd.write.deadline`, which the lab leaves at its default), and 20.5 s is halfway between the two. Two readings then prove the writer was blocked, because without one the timing proves nothing: `/proc/net/tcp` in ze's container showed at least 16 KiB unsent toward BIRD, and ze logged no delivered Hold Timer Expired NOTIFICATION, which it can write only on a free write path. The checker thaws BIRD on every exit path. After the thaw BIRD must log `ze_peer: State changed to up` once more, ze must report the peer Established, BIRD must hold exactly 131074 routes from ze (`show route protocol ze_peer count`), and a last count of both logs must show exactly one session ended and one returned. The scenario's `ze.conf` logs `bgp.reactor.peer` at info for the two lines the checker counts |
 | 69 | bgp-manual-eor-requested-frr | Ze, FRR 10.7.1 | On a `behavior { manual-eor true; }` peer, Ze sends no End-of-RIB nobody asked for, and sends the one a process asks for from inside the initial sync after the route that process announced first. Session 1: the process announces `10.84.1.0/24` inside its peer-UP handler and asks for nothing; FRR's log must hold the route decode and no `bgp_update_receive_eor` line through a 10 s hold. After `clear bgp <ze>`, session 2: the process announces `10.84.2.0/24` and asks for the IPv4 unicast End-of-RIB inside its peer-UP handler; the log written after the clear must hold the route decode, then exactly one marker through a 10 s hold. FRR's `connectionsEstablished` must read 1, then 2, and the process's records must show each session's requests answered within 4 s. Recorded 2026-11-14 in the Docker lab, each run with the Ze image rebuilt from the tree under test: green on the fix (ze image `sha256:4da4a47314f2...`); red with the requested form suppressed during the sync again in `announceEOR` (assertion 7: FRR never logged the End-of-RIB after the second route; image `sha256:883e8bd4bf3b...`); red with the sync's marker forced on the `manual-eor` peer in `sendInitialRoutes` (assertion 3: FRR decoded 1 End-of-RIB on the first session, where nothing asked for one; image `sha256:fe2dd16c5cfc...`) |
-| 70 | bgp-recursive-nh-frr | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, GoBGP 4.11.0 | Recursive iBGP next-hop resolution and covering-route withdrawal cascade (`spec-fib-depth` AC-2, AC-12): Ze (`.2`), FRR (`.3`), and GoBGP (`.5`) peer in iBGP AS 65001; Ze and FRR hold static `10.250.0.0/24` via on-link `.15`. GoBGP injects `10.200.0.0/24` (`NEXT_HOP 10.250.0.1`), unresolvable control `10.200.1.0/24` (`NEXT_HOP 10.252.0.1`), and direct control `10.200.2.0/24` (`NEXT_HOP .5`). Both FRR and Ze kernel FIBs (proto 250 on Ze) must install `10.200.0.0/24` via `{.15}` and `10.200.2.0/24` via `{.5}`, omit `10.200.1.0/24`, and Ze `show nexthop-table` must resolve `10.250.0.1` to `.15`. Removing `10.250.0.0/24` (SIGHUP `ze-reload.conf` on Ze; `no ip route` on FRR) must withdraw `10.200.0.0/24` from both kernel FIBs while `10.200.2.0/24` and Ze's iBGP session stay up. Describes scenario assertions; live run pending |
-| 71 | bgp-igp-cost-bird | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, BIRD 3.4.0, GoBGP 4.11.0 | iBGP IGP-cost best-path selection and cost-change reselection (`spec-fib-depth` AC-1, AC-13, RFC 4271 Section 9.1.2.2(e)): all four peers run iBGP AS 65001. FRR (`.3`, lower Router ID and Peer IP) advertises `10.210.0.0/24` with `NEXT_HOP 10.221.0.1` (IGP cost 20); GoBGP (`.5`) advertises `10.210.0.0/24` with `NEXT_HOP 10.222.0.1` (initial IGP cost 10), tying on LOCAL_PREF 100, empty AS_PATH, ORIGIN igp, and MED 0. Phase 1 requires both candidates in Ze's received RIB, Ze `show bgp rib best \| prefix 10.210.0.0/24 \| reason` selecting `.5` at step `igp-cost`, Ze kernel FIB (proto 250) via `.5`, and BIRD (`show route for 10.210.0.0/24 all`) holding both `peer_a` and `peer_b` with `*`-selected `peer_b` (`via .5`, `bgp_next_hop: 10.222.0.1`). Phase 2 reloads Ze (`ze-reload.conf`, metric 10 -> 30) and flips BIRD (`igp_cost_b_expensive` on, `igp_cost_b_cheap` off), requiring both Ze (reason + kernel FIB proto 250) and BIRD (`*`-selected `peer_a`, `via .3`, `bgp_next_hop: 10.221.0.1`) to flip to `.3` with no BGP session drops. Describes scenario assertions; live run pending |
+| 70 | bgp-recursive-nh-frr | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, GoBGP 4.11.0 | Recursive iBGP next-hop resolution and covering-route withdrawal cascade (`spec-fib-depth` AC-2, AC-12): Ze (`.2`), FRR (`.3`, `no ip nht resolve-via-default`), and GoBGP (`.5`) peer in iBGP AS 65001; Ze and FRR hold static `10.250.0.0/24` via on-link `.15`. GoBGP injects `10.200.0.0/24` (`NEXT_HOP 10.250.0.1`), unresolvable control `10.200.1.0/24` (`NEXT_HOP 10.252.0.1`), and direct control `10.200.2.0/24` (`NEXT_HOP .5`). Both FRR and Ze kernel FIBs (proto 250 on Ze) must install `10.200.0.0/24` via `{.15}` and `10.200.2.0/24` via `{.5}`, omit `10.200.1.0/24`, and Ze `show nexthop-table` must resolve `10.250.0.1` to `.15`. Removing `10.250.0.0/24` (SIGHUP `ze-reload.conf` on Ze; `no ip route` on FRR) must withdraw `10.200.0.0/24` from both kernel FIBs while `10.200.2.0/24` and Ze's iBGP session stay up. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): discriminated RED when `nhResolver.Resolve` stops after one lookup (`sha256:cf06dbced06a`, assertion 5: `10.200.0.0/24` absent from Ze kernel FIB, `network is unreachable`); restored PASS (4m51s, ze image `sha256:23b371c72889`) |
+| 71 | bgp-igp-cost-bird | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, BIRD 3.4.0, GoBGP 4.11.0 | iBGP IGP-cost best-path selection and cost-change reselection (`spec-fib-depth` AC-1, AC-13, RFC 4271 Section 9.1.2.2(e)): all four peers run iBGP AS 65001. FRR (`.3`, lower Router ID and Peer IP) advertises `10.210.0.0/24` with `NEXT_HOP 10.221.0.1` (IGP cost 20); GoBGP (`.5`) advertises `10.210.0.0/24` with `NEXT_HOP 10.222.0.1` (initial IGP cost 10), tying on LOCAL_PREF 100, empty AS_PATH, ORIGIN igp, and MED 0. Phase 1 requires both candidates in Ze's received RIB, Ze `show bgp rib best \| prefix 10.210.0.0/24 \| reason` selecting `.5` at step `igp-cost`, Ze kernel FIB (proto 250) via `.5`, and BIRD (`show route for 10.210.0.0/24 all`) holding both `peer_a` and `peer_b` with `*`-selected `peer_b` (`via .5`, `bgp_next_hop: 10.222.0.1`). Phase 2 reloads Ze (`ze-reload.conf`, metric 10 -> 30) and flips BIRD (`igp_cost_b_expensive` on, `igp_cost_b_cheap` off), requiring both Ze (reason + kernel FIB proto 250) and BIRD (`*`-selected `peer_a`, `via .3`, `bgp_next_hop: 10.221.0.1`) to flip to `.3` with no BGP session drops. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): discriminated RED when `compareAfterMED` disables step 6 `IGPCost` (`sha256:d174370bd0ea`, assertion 7: fell through to `winner-peer "172.30.1.3"` at step `"router-id"`); restored PASS (5m15s, ze image `sha256:c64e290d2920`) |
+| 72 | bgp-route-refresh-prepend-frr | Ze (bgp-rib, bgp-route-refresh, bgp-filter-modify), FRR 10.7.1 | A ROUTE-REFRESH answer runs the export policy once over the route's original input (RFC 2918 Section 4). The announce-routes process originates 10.10.0.0/24 with AS_PATH 64900, and Ze (AS 65001) exports it through `as-path-prepend 1`, so FRR holds `65001 65001 64900` after the first send. Three rounds of `clear bgp ipv4 unicast <ze> soft in` follow. FRR 10.7.1 answers each with a normal ROUTE-REFRESH because the neighbor has no `soft-reconfiguration inbound` (`peer_clear_soft`, `bgpd/bgpd.c`). Each round waits on FRR's `messageStats` for ze rather than on time. `routeRefreshSent` must rise by one, `routeRefreshRecv` by two (Ze's BoRR and EoRR), and `updatesRecv` by one, on unchanged `connectionsEstablished` and `connectionsDropped`. FRR counts each message in `bgp_process_packet` on the thread that answers vtysh, so the counted EoRR means the UPDATE before it is in FRR's table. The checker then requires exactly one path whose `aspath.string` is still `65001 65001 64900`. A refresh that runs the chain again over the bytes Ze sent shows a third 65001. A restarted session would re-send the first path, and an empty bracket would leave the old one, so both are refused before the AS_PATH is read |
+<!-- source: internal/le/interoplab/bgp/check_route_refresh_prepend.go -- checkRouteRefreshPrependFRR, waitRefreshCounters -->
+<!-- source: internal/le/interoplab/bgp/check_route_refresh_prepend_predicate.go -- refreshPrependASPathVerdict, decodeRefreshCounters, refreshAnswered -->
 <!-- source: internal/le/interoplab/bgp/register_fib_depth.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_fib_depth.go -- checkECMPFRR, checkRecursiveNHFRR, checkIGPCostBIRD -->
 <!-- source: internal/le/interoplab/bgp/check_session_protection.go -- checkSessionProtection, sessionProbeScript -->
@@ -5311,6 +5546,9 @@ is not packet-forwarding evidence.
 <!-- source: internal/le/interoplab/bgp/check_rapid_reconnect_initial_sync.go -- checkRapidReconnectInitialSync, requireRapidReconnectNeighbor, requireRapidReconnectRoutes -->
 <!-- source: internal/le/interoplab/bgp/check_peer_stops_reading.go -- checkPeerStopsReading, observePeerStopsReadingClose, peerStopsReadingCloseVerdict, bgpSocketUnsentOctets, birdShownRouteCount -->
 <!-- source: internal/le/interoplab/bgp/check_panic_cease.go -- checkPanicCease, frrReceivedCeaseUnspecific -->
+<!-- source: internal/le/interoplab/bgp/names.go -- scenarioBGPLSReceiveGoBGP, gobgpAFIBGPLS, gobgpSAFIBGPLS, bgplsReceivedNodeControl, bgplsReceivedLinkControl, bgplsReceivedNodeSurvivor, bgplsReceivedNodeMalformed -->
+<!-- source: internal/le/interoplab/bgp/checkers.go -- scenarioOperations -->
+<!-- source: internal/le/interoplab/bgp/check_extras.go -- scenarioExtras -->
 
 ### Running
 
@@ -5662,7 +5900,7 @@ under `internal/le`, imports `labtest` (`./le arch tier check`,
 `docs/architecture/module-tiers.md`).
 <!-- source: internal/le/interoplab/labtest/labtest.go -- Start, start, host.prepare, digestPinned, host.release -->
 <!-- source: internal/le/interoplab/labtest/container.go -- Container, host.build, host.readyInContainer -->
-<!-- source: internal/plugins/flowexport/collectors_docker_test.go -- TestFlowExportNFDumpInterop, TestFlowExportSFlowToolInterop -->
+<!-- source: internal/plugins/flowexport/collectors_docker_test.go -- TestFlowExportNFDumpInterop, TestFlowExportSFlowToolInterop, TestFlowExportSFlowToolSamplePoolInterop -->
 <!-- source: internal/le/interoplab/labtest/labtest.go -- Run, run, Client -->
 <!-- source: internal/le/interoplab/docker.go -- OneShotContainer, OneShotDidNotExit -->
 <!-- source: internal/component/gnmi/gnmic_docker_test.go -- TestGnmicInterop -->
@@ -5711,24 +5949,30 @@ rejects a checker that can pass without reading a peer. Each negative assertion
 must carry positive proof that its query mechanism ran.
 <!-- source: internal/le/interoplab/bgp/checkers.go -- checkers -->
 
-#### A scenario that reads the RIB attaches the RIB plugin
+#### A scenario that reads the RIB loads `bgp-rib` and keeps its bus filter open
 
-`plugin { internal rib { use bgp-rib; } }` loads the plugin. It does NOT feed it.
-A peer delivers an event to a process only where both halves agree, and the
-peer's half is its attach block (`Server.PeerScopedProcs`,
-`internal/component/plugin/server/delivery_graph.go`). A peer with no
-`attach process rib` block grants nothing, so the plugin sees no peer at all and
-every RIB question answers empty:
+`bus { endpoint rib { internal bgp-rib; } }` loads `bgp-rib`, and by its
+registered participant defaults `bgp-rib` receives `bgp:update`, `bgp:state`,
+and `bgp:refresh` from every peer (`Server.PeerScopedProcs`,
+`internal/component/plugin/server/delivery_graph.go`) with nothing extra written
+on the peers. If a scenario needs to narrow which peers feed the RIB, it writes
+a `bus` override on the endpoint or peer, for example:
 
 ```
-	attach process rib {
-		receive [ update state refresh ];
-	}
+bus {
+    endpoint rib {
+        internal bgp-rib;
+        receive {
+            from [ /bgp/peer/edge1 ];
+        }
+    }
+}
 ```
 
-The tell is `"peers": 0` from `show bgp rib status` while `show bgp peer list`
-reports both sessions Established. Ze also logs it at startup: *"the plugin
-declared events and no peer attaches it"*.
+If an override cuts `bgp-rib` off from every peer, `"peers": 0` from
+`show bgp rib status` while `show bgp peer list` reports sessions Established
+is the tell, and `show config running | implied` shows what the written filter
+replaced.
 
 #### Explicit configuration is authoritative at every start
 
@@ -5767,13 +6011,35 @@ The negotiated-family guard remains active: RFC 4760 Section 8 requires both
 speakers to advertise the family for bidirectional exchange.
 
 `<prefix>:signal:<NAME>` marks the point in a connection's script where the
-runner reloads Ze. It divides the script: every `raw` frame written before it
-must match before the reload happens, and the frames after it are matched only
-once it has. Each signal step consumes the NEXT `option=file:` config the case
+runner reloads Ze. It divides the script into groups. Each earlier release
+frame must match before the reload. A Ze wire allowance can also discharge its
+declared step with an exact substitute or an observed omission. The mock fails
+a frame that arrives before its group. It checks later groups after the reload. Each signal step consumes the NEXT `option=file:` config the case
 names, so a case owes one config more than it has signals, and the runner
 refuses a case where those two counts disagree. `test/exabgp-compat/api/api-reload.ci`
 is the case that drives this: its withdrawal of `2.0.0.0/24` is produced BY the
 reload.
+
+The historical 4.2 `api-flow` helper restarts, so its Ze case selects
+`option=allowed-wire-window:ordered-prefix interleave 1,3`. The comparison
+ends at the first restoration of A after its announcement and withdrawal.
+End-of-RIB and B (effective positives 1 and 3) must each have arrived
+exactly once by then. A missing item at restoration fails immediately. The
+historical helper sleeps before sending its commands and does not wait for
+End-of-RIB. A live run received B
+before A. A pipe read can also dispatch A’s withdrawal before B if A was
+installed by an earlier read. Check each UPDATE through the restoring A. Release proof uses all seven original records under
+the original group rules. The acknowledged-command companion retains the
+full silence interval after its final reannouncement. The case's
+`option=env:exabgp_api_version=4` applies during migration of each config
+and when the daemon starts.
+
+An EOR or B still missing at restored A fails the historical comparison,
+even if the peer subsequently receives the frame in a conforming exchange.
+The failure establishes which evidence was missing at the cutoff. To identify
+a producer defect, correlate helper reads and restarts with accepted commands,
+selected-writer receipts and wire bytes on this connection. The pinned release
+and the acknowledged full-window case provide separate controls.
 
 The fixtures name ExaBGP's reload signal, `SIGUSR1`. Ze reloads on SIGHUP, so
 the runner translates the name (`deliverExaBGPReloads`), writes the next

@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 3 | of 32 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 32 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 32 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 23 | 23 of 63 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 43 | 43 of 63 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 63 |
 | Tests linked to requirements | 63 |
 | Recorded audit verdicts | 24 |
-| Fault test records | 23 |
+| Fault test records | 43 |
 | Summary | `rfc/short/rfc8666.md` |
 | Requirement table | `rfc/requirements/rfc8666.md` |
 | RFC text | `rfc/full/rfc8666.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: OSPFv3 Extensions for Segment Routing
 
 **Area:** OSPFv3 Segment Routing
 
-**Test verification:** 6 of 32 MUST proven
+**Test verification:** 26 of 32 MUST proven
 
-**Evidence:** unit 6
+**Evidence:** unit 26
 
 **Unmet:** RFC8666-5-3, RFC8666-5-4, RFC8666-6-10, RFC8666-8.1-1, RFC8666-8.1-2, RFC8666-8.1-3
 
@@ -119,8 +119,8 @@ Included in automatic checks: OSPFv3 Extensions for Segment Routing
 
 ## Figures
 
-- **MUST bar**: Ze verified 6, Tests awaiting verification 20, Not built 6
-- **Overview bar**: Ze MUST verified 6, Tests awaiting verification 20, Not assessed 26, Not built 6
+- **MUST bar**: Ze verified 26, Not built 6
+- **Overview bar**: Ze MUST verified 26, Not assessed 26, Not built 6
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: OSPFv3 Extensions for Segment Routing
 | Mandatory requirements complete | not complete |
 | MUST rows | 32 |
 | MUST rows kept (the MUST bar) | 32 |
-| Ze verified | 6 |
+| Ze verified | 26 |
 | OS verified | 0 |
-| Tests awaiting verification | 20 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -243,7 +243,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8666ExtPrefixRangeSizeWithinPrefixLength`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L401) | unit/verify | not verified |
+| positive | [`TestRFC8666ExtPrefixRangeSizeWithinPrefixLength`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L401) | unit/verify | mutant, verified |
 
 ### [`RFC8666-5-2`](#rfc8666-5-2)
 
@@ -254,7 +254,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666ExtPrefixRangeFlagsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L25) | unit/verify | not verified |
-| positive | [`TestRFC8666ExtPrefixRangeFlagsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L15) | unit/verify | not verified |
+| positive | [`TestRFC8666ExtPrefixRangeFlagsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC8666-5-7`](#rfc8666-5-7)
 
@@ -265,7 +265,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. 0xFF
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666V6ExtPrefixRangeAFOctetNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L221) | unit/verify | not verified |
-| positive | [`TestRFC8666V6ExtPrefixRangeReservedIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L189) | unit/verify | not verified |
+| positive | [`TestRFC8666V6ExtPrefixRangeReservedIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L189) | unit/verify | mutant, verified |
 
 ### [`RFC8666-5-3`](#rfc8666-5-3)
 
@@ -292,7 +292,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. NP s
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666PHPPopsPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L126) | unit/verify | not verified |
-| positive | [`TestRFC8666NoPHPKeepsPrefixSIDOnStack`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L92) | unit/verify | not verified |
+| positive | [`TestRFC8666NoPHPKeepsPrefixSIDOnStack`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-2`](#rfc8666-6-2)
 
@@ -303,7 +303,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. NP+E
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666NoPHPKeepsPrefixSIDOnStack`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L99) | unit/verify | not verified |
-| positive | [`TestRFC8666ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L147) | unit/verify | not verified |
+| positive | [`TestRFC8666ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L147) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-3`](#rfc8666-6-3)
 
@@ -313,7 +313,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. all 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8666PrefixSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L66) | unit/verify | not verified |
+| negative | [`TestRFC8666PrefixSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L66) | unit/verify | mutant, verified |
 | positive | [`TestRFC8666PrefixSIDReservedFlagBitsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L52) | unit/verify | not verified |
 
 ### [`RFC8666-6-4`](#rfc8666-6-4)
@@ -325,7 +325,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rese
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666PrefixSIDAlgorithmOctetNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L109) | unit/verify | not verified |
-| positive | [`TestRFC8666PrefixSIDReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L86) | unit/verify | not verified |
+| positive | [`TestRFC8666PrefixSIDReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L86) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-5`](#rfc8666-6-5)
 
@@ -335,7 +335,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. algo
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L214) | unit/verify | not verified |
+| negative | [`TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L214) | unit/verify | mutant, verified |
 | positive | [`TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L203) | unit/verify | not verified |
 
 ### [`RFC8666-6-6`](#rfc8666-6-6)
@@ -347,7 +347,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. V=1/
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFv3PrefixSIDCodec`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L32) | unit/verify | not verified |
-| positive | [`TestOSPFv3SIDWidthFromVL`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L59) | unit/verify | not verified |
+| positive | [`TestOSPFv3SIDWidthFromVL`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-7`](#rfc8666-6-7)
 
@@ -396,7 +396,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. v6In
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFv3InterAreaPrefixSIDRule`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L21) | unit/verify | not verified |
-| positive | [`TestOSPFv3InterAreaPrefixSIDRule`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L19) | unit/verify | not verified |
+| positive | [`TestOSPFv3InterAreaPrefixSIDRule`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-10`](#rfc8666-6-10)
 
@@ -415,7 +415,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. NP c
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666NoPHPKeepsPrefixSIDOnStack`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L97) | unit/verify | not verified |
-| positive | [`TestRFC8666PHPPopsPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L123) | unit/verify | not verified |
+| positive | [`TestRFC8666PHPPopsPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L123) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-12`](#rfc8666-6-12)
 
@@ -426,7 +426,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. NP s
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666PHPPopsPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L129) | unit/verify | not verified |
-| positive | [`TestRFC8666NoPHPKeepsPrefixSIDOnStack`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L95) | unit/verify | not verified |
+| positive | [`TestRFC8666NoPHPKeepsPrefixSIDOnStack`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L95) | unit/verify | mutant, verified |
 
 ### [`RFC8666-6-13`](#rfc8666-6-13)
 
@@ -449,7 +449,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666WithoutMappingServerFlagNPAndEApply`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L187) | unit/verify | not verified |
-| positive | [`TestRFC8666MappingServerFlagIgnoresNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L168) | unit/verify | not verified |
+| positive | [`TestRFC8666MappingServerFlagIgnoresNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L168) | unit/verify | mutant, verified |
 
 ### [`RFC8666-7.1-1`](#rfc8666-7.1-1)
 
@@ -459,7 +459,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. all 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8666AdjSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L138) | unit/verify | not verified |
+| negative | [`TestRFC8666AdjSIDReservedFlagBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L138) | unit/verify | mutant, verified |
 | positive | [`TestRFC8666AdjSIDReservedFlagBitsZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L125) | unit/verify | not verified |
 
 ### [`RFC8666-7.1-2`](#rfc8666-7.1-2)
@@ -471,7 +471,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rese
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666AdjSIDWeightOctetNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L181) | unit/verify | not verified |
-| positive | [`TestRFC8666AdjSIDReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L158) | unit/verify | not verified |
+| positive | [`TestRFC8666AdjSIDReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L158) | unit/verify | mutant, verified |
 
 ### [`RFC8666-7.1-3`](#rfc8666-7.1-3)
 
@@ -481,7 +481,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L425) | unit/verify | not verified |
+| positive | [`TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L425) | unit/verify | mutant, verified |
 
 ### [`RFC8666-7.2-1`](#rfc8666-7.2-1)
 
@@ -492,7 +492,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. LAN 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8666LANAdjSIDNeighborIDNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L221) | unit/verify | not verified |
-| positive | [`TestRFC8666LANAdjSIDReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L197) | unit/verify | not verified |
+| positive | [`TestRFC8666LANAdjSIDReservedFieldIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L197) | unit/verify | mutant, verified |
 
 ### [`RFC8666-7.2-2`](#rfc8666-7.2-2)
 
@@ -502,7 +502,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L429) | unit/verify | not verified |
+| positive | [`TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L429) | unit/verify | mutant, verified |
 
 ### [`RFC8666-8.1-1`](#rfc8666-8.1-1)
 
@@ -537,7 +537,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. intr
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFv3OriginateInterAreaPropagation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L41) | unit/verify | not verified |
-| positive | [`TestOSPFv3OriginateInterAreaPropagation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L38) | unit/verify | not verified |
+| positive | [`TestOSPFv3OriginateInterAreaPropagation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC8666-8.4.1-1`](#rfc8666-8.4.1-1)
 
@@ -578,7 +578,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. malf
 |---|---|---|---|
 | negative | [`TestOSPFv3ExtPrefixRangeTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L96) | unit/verify | not verified |
 | positive | [`TestOSPFv3ReceptionMalformedNoPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_reception_v6_test.go#L171) | unit/verify | not verified |
-| positive | [`TestOSPFv3SRTLVMalformed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L127) | unit/verify | not verified |
+| positive | [`TestOSPFv3SRTLVMalformed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L127) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

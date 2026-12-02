@@ -907,7 +907,7 @@ the latest image installed.</p>
 <li>An <strong>isolated</strong> provisioning network: no second DHCP server on the L2
 segment, or a foreign lease can leave the target with no route to <code>ze.server</code></li>
 <li>Root privileges (DHCP, TFTP, and HTTP bind to privileged ports;
-interface auto-configuration uses netlink)</li>
+interface auto-configuration uses netlink sockets)</li>
 <li>Disk image at the path specified by <code>--image</code></li>
 <li>Installer kernel and initrd: pass <code>--kernel</code> and <code>--initrd</code> on first run,
 or pre-stage files in <code>build/pxe/boot/</code></li>
@@ -947,7 +947,7 @@ wireguard, and xfrm interfaces are skipped.</li>
 by the initrd.</li>
 <li>Bootstrap mode is only intended for trusted/provisioning networks.
 SSH is enabled on all interfaces.</li>
-<li>If no ethernet interfaces are found (or the netlink backend is not
+<li>If no ethernet interfaces are found (or the kernel backend is not
 available), bootstrap mode does not activate and ze falls through to
 the next startup path (error; use <code>--web-only</code> for standalone web UI).</li>
 </ul>
@@ -1125,7 +1125,7 @@ reboots instead, so a typo in the credential can neither open an unauthenticated
 shell nor strand an unattended box at a prompt nobody can answer.</p>
 <h3 id="running-tests">Running Tests</h3>
 <p>The installer logic has Go unit tests alongside each source file in
-<code>internal/install/disk</code> (cmdline parsing, disk detection, the netlink lease
+<code>internal/install/disk</code> (cmdline parsing, disk detection, the netlink address lease
 apply, the stall-timeout download, the partition-node wait, and the recovery
 console / fatal policy):</p>
 <pre><code class="language-bash">CGO_ENABLED=0 go test ./internal/install/disk/...
@@ -1333,7 +1333,7 @@ real network and <code>./ze-host install remote</code> on port 80.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

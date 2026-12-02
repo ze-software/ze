@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 9 | of 111 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 111 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 111 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 237 | 237 of 295 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 264 | 264 of 295 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 295 |
 | Tests linked to requirements | 295 |
 | Recorded audit verdicts | 104 |
-| Fault test records | 237 |
+| Fault test records | 264 |
 | Summary | `rfc/short/rfc5880.md` |
 | Requirement table | `rfc/requirements/rfc5880.md` |
 | RFC text | `rfc/full/rfc5880.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: Bidirectional Forwarding Detection (BFD)
 
 **Area:** BFD base
 
-**Test verification:** 72 of 111 MUST proven
+**Test verification:** 99 of 111 MUST proven
 
-**Evidence:** unit 72
+**Evidence:** unit 99
 
 **Unmet:** RFC5880-6.6-2, RFC5880-6.6-3, RFC5880-6.8.1-11, RFC5880-6.8.1-13, RFC5880-6.8.15-1, RFC5880-6.8.17-1, RFC5880-6.8.6-14, RFC5880-6.8.7-6, RFC5880-6.8.7-7, RFC5880-6.8.7-8, RFC5880-7-1, RFC5880-7-2
 
@@ -119,8 +119,8 @@ Included in automatic checks: Bidirectional Forwarding Detection (BFD)
 
 ## Figures
 
-- **MUST bar**: Ze verified 72, Tests awaiting verification 27, Not built 12
-- **Overview bar**: Ze MUST verified 72, SHOULD verified 6, Tests awaiting verification 27, Not assessed 20, Not built 12
+- **MUST bar**: Ze verified 99, Not built 12
+- **Overview bar**: Ze MUST verified 99, SHOULD verified 6, Not assessed 20, Not built 12
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: Bidirectional Forwarding Detection (BFD)
 | Mandatory requirements complete | not complete |
 | MUST rows | 111 |
 | MUST rows kept (the MUST bar) | 111 |
-| Ze verified | 72 |
+| Ze verified | 99 |
 | OS verified | 0 |
-| Tests awaiting verification | 27 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -194,7 +194,7 @@ Source: [data/rfc/rfc5880.json](../../../data/rfc/rfc5880.json).
 | `RFC5880-6.6-3` | If Demand mode is active on either or both systems, a Poll Sequence MUST be initiated whenever the contents of the next BFD Control packet to be sent would be different than the contents of the previous packet, with the exception of the Poll (P) and Final (F) bits. (§6.6) | MUST | 6.6 - Demand mode | **positive:** no positive test. **negative:** no negative test. **{gap}:** bfd.RemoteDemandMode is stored by Receive (internal/component/bfd/session/fsm.go:58) and read nowhere, and bfd.DemandMode has no writer (internal/component/bfd/session/session.go:58), so no code path starts a Poll when packet contents would change while Demand mode is active |
 | `RFC5880-6.7-1` | Implementations supporting authentication MUST support both types of SHA1 authentication. (§6.7) | MUST | 6.7 - Authentication | **positive:** `unit/verify` [`TestRFC5880BothSHA1VariantsSupported`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L51). **negative:** `unit/verify` [`TestRFC5880SHA1TypesEnforcedDistinctly`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L140). **negative:** `unit/verify` [`TestRFC5880UnsupportedAuthTypesRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L70) |
 | `RFC5880-4.2-1` | The password is a binary string, and MUST be from 1 to 16 bytes in length. (§4.2, §6.7.2) | MUST | 4.2 - Simple Password Authentication Section Format | **positive:** `unit/verify` [`TestRFC5880SimplePasswordManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L99). **positive:** `unit/verify` [`TestRFC5880SimplePasswordSectionHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L636). **negative:** `unit/verify` [`auth/TestRFC5880SimplePasswordLengthOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L791). **negative:** `unit/verify` [`bfd/TestRFC5880SimplePasswordLengthOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L126) |
-| `RFC5880-6.7.2-1` | For interoperability, the management interface by which the password is configured MUST accept ASCII strings (§6.7.2) | MUST | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L88). **positive:** `unit/verify` [`TestRFC5880SimplePasswordManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L94). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L110) |
+| `RFC5880-6.7.2-1` | For interoperability, the management interface by which the password is configured MUST accept ASCII strings (§6.7.2) | MUST | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L94). **positive:** `unit/verify` [`TestRFC5880SimplePasswordManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L94). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L116) |
 | `RFC5880-6.7.2-8` | The Auth Type field MUST be set to 1 (Simple Password). The Auth Len field MUST be set to the proper length (4 to 19 bytes). (§6.7.2) | MUST | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880SimplePasswordSectionHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L631). **negative:** `unit/verify` [`TestRFC5880SimplePasswordRejectsForeignSectionShape`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L657). **negative:** `unit/verify` [`TestRFC5880SimplePasswordSectionOutsideProperLengthNotBuilt`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L281) |
 | `RFC5880-6.7.3-1` | The Auth Type field MUST be set to 2 (Keyed MD5) or 3 (Meticulous Keyed MD5). The Auth Len field MUST be set to 24. (§6.7.3) | MUST | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyedMD5SectionHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L86). **negative:** `unit/verify` [`TestRFC5880KeyedMD5OtherAlgorithmFieldsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_section_fields_test.go#L96). **negative:** `unit/verify` [`TestRFC5880KeyedMD5OversizedKeyNotSigned`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L295). **negative:** `unit/verify` [`TestRFC5880KeyedMD5RejectsForeignSectionShape`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L113) |
 | `RFC5880-6.7.3-2` | An MD5 digest MUST be calculated over the entire BFD Control packet. (§6.7.3) | MUST | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880DigestCoversWholePacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L182). **positive:** `unit/verify` [`TestRFC5880DigestSpansEntirePacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L511). **negative:** `unit/verify` [`TestRFC5880DigestOverPartialPacketDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L541). **negative:** `unit/verify` [`TestRFC5880DigestRejectsMandatorySectionTamper`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L201) |
@@ -205,7 +205,7 @@ Source: [data/rfc/rfc5880.json](../../../data/rfc/rfc5880.json).
 | `RFC5880-6.7.4-2` | A SHA1 hash MUST be calculated over the entire BFD control packet. (§6.7.4) | MUST | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880DigestCoversWholePacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L188). **positive:** `unit/verify` [`TestRFC5880DigestSpansEntirePacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L515). **negative:** `unit/verify` [`TestRFC5880DigestOverPartialPacketDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L547). **negative:** `unit/verify` [`TestRFC5880DigestRejectsMandatorySectionTamper`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L206) |
 | `RFC5880-6.7.4-3` | the secret key, which MUST NOT be carried in the packet (§6.7.4) | MUST NOT | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880SecretKeyNotCarriedInPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L229). **negative:** no negative test. **{single-polarity}:** the SHA1 signer shares that producer with a 20-byte digest slot (internal/component/bfd/auth/sha1.go:85-87,193-195), so no key-bearing packet is emitted |
 | `RFC5880-6.7.4-4` | For Meticulous Keyed SHA1, bfd.XmitAuthSeq MUST be incremented in a circular fashion (when treated as an unsigned 32-bit value). (§6.7.4) | MUST | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880MeticulousSequenceIncrementsPerPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L293). **positive:** `unit/verify` [`TestRFC5880MeticulousXmitAuthSeqWrapsAt32Bits`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_auth_seq_test.go#L52). **negative:** `unit/verify` [`TestRFC5880MeticulousNonCircularRepeatAtWrapDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_auth_wrap_test.go#L33). **negative:** `unit/verify` [`TestRFC5880MeticulousRejectsUnincrementedSequence`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L588) |
-| `RFC5880-6.7.4-5` | the management interface by which the key is configured MUST accept ASCII strings (§6.7.4) | MUST | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L31). **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L95). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L119) |
+| `RFC5880-6.7.4-5` | the management interface by which the key is configured MUST accept ASCII strings (§6.7.4) | MUST | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L31). **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L101). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L125) |
 | `RFC5880-6.7.4-7` | The authentication key value is a binary string of up to 20 bytes, and MUST be placed into the Auth Key/Hash field, padding with trailing zero bytes as necessary. (§6.7.4) | MUST | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestKeyedSecretLongerThanSlotRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L938). **positive:** `unit/verify` [`TestParseAuthConfigKeyedSecretLength`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_test.go#L141). **positive:** `unit/verify` [`TestRFC5880ShortKeyZeroPaddedIntoDigestField`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L984). **negative:** `unit/verify` [`TestKeyedSecretLongerThanSlotRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L941). **negative:** `unit/verify` [`TestParseAuthConfigKeyedSecretLength`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_test.go#L143) |
 | `RFC5880-6.7.3-15` | The Auth Key ID field MUST be set to the ID of the current authentication key. (§6.7.3) | MUST | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880MD5AuthKeyIDIsTheCurrentKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_md5_split_test.go#L28). **negative:** `unit/verify` [`TestRFC5880MD5AuthKeyIDOverwritesStaleBuffer`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_md5_split_test.go#L48) |
 | `RFC5880-6.7.4-10` | The Auth Key ID field MUST be set to the ID of the current authentication key. (§6.7.4) | MUST | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880AuthKeyIDIsTheConfiguredKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L249). **negative:** `unit/verify` [`TestRFC5880AuthKeyIDMismatchDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L267) |
@@ -255,11 +255,11 @@ Source: [data/rfc/rfc5880.json](../../../data/rfc/rfc5880.json).
 | `RFC5880-6.8.7-9` | A BFD Control packet SHOULD be transmitted during the interval between periodic Control packet transmissions when the contents of that packet would differ from that in the previously transmitted packet (other than the Poll and Final bits) in order to more rapidly communicate a change in state. (§6.8.7) | SHOULD | 6.8.7 - Transmitting BFD Control Packets | **positive:** no positive test. **negative:** no negative test |
 | `RFC5880-6.7.1-1` | In order to avoid security risks, implementations using this method SHOULD only allow the authentication state to be changed at most once without some form of intervention (so that authentication cannot be turned on and off repeatedly simply based on the receipt of BFD Control packets from remote systems). (§6.7.1) | SHOULD | 6.7.1 - Enabling and Disabling Authentication | **positive:** no positive test. **negative:** no negative test |
 | `RFC5880-6.7.1-2` | Unless it is desired to enable or disable authentication, an implementation SHOULD NOT allow the authentication state to change based on the receipt of BFD Control packets. (§6.7.1) | SHOULD NOT | 6.7.1 - Enabling and Disabling Authentication | **positive:** no positive test. **negative:** no negative test |
-| `RFC5880-6.7.2-2` | the management interface by which the password is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.2) | SHOULD | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L87). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L118) |
+| `RFC5880-6.7.2-2` | the management interface by which the password is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.2) | SHOULD | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L83). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L114) |
 | `RFC5880-6.7.3-5` | bfd.XmitAuthSeq SHOULD be incremented when the session state changes, or when the transmitted BFD Control packet carries different contents than the previously transmitted packet. (§6.7.3) | SHOULD | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** no positive test. **negative:** no negative test |
 | `RFC5880-6.7.4-9` | bfd.XmitAuthSeq SHOULD be incremented when the session state changes, or when the transmitted BFD Control packet carries different contents than the previously transmitted packet. (§6.7.4) | SHOULD | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880XmitAuthSeqAdvancesOnStateAndContentChange`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_xmit_auth_seq_test.go#L144). **negative:** `unit/verify` [`TestRFC5880XmitAuthSeqAdvancesForAnOutOfTimerFinal`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_xmit_auth_seq_test.go#L194) |
-| `RFC5880-6.7.3-14` | SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.3) | SHOULD | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L93). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L124) |
-| `RFC5880-6.7.4-8` | SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.4) | SHOULD | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L96). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L126) |
+| `RFC5880-6.7.3-14` | SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.3) | SHOULD | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L89). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L120) |
+| `RFC5880-6.7.4-8` | SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.4) | SHOULD | 6.7.4 - Keyed SHA1 and Meticulous Keyed SHA1 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L92). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L122) |
 | `RFC5880-6.8.16-2` | BFD Control packets SHOULD be transmitted for at least a Detection Time after transitioning to AdminDown state in order to ensure that the remote system is aware of the state change. (§6.8.16) | SHOULD | 6.8.16 - Administrative Control | **positive:** `unit/verify` [`TestRFC5880AdminDownControlTransmittedForADetectionTime`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_admindown_transmit_test.go#L55). **negative:** no negative test. **{single-polarity}:** the obligation is to keep sending, and no input or peer behaviour exists for Ze to refuse: stopping once the window has passed is what RFC5880-6.8.16-3 leaves optional ("MAY be transmitted indefinitely"), so silence after it is no violation a negative could catch. Loop.tick (internal/component/bfd/engine/loop.go) sends AdminDown Control packets until Machine.AdminDownTransmitEnd, set by Machine.AdminDown to three times the longer of the local and the remote Detection Time (owner ruling 2026-09-30, see RFC5880-6.8.16-3) |
 | `RFC5880-7-3` | As such, a congestion control algorithm SHOULD be used even across single hops in order to avoid the possibility of catastrophic system collapse, as such failures have been seen repeatedly in other periodic Hello-based protocols. (§7) | SHOULD | 7 - Operational Considerations | **positive:** no positive test. **negative:** no negative test |
 | `RFC5880-9-1` | If BFD is run across multiple hops or an insecure tunnel (such as Generic Routing Encapsulation (GRE)), the Authentication Section SHOULD be utilized. (§9) | SHOULD | 9 - Security Considerations | **positive:** no positive test. **negative:** no negative test |
@@ -278,7 +278,7 @@ Source: [data/rfc/rfc5880.json](../../../data/rfc/rfc5880.json).
 | `RFC5880-6.8.14-1` | If Demand mode is no longer active on the remote system, the local system MUST begin transmitting periodic BFD Control packets (§6.8.14) | MUST | 6.8.14 - Enabling or Disabling Demand Mode | **positive:** `unit/verify` [`TestRFC5880PeriodicTransmitWhenRemoteDemandInactive`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L372). **negative:** no negative test. **{single-polarity}:** tick transmits periodic Control packets without consulting the remote D bit (internal/component/bfd/engine/loop.go:186-201), so a remote that stops asserting Demand keeps receiving them and there is no suppressed state to leave |
 | `RFC5880-6.8.17-1` | If Demand mode is active on the remote system (the local system is not transmitting periodic BFD Control packets), a Poll Sequence MUST be initiated to ensure that the diagnostic code is transmitted. (§6.8.17) | MUST | 6.8.17 - Concatenated Paths | **positive:** no positive test. **negative:** no negative test. **{gap}:** packet.DiagConcatPathDown (internal/component/bfd/packet/diag.go:23) has no producer and the remote Demand state stored at internal/component/bfd/session/fsm.go:58 is never read, so a concatenated-path failure neither sets the diagnostic nor initiates a Poll Sequence |
 | `RFC5880-6.8.3-8` | In any case other than those explicitly called out above, timing parameter changes MUST be effected immediately (changing the transmission rate and/or the Detection Time). (§6.8.3) | MUST | 6.8.3 - Timer Manipulation | **positive:** `unit/verify` [`TestRFC5880RemoteMinRxReductionHonoredImmediately`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L505). **positive:** `unit/verify` [`TestRFC5880RemoteTimingChangeMovesDetectionTimeAtOnce`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_session_clauses_test.go#L193). **negative:** no negative test. **{single-polarity}:** TransmitInterval and DetectionInterval are recomputed from the live bfd.* variables on every call (internal/component/bfd/session/timers.go:24-49), so an unexcepted timing change is in force at the next evaluation and no held-back value exists to reject |
-| `RFC5880-6.7.3-7` | the management interface by which the key is configured MUST accept ASCII strings (§6.7.3) | MUST | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L26). **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L92). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L117) |
+| `RFC5880-6.7.3-7` | the management interface by which the key is configured MUST accept ASCII strings (§6.7.3) | MUST | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880KeyManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L26). **positive:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L98). **negative:** `unit/verify` [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L123) |
 | `RFC5880-6.7.2-3` | The currently selected password and Key ID for the session MUST be stored in the Authentication Section of each outgoing BFD Control packet. (§6.7.2) | MUST | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880SimplePasswordSectionCarriesPasswordAndKeyID`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L686). **negative:** `unit/verify` [`TestRFC5880SimplePasswordOtherThanSelectedPairDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_section_fields_test.go#L63). **negative:** `unit/verify` [`TestRFC5880SimplePasswordSignerNeedsPassword`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L182) |
 | `RFC5880-6.7.3-8` | The Sequence Number field MUST be set to bfd.XmitAuthSeq. (§6.7.3) | MUST | 6.7.3 - Keyed MD5 and Meticulous Keyed MD5 Authentication | **positive:** `unit/verify` [`TestRFC5880MD5SequenceFieldIsXmitAuthSeq`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_md5_seq_field_test.go#L15). **negative:** `unit/verify` [`TestRFC5880SequenceFieldIsXmitAuthSeqAcrossTheCounterRange`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_auth_seq_field_test.go#L17) |
 | `RFC5880-6.7.2-4` | If the received BFD Control packet does not contain an Authentication Section, or the Auth Type is not 1 (Simple Password), then the received packet MUST be discarded. (§6.7.2) | MUST | 6.7.2 - Simple Password Authentication | **positive:** `unit/verify` [`TestRFC5880SimplePasswordSectionOfTypeOneAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L194). **negative:** `unit/verify` [`TestRFC5880SimplePasswordMissingSectionOrOtherTypeDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_keyed_test.go#L211) |
@@ -353,7 +353,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L90) | unit/verify | not verified |
+| negative | [`TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L90) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880DiscriminatorsAreNonZeroAndUnique`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L62) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.1-1`](#rfc5880-6.8.1-1)
@@ -364,7 +364,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5880InitStatesAreDown`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L73) | unit/verify | not verified |
+| positive | [`TestRFC5880InitStatesAreDown`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L73) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.1-2`](#rfc5880-6.8.1-2)
 
@@ -374,7 +374,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5880InitStatesAreDown`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L76) | unit/verify | not verified |
+| positive | [`TestRFC5880InitStatesAreDown`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.1-3`](#rfc5880-6.8.1-3)
 
@@ -384,7 +384,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. same
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L95) | unit/verify | not verified |
+| negative | [`TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L95) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880DiscriminatorsAreNonZeroAndUnique`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L67) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.1-4`](#rfc5880-6.8.1-4)
@@ -420,7 +420,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880InitVariablesAreNotConstants`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L116) | unit/verify | not verified |
-| positive | [`TestRFC5880InitVariableDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L90) | unit/verify | not verified |
+| positive | [`TestRFC5880InitVariableDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L90) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.1-7`](#rfc5880-6.8.1-7)
 
@@ -431,7 +431,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RA-B
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880SlowStartFloorLiftedWhenUp`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L228) | unit/verify | not verified |
-| positive | [`TestRFC5880SlowStartFloorWhileNotUp`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L208) | unit/verify | not verified |
+| positive | [`TestRFC5880SlowStartFloorWhileNotUp`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L208) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.1-8`](#rfc5880-6.8.1-8)
 
@@ -442,7 +442,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880InitVariablesAreNotConstants`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L118) | unit/verify | not verified |
-| positive | [`TestRFC5880InitVariableDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L92) | unit/verify | not verified |
+| positive | [`TestRFC5880InitVariableDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.1-9`](#rfc5880-6.8.1-9)
 
@@ -453,7 +453,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880InitVariablesAreNotConstants`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L121) | unit/verify | not verified |
-| positive | [`TestRFC5880InitVariableDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L94) | unit/verify | not verified |
+| positive | [`TestRFC5880InitVariableDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.1-10`](#rfc5880-6.8.1-10)
 
@@ -463,7 +463,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880DetectMultZeroRequestSubstituted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L259) | unit/verify | not verified |
+| negative | [`TestRFC5880DetectMultZeroRequestSubstituted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L259) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880DetectMultConfiguredValue`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L248) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.1-11`](#rfc5880-6.8.1-11)
@@ -627,7 +627,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880FinalReplyClearsPollBit`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L585) | unit/verify | not verified |
+| negative | [`TestRFC5880FinalReplyClearsPollBit`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L585) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880PollPacketHasNoFinalBit`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L566) | unit/verify | not verified |
 
 ### [`RFC5880-6.5-2`](#rfc5880-6.5-2)
@@ -650,7 +650,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880DemandBitClearWhenAnyConditionFails`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L665) | unit/verify | not verified |
+| negative | [`TestRFC5880DemandBitClearWhenAnyConditionFails`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L665) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880DemandBitSetWhenAllConditionsHold`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L651) | unit/verify | not verified |
 
 ### [`RFC5880-6.6-2`](#rfc5880-6.6-2)
@@ -691,19 +691,19 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 |---|---|---|---|
 | negative | [`auth/TestRFC5880SimplePasswordLengthOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L791) | unit/verify | not verified |
 | negative | [`bfd/TestRFC5880SimplePasswordLengthOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L126) | unit/verify | not verified |
-| positive | [`TestRFC5880SimplePasswordSectionHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L636) | unit/verify | not verified |
+| positive | [`TestRFC5880SimplePasswordSectionHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L636) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880SimplePasswordManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L99) | unit/verify | not verified |
 
 ### [`RFC5880-6.7.2-1`](#rfc5880-6.7.2-1)
 
 For interoperability, the management interface by which the password is configured MUST accept ASCII strings (§6.7.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30. Now driven through the operator's entry: config text parsed against the bfd YANG, the plugin config section, parseSections, resolveProfile, asserting the session request's Auth.Secret byte for byte. Positive: a plain ASCII password for simple-password. Negative (R1b, inputs forced toward the violation): every ASCII byte 0x01-0x7F including quote, backslash, ; { } # and whitespace, plus leading/trailing spaces, in 16-byte chunks. Judge's own break (parseAuthConfig strips one trailing space) reds the negative in all 5 types while the positive stays green; revert records observed red on both. Old direct parseAuthConfig positive kept; the 4.2-1 length refusal no longer carries this row (D-15).
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings, internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter moved. Judge 2026-09-30. Now driven through the operator's entry: config text parsed against the bfd YANG, the plugin config section, parseSections, resolveProfile, asserting the session request's Auth.Secret byte for byte. Positive: a plain ASCII password for simple-password. Negative (R1b, inputs forced toward the violation): every ASCII byte 0x01-0x7F including quote, backslash, ; { } # and whitespace, plus leading/trailing spaces, in 16-byte chunks. Judge's own break (parseAuthConfig strips one trailing space) reds the negative in all 5 types while the positive stays green; revert records observed red on both. Old direct parseAuthConfig positive kept; the 4.2-1 length refusal no longer carries this row (D-15).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L110) | unit/verify | revert, verified |
-| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L116) | unit/verify | revert, verified |
+| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L94) | unit/verify | revert, verified |
 | positive | [`TestRFC5880SimplePasswordManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L94) | unit/verify | revert, verified |
 
 ### [`RFC5880-6.7.2-8`](#rfc5880-6.7.2-8)
@@ -752,7 +752,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5880SecretKeyNotCarriedInPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L225) | unit/verify | not verified |
+| positive | [`TestRFC5880SecretKeyNotCarriedInPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L225) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.7.3-4`](#rfc5880-6.7.3-4)
 
@@ -815,7 +815,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5880SecretKeyNotCarriedInPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L229) | unit/verify | not verified |
+| positive | [`TestRFC5880SecretKeyNotCarriedInPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L229) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.7.4-4`](#rfc5880-6.7.4-4)
 
@@ -834,12 +834,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 the management interface by which the key is configured MUST accept ASCII strings (§6.7.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30. Same units as 6.7.3-7 over keyed-sha1 and meticulous-keyed-sha1 (keys up to 20 bytes, the sweep chunked at 20); judge's trailing-space-strip break reds both SHA1 negative subtests. Revert records observed red. Incomplete-block negative untagged (D-15).
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings, internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter moved. Judge 2026-09-30. Same units as 6.7.3-7 over keyed-sha1 and meticulous-keyed-sha1 (keys up to 20 bytes, the sweep chunked at 20); judge's trailing-space-strip break reds both SHA1 negative subtests. Revert records observed red. Incomplete-block negative untagged (D-15).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L119) | unit/verify | revert, verified |
-| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L95) | unit/verify | revert, verified |
+| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L125) | unit/verify | revert, verified |
+| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L101) | unit/verify | revert, verified |
 | positive | [`TestRFC5880KeyManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L31) | unit/verify | revert, verified |
 
 ### [`RFC5880-6.7.4-7`](#rfc5880-6.7.4-7)
@@ -897,7 +897,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880VersionNotOneDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L66) | unit/verify | not verified |
+| negative | [`TestRFC5880VersionNotOneDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L66) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880VersionOneAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L48) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-2`](#rfc5880-6.8.6-2)
@@ -920,7 +920,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880LengthOverPayloadDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L163) | unit/verify | not verified |
+| negative | [`TestRFC5880LengthOverPayloadDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L163) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880LengthEqualsPayloadAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L148) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-4`](#rfc5880-6.8.6-4)
@@ -931,7 +931,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880DetectMultZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L190) | unit/verify | not verified |
+| negative | [`TestRFC5880DetectMultZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L190) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880DetectMultNonZeroAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L174) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-5`](#rfc5880-6.8.6-5)
@@ -942,7 +942,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880MultipointSetDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L99) | unit/verify | not verified |
+| negative | [`TestRFC5880MultipointSetDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L99) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880MultipointZeroAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L84) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-6`](#rfc5880-6.8.6-6)
@@ -953,7 +953,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880MyDiscriminatorZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L214) | unit/verify | not verified |
+| negative | [`TestRFC5880MyDiscriminatorZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L214) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880MyDiscriminatorNonZeroAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/packet/rfc5880_test.go#L200) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-7`](#rfc5880-6.8.6-7)
@@ -987,7 +987,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880UnauthenticatedSessionDiscardsAuthenticatedPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L779) | unit/verify | not verified |
+| negative | [`TestRFC5880UnauthenticatedSessionDiscardsAuthenticatedPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L779) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880UnauthenticatedSessionAcceptsUnauthenticatedPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L764) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-10`](#rfc5880-6.8.6-10)
@@ -998,7 +998,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880AuthenticatedSessionDiscardsUnauthenticatedPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L814) | unit/verify | not verified |
+| negative | [`TestRFC5880AuthenticatedSessionDiscardsUnauthenticatedPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L814) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880AuthenticatedSessionAcceptsAuthenticatedPacket`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L796) | unit/verify | not verified |
 
 ### [`RFC5880-6.8.6-11`](#rfc5880-6.8.6-11)
@@ -1023,7 +1023,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RA-B
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880EchoEnabledWhenPeerAdvertisesNonZero`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L867) | unit/verify | not verified |
-| positive | [`TestRFC5880EchoCeasesWhenPeerAdvertisesZero`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L830) | unit/verify | not verified |
+| positive | [`TestRFC5880EchoCeasesWhenPeerAdvertisesZero`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L830) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.6-13`](#rfc5880-6.8.6-13)
 
@@ -1034,7 +1034,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880NonFinalDoesNotTerminatePoll`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L629) | unit/verify | not verified |
-| positive | [`TestRFC5880FinalTerminatesPoll`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L609) | unit/verify | not verified |
+| positive | [`TestRFC5880FinalTerminatesPoll`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5880_test.go#L609) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.6-14`](#rfc5880-6.8.6-14)
 
@@ -1067,7 +1067,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5880NonPollProducesNoImmediateReply`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L352) | unit/verify | not verified |
-| positive | [`TestRFC5880PollAnsweredWithImmediateFinal`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L322) | unit/verify | not verified |
+| positive | [`TestRFC5880PollAnsweredWithImmediateFinal`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L322) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.6-18`](#rfc5880-6.8.6-18)
 
@@ -1318,12 +1318,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 the management interface by which the password is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-19 (independent auditor, after 95fae5058f). RFC 5880 Section 6.7.2: "For interoperability, the management interface by which the password is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form." 95fae5058f adds one comment line ("Both forms are accepted here.") above parseAuthSecret to satisfy godot; no statement of parseAuthConfig or parseAuthSecret changed, and the tagged units in rfc5880_key_management_hex_test.go are untouched. The comment is true: parseAuthSecret takes either the ASCII secret leaf or the secret-hex leaf (hex.DecodeString). Both tagged tests pass at HEAD (go test -overlay restoring HEAD for foreign dirty files, tags ze_core ze_bgp). The prior judgment stands unchanged: the positive test requires decoded Simple Password (0x00, 0xFF, 16-byte) keys byte for byte in the resolved session request, the negative sweeps every byte 0x00-0xFF, and an overlay replacing hex.DecodeString with []byte(written) turned both red. Mechanical shift; verdict holds.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings, internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte moved. Re-judged 2026-10-19 (independent auditor, after 95fae5058f). RFC 5880 Section 6.7.2: "For interoperability, the management interface by which the password is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form." 95fae5058f adds one comment line ("Both forms are accepted here.") above parseAuthSecret to satisfy godot; no statement of parseAuthConfig or parseAuthSecret changed, and the tagged units in rfc5880_key_management_hex_test.go are untouched. The comment is true: parseAuthSecret takes either the ASCII secret leaf or the secret-hex leaf (hex.DecodeString). Both tagged tests pass at HEAD (go test -overlay restoring HEAD for foreign dirty files, tags ze_core ze_bgp). The prior judgment stands unchanged: the positive test requires decoded Simple Password (0x00, 0xFF, 16-byte) keys byte for byte in the resolved session request, the negative sweeps every byte 0x00-0xFF, and an overlay replacing hex.DecodeString with []byte(written) turned both red. Mechanical shift; verdict holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L118) | unit/verify | revert, verified |
-| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L87) | unit/verify | revert, verified |
+| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L114) | unit/verify | revert, verified |
+| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L83) | unit/verify | revert, verified |
 
 ### [`RFC5880-6.7.4-9`](#rfc5880-6.7.4-9)
 
@@ -1340,23 +1340,23 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-19 (independent auditor, after 95fae5058f). RFC 5880 Section 6.7.3: "For interoperability, the management interface by which the key is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form." 95fae5058f adds one comment line ("Both forms are accepted here.") above parseAuthSecret to satisfy godot; no statement of parseAuthConfig or parseAuthSecret changed, and the tagged units in rfc5880_key_management_hex_test.go are untouched. The comment is true: parseAuthSecret takes either the ASCII secret leaf or the secret-hex leaf (hex.DecodeString). Both tagged tests pass at HEAD (go test -overlay restoring HEAD for foreign dirty files, tags ze_core ze_bgp). The prior judgment stands unchanged: the positive test requires decoded Keyed MD5 (1-byte and 16-byte) keys byte for byte in the resolved session request, the negative sweeps every byte 0x00-0xFF, and an overlay replacing hex.DecodeString with []byte(written) turned both red. Mechanical shift; verdict holds.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings, internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte moved. Re-judged 2026-10-19 (independent auditor, after 95fae5058f). RFC 5880 Section 6.7.3: "For interoperability, the management interface by which the key is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form." 95fae5058f adds one comment line ("Both forms are accepted here.") above parseAuthSecret to satisfy godot; no statement of parseAuthConfig or parseAuthSecret changed, and the tagged units in rfc5880_key_management_hex_test.go are untouched. The comment is true: parseAuthSecret takes either the ASCII secret leaf or the secret-hex leaf (hex.DecodeString). Both tagged tests pass at HEAD (go test -overlay restoring HEAD for foreign dirty files, tags ze_core ze_bgp). The prior judgment stands unchanged: the positive test requires decoded Keyed MD5 (1-byte and 16-byte) keys byte for byte in the resolved session request, the negative sweeps every byte 0x00-0xFF, and an overlay replacing hex.DecodeString with []byte(written) turned both red. Mechanical shift; verdict holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L93) | unit/verify | revert, verified |
+| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L120) | unit/verify | revert, verified |
+| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L89) | unit/verify | revert, verified |
 
 ### [`RFC5880-6.7.4-8`](#rfc5880-6.7.4-8)
 
 SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form. (§6.7.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-19 (independent auditor, after 95fae5058f). RFC 5880 Section 6.7.4: "For interoperability, the management interface by which the key is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form." 95fae5058f adds one comment line ("Both forms are accepted here.") above parseAuthSecret to satisfy godot; no statement of parseAuthConfig or parseAuthSecret changed, and the tagged units in rfc5880_key_management_hex_test.go are untouched. The comment is true: parseAuthSecret takes either the ASCII secret leaf or the secret-hex leaf (hex.DecodeString). Both tagged tests pass at HEAD (go test -overlay restoring HEAD for foreign dirty files, tags ze_core ze_bgp). The prior judgment stands unchanged: the positive test requires decoded Keyed SHA1 (1-byte and 20-byte) keys byte for byte in the resolved session request, the negative sweeps every byte 0x00-0xFF, and an overlay replacing hex.DecodeString with []byte(written) turned both red. Mechanical shift; verdict holds.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings, internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte moved. Re-judged 2026-10-19 (independent auditor, after 95fae5058f). RFC 5880 Section 6.7.4: "For interoperability, the management interface by which the key is configured MUST accept ASCII strings, and SHOULD also allow for the configuration of any arbitrary binary string in hexadecimal form." 95fae5058f adds one comment line ("Both forms are accepted here.") above parseAuthSecret to satisfy godot; no statement of parseAuthConfig or parseAuthSecret changed, and the tagged units in rfc5880_key_management_hex_test.go are untouched. The comment is true: parseAuthSecret takes either the ASCII secret leaf or the secret-hex leaf (hex.DecodeString). Both tagged tests pass at HEAD (go test -overlay restoring HEAD for foreign dirty files, tags ze_core ze_bgp). The prior judgment stands unchanged: the positive test requires decoded Keyed SHA1 (1-byte and 20-byte) keys byte for byte in the resolved session request, the negative sweeps every byte 0x00-0xFF, and an overlay replacing hex.DecodeString with []byte(written) turned both red. Mechanical shift; verdict holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L126) | unit/verify | revert, verified |
-| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L96) | unit/verify | revert, verified |
+| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L122) | unit/verify | revert, verified |
+| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_hex_test.go#L92) | unit/verify | revert, verified |
 
 ### [`RFC5880-6.8.16-2`](#rfc5880-6.8.16-2)
 
@@ -1399,7 +1399,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5880PeriodicTransmitWhenRemoteDemandInactive`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L372) | unit/verify | not verified |
+| positive | [`TestRFC5880PeriodicTransmitWhenRemoteDemandInactive`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5880_test.go#L372) | unit/verify | mutant, verified |
 
 ### [`RFC5880-6.8.17-1`](#rfc5880-6.8.17-1)
 
@@ -1424,12 +1424,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 the management interface by which the key is configured MUST accept ASCII strings (§6.7.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30. Same config-text -> YANG -> plugin section -> resolveProfile units as 6.7.2-1, keyed-md5 and meticulous-keyed-md5 subtests (keys up to 16 bytes): positive a plain ASCII key, negative (R1b) the 0x01-0x7F sweep with leading/trailing spaces; judge's trailing-space-strip break reds both MD5 negative subtests, positive green. Revert records observed red. The incomplete-block refusal is untagged now (Ze's own rule, D-15).
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings, internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter moved. Judge 2026-09-30. Same config-text -> YANG -> plugin section -> resolveProfile units as 6.7.2-1, keyed-md5 and meticulous-keyed-md5 subtests (keys up to 16 bytes): positive a plain ASCII key, negative (R1b) the 0x01-0x7F sweep with leading/trailing spaces; judge's trailing-space-strip break reds both MD5 negative subtests, positive green. Revert records observed red. The incomplete-block refusal is untagged now (Ze's own rule, D-15).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L117) | unit/verify | revert, verified |
-| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L92) | unit/verify | revert, verified |
+| negative | [`TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L123) | unit/verify | revert, verified |
+| positive | [`TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_key_management_config_test.go#L98) | unit/verify | revert, verified |
 | positive | [`TestRFC5880KeyManagementAcceptsASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5880_test.go#L26) | unit/verify | revert, verified |
 
 ### [`RFC5880-6.7.2-3`](#rfc5880-6.7.2-3)
@@ -1474,7 +1474,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880SimplePasswordWrongKeyIDDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L759) | unit/verify | not verified |
+| negative | [`TestRFC5880SimplePasswordWrongKeyIDDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L759) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880SimplePasswordMatchingKeyIDAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L776) | unit/verify | not verified |
 
 ### [`RFC5880-6.7.2-6`](#rfc5880-6.7.2-6)
@@ -1565,7 +1565,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5880SimplePasswordMismatchDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L728) | unit/verify | not verified |
+| negative | [`TestRFC5880SimplePasswordMismatchDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L728) | unit/verify | mutant, verified |
 | positive | [`TestRFC5880SimplePasswordMatchAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/auth/rfc5880_test.go#L709) | unit/verify | not verified |
 
 ### [`RFC5880-6.7.3-9`](#rfc5880-6.7.3-9)

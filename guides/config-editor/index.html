@@ -364,6 +364,10 @@ warnings in the viewport, with line numbers referring to the hierarchical
 configuration view. After a repair, run it again: the list reflects the candidate
 now, not the validation hints cached before your edit. It applies nothing and
 keeps pending changes.</p>
+<p>If the daemon refuses a reload from your terminal editor, <code>show | errors</code>
+also shows the cause under <code>Reload errors:</code>, including any error clearing
+the rejected candidate. You can inspect it after other commands. The next
+successful reload in that editor clears it.</p>
 <p><code>show | changes</code> keeps each setting's <code>inactive:</code> spelling in the candidate
 view, including a deactivated leaf whose value is unchanged. A change between
 active and inactive is still marked as a change in the gutter. Container and
@@ -718,10 +722,12 @@ Use <code>request config artifact import artifact &lt;id&gt; name &lt;name&gt; t
 to import complete source bytes under a new or existing configuration basename.
 Import retains raw input, including input that is not yet valid configuration;
 use the editor's validation and replacement operations when validation is needed.
-To apply a selected configuration through the device's normal reload, use
+To apply a selected configuration and its required saved filter inputs, use
 <code>request config artifact restore config artifact &lt;id&gt; name &lt;source-name&gt;</code>.
 Omitting <code>name</code> uses ordinary restore selection and refuses an ambiguous source.
 An optional <code>client &lt;client-name&gt;</code> selects a managed client this hub serves.
+The hub accepts that target only when the configuration requires no saved
+filter inputs.
 The same page's <strong>Check or repair a data file</strong> form opens damaged or arbitrary
 binary input for native integrity checks and a separate salvage download;
 it does not require the source to pass the editor's normal backup admission.
@@ -1256,7 +1262,7 @@ ze config archive prod config.conf # Archive to named destination
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:43 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

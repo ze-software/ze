@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 9 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 9 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 9 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 17 | 17 of 21 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 19 | 19 of 21 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 21 |
 | Tests linked to requirements | 21 |
 | Recorded audit verdicts | 5 |
-| Fault test records | 17 |
+| Fault test records | 19 |
 | Summary | `rfc/short/rfc7684.md` |
 | Requirement table | `rfc/requirements/rfc7684.md` |
 | RFC text | `rfc/full/rfc7684.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: OSPFv2 Extended Prefix and Extended Link Opaque LS
 
 **Area:** OSPF Extended Prefix and Link LSAs
 
-**Test verification:** 4 of 9 MUST proven
+**Test verification:** 6 of 9 MUST proven
 
-**Evidence:** unit 4
+**Evidence:** unit 6
 
 **Unmet:** RFC7684-4-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: OSPFv2 Extended Prefix and Extended Link Opaque LS
 
 ## Figures
 
-- **MUST bar**: Ze verified 4, Tests awaiting verification 2, Not built 1
-- **Overview bar**: Ze MUST verified 4, Not owed 2, Tests awaiting verification 2, Not assessed 11, Not built 1
+- **MUST bar**: Ze verified 6, Not built 1
+- **Overview bar**: Ze MUST verified 6, Not owed 2, Not assessed 11, Not built 1
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: OSPFv2 Extended Prefix and Extended Link Opaque LS
 | Mandatory requirements complete | not complete |
 | MUST rows | 9 |
 | MUST rows kept (the MUST bar) | 7 |
-| Ze verified | 4 |
+| Ze verified | 6 |
 | OS verified | 0 |
-| Tests awaiting verification | 2 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -165,7 +165,7 @@ Source: [data/rfc/rfc7684.json](../../../data/rfc/rfc7684.json).
 | `RFC7684-2.1-1` | If the flag is set and the prefix length is not a host prefix, then the flag MUST be ignored. (§2.1) -- `extNormalizeFlags` clears it on receive | MUST | 2.1 | **positive:** `unit/verify` [`TestExtPrefixNFlagIgnoredNonHost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go#L77). **negative:** `unit/verify` [`TestExtPrefixNFlagIgnoredNonHost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go#L66) |
 | `RFC7684-2.1-2` | The flag is preserved when the OSPFv2 Extended Prefix Opaque LSA is propagated between areas. (§2.1) -- an ABR preserves N on the inter-area advertisement of a host prefix | MUST | 2.1 | **positive:** `unit/verify` [`TestExtPrefixNFlagPreservedInterArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go#L121). **positive:** `unit/verify` [`TestRFC7684NFlagOfAnotherRouterPreservedInterArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_nflag_propagation_red_test.go#L64). **negative:** `unit/verify` [`TestExtPrefixNFlagNotSetNonHostInterArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go#L150). **negative:** `unit/verify` [`TestRFC7684NFlagNotInventedInterArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_nflag_propagation_red_test.go#L83) |
 | `RFC7684-2.1-3` | However, since the Opaque LSA type defines the flooding scope, the LSA flooding scope MUST satisfy the application-specific requirements for all the prefixes included in a single OSPFv2 Extended Prefix Opaque LSA. (§2.1) -- `extPrefixScope`: area scope for the intra-area and inter-area prefixes Ze originates, AS scope for AS-external; Ze originates no NSSA-external, route type 7, Extended Prefix TLV | MUST | 2.1 | **positive:** `unit/verify` [`TestExtPrefixScopeSelection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go#L170). **positive:** `unit/verify` [`TestRFC7684EveryPrefixInAnLSAFitsItsScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_scope_per_lsa_test.go#L63). **negative:** `unit/verify` [`TestExtPrefixScopeSelection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go#L173). **negative:** `unit/verify` [`TestRFC7684PrefixNeedingTwoScopesNeverSharesAnLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_scope_per_lsa_test.go#L100) |
-| `RFC7684-3.1-1` | Only one OSPFv2 Extended Link TLV SHALL be advertised in each OSPFv2 Extended Link Opaque LSA (§3.1) -- origination emits one per LSA; decode uses the first and logs extras | SHALL | 3.1 | **positive:** `unit/verify` [`TestExtLinkMirrorsRouterLSALink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_link_origin_test.go#L46). **negative:** `unit/verify` [`TestExtLinkSingleTLVEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_ext_link_test.go#L74) |
+| `RFC7684-3.1-1` | Only one OSPFv2 Extended Link TLV SHALL be advertised in each OSPFv2 Extended Link Opaque LSA (§3.1) -- origination emits one per LSA; decode uses the first and logs extras | SHALL | 3.1 | **positive:** `unit/verify` [`TestExtLinkMirrorsRouterLSALink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_link_origin_test.go#L49). **negative:** `unit/verify` [`TestExtLinkSingleTLVEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_ext_link_test.go#L74) |
 | `RFC7684-4-1` | However, future OSPFv2 applications utilizing these extensions MUST address backward compatibility of the corresponding functionality. (§4) -- containers only; empty-container LSAs are conformant, sub-TLV values left to RFC 8665 | MUST | 4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** an obligation on future OSPFv2 application specifications, which no sentence of Section 4 scopes to a role in a form the gate accepts (the row's own sentence opens with However and a comma); ze originates backward-compatible empty Extended Prefix and Link containers (internal/plugins/ospf/ext_prefix.go::extPrefixOnOriginate, internal/plugins/ospf/ext_link.go), and no test asserts it |
 | `RFC7684-5-1` | Additionally, implementations must assure that malformed TLV and sub-TLV permutations are detected and do not provide a vulnerability for attackers to crash the OSPFv2 router or routing process. (§5) -- bound-checked decode returns an error, never panics; extended in the packet fuzz target | MUST | 5 | **positive:** `unit/verify` [`TestExtLinkTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_ext_link_test.go#L25). **positive:** `unit/verify` [`TestExtPrefixTLVRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_ext_prefix_test.go#L28). **positive:** `unit/verify` [`TestRFC7684MalformedPermutationsDetected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_malformed_test.go#L27). **negative:** `unit/verify` [`FuzzOSPFExtLinkBody`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_fuzz_test.go#L111). **negative:** `unit/verify` [`FuzzOSPFExtPrefixBody`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_fuzz_test.go#L91). **negative:** `unit/verify` [`TestExtPrefixMalformedCounted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go#L160). **negative:** `unit/verify` [`TestRFC7684MalformedPermutationsDetected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_malformed_test.go#L30) |
 | `RFC7684-6.5-1` | Types in the range 32768-33023 are for Experimental Use; these will not be registered with IANA and MUST NOT be mentioned by RFCs. (§6.5) -- the same sentence governs the Extended Prefix Opaque LSA TLVs, Extended Prefix TLV Sub-TLVs and Extended Link Opaque LSA TLVs registries of sections 6.1, 6.2 and 6.4 | MUST NOT | 6.5 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** heading "IANA Considerations"; binds IANA; prohibiting registration or RFC mention of Experimental Use TLV/sub-TLV types 32768-33023 binds IANA and RFC authors; ze is a router and defines or emits no TLV or sub-TLV type in that range (internal/plugins/ospf/ext_prefix.go, internal/plugins/ospf/ext_link.go) |
@@ -213,7 +213,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestExtPrefixNFlagIgnoredNonHost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go#L66) | unit/verify | not verified |
+| negative | [`TestExtPrefixNFlagIgnoredNonHost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go#L66) | unit/verify | mutant, verified |
 | positive | [`TestExtPrefixNFlagIgnoredNonHost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go#L77) | unit/verify | not verified |
 
 ### [`RFC7684-2.1-2`](#rfc7684-2.1-2)
@@ -251,7 +251,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestExtLinkSingleTLVEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7684_ext_link_test.go#L74) | unit/verify | not verified |
-| positive | [`TestExtLinkMirrorsRouterLSALink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_link_origin_test.go#L46) | unit/verify | not verified |
+| positive | [`TestExtLinkMirrorsRouterLSALink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7684_ext_link_origin_test.go#L49) | unit/verify | mutant, verified |
 
 ### [`RFC7684-4-1`](#rfc7684-4-1)
 

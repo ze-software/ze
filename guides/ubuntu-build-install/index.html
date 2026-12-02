@@ -113,10 +113,9 @@ cd ze
 </code></pre>
 <p>The <code>check</code> action lists anything missing as <code>[missing] &lt;tool&gt;</code> and exits non-zero. It changes nothing. <code>./le setup install</code> installs missing packages and prints each command first. Commands that need root use <code>sudo -n</code>, so nothing waits on a prompt it cannot answer. When sudo wants a password it asks once through <code>sudo -v</code>, and only when a terminal is attached; without a terminal it prints the command and exits non-zero.</p>
 <h2 id="2-build-ze">2. Build Ze</h2>
-<p>From the cloned repository, run the daemon launcher. Its first run builds
-<code>bin/ze</code> with the feature gates and patched standard library this checkout
-requires. Run from the directory where you cloned Ze, rather than assuming it
-is under your home directory.</p>
+<p>From the cloned repository, run the daemon launcher. Its first run generates
+the local built-in YANG cache and builds <code>bin/ze</code> with the feature gates
+and patched standard library this checkout requires.</p>
 <pre><code class="language-bash">./ze version
 </code></pre>
 <p>The default feature-tag list is derived from <code>feature-gates.txt</code>.
@@ -125,6 +124,7 @@ is under your home directory.</p>
 <p>For a deliberately smaller custom binary, name its feature tags explicitly:</p>
 <pre><code class="language-bash">GOROOT="$(./le go stdpatch goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
+CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
 CGO_ENABLED=0 go build -tags 'ze_core ze_distro ze_ssh ze_lg ze_web' -o ze-custom ./cmd/ze
 </code></pre>
 <p>Install that custom build with <code>sudo ./ze-custom install</code>. The <code>ze_distro</code> base
@@ -278,7 +278,7 @@ ZE_SSH_PASSWORD='CHANGE_ME_NOC' /usr/local/bin/ze cli --user noc -c "help"
 <tr>
 <td>Runtime feature</td>
 <td>Config lines and plugin declarations</td>
-<td><code>environment looking-glass</code>, <code>plugin internal bgp-rr</code>, <code>firewall backend nft</code></td>
+<td><code>environment looking-glass</code>, <code>plugin internal bgp-rr</code>, <code>firewall backend kernel</code></td>
 </tr>
 </tbody>
 </table>
@@ -297,7 +297,7 @@ trap 'rm -f "$CONFIG_SET" "$CONFIG_IMPORT"' EXIT
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze /usr/local/bin/ze config cat edge-01.conf | /usr/local/bin/ze config migrate -o "$CONFIG_SET" -
 
 cat &gt;&gt;"$CONFIG_SET" &lt;&lt;'EOF'
-set plugin internal bgp-rr use bgp-rr
+set bus endpoint bgp-rr internal bgp-rr
 EOF
 
 /usr/local/bin/ze config migrate -o "$CONFIG_IMPORT" format hierarchical "$CONFIG_SET"
@@ -325,7 +325,7 @@ sudo systemctl start ze.service
 </tr>
 <tr>
 <td><a href="../flowspec-protected-router/">FlowSpec protected router</a></td>
-<td>nft firewall backend, control-plane policing, FlowSpec firewall bridge</td>
+<td>kernel firewall backend, control-plane policing, FlowSpec firewall bridge</td>
 </tr>
 <tr>
 <td><a href="../public-looking-glass/">Looking glass</a></td>
@@ -387,7 +387,7 @@ describes. To roll back configuration, see
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

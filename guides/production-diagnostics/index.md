@@ -89,6 +89,20 @@ show capture raw start bgp
 show capture raw dump bgp pcap
 ```
 
+If BFD monitors the peer, you can capture its control packets separately.
+Start the capture before the next flap, then dump it while the ring is active.
+
+```
+show capture raw action start protocol bfd
+show capture raw action dump protocol bfd format pcap
+show capture raw action stop protocol bfd
+```
+
+The dump returns a base64-encoded pcap in `bfd-pcap`. If the BFD plugin is
+unavailable, the start command reports why it could not start the capture.
+<!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- show/capture/raw -->
+<!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawStartRefusal, captureRawDump -->
+
 **Live packet capture on the interface (replaces tcpdump):**
 
 ```
@@ -325,24 +339,27 @@ ze doctor --json
 ze show diagnostic doctor-ipsec-iface
 ```
 
-Three faults share this code and each one used to be silent.
-
-| State | What happens without the check |
-|-------|--------------------------------|
-| The `vpn ipsec` section does not parse | No layer reports it. The ipsec validation hangs off the SDK `OnConfigVerify`, which `VerifyPluginConfig` deliberately does not run for a live plugin, and the ike Registration declares no in-process verifier. `ze doctor` answered `"ready": true` and exit 0 over a section that cannot be used |
-| `interface` is set to the empty name | `ze config validate` accepts it and it resolves to `""` at runtime. Every peer without an explicit `local-address` then fails to establish, with one debug-level line about a missing IPv4 address |
-| `interface` names a device absent from the host | Same outcome as the empty name |
-
-An ABSENT `interface` leaf is not an error and stays silent. A parse failure is
-an error rather than a warning: `ParseIPsecConfig` fails from exactly one class
-of cause, a malformed `esp-group` or `ike-group`, which is a defect and not a
-benign partial config.
-
-The check reads `net.InterfaceByName`, while the code whose failure it predicts
-resolves through the iface resolver. It therefore does not honour `os-name` or
-`mac` selectors and is blind to VPP interfaces.
-
+Run `ze config validate` to check the IPsec configuration. The IKE verifier
+parses the candidate configuration before checking its policy and PKI
+references. If the doctor interface check encounters a parse error, it
+reports the cause and asks you to validate the configuration.
+<!-- source: internal/component/ike/engine/config.go -- validateIPsecSections, parseVPNSections -->
 <!-- source: internal/component/ike/engine/doctor.go -- checkIPsecInterface -->
+
+For a parsed configuration, `doctor-ipsec-iface` reports an explicitly empty
+interface name, a name the host cannot accept, or a named device it cannot
+find. Omit the `interface` leaf if you do not use it. At startup, peers that
+depend on the interface for their local address wait for its IPv4 address.
+Peers with an explicit `local-address` can start independently.
+<!-- source: internal/component/ike/engine/doctor.go -- checkIPsecInterface -->
+<!-- source: internal/component/ike/engine/apply.go -- applyConfig -->
+
+The doctor check looks up the name in the host's interface table. The IKE
+runtime resolves a logical name through the configured interface backend.
+If the check reports a missing device, account for any `os-name` or MAC
+selector, or a VPP interface, when comparing it with the runtime result.
+<!-- source: internal/component/ike/engine/doctor.go -- ipsecInterfaceExists -->
+<!-- source: internal/component/ike/engine/register.go -- resolveInterfaceAddr -->
 
 ### 14. Plugin Crash / Restart Loop
 

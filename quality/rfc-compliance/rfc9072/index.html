@@ -578,7 +578,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9072-2-2"><code>RFC9072-2-2</code></a></h3>
 <p>(In any case, an implementation MUST accept an OPEN message that uses the encoding of this specification even if the length of the Optional Parameters is 255 or less.) (S2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/open_test.go::TestOpenUnpackExtendedParams, internal/component/bgp/message/open_test.go::TestOpenUnpackExtendedParams#2, internal/component/bgp/message/open_test.go::TestOpenUnpackExtendedParams#3 moved. TestRFC9072ShortExtendedOpenIsAccepted: an extended OPEN with 9 parameter octets decodes with no error, ExtendedParams true, parameters exact, ASN4 4200000001 parsed; a classic reading of the same octets does not recover it; the classic OPEN of the same capability decodes ExtendedParams false to the same capability.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2026-11-24 against RFC 9072 Section 2 (rfc/full/rfc9072.txt): &#34;(In any case, an implementation MUST accept an OPEN message that uses the encoding of this specification even if the length of the Optional Parameters is 255 or less.)&#34; Verified commit 79815edae5: message/open.go UnpackOpen now detects extended framing via `optLen != 0 &amp;&amp; len(data) &gt; 10 &amp;&amp; data[10] == 0xFF` per RFC 9072 Sections 2-3, accepting any Extended Optional Parameters Length including 0..255 with ExtendedParams=true. In TestOpenUnpackExtendedParams, the three tagged cases (classic 4-octet negative with type 0x02; extended 0-octet and 6-octet positives) are unchanged, and the updated untagged case additionally proves Non-Ext OP Len 4 + Non-Ext OP Type 0xFF + Extended Length 6 (&lt;=255) decodes as extended. TestRFC9072ShortExtendedOpenIsAccepted (positive/negative) is unchanged and proves a 9-octet extended OPEN decodes with ExtendedParams=true all the way to ASN4 4200000001 while classic framing cannot recover it. Verdict stands: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -916,7 +916,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

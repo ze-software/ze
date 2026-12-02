@@ -55,6 +55,15 @@
 <li><a href="#storage">Storage</a></li>
 <li><a href="#querying">Querying</a></li>
 <li><a href="#authorization-notes">Authorization Notes</a></li>
+<li><a href="#fleet-audit-trail">Fleet Audit Trail</a>
+<ol>
+<li><a href="#recorded-fleet-event-types">Recorded Fleet Event Types</a></li>
+<li><a href="#querying-fleet-audit-entries">Querying Fleet Audit Entries</a></li>
+<li><a href="#per-device-authorization">Per-Device Authorization</a></li>
+<li><a href="#retention-configuration">Retention Configuration</a></li>
+<li><a href="#offline-fleet-disable-and-enable-receipts">Offline Fleet Disable and Enable Receipts</a></li>
+<li><a href="#doctor-diagnostics">Doctor Diagnostics</a></li>
+</ol></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="what-is-recorded">What Is Recorded</h2>
 <table>
@@ -94,6 +103,10 @@
 <td><code>update data config</code> through the daemon on any surface, which <code>ze data import</code> also sends while ze runs. The detail holds the name and the placeholder in place of the content</td>
 </tr>
 <tr>
+<td><code>pki-private-key-export</code></td>
+<td><code>show pki certificate name &lt;name&gt; bundle pem confirm</code> through the daemon on any surface. Records <code>success</code>, <code>denied</code> (authorization refusal or missing <code>confirm</code>), and <code>error</code> outcomes with redacted command detail and zero private-key bytes</td>
+</tr>
+<tr>
 <td><code>auth-fail</code></td>
 <td>SSH, web, REST, gRPC, gNMI, MCP</td>
 </tr>
@@ -104,7 +117,13 @@
 one successful <code>config-commit</code> entry after publication. The detail is the same
 path-qualified, secret-masked review shown before committing. A refused commit
 keeps the pending changes and records no successful commit entry.</p>
-<p>A daemon command records an entry only when it succeeds: a refused or failed command records nothing. Its <code>detail</code> is the command line as typed, with every credential value and the value after <code>content</code> replaced by <code>&lt;redacted&gt;</code>, so a key's bytes never reach the log.</p>
+<p>An ordinary daemon command records an entry only when it succeeds. A refused or
+failed ordinary command records nothing. Commands that register
+<code>RequireExplicitAuthz</code> (such as <code>pki-private-key-export</code>) also record <code>denied</code>
+when authorization or mandatory argument checks refuse the request, and <code>error</code>
+when the handler refuses it. In every case, <code>detail</code> holds only the redacted
+command line (never the response body), with credential values, <code>content</code>
+payloads, and any private-key PEM blocks replaced by <code>&lt;redacted&gt;</code>.</p>
 <p>A discard record's <code>detail</code> lists only the changes that discard dropped. <code>discard &lt;path&gt;</code> keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and <code>discard &lt;path&gt;</code> drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty <code>detail</code>, on every surface, so the trail shows every discard an operator ran. A rollback record's <code>detail</code> is the rollback itself (the command in the web terminal, <code>rollback &lt;backup&gt;</code> in the SSH editor), a download record's is the file name, and an upload record's is <code>uploaded configuration</code>.</p>
 <p>Before a whole web discard, Ze opens the user's saved changes to prepare its
 audit detail, including after idle eviction. If that open fails, discard stops
@@ -131,6 +150,154 @@ ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
 <h2 id="authorization-notes">Authorization Notes</h2>
 <p>Web config mutations now use the same profile authorizer as SSH, API, and MCP command dispatch. A read-only user can still open <code>/show/</code> pages, but <code>POST /config/set/</code>, add, delete, rename, commit, and discard are denied before the draft is changed.</p>
 <p>REST and gRPC without a configured token or per-user authenticator use the built-in <code>api</code> identity in read-only mode. Read commands work. Command writes and config sessions return 403. Likewise, unauthenticated loopback gNMI allows <code>Capabilities</code>, <code>Get</code>, and <code>Subscribe</code>, and refuses <code>Set</code> with <code>PermissionDenied</code>.</p>
+<h2 id="fleet-audit-trail">Fleet Audit Trail</h2>
+<p>A Ze hub maintains a centralized, append-only fleet audit log in its live ZeFS
+store. Each entry carries a monotonic sequence number (<code>seq</code>), UTC <code>event-time</code>
+and <code>receipt-time</code>, <code>type</code>, <code>device</code>, <code>actor</code>, <code>surface</code>, and <code>outcome</code>.
+Entries also carry optional <code>version</code> and <code>previous-version</code> hashes, safe
+<code>diagnostic-code</code>, <code>summary</code>, and bounded <code>metadata</code>. Entries store version
+hashes and safe metadata only. Raw configuration text and secrets never enter
+the log.</p>
+<h3 id="recorded-fleet-event-types">Recorded Fleet Event Types</h3>
+<table>
+<thead>
+<tr>
+<th>Event Type</th>
+<th>When Recorded</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device.connect</code></td>
+<td>A managed device completes TLS and token authentication on the hub</td>
+</tr>
+<tr>
+<td><code>device.disconnect</code></td>
+<td>An authenticated managed device session closes</td>
+</tr>
+<tr>
+<td><code>config.fetch</code></td>
+<td>The hub serves a configuration (full or diff) in answer to <code>config-fetch</code></td>
+</tr>
+<tr>
+<td><code>config.push</code></td>
+<td>The hub delivers a <code>config-changed</code> notice to a connected device</td>
+</tr>
+<tr>
+<td><code>config.ack</code></td>
+<td>A managed device acknowledges that it applied a configuration</td>
+</tr>
+<tr>
+<td><code>config.reject</code></td>
+<td>A managed device refuses a configuration or reports that it holds a local edit</td>
+</tr>
+<tr>
+<td><code>config.held</code></td>
+<td>The hub stores a held configuration copy uploaded by a holding device</td>
+</tr>
+<tr>
+<td><code>divergence.adopt</code></td>
+<td>An operator adopts a device's held configuration on the running hub</td>
+</tr>
+<tr>
+<td><code>divergence.revert</code></td>
+<td>An operator records a revert decision for a holding device on the running hub</td>
+</tr>
+<tr>
+<td><code>fleet.disable</code></td>
+<td>A managed device records <code>request fleet disable</code> and delivers its receipt on reconnect</td>
+</tr>
+<tr>
+<td><code>fleet.enable</code></td>
+<td>A managed device records <code>request fleet enable</code> and delivers its receipt on reconnect</td>
+</tr>
+<tr>
+<td><code>fleet.receipt.gap</code></td>
+<td>A managed device reports that its offline receipt outbox overflowed before it reconnected</td>
+</tr>
+</tbody>
+</table>
+<h3 id="querying-fleet-audit-entries">Querying Fleet Audit Entries</h3>
+<p>Run <code>show fleet audit</code> on any hub command surface (CLI, SSH, REST, gRPC, MCP,
+or the web command line). The command returns entries newest first and supports
+four command-specific pipe filters:</p>
+<table>
+<thead>
+<tr>
+<th>Pipe Filter</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device &lt;name&gt;</code></td>
+<td>Keep only entries for one exact managed device name</td>
+</tr>
+<tr>
+<td><code>type &lt;event-type&gt;</code></td>
+<td>Keep only entries matching one dot-separated event type</td>
+</tr>
+<tr>
+<td><code>since &lt;RFC3339&gt;</code></td>
+<td>Keep only entries with <code>event-time</code> at or after this RFC 3339 instant</td>
+</tr>
+<tr>
+<td><code>until &lt;RFC3339&gt;</code></td>
+<td>Keep only entries with <code>event-time</code> at or before this RFC 3339 instant</td>
+</tr>
+</tbody>
+</table>
+<p>Examples:</p>
+<pre><code>ze show fleet audit
+ze show fleet audit | device edge-01
+ze show fleet audit | type config.fetch
+ze show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-28T12:00:00Z
+ze show fleet audit | device edge-01 | json compact
+</code></pre>
+<h3 id="per-device-authorization">Per-Device Authorization</h3>
+<p>To read fleet audit rows, a user profile must allow both <code>show fleet audit</code> and
+<code>show fleet device name &lt;device&gt;</code> for each device the user can inspect. Ze
+enforces per-device authorization before it applies pipe filters or counts. A
+restricted user never sees rows for unauthorized devices or hub-wide events.
+Filtering by a denied device returns the same empty result as an unknown device.</p>
+<h3 id="retention-configuration">Retention Configuration</h3>
+<p>The hub keeps the newest 10,000 fleet audit entries by default and prunes the
+oldest entries as new batches commit. Configure the ceiling (from <code>100</code> to
+<code>100000</code>) under <code>bus hub audit</code>:</p>
+<pre><code>bus {
+    hub {
+        audit {
+            max-entries 25000;
+        }
+    }
+}
+</code></pre>
+<p>Reloading the hub updates the ceiling live and trims older entries on the next
+publication. Direct live mutation of fleet audit keys (<code>meta/fleet/audit/*</code>,
+<code>meta/managed/audit-receipts</code>, and <code>meta/managed/audit-intent</code>) through
+<code>update data key</code> or <code>delete data key</code> is refused while the daemon runs.</p>
+<h3 id="offline-fleet-disable-and-enable-receipts">Offline Fleet Disable and Enable Receipts</h3>
+<p>An operator can run <code>request fleet disable</code> or <code>request fleet enable</code> while a
+device cannot reach its hub. The device records each transition in a bounded
+local outbox (up to 1,024 receipts) guarded by a recoverable write intent. On
+the next authenticated reconnect, the device replays pending receipts over
+<code>fleet-audit-receipts</code> in batches of up to 32 entries. The hub stamps each row
+with <code>actor: "device:&lt;name&gt;"</code> and records the local actor and surface in
+<code>metadata</code>. It commits the entries and device cursor atomically and ignores
+duplicate retries if an acknowledgement is lost in flight.</p>
+<h3 id="doctor-diagnostics">Doctor Diagnostics</h3>
+<p>Audit write errors and queue saturation never block configuration delivery.
+Run <code>show doctor</code> to inspect audit health:</p>
+<ul>
+<li><code>doctor-managed-audit-write-failed</code> (hub): persisting audit pages or manifest
+failed. Prior published rows remain readable until a later write succeeds.</li>
+<li><code>doctor-managed-audit-dropped</code> (hub): the hub's bounded audit queue dropped
+events under overload, or a device reported an offline receipt outbox gap.</li>
+<li><code>doctor-managed-audit-corrupt</code> (hub): unreadable audit keys were skipped at
+startup while healthy pages remained readable.</li>
+<li><code>doctor-managed-audit-receipt-gap</code> (device): the device's offline receipt
+outbox overflowed its 1,024-entry ceiling or failed to decode.</li>
+</ul>
 </div>
 </div>
             </section>
@@ -180,7 +347,7 @@ ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

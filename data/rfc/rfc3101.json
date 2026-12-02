@@ -8,10 +8,10 @@
   "must": {
     "total": 28,
     "kept": 28,
-    "ze-proven": 15,
+    "ze-proven": 27,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 12,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 1,
@@ -31,7 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 15
+    "interop": 1,
+    "unit": 26
   },
   "unmet": [
     "RFC3101-3.2-3"

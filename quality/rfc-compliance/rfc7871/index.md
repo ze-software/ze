@@ -13,7 +13,7 @@ what Ze has
 | Tested both ways | 9 | of 38 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
 | One polarity plus reason | 2 | of 38 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | Partial test coverage | 0 | of 38 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 20 | 20 of 22 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 22 | 22 of 22 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 22 |
 | Tests linked to requirements | 22 |
 | Recorded audit verdicts | 3 |
-| Fault test records | 20 |
+| Fault test records | 22 |
 | Summary | `rfc/short/rfc7871.md` |
 | Requirement table | `rfc/requirements/rfc7871.md` |
 | RFC text | `rfc/full/rfc7871.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: Client Subnet in DNS Queries / EDNS0 ECS (RFC 7871
 
 **Area:** EDNS0 Client Subnet
 
-**Test verification:** 10 of 38 MUST proven
+**Test verification:** 12 of 38 MUST proven
 
-**Evidence:** unit 10
+**Evidence:** unit 12
 
 **Unmet:** RFC7871-11.1-2, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1
 
@@ -122,8 +122,8 @@ Included in automatic checks: Client Subnet in DNS Queries / EDNS0 ECS (RFC 7871
 
 ## Figures
 
-- **MUST bar**: Ze verified 10, Tests awaiting verification 2, Not built 26
-- **Overview bar**: Ze MUST verified 10, Tests awaiting verification 2, Not assessed 52, Not built 26
+- **MUST bar**: Ze verified 12, Not built 26
+- **Overview bar**: Ze MUST verified 12, Not assessed 52, Not built 26
 
 | Figure | Rows |
 |---|---|
@@ -132,9 +132,9 @@ Included in automatic checks: Client Subnet in DNS Queries / EDNS0 ECS (RFC 7871
 | Mandatory requirements complete | not complete |
 | MUST rows | 38 |
 | MUST rows kept (the MUST bar) | 38 |
-| Ze verified | 10 |
+| Ze verified | 12 |
 | OS verified | 0 |
-| Tests awaiting verification | 2 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -439,7 +439,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7871_NoECSQueryNoECSResponse`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L72) | unit/verify | not verified |
+| positive | [`TestRFC7871_NoECSQueryNoECSResponse`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L72) | unit/verify | mutant, verified |
 
 ### [`RFC7871-7.2.1-8`](#rfc7871-7.2.1-8)
 
@@ -562,7 +562,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7871_ZeroAddressBitsNotRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L108) | unit/verify | not verified |
+| positive | [`TestRFC7871_ZeroAddressBitsNotRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L108) | unit/verify | mutant, verified |
 
 ### [`RFC7871-9-1`](#rfc7871-9-1)
 

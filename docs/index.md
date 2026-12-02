@@ -38,7 +38,7 @@ Task-oriented guides for protocol setup, access services, migration, and diagnos
 - [PPPoE and L2TP access concentration paths](https://ze-software.net/guides/pppoe/)
 - [Native IPsec configure IKEv2 initiator and responder tunnels](https://ze-software.net/guides/ipsec/)
 - [Monitoring and diagnostics flow export, MRT, and production checks](https://ze-software.net/guides/monitoring/)
-- [Debugging tools trace netlink, capture packets, and inspect state](https://ze-software.net/guides/debugging-tools/)
+- [Debugging tools trace netlink events, capture packets, and inspect state](https://ze-software.net/guides/debugging-tools/)
 - [BGP peering groups, families, capabilities, and verification](https://ze-software.net/guides/bgp-peering/)
 - [BGP policy import, export, validation, and redistribution](https://ze-software.net/guides/bgp-policy/)
 - [BGP resilience refresh, GR, persistence, reflection, and multipath](https://ze-software.net/guides/bgp-resilience/)

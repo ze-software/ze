@@ -16,8 +16,7 @@
     "rfc7999",
     "rfc8955",
     "rfc8956",
-    "rfc9117",
-    "sflow-v5"
+    "rfc9117"
   ],
   "optional": [
     "rfc3882"

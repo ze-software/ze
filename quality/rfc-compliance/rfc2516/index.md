@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 6 | of 37 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 37 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 37 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 73 | 73 of 84 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 80 | 80 of 84 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 84 |
 | Tests linked to requirements | 84 |
 | Recorded audit verdicts | 31 |
-| Fault test records | 73 |
+| Fault test records | 80 |
 | Summary | `rfc/short/rfc2516.md` |
 | Requirement table | `rfc/requirements/rfc2516.md` |
 | RFC text | `rfc/full/rfc2516.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: PPPoE access-concentrator and client roles: discov
 
 **Area:** PPPoE
 
-**Test verification:** 25 of 37 MUST proven
+**Test verification:** 32 of 37 MUST proven
 
-**Evidence:** unit 25
+**Evidence:** unit 32
 
 **Unmet:** RFC2516-3-1, RFC2516-x-11, RFC2516-x-14, RFC2516-x-15
 
@@ -119,8 +119,8 @@ Included in automatic checks: PPPoE access-concentrator and client roles: discov
 
 ## Figures
 
-- **MUST bar**: Ze verified 25, Tests awaiting verification 7, OS testing gap 1, Not built 4
-- **Overview bar**: Ze MUST verified 25, Tests awaiting verification 7, OS testing gap 1, Not assessed 3, Not built 4
+- **MUST bar**: Ze verified 32, OS testing gap 1, Not built 4
+- **Overview bar**: Ze MUST verified 32, OS testing gap 1, Not assessed 3, Not built 4
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: PPPoE access-concentrator and client roles: discov
 | Mandatory requirements complete | not complete |
 | MUST rows | 37 |
 | MUST rows kept (the MUST bar) | 37 |
-| Ze verified | 25 |
+| Ze verified | 32 |
 | OS verified | 0 |
-| Tests awaiting verification | 7 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 1 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -179,7 +179,7 @@ Source: [data/rfc/rfc2516.json](../../../data/rfc/rfc2516.json).
 | `RFC2516-x-8` | If a discovery packet is received with a TAG of unknown TAG_TYPE, the TAG MUST be ignored unless otherwise specified in this document. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestUnknownTagIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L678). **negative:** no negative test. **{single-polarity}:** tolerate requirement: parseTags stores unknown tag types generically and never errors on them (discovery.go:154); rejecting an unknown tag would itself violate the MUST NOT, so no negative exists |
 | `RFC2516-x-9` | The Maximum-Receive-Unit (MRU) option MUST NOT be negotiated to a larger size than 1492. (§7) | MUST NOT | 7 | **positive:** `unit/verify` [`TestLCPConfigRequestMRU`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L117). **positive:** `unit/verify` [`TestRFC2516AccessConcentratorNegotiatesMRUAtThePPPoECeiling`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go#L154). **positive:** `unit/verify` [`TestRFC2516ClientNegotiatesMRUAtThePPPoECeiling`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go#L120). **positive:** `unit/verify` [`TestRFC2516HostSessionMTUDefaultsToThePPPoECeiling`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go#L34). **negative:** `unit/verify` [`TestRFC2516AccessConcentratorRefusesAnMRUAboveThePPPoECeiling`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go#L179). **negative:** `unit/verify` [`TestRFC2516ClientRefusesAnMRUAboveThePPPoECeiling`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go#L153). **negative:** `unit/verify` [`TestRFC2516HostRefusesASessionMTUAboveThePPPoECeiling`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go#L96) |
 | `RFC2516-7-1` | The SESSION_ID MUST NOT change for that PPPoE session and MUST be the value assigned in the Discovery stage. (§6) | MUST | 6 | **positive:** `unit/verify` [`TestRFC2516AdmittedPADSCarriesTheNewSessionsID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L74). **negative:** `unit/verify` [`TestRFC2516PADRReplayKeepsTheSessionID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L132) |
-| `RFC2516-3-1` | Once a PPP session is established, both the Host and the Access Concentrator MUST allocate the resources for a PPP virtual interface (§3) | MUST | 3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/pre-release/spec-pppoe-virtual-interface-proof.md |
+| `RFC2516-3-1` | Once a PPP session is established, both the Host and the Access Concentrator MUST allocate the resources for a PPP virtual interface (§3) | MUST | 3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md |
 | `RFC2516-4-1` | A value of 0xffff is reserved for future use and MUST NOT be used (§4) | MUST NOT | 4 | **positive:** `unit/verify` [`TestRFC2516AllocSIDReturnsUsableValue`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L52). **negative:** `unit/verify` [`TestRFC2516SessionID0xffffIsNeverAllocated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L64) |
 | `RFC2516-5.1-4` | The CODE field is set to 0x09 and the SESSION_ID MUST be set to 0x0000. (§5.1) | MUST | 5.1 | **positive:** `unit/verify` [`TestRFC2516PADISessionIDIsZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L85). **negative:** `unit/verify` [`TestRFC2516PADIWithNonZeroSessionIDIsDropped`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L101) |
 | `RFC2516-5.1-5` | An entire PADI packet (including the PPPoE header) MUST NOT exceed 1484 octets so as to leave sufficient room for a relay agent to add a Relay-Session-Id TAG. (§5.1) | MUST NOT | 5.1 | **positive:** `unit/verify` [`TestPADINeverExceeds1484Octets`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padi_length_test.go#L17). **negative:** `unit/verify` [`TestPADINeverExceeds1484Octets`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padi_length_test.go#L18) |
@@ -206,7 +206,7 @@ Source: [data/rfc/rfc2516.json](../../../data/rfc/rfc2516.json).
 
 | Requirement | State | Reason |
 |---|---|---|
-| [`RFC2516-3-1`](#rfc2516-3-1) Once a PPP session is established, both the Host and the Access Concentrator MUST allocate the resources for a PPP virtual interface (§3) | {gap}, no test | both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/pre-release/spec-pppoe-virtual-interface-proof.md |
+| [`RFC2516-3-1`](#rfc2516-3-1) Once a PPP session is established, both the Host and the Access Concentrator MUST allocate the resources for a PPP virtual interface (§3) | {gap}, no test | both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md |
 | [`RFC2516-6-1`](#rfc2516-6-1) The PPPoE CODE MUST be set to 0x00. (§6) | no test | no test carries this requirement id; annotated {lower-layer}: Linux pppoe (PX_PROTO_OE, drivers/net/ppp/pppoe.c), linux:CONFIG_PPPOE; internal/component/l2tp/pppoe/kernel_linux.go::pppoeCreate connects the AF_PPPOX socket to the session ID, the peer MAC and the device, and the module writes the CODE byte of every session frame itself, so no value Ze writes decides this field |
 | [`RFC2516-x-11`](#rfc2516-x-11) A Relay-Session-Id TAG MUST NOT be added if the discovery packet already contains one. (Appendix A, §11) | {gap}, no test | Ze fills no PPPoE relay agent; plan/spec-pppoe-relay-agent.md |
 | [`RFC2516-x-14`](#rfc2516-x-14) It can be added to PADO, PADR or PADS packets when an unrecoverable error occurs and no other error TAG is appropriate. If there is data then it MUST be an UTF-8 string which explains the nature of the error. (Appendix A, §11) | {gap}, no test | Ze emits no Generic-Error TAG (discovery.go::BuildPADT, BuildPADSError); plan/spec-pppoe-generic-error-tag.md |
@@ -225,7 +225,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestParseBadVersion`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L306) | unit/verify | not verified |
-| positive | [`TestBuildFrameVerType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L454) | unit/verify | not verified |
+| positive | [`TestBuildFrameVerType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L454) | unit/verify | mutant, verified |
 
 ### [`RFC2516-x-2`](#rfc2516-x-2)
 
@@ -236,7 +236,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestParseBadType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L474) | unit/verify | not verified |
-| positive | [`TestBuildFrameVerType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L455) | unit/verify | not verified |
+| positive | [`TestBuildFrameVerType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L455) | unit/verify | mutant, verified |
 
 ### [`RFC2516-x-4`](#rfc2516-x-4)
 
@@ -272,7 +272,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestBuildPADRNoOptionalTags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L549) | unit/verify | not verified |
-| positive | [`TestBuildPADREchoesTags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L508) | unit/verify | not verified |
+| positive | [`TestBuildPADREchoesTags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L508) | unit/verify | mutant, verified |
 
 ### [`RFC2516-x-5`](#rfc2516-x-5)
 
@@ -295,7 +295,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBuildPADIDiscovery`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L485) | unit/verify | not verified |
+| positive | [`TestBuildPADIDiscovery`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L485) | unit/verify | mutant, verified |
 
 ### [`RFC2516-5.1-2`](#rfc2516-5.1-2)
 
@@ -305,7 +305,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBuildPADIDiscovery`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L486) | unit/verify | not verified |
+| positive | [`TestBuildPADIDiscovery`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L486) | unit/verify | mutant, verified |
 
 ### [`RFC2516-5.2-2`](#rfc2516-5.2-2)
 
@@ -338,7 +338,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBuildPADREchoesTags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L509) | unit/verify | not verified |
+| positive | [`TestBuildPADREchoesTags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L509) | unit/verify | mutant, verified |
 
 ### [`RFC2516-5.4-1`](#rfc2516-5.4-1)
 
@@ -395,7 +395,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestUnknownTagIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L678) | unit/verify | not verified |
+| positive | [`TestUnknownTagIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L678) | unit/verify | mutant, verified |
 
 ### [`RFC2516-x-9`](#rfc2516-x-9)
 
@@ -491,7 +491,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 The CODE field is set to 0x65 and the SESSION_ID MUST be set to the unique value generated for this PPPoE session. (§5.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoe/rfc2516_session_id_test.go::TestRFC2516PADSCarriesTheSessionsID moved. the fresh-admission PADS is now observed: two hosts each get CODE 0x65, a non-zero SESSION_ID equal to the SID the table holds for that host, and the two SIDs differ (TestRFC2516AdmittedPADSCarriesTheNewSessionsID); the replay path stays covered; the client refuses a zero-SID PADS (pppoeclient negative). Records observed red on handlePADR and tryReadPADS
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudge against RFC 2516 Section 5.4 ("The CODE field is set to 0x65 and the SESSION_ID MUST be set to the unique value generated for this PPPoE session."). In 59f67661db, TestRFC2516PADSCarriesTheSessionsID dropped only the removed PppoxFD field from &Session{...} and newAdmittingServer switched from pppoeCreateFn to openSession; all assertions are unchanged. TestRFC2516AdmittedPADSCarriesTheNewSessionsID drives handlePADR for two hosts and asserts each receives PADS CODE 0x65 with a non-zero SESSION_ID matching the session table and bound session transport, and distinct across the two hosts. TestRFC2516PADSCarriesTheSessionsID verifies replay PADS carries CODE 0x65 and the table's SID while BuildPADSError carries 0x0000. TestRFC2516PADSWithZeroSessionIDIsARefusal verifies Host-side tryReadPADS accepts 0x1234 and returns an error with SID 0 on 0x0000. Verdict enforced stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -566,7 +566,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. ACTU
 
 If the Host wishes to start another PPP session, it MUST return to the PPPoE Discovery stage. (§7)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/iface/rfc2516_pppoe_client_test.go::TestRFC2516HostReturnsToDiscoveryForTheNextSession, internal/component/iface/rfc2516_pppoe_client_test.go::TestRFC2516HostReturnsToDiscoveryForTheNextSession#2 moved. Rejudge 2026-11-08: TestRFC2516HostReturnsToDiscoveryForTheNextSession changed only by passing Timing: testPPPoETiming (ReconnectDelayMin 1s) now that keepalive and reconnect timing come from config, and the comment naming the delay. Assertions unchanged: after the first session's Done the client calls Dial again (Discovery) within 5s, the first session's Cleanup (PADT) ran first, and the client holds SESSION_ID 0 in state discovery.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudge against RFC 2516 Section 7 ("If the Host wishes to start another PPP session, it MUST return to the PPPoE Discovery stage."). In 83b7c9c3c9, TestRFC2516HostReturnsToDiscoveryForTheNextSession updated only the NewPPPoEClient/Cleanup signatures, supplied logicalNativeWriter, and checked Stop's error; all assertions are unchanged. After closing the first session's Done channel, PPPoEClient.run/runSession runs the first session's Cleanup (PADT) first, resets state to "discovery" with SESSION_ID 0, and invokes Dial again (Discovery stage) within 5s. Verdict enforced stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

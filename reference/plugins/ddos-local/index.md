@@ -1,6 +1,6 @@
 # `ddos-local` plugin
 
-DDoS local responder: on-host nft drop on attack detection
+DDoS local responder: on-host nftables drop on attack detection
 
 ## At a glance
 

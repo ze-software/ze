@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 3 | of 11 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 11 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 11 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 10 | 10 of 13 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 13 | 13 of 13 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 13 |
 | Tests linked to requirements | 13 |
 | Recorded audit verdicts | 5 |
-| Fault test records | 10 |
+| Fault test records | 13 |
 | Summary | `rfc/short/rfc7770.md` |
 | Requirement table | `rfc/requirements/rfc7770.md` |
 | RFC text | `rfc/full/rfc7770.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: OSPF Router Information LSA (RFC 7770): ze is an O
 
 **Area:** OSPF Router Information LSA
 
-**Test verification:** 1 of 11 MUST proven
+**Test verification:** 4 of 11 MUST proven
 
-**Evidence:** unit 1
+**Evidence:** unit 4
 
 **Unmet:** RFC7770-5.2-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: OSPF Router Information LSA (RFC 7770): ze is an O
 
 ## Figures
 
-- **MUST bar**: Ze verified 1, Tests awaiting verification 3, Not built 1
-- **Overview bar**: Ze MUST verified 1, SHOULD verified 1, Not owed 6, Tests awaiting verification 3, Not assessed 13, Not built 1
+- **MUST bar**: Ze verified 4, Not built 1
+- **Overview bar**: Ze MUST verified 4, SHOULD verified 1, Not owed 6, Not assessed 13, Not built 1
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: OSPF Router Information LSA (RFC 7770): ze is an O
 | Mandatory requirements complete | not complete |
 | MUST rows | 11 |
 | MUST rows kept (the MUST bar) | 5 |
-| Ze verified | 1 |
+| Ze verified | 4 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -163,7 +163,7 @@ Source: [data/rfc/rfc7770.json](../../../data/rfc/rfc7770.json).
 |---|---|---|---|---|
 | `RFC7770-2.4-1` | If included, it MUST be the first TLV in the first instance, i.e., Instance 0, of the OSPF RI LSA. (§2.4) -- Ze emits the type-1 TLV first, spec-ospf-ext-3, `buildRIInstances` | MUST | 2.4 | **positive:** `unit/verify` [`TestRITLVType1First`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L124). **negative:** no negative test. **{single-polarity}:** ze always emits the type-1 Informational Capabilities TLV first in Instance 0 and, being informational-only on receive, never rejects a peer that misorders it, so only the positive direction is meaningful (internal/plugins/ospf/ri.go:153) |
 | `RFC7770-2.4-2` | Additionally, the TLV MUST accurately reflect the OSPF router's capabilities in the scope advertised. (§2.4) -- derived from live config, `deriveRICapabilities` | MUST | 2.4 | **positive:** `unit/verify` [`TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L147). **positive:** `unit/verify` [`TestRFC7770AreaRICapabilitiesFollowTheArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L49). **positive:** `unit/verify` [`TestRFC7770LinkRICapabilitiesFollowTheInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L108). **positive:** `unit/verify` [`TestRICapabilityBitsFromState`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L63). **positive:** `unit/verify` [`TestRICapabilityTEBitFromConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L79). **negative:** `unit/verify` [`TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L135). **negative:** `unit/verify` [`TestRFC7770AreaRICapabilitiesFollowTheArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L55). **negative:** `unit/verify` [`TestRFC7770LinkRICapabilitiesFollowTheInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L113). **negative:** `unit/verify` [`TestRICapabilityBitsFromState`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L57) |
-| `RFC7770-2.6-1` | If included, it MUST be the included in the first instance of the LSA. (§2.6) -- Ze carries the empty type-2 TLV in Instance 0 | MUST | 2.6 | **positive:** `unit/verify` [`TestRITLVRegistered`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_registry_test.go#L51). **negative:** no negative test. **{single-polarity}:** ze carries the type-2 Functional Capabilities TLV in Instance 0's lead on every origination and does not police peer placement on receive, so only the positive direction is meaningful (internal/plugins/ospf/ri.go:155) |
+| `RFC7770-2.6-1` | If included, it MUST be the included in the first instance of the LSA. (§2.6) -- Ze carries the empty type-2 TLV in Instance 0 | MUST | 2.6 | **positive:** `unit/verify` [`TestRITLVRegistered`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_registry_test.go#L58). **negative:** no negative test. **{single-polarity}:** ze carries the type-2 Functional Capabilities TLV in Instance 0's lead on every origination and does not police peer placement on receive, so only the positive direction is meaningful (internal/plugins/ospf/ri.go:155) |
 | `RFC7770-2.6-2` | Additionally, the TLV MUST reflect the advertising OSPF router's actual functional capabilities since the information will be used to dictate OSPF protocol operation in the flooding scope of the containing OSPF RI LSA. (§2.6) -- carried empty, no functional capability supported | MUST | 2.6 | **positive:** `unit/verify` [`TestRIFunctionalCapabilitiesEmittedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L154). **negative:** no negative test. **{single-polarity}:** ze supports no functional capability, so it emits the constant all-zero type-2 value (accurately none-supported), and there is no variable capability to exercise the opposite direction (internal/plugins/ospf/ri.go:155) |
 | `RFC7770-2.3-1` | When a new Router Information LSA TLV is defined, the specification MUST explicitly state whether the TLV is applicable to OSPFv2 only, OSPFv3 only, or both OSPFv2 and OSPFv3. (§2.3) | MUST | 2.3 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** heading "OSPF Router Information LSA TLV Format"; binds RFC author; stating OSPFv2/OSPFv3 applicability when defining a new Router Information LSA TLV binds future specification authors; ze is an OSPF router and defines no new TLV specification |
 | `RFC7770-2.6-3` | The specifications for functional capabilities advertised in this TLV MUST describe protocol behavior and address backwards compatibility. (§2.6) | MUST | 2.6 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** "The specifications for functional capabilities advertised in this TLV MUST describe protocol behavior and address backwards compatibility."; binds specifications for functional capabilities advertised in this TLV; ze writes no specification: it is an OSPF router that originates the Router Information LSA (internal/plugins/ospf/ri_registry.go) and advertises no functional capability |
@@ -211,7 +211,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRITLVType1First`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L124) | unit/verify | not verified |
+| positive | [`TestRITLVType1First`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L124) | unit/verify | mutant, verified |
 
 ### [`RFC7770-2.4-2`](#rfc7770-2.4-2)
 
@@ -235,11 +235,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. All 
 
 If included, it MUST be the included in the first instance of the LSA. (§2.6) -- Ze carries the empty type-2 TLV in Instance 0
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: the type-2 Functional Capabilities TLV carried outside the first instance. ri_registry_test.go TestRITLVRegistered requires buildRIInstances(area scope, backbone) to return exactly one instance whose TLV types are [1, 2, 8], so type-2 is in Instance 0. Re-judged 2026-09-30 after the call-site signature change; assertion unchanged. Single-polarity marker on the row covers the absent negative.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. The registered RI builder must be invoked and its encoded instance zero must carry the Functional Capabilities TLV, type 2. The test now inspects that first instance before asserting the total number of instances and the original ordered TLV sequence. Moving type 2 to a later instance therefore fails the section 2.6 placement requirement of RFC 7770 directly.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRITLVRegistered`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_registry_test.go#L51) | unit/verify | not verified |
+| positive | [`TestRITLVRegistered`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_registry_test.go#L58) | unit/verify | mutant, verified |
 
 ### [`RFC7770-2.6-2`](#rfc7770-2.6-2)
 
@@ -249,7 +249,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRIFunctionalCapabilitiesEmittedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L154) | unit/verify | not verified |
+| positive | [`TestRIFunctionalCapabilitiesEmittedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L154) | unit/verify | mutant, verified |
 
 ### [`RFC7770-2.3-1`](#rfc7770-2.3-1)
 

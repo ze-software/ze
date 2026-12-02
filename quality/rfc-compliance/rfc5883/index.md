@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 6 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 6 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 6 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 6 | 6 of 14 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 9 | 9 of 14 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -73,7 +73,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 14 |
 | Tests linked to requirements | 14 |
 | Recorded audit verdicts | 5 |
-| Fault test records | 6 |
+| Fault test records | 9 |
 | Summary | `rfc/short/rfc5883.md` |
 | Requirement table | `rfc/requirements/rfc5883.md` |
 | RFC text | `rfc/full/rfc5883.txt` |
@@ -86,9 +86,9 @@ Included in automatic checks: BFD for Multihop Paths: nine MUST-level requiremen
 
 **Area:** BFD multi-hop
 
-**Test verification:** 3 of 6 MUST proven
+**Test verification:** 6 of 6 MUST proven
 
-**Evidence:** unit 3
+**Evidence:** unit 6
 
 **Unmet:** -
 
@@ -110,19 +110,19 @@ Included in automatic checks: BFD for Multihop Paths: nine MUST-level requiremen
 
 ## Figures
 
-- **MUST bar**: Ze verified 3, Tests awaiting verification 3
-- **Overview bar**: Ze MUST verified 3, Tests awaiting verification 3, Not assessed 1
+- **MUST bar**: Ze verified 6
+- **Overview bar**: Ze MUST verified 6, Not assessed 1
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 6 |
 | MUST rows kept (the MUST bar) | 6 |
-| Ze verified | 3 |
+| Ze verified | 6 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -201,7 +201,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5883PassiveSessionDoesNotArmTx`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5883_test.go#L53) | unit/verify | not verified |
-| positive | [`TestRFC5883DefaultSessionActiveArmsTx`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5883_test.go#L39) | unit/verify | not verified |
+| positive | [`TestRFC5883DefaultSessionActiveArmsTx`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5883_test.go#L39) | unit/verify | mutant, verified |
 
 ### [`RFC5883-4.3-2`](#rfc5883-4.3-2)
 
@@ -212,7 +212,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5883PassiveSessionTransmitsAfterRx`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5883_test.go#L79) | unit/verify | not verified |
-| positive | [`TestRFC5883PassiveSessionSilentUntilRx`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5883_test.go#L68) | unit/verify | not verified |
+| positive | [`TestRFC5883PassiveSessionSilentUntilRx`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5883_test.go#L68) | unit/verify | mutant, verified |
 
 ### [`RFC5883-5-1`](#rfc5883-5-1)
 
@@ -233,7 +233,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5883MultiHopEchoRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5883_test.go#L98) | unit/verify | not verified |
+| negative | [`TestRFC5883MultiHopEchoRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5883_test.go#L98) | unit/verify | mutant, verified |
 | positive | [`TestRFC5883SingleHopEchoAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5883_test.go#L112) | unit/verify | not verified |
 
 ## Requirement list review

@@ -72,20 +72,24 @@ the config.</p>
 update counters; they never drop, redirect, or modify traffic, and they leave
 each packet to the programs and tc filters that follow them on the interface, so
 a traffic-control policer, an sFlow sampler or a mirror on the same interface
-still runs. Accounting is
-IPv4 only. The plugin is Linux only and is a no-op on other platforms.</p>
+still runs. Accounting covers IPv4 and IPv6. The plugin is Linux only and is a
+no-op on other platforms.</p>
 <h2 id="how-it-works">How It Works</h2>
 <p>The plugin attaches one ingress and one egress eBPF program to each configured
 interface using TCX (the kernel's traffic-control express attach point, kernel
-6.6 and later). Each packet's IPv4 header is inspected and a byte count is added
-to per-key maps:</p>
+6.6 and later). Each packet's IPv4 or fixed 40-byte IPv6 base header is
+inspected and a byte count is added to per-key maps:</p>
 <ul>
 <li><strong>Per-port (always on):</strong> ingress traffic is keyed by destination port and
-protocol, egress traffic by source port and protocol. Packets with no L4 port
-(ICMP and other non-port protocols) aggregate under port <code>0</code>.</li>
+protocol, egress traffic by source port and protocol, across both IPv4 and
+IPv6. Packets with no L4 port (ICMP, ICMPv6, other non-port protocols, or IPv6
+packets carrying extension headers before TCP/UDP) aggregate under port <code>0</code>
+with their protocol or first <code>Next Header</code> number.</li>
 <li><strong>Per-IP (opt-in via <code>track-ip</code>):</strong> ingress traffic is additionally keyed by
-source IPv4 address, egress traffic by destination IPv4 address. This is off
-by default to bound metric cardinality.</li>
+source IP address, egress traffic by destination IP address, using separate
+4-byte IPv4 (<code>tu_ip_in</code>, <code>tu_ip_out</code>) and 16-byte IPv6 (<code>tu_ip6_in</code>,
+<code>tu_ip6_out</code>) LRU maps. This is off by default to bound metric cardinality and
+kernel map memory.</li>
 </ul>
 <p>A user-space poller reads the maps on a fixed interval (<code>interval</code>), publishes
 the absolute byte totals as Prometheus gauges, and removes metric series that
@@ -204,7 +208,7 @@ interface's <code>track-ip</code> or <code>max-entries</code> rebuilds and re-at
 <td>boolean</td>
 <td><code>false</code></td>
 <td>-</td>
-<td>Global default: also account per source (ingress) / destination (egress) IPv4. Off by default to bound metric cardinality.</td>
+<td>Global default: also account per source (ingress) / destination (egress) IP address (IPv4 and IPv6). Off by default to bound metric cardinality.</td>
 </tr>
 <tr>
 <td><code>max-entries</code></td>
@@ -349,27 +353,28 @@ cumulative byte totals.</p>
 <td>GaugeVec</td>
 <td>interface, src_ip</td>
 <td>track-ip only</td>
-<td>Ingress bytes per source IPv4.</td>
+<td>Ingress bytes per source IP (IPv4 or IPv6).</td>
 </tr>
 <tr>
 <td><code>ze_traffic_usage_egress_bytes_total</code></td>
 <td>GaugeVec</td>
 <td>interface, dst_ip</td>
 <td>track-ip only</td>
-<td>Egress bytes per destination IPv4.</td>
+<td>Egress bytes per destination IP (IPv4 or IPv6).</td>
 </tr>
 <tr>
 <td><code>ze_traffic_usage_map_entries</code></td>
 <td>GaugeVec</td>
 <td>interface, map</td>
 <td>always</td>
-<td>Live entry count per BPF map (LRU fill level).</td>
+<td>Live entry count per BPF map (<code>port_ingress</code>, <code>port_egress</code>, and with <code>track-ip</code>: <code>ip_ingress</code>, <code>ip_egress</code>, <code>ip6_ingress</code>, <code>ip6_egress</code>).</td>
 </tr>
 </tbody>
 </table>
 <p>The <code>protocol</code> label is one of <code>tcp</code>, <code>udp</code>, <code>icmp</code>, <code>gre</code>, <code>esp</code>, <code>ah</code>, or
-<code>icmpv6</code>; unknown protocols render as their decimal protocol number. ICMP and
-other packets with no L4 port aggregate under <code>dst_port</code>/<code>src_port</code> <code>0</code>.</p>
+<code>icmpv6</code>; unknown protocols render as their decimal protocol number. ICMP,
+ICMPv6, other packets with no L4 port, and IPv6 packets carrying extension
+headers aggregate under <code>dst_port</code>/<code>src_port</code> <code>0</code>.</p>
 <h2 id="doctor-check">Doctor Check</h2>
 <p><code>show doctor</code> reports, for each interface <code>traffic-usage</code> is configured to
 account, what the daemon's own attach established. The daemon attaches when it
@@ -414,11 +419,13 @@ check reads the daemon's memory, so a <code>ze doctor</code> that no daemon answ
 cannot run it, and says so with <code>doctor-runtime-not-checked</code>.</p>
 <h2 id="limitations">Limitations</h2>
 <ul>
-<li><strong>IPv4 only.</strong> Per-port and per-IP accounting cover IPv4 traffic; IPv6 is not
-counted.</li>
+<li><strong>IPv6 extension headers.</strong> The eBPF programs inspect only the fixed 40-byte
+IPv6 base header. Packets carrying IPv6 extension headers before TCP or UDP
+still count per-IP (when <code>track-ip</code> is enabled) and aggregate under port <code>0</code>
+with the first <code>Next Header</code> protocol number.</li>
 <li><strong>Monitoring only.</strong> The eBPF programs only read headers and update counters.
 They never drop, redirect, or modify traffic, and they never end the
-interface's tc hook: the filters after them still run.</li>
+interface's tc filter hook: the filters after them still run.</li>
 <li><strong>Per-IP requires <code>track-ip</code>.</strong> The <code>ze_traffic_usage_ingress_bytes_total</code> and
 <code>ze_traffic_usage_egress_bytes_total</code> series are only produced when <code>track-ip</code>
 is enabled. Per-port accounting is always on.</li>
@@ -499,7 +506,7 @@ form.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

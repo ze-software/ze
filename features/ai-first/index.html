@@ -91,6 +91,9 @@ ze help ai api               # daemon API endpoints (ze-bgp:*, ze-iface:*, ...)
 YANG schemas and command registrations. Generation removes a separately
 maintained list of those definitions. Descriptions can still be wrong, and the
 hand-written recipes need updating when command behavior changes.</p>
+<p>The reference lists services from the resolved <code>environment</code> container in
+service name order. One <code>api-server</code> entry lists the shared token and the
+transports included in the build.</p>
 <p><code>ze help command</code> is the human-facing catalog. The native
 <code>./le cli catalog update file &lt;destination&gt;</code> action renders the corresponding
 Markdown from the live registries.</p>
@@ -122,6 +125,8 @@ package owning each dependency declares: the DNS resolver's
 <code>doctor-dns-resolver-port-unavailable</code> (a listener port the system will not let ze
 bind) and <code>doctor-dns-resolver-upstream-unreachable</code> (no forward server answers a
 probe), for example.</p>
+<p>For an incomplete BGP peer, <code>doctor-bgp-peer-incomplete</code> names the setting
+that is missing and gives the editor command to set it.</p>
 <p><code>ze config fix --plan &lt;file&gt;</code> reports candidate repairs without editing files.
 The same plan is available through <code>show config supplied fix-plan content &lt;base64&gt; [name &lt;filename&gt;]</code> on the daemon's command surfaces, including the
 browser's registered file/paste inspection controls. Both forms use the same
@@ -348,7 +353,7 @@ references, automation, authorization, audit, and diagnostics.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

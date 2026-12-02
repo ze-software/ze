@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>1</strong><b>of 26 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 26 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 26 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>29</strong><b>29 of 37 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>33</strong><b>33 of 37 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -260,7 +260,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>11</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>29</td>
+<td>33</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc9728.md</code></td>
@@ -280,8 +280,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> OAuth 2.0 Protected Resource Metadata (MCP resource server)</p>
-<p><strong>Test verification:</strong> 9 of 26 MUST proven</p>
-<p><strong>Evidence:</strong> unit 9</p>
+<p><strong>Test verification:</strong> 13 of 26 MUST proven</p>
+<p><strong>Evidence:</strong> unit 13</p>
 <p><strong>Unmet:</strong> RFC9728-2-6, RFC9728-2-7, RFC9728-2-8, RFC9728-2.2-1, RFC9728-2.2-2, RFC9728-3.3-4</p>
 
 </section>
@@ -327,9 +327,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc9728:must">Ze verified 9, Tests awaiting verification 4, Exclusion unchecked 7, Not built 6</div>
+<div data-ze-rfc-bar="rfc9728:must">Ze verified 13, Exclusion unchecked 7, Not built 6</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc9728:overview">Ze MUST verified 9, SHOULD verified 2, Tests awaiting verification 4, Exclusion unchecked 7, Not assessed 4, Not built 6</div>
+<div data-ze-rfc-bar="rfc9728:overview">Ze MUST verified 13, SHOULD verified 2, Exclusion unchecked 7, Not assessed 4, Not built 6</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,13 +350,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc9728:must.kept">26</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc9728:must.ze-proven">9</span></td>
+<td><span data-ze-rfc="rfc9728:must.ze-proven">13</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc9728:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc9728:must.proof-pending">4</span></td>
+<td><span data-ze-rfc="rfc9728:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc9728:must.os-gap">0</span></td>
@@ -626,8 +626,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>7.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9728-7.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L124" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L74" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPListenerSupportsTLS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L127" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L77" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPListenerSupportsTLS</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9728-7.1-2">RFC9728-7.1-2</code></td><td colspan="3"><span class="rfc-subject">They MUST follow the guidance in [BCP195], which provides recommendations and requirements for improving the security of deployed services that use TLS. (§7.1)</span></td></tr>
@@ -636,9 +636,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>7.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9728-7.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L28" title="cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L125" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L128" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L29" title="cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L126" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L129" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9728-7.3-1">RFC9728-7.3-1</code></td><td colspan="3"><span class="rfc-subject">TLS certificate checking MUST be performed by the client as described in [RFC9525] when making a protected resource metadata request. (§7.3)</span></td></tr>
@@ -803,7 +803,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L321" title="internal/component/mcp/oauth_e2e_test.go" target="_blank" rel="noopener"><code>TestNewStreamable_OAuth_MetadataEndpoint</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L212" title="internal/component/mcp/rfc9728_oauth_test.go" target="_blank" rel="noopener"><code>TestResourceMetadata_Document</code></a></td>
@@ -1018,7 +1018,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L233" title="internal/component/mcp/rfc9728_metadata_test.go" target="_blank" rel="noopener"><code>TestRFC9728ResourceIdentityPreserved</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1033,7 +1033,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L236" title="internal/component/mcp/rfc9728_metadata_test.go" target="_blank" rel="noopener"><code>TestRFC9728ResourceIdentityPreserved</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L235" title="internal/component/mcp/rfc9728_metadata_test.go" target="_blank" rel="noopener"><code>TestRFC9728ResourceIdentityPreserved</code></a></td>
@@ -1071,14 +1071,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L74" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPListenerSupportsTLS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L77" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPListenerSupportsTLS</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L124" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L127" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1091,7 +1091,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L126" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L129" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1101,7 +1101,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L125" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L128" title="cmd/ze/hub/rfc9728_service_mcp_test.go" target="_blank" rel="noopener"><code>TestRFC9728MCPServingTLSVersions</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1525,7 +1525,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

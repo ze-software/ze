@@ -13,7 +13,7 @@ what Ze has
 | Tested both ways | 29 | of 71 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
 | One polarity plus reason | 5 | of 71 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 71 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
-| Tests shown to detect a fault | 59 | 59 of 86 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 72 | 72 of 86 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 88 |
 | Tests linked to requirements | 86 |
 | Recorded audit verdicts | 21 |
-| Fault test records | 59 |
+| Fault test records | 72 |
 | Summary | `rfc/short/rfc2131.md` |
 | Requirement table | `rfc/requirements/rfc2131.md` |
 | RFC text | `rfc/full/rfc2131.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: Dynamic Host Configuration Protocol
 
 **Area:** DHCPv4
 
-**Test verification:** 21 of 71 MUST proven
+**Test verification:** 34 of 71 MUST proven
 
-**Evidence:** unit 21
+**Evidence:** unit 34
 
 **Unmet:** RFC2131-2-1, RFC2131-3.1-3, RFC2131-3.1-4, RFC2131-3.1-6, RFC2131-3.1-7, RFC2131-3.2-1, RFC2131-3.2-3, RFC2131-3.4-1, RFC2131-4.1-15, RFC2131-4.1-4, RFC2131-4.1-5, RFC2131-4.1-7, RFC2131-4.1-8, RFC2131-4.2-1, RFC2131-4.3.1-1, RFC2131-4.3.1-10, RFC2131-4.3.1-3, RFC2131-4.3.1-5, RFC2131-4.3.1-7, RFC2131-4.3.2-2, RFC2131-4.3.3-1, RFC2131-4.3.5-1, RFC2131-4.4-1, RFC2131-4.4-2, RFC2131-4.4-3, RFC2131-4.4.2-1, RFC2131-4.4.2-2, RFC2131-4.4.3-1
 
@@ -122,8 +122,8 @@ Included in automatic checks: Dynamic Host Configuration Protocol
 
 ## Figures
 
-- **MUST bar**: Ze verified 21, Tests awaiting verification 13, OS testing gap 9, Not built 28
-- **Overview bar**: Ze MUST verified 21, SHOULD verified 3, Tests awaiting verification 13, OS testing gap 9, Not assessed 35, Not built 28
+- **MUST bar**: Ze verified 34, OS testing gap 9, Not built 28
+- **Overview bar**: Ze MUST verified 34, SHOULD verified 3, OS testing gap 9, Not assessed 35, Not built 28
 
 | Figure | Rows |
 |---|---|
@@ -132,9 +132,9 @@ Included in automatic checks: Dynamic Host Configuration Protocol
 | Mandatory requirements complete | not complete |
 | MUST rows | 71 |
 | MUST rows kept (the MUST bar) | 71 |
-| Ze verified | 21 |
+| Ze verified | 34 |
 | OS verified | 0 |
-| Tests awaiting verification | 13 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 9 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -328,7 +328,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestServerIdentifierInEveryReply`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L171) | unit/verify | not verified |
+| positive | [`TestServerIdentifierInEveryReply`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L171) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-2`](#rfc2131-4.3-2)
 
@@ -338,7 +338,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestLeaseTimeInOfferAndAck`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L196) | unit/verify | not verified |
+| positive | [`TestLeaseTimeInOfferAndAck`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L196) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-3`](#rfc2131-4.3-3)
 
@@ -348,7 +348,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestLeaseTimeInOfferAndAck`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L200) | unit/verify | not verified |
+| positive | [`TestLeaseTimeInOfferAndAck`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L200) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-4`](#rfc2131-4.3-4)
 
@@ -359,7 +359,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyDoesNotEchoClientOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L335) | unit/verify | not verified |
-| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L247) | unit/verify | not verified |
+| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L247) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-5`](#rfc2131-4.3-5)
 
@@ -370,7 +370,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyDoesNotEchoClientOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L314) | unit/verify | not verified |
-| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L226) | unit/verify | not verified |
+| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L226) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-6`](#rfc2131-4.3-6)
 
@@ -381,7 +381,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyDoesNotEchoClientOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L329) | unit/verify | not verified |
-| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L241) | unit/verify | not verified |
+| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-7`](#rfc2131-4.3-7)
 
@@ -392,7 +392,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyDoesNotEchoClientOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L318) | unit/verify | not verified |
-| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L230) | unit/verify | not verified |
+| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L230) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-8`](#rfc2131-4.3-8)
 
@@ -403,7 +403,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyDoesNotEchoClientOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L322) | unit/verify | not verified |
-| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L234) | unit/verify | not verified |
+| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L234) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3-9`](#rfc2131-4.3-9)
 
@@ -414,7 +414,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyDoesNotEchoClientOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L339) | unit/verify | not verified |
-| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L251) | unit/verify | not verified |
+| positive | [`TestReplyOmitsClientOnlyOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L251) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3.5-1`](#rfc2131-4.3.5-1)
 
@@ -621,7 +621,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestMagicCookieRequiredAndEmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L434) | unit/verify | not verified |
-| positive | [`TestMagicCookieRequiredAndEmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L426) | unit/verify | not verified |
+| positive | [`TestMagicCookieRequiredAndEmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L426) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.1-3`](#rfc2131-4.1-3)
 
@@ -632,7 +632,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReplyOptionsTerminatedByEnd`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L474) | unit/verify | not verified |
-| positive | [`TestReplyOptionsTerminatedByEnd`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L456) | unit/verify | not verified |
+| positive | [`TestReplyOptionsTerminatedByEnd`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L456) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.1-4`](#rfc2131-4.1-4)
 
@@ -838,7 +838,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestUnconfiguredParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L702) | unit/verify | not verified |
-| positive | [`TestUnconfiguredParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L688) | unit/verify | not verified |
+| positive | [`TestUnconfiguredParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L688) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3.1-5`](#rfc2131-4.3.1-5)
 
@@ -857,7 +857,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEachParameterEmittedOnce`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L764) | unit/verify | not verified |
-| positive | [`TestEachParameterEmittedOnce`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L743) | unit/verify | not verified |
+| positive | [`TestEachParameterEmittedOnce`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc2131_test.go#L743) | unit/verify | mutant, verified |
 
 ### [`RFC2131-4.3.1-7`](#rfc2131-4.3.1-7)
 

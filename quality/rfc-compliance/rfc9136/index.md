@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 2 | of 14 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 14 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 14 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 7 | 7 of 16 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 10 | 10 of 16 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 25 |
 | Tests linked to requirements | 16 |
 | Recorded audit verdicts | 5 |
-| Fault test records | 7 |
+| Fault test records | 10 |
 | Summary | `rfc/short/rfc9136.md` |
 | Requirement table | `rfc/requirements/rfc9136.md` |
 | RFC text | `rfc/full/rfc9136.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: EVPN IP Prefix / RT-5 (RFC 9136): full RT-5 wire c
 
 **Area:** EVPN IP Prefix (RT-5)
 
-**Test verification:** 3 of 14 MUST proven
+**Test verification:** 6 of 14 MUST proven
 
-**Evidence:** unit 3
+**Evidence:** unit 6
 
 **Unmet:** RFC9136-3-1, RFC9136-3.1-7, RFC9136-3.1-8, RFC9136-3.1-9, RFC9136-3.2-1, RFC9136-3.2-2, RFC9136-3.2-3, RFC9136-3.2-4
 
@@ -119,8 +119,8 @@ Included in automatic checks: EVPN IP Prefix / RT-5 (RFC 9136): full RT-5 wire c
 
 ## Figures
 
-- **MUST bar**: Ze verified 3, Tests awaiting verification 3, Not built 8
-- **Overview bar**: Ze MUST verified 3, Tests awaiting verification 3, Not assessed 6, Not built 8
+- **MUST bar**: Ze verified 6, Not built 8
+- **Overview bar**: Ze MUST verified 6, Not assessed 6, Not built 8
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: EVPN IP Prefix / RT-5 (RFC 9136): full RT-5 wire c
 | Mandatory requirements complete | not complete |
 | MUST rows | 14 |
 | MUST rows kept (the MUST bar) | 14 |
-| Ze verified | 3 |
+| Ze verified | 6 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -222,7 +222,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEVPNType5RoundTripIPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L884) | unit/verify | not verified |
+| positive | [`TestEVPNType5RoundTripIPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L884) | unit/verify | mutant, verified |
 | positive | [`TestEVPNType5RoundTripIPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L915) | unit/verify | not verified |
 
 ### [`RFC9136-3.1-3`](#rfc9136-3.1-3)
@@ -233,7 +233,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEVPNType5IPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L144) | unit/verify | not verified |
+| positive | [`TestEVPNType5IPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L144) | unit/verify | mutant, verified |
 
 ### [`RFC9136-3.1-4`](#rfc9136-3.1-4)
 
@@ -254,7 +254,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEVPNType5PrefixLengthTooLong`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L235) | unit/verify | not verified |
+| negative | [`TestEVPNType5PrefixLengthTooLong`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L235) | unit/verify | mutant, verified |
 | positive | [`TestEVPNType5IPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L143) | unit/verify | not verified |
 | positive | [`TestEVPNType5IPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L178) | unit/verify | not verified |
 

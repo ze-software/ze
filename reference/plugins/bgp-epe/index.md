@@ -13,7 +13,7 @@ Native BGP Egress Peer Engineering segments
 
 ## Configuration
 
-`bgp-epe`
+`bgp/epe`
 
 ## Dependencies
 

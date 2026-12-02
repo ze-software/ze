@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 5 | of 13 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 13 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 13 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 28 | 28 of 30 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 29 | 29 of 30 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 30 |
 | Tests linked to requirements | 30 |
 | Recorded audit verdicts | 9 |
-| Fault test records | 28 |
+| Fault test records | 29 |
 | Summary | `rfc/short/rfc3623.md` |
 | Requirement table | `rfc/requirements/rfc3623.md` |
 | RFC text | `rfc/full/rfc3623.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 
 **Area:** OSPFv2 Graceful Restart
 
-**Test verification:** 8 of 13 MUST proven
+**Test verification:** 9 of 13 MUST proven
 
-**Evidence:** unit 8
+**Evidence:** unit 9
 
 **Unmet:** RFC3623-3-1, RFC3623-3.1-1, RFC3623-3.2-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 
 ## Figures
 
-- **MUST bar**: Ze verified 8, Tests awaiting verification 1, Not built 3
-- **Overview bar**: Ze MUST verified 8, Not owed 1, Tests awaiting verification 1, Not assessed 13, Not built 3
+- **MUST bar**: Ze verified 9, Not built 3
+- **Overview bar**: Ze MUST verified 9, Not owed 1, Not assessed 13, Not built 3
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 | Mandatory requirements complete | not complete |
 | MUST rows | 13 |
 | MUST rows kept (the MUST bar) | 12 |
-| Ze verified | 8 |
+| Ze verified | 9 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -259,7 +259,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestGraceLSANeverSetsDoNotAge`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L62) | unit/verify | not verified |
+| positive | [`TestGraceLSANeverSetsDoNotAge`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L62) | unit/verify | mutant, verified |
 
 ### [`RFC3623-2.1-1`](#rfc3623-2.1-1)
 

@@ -328,7 +328,8 @@
 </table>
 <p>Withdrawals always go before the announcements that replace them, so the peer never holds more paths than its limit, not even for one UPDATE.</p>
 <p>The election needs <code>bgp-rib</code> loaded and attached to every source peer with <code>receive [ update-received ]</code>, which a route server or route reflector configuration already has. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments <code>ze_bgp_paths_limit_election_failed_total{peer,family}</code>, and the session logs one warning per family naming the fix.</p>
-<p>A family Ze holds no NLRI decoder for cannot be counted path by path, so Ze never advertises a receive limit for it. A <code>limit { receive N; }</code> that would reach such a family, on the family entry or through the add-path container, is refused when the config loads, with an error naming the family and the fix: remove the receive limit for that family, set its add-path direction to <code>send</code>, or load the plugin that decodes it. A send limit the peer advertises for such a family is negotiated but not enforced, and the session logs one warning naming the family when it reaches Established.</p>
+<p>A family Ze holds no NLRI decoder for cannot be counted path by path, so Ze never advertises a receive limit for it. A <code>limit { receive N; }</code> that would reach such a family, on the family entry or through the add-path container, is refused when the config loads, with an error naming the family and the fix: remove the receive limit for that family, set its add-path direction to <code>send</code>, or load the plugin that decodes it. A send limit the peer advertises for such a family is negotiated but not enforced, and the session logs one warning naming the family when it reaches Established.
+The warning gives a <code>mode disable</code> edit that overrides inheritance. The edit uses the configured family key while its registration is absent.</p>
 <p>Named transactions retain separate path IDs for one prefix. They emit routes in deterministic identity order, with ascending path IDs for the same prefix. A lower ID does not displace a path admitted earlier on the connection.</p>
 <p>The deliberate <code>send ... raw message</code> diagnostic command sends exact bytes outside normal route admission. PATHS-LIMIT does not filter this command.</p>
 <h2 id="how-it-works">How It Works</h2>
@@ -429,7 +430,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

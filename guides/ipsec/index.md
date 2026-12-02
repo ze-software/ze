@@ -138,6 +138,9 @@ The IPsec stack is split across several packages:
 
 IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes. Each `site-to-site` peer references a group pair, sets its authentication, and binds to an XFRM interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are leafrefs: commit, a SIGHUP reload and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
 
+IPsec programs Linux kernel XFRM states and policies only. Under `interface backend vpp`, any configuration holding `vpn ipsec` is refused at `ze config validate`, commit, reload, and daemon start (and reported by `ze doctor` under `doctor-dataplane-mismatch`), naming `vpn ipsec` with the fix `set interface backend kernel`. See [Features by Data Plane](../dataplane-features/index.md).
+<!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
+
 ```text
 pki {
     ca my-ca {
@@ -167,8 +170,10 @@ vpn {
         }
 
         esp-group site-b-esp {
-            lifetime 3600;
-            pfs      enable;
+            lifetime     3600;
+            life-bytes   1073741824;
+            life-packets 1000000;
+            pfs          enable;
             proposal 1 { encryption aes256gcm; }
         }
 
@@ -425,7 +430,7 @@ with INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the
 pool when the IKE SA ends, and the same peer gets it back on reconnect while it is
 free. `show vpn ipsec sa` lists it under `virtual-ip`. Admission of clients from
 unconfigured sources and the `eap-user` list are not served yet, so an `eap-user`
-authenticates nobody; `plan/release/fixes/spec-ipsec-remote-access.md` owns that.
+authenticates nobody; `plan/post-release/features/spec-ipsec-remote-access.md` owns that.
 
 A peer bound to no pool keeps the inner source it proposes when its
 configuration names no remote traffic selector. Ze still never gives two peers
@@ -654,11 +659,15 @@ pki {
     ca corp-root { certificate "<pem>"; crl "<pem>"; }
     ca corp-sub  { certificate "<pem>"; crl "<pem>"; }
 }
-vpn ipsec site-to-site peer branch authentication {
-    mode eap-tls
-    certificate ze-server
-    ca-certificate corp-root
-    intermediate-certificate corp-sub
+vpn ipsec site-to-site peer branch {
+    connection-type respond
+    authentication {
+        mode eap-tls
+        certificate ze-server
+        ca-certificate corp-root
+        intermediate-certificate corp-sub
+        allowed-identities "*.branch.example.com"
+    }
 }
 ```
 
@@ -840,12 +849,67 @@ Use `certificate-url-allow` to permit a destination the deny list refuses. Run
 <!-- source: internal/component/ike/engine/certbundle.go -- encodeCertBundle, decodeCertBundle -->
 <!-- source: internal/component/ike/engine/doctor_certurl.go -- checkIPsecCertURL -->
 
-The EAP peer validates the authenticator's certificate chain against that trust
-anchor. EAP-TLS has no server hostname, so the check validates the chain without
-DNS-name matching.
+## EAP-TLS certificate identity authorization
 
+Both EAP-TLS roles verify the remote certificate chain and authorize the certificate identity.
+RFC 5216 Section 5.2 sets Peer-Id and Server-Id from the `subjectAltName` extension when present.
+Ze checks Subject Common Name only when the certificate has no `subjectAltName` extension.
+
+`ze config validate`, commit, and reload fail closed when an `eap-tls` peer has no identity constraint.
+Both `allowed-identities` and `server-identity` are refused on non-`eap-tls` peers and on the wrong `connection-type`.
+
+### Authenticator `allowed-identities` (`connection-type respond`)
+
+An EAP-TLS responder peer MUST set `allowed-identities` to authorize client certificates (RFC 5216 Section 5.3).
+A client certificate passes when any configured entry matches any extracted SAN entry.
+
+| Form | Example | Match rule |
+|------|---------|------------|
+| Exact DNS name | `swan-eap-client` | Case-insensitive ASCII exact match on `dNSName` SAN |
+| Single-label DNS wildcard | `*.branch.example.com` | One DNS label before `.branch.example.com` (RFC 2818 Section 3.1) |
+| Exact NAI | `alice@example.com` | Case-insensitive ASCII exact match on `rfc822Name` or UPN SAN |
+| NAI realm | `@example.com` | Any non-empty username in realm `example.com` |
+| Exact IP address | `192.0.2.10` | Exact match on `iPAddress` SAN alone |
+| Exact URI | `spiffe://corp.example/node/1` | Exact octet match on URI SAN alone |
+| Explicit allow-any | `*` | Accepts any valid CA-signed client with a non-empty identity |
+
+Use `*` alone when you opt in to all certificates from `ca-certificate`.
+Commit refuses `*` beside any other entry so no rule becomes dead configuration.
+
+### Peer `server-identity` (`connection-type initiate`)
+
+An EAP-TLS initiator peer verifies the authenticator certificate under RFC 2818 Section 3.1.
+Set `server-identity` to an exact IP address, DNS hostname, or `user@realm` NAI without wildcards.
+
+```
+vpn ipsec site-to-site peer hq {
+    connection-type initiate
+    remote-address 198.51.100.1
+    authentication {
+        mode eap-tls
+        certificate ze-client
+        ca-certificate corp-root
+        server-identity "vpn.example.com"
+    }
+}
+```
+
+When `server-identity` is unset, Ze uses `remote-address` only if it is an unambiguous multi-label FQDN such as `vpn.example.com`.
+An IP literal, single-label name, or empty `remote-address` requires an explicit `server-identity`.
+
+On a mismatch, either role sends a fatal TLS `bad_certificate` alert and closes the handshake.
+Resumed TLS 1.3 sessions re-check certificate identity against the cached leaf, and policy edits invalidate cached tickets.
+Each completed EAP-TLS exchange logs `peer-id` on the responder or `server-id` on the initiator.
+Run `ze doctor` to detect an unvalidated startup config that lacks an EAP-TLS identity constraint (`doctor-ipsec-eap-tls-identity`).
+
+<!-- source: internal/core/eap/identity.go -- ParseAllowedIdentity, ParseServerIdentity, IsUnambiguousFQDN, authorizePeerCertificate, verifyServerCertificate -->
 <!-- source: internal/core/eap/peer.go -- startTLSClient -->
-<!-- source: internal/core/eap/peer_chain.go -- serverChainCheck.verifyPeerCertificate -->
+<!-- source: internal/core/eap/peer_chain.go -- serverChainCheck.verifyPeerCertificate, serverChainCheck.verifyConnection -->
+<!-- source: internal/component/ike/ipsec/validate.go -- ValidateEAPTLSIdentities, ValidatePeerEAPTLSIdentity -->
+<!-- source: internal/component/ike/engine/responder_eap.go -- eapTLSServerConfig -->
+<!-- source: internal/component/ike/engine/fsm.go -- buildPeerTLSConfig -->
+<!-- source: internal/component/ike/engine/resumption.go -- recordEAPTLSAuthentication -->
+<!-- source: internal/component/ike/engine/doctor_eap_tls_identity.go -- checkIPsecEAPTLSIdentity -->
 
 ## A second authentication round (RFC 4739)
 
@@ -1266,7 +1330,7 @@ Child SAs define traffic selectors and the ESP proposal. Ze programs XFRM polici
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode per RFC 7296 Section 1.3.1 |
 | Connection | `connection-type initiate` starts the exchange; `connection-type respond` waits for the peer |
 | Replay protection | Anti-replay window on the inbound SA, default 64, the size RFC 4303 Section 3.4.3 says SHOULD be the default; the outbound SA carries none |
-| Lifetime | Time-based rekeying, from the ESP group's `lifetime` in seconds. Ze carries no byte lifetime, so RFC 4301 Section 4.4.2.1's simultaneous use of both is not met |
+| Lifetime | Simultaneous time and volume rekeying from the ESP group's `lifetime` (seconds, default `3600`, `0` disables), `life-bytes` (`0` or `65536..18446744073709551615`, default `0`), and `life-packets` (`0` or `100..18446744073709551615`, default `0`). Whichever soft limit hits first triggers a make-before-break `CREATE_CHILD_SA` rekey with a 5% to 10% randomized volume lead on `max(out, in)` XFRM counters. Whichever hard ceiling hits first stops the Child SA unconditionally (RFC 4301 Section 4.4.2.1, RFC 7296 Section 2.8). Commit refuses non-zero volume lifetimes on dataplane backends that do not expose SA counters (such as VPP) |
 | Policy order | `policy-priority` ranks this peer's SPD entries, lower first. See SPD ordering below |
 | DF bit | `df-bit copy` (default), `clear` or `set`: what the tunnel header carries in its DF bit. See DF bit of the tunnel header below |
 | Tunnel DSCP | `dscp-map copy` (default) or a value 0 to 63 for every tunnel header. See DSCP of the tunnel header below |
@@ -1857,7 +1921,7 @@ tunnel's traffic selectors cover still goes through the tunnel. These entries
 carry ICMP errors in clear, so commit refuses them beside a site-to-site peer
 whose `icmp-error-check` is true and that has no `vti bind` (see ICMP error
 messages above): set `icmp-error-check false` on each such peer, and the
-entries then decide where an error goes. The refusal and the start-up log below print the same ICMP
+entries then decide where an error goes. The refusal and the startup log below print the same ICMP
 example.
 
 Or write `set vpn ipsec unmatched bypass` to pass all of that traffic, with
@@ -2040,7 +2104,7 @@ also needs the commit again.
 | Kernel answer | Cause | Fix |
 |---------------|-------|-----|
 | `EPERM` | Ze runs without `CAP_NET_ADMIN`, which the kernel asks of the request | under ze.service `sudo systemctl stop ze && sudo ze install systemd --force --start`; otherwise restart ze as root or holding `CAP_NET_ADMIN` |
-| `EPROTONOSUPPORT` (XFRM, nft), `EOPNOTSUPP` (nft), `EAFNOSUPPORT` (IPv6 rule) | the kernel is built without `CONFIG_XFRM_USER`, `CONFIG_NF_TABLES` or `CONFIG_IPV6_MULTIPLE_TABLES` | boot a kernel built with it (Ze's own kernel carries all three), then restart Ze |
+| `EPROTONOSUPPORT` (XFRM, nftables), `EOPNOTSUPP` (nftables), `EAFNOSUPPORT` (IPv6 rule) | the kernel is built without `CONFIG_XFRM_USER`, `CONFIG_NF_TABLES` or `CONFIG_IPV6_MULTIPLE_TABLES` | boot a kernel built with it (Ze's own kernel carries all three), then restart Ze |
 | `EACCES` | SELinux or AppArmor refused the netlink request; no capability changes that | find the denial with `sudo journalctl -b --grep 'avc:\|apparmor="DENIED"'`, allow Ze those netlink requests in that policy, then restart Ze |
 | Ze's own SPD record refused the entry | the kernel was not asked: another entry holds that selector, as the error says | remove that cause, then restart Ze |
 | anything else | Ze does not classify the answer, so the error is the only account of the cause | remove that cause, then restart Ze |
@@ -2169,7 +2233,7 @@ What the guard cannot do, and what `ze doctor` reports instead:
 | Limit | Why | Doctor |
 |---|---|---|
 | A socket policy set before the guard attached, or while `allow` held, stays until its socket closes | The kernel offers no way to delete a socket policy, and its dump names no owning process | `doctor-ipsec-socket-policy`, a warning per policy that is not Ze's, under `deny` |
-| A `CAP_NET_ADMIN` holder can still write the SPD itself over netlink | cgroup BPF has no hook on a netlink send, and Linux treats that holder as an administrator | `doctor-ipsec-spd-writer`, a warning naming each such process and its command; `doctor-ipsec-spd-writer-unknown` when `/proc` hides processes from Ze (not mounted, `hidepid`, no ptrace access), so it cannot tell |
+| A `CAP_NET_ADMIN` holder can still write the SPD itself over netlink | cgroup BPF has no hook on a netlink write, and Linux treats that holder as an administrator | `doctor-ipsec-spd-writer`, a warning naming each such process and its command; `doctor-ipsec-spd-writer-unknown` when `/proc` hides processes from Ze (not mounted, `hidepid`, no ptrace access), so it cannot tell |
 | A process holding `CAP_SYS_ADMIN` or `CAP_BPF` can detach the program | It is an ordinary cgroup link | `doctor-ipsec-override-guard`, an error when the guard is not attached under `deny` |
 
 `show vpn ipsec dataplane policy` lists every socket policy with SPD `socket`,
@@ -3418,8 +3482,8 @@ An interface that is deleted, as `ppp0` is when a PPPoE session ends, holds no
 address: its peers stop and wait exactly as when the address leaves, and start
 again when the interface returns with an address. Ze logs one warning when the
 interface goes missing, not one for every address change while it stays
-missing. A read of the interface that fails for another reason (a netlink
-error) is not taken as absence: the running peers are kept, and Ze logs a
+missing. A read of the interface that fails for another reason (a
+netlink error) is not taken as absence: the running peers are kept, and Ze logs a
 warning.
 
 A reload whose interface has no IPv4 address is still refused: an address that
@@ -3439,4 +3503,4 @@ incoming packet never causes a DNS query.
 On a host with several addresses, the route-chosen source is also the address
 replies to an initiating peer leave from, which is not always the address the
 request reached (RFC 7296 Section 2.11; tracked by
-`plan/release/fixes/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md`).
+`plan/post-release/features/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md`).

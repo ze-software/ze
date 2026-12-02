@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 38 | of 40 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 6 | of 40 mandatory requirements reviewed | 6 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 6 | of 40 mandatory requirements reviewed | 6 weak, wrong or unimplemented, 6 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -290,7 +290,7 @@ No test carries RFC6810-5-1, so there is no linked test.
 
 Max Length: An 8-bit unsigned integer denoting the longest prefix allowed by the prefix. This MUST NOT be less than the Prefix Length element. (Section 5.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 5.1 defines Protocol Version as 0 and states of Max Length: 'This MUST NOT be less than the Prefix Length element.' Current handlePDU still refuses initial version-0 data PDUs before parseIPv4Prefix or parseIPv6Prefix because rtrVersionMin remains 1 (rtr_pdu.go); its Unsupported Protocol Version branch refuses downgrade below rtrVersionMin=1, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging (a v1/v2 PDU unassigned in v0) does not enable version 0. No test carries this id; the row remains an owed version-0 implementation gap with no credit from v1/v2 parser behavior.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU moved. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 5.1 defines Protocol Version as 0 and states of Max Length: 'This MUST NOT be less than the Prefix Length element.' Current handlePDU still refuses initial version-0 data PDUs before parseIPv4Prefix or parseIPv6Prefix because rtrVersionMin remains 1 (rtr_pdu.go); its Unsupported Protocol Version branch refuses downgrade below rtrVersionMin=1, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging (a v1/v2 PDU unassigned in v0) does not enable version 0. No test carries this id; the row remains an owed version-0 implementation gap with no credit from v1/v2 parser behavior.
 
 No test carries RFC6810-5.1-1, so there is no linked test.
 
@@ -298,7 +298,7 @@ No test carries RFC6810-5.1-1, so there is no linked test.
 
 The value of such a field MUST be ignored on receipt. (Section 5.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 5.1 requires: 'Zero: Fields shown as zero or reserved MUST be zero. The value of such a field MUST be ignored on receipt.' Its PDU version is 0. Current handlePDU still rejects initial version-0 data PDUs (rtrVersionMin=1), refuses downgrade to version 0 in its code-4 branch, and syncOnce never retries below version 1. Adding pduRouterKey handling in handlePDU does not lower the supported version floor or establish a version-0 session. No test carries this id; the row remains an owed version-0 implementation gap.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU moved. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 5.1 requires: 'Zero: Fields shown as zero or reserved MUST be zero. The value of such a field MUST be ignored on receipt.' Its PDU version is 0. Current handlePDU still rejects initial version-0 data PDUs (rtrVersionMin=1), refuses downgrade to version 0 in its code-4 branch, and syncOnce never retries below version 1. Adding pduRouterKey handling in handlePDU does not lower the supported version floor or establish a version-0 session. No test carries this id; the row remains an owed version-0 implementation gap.
 
 No test carries RFC6810-5.1-3, so there is no linked test.
 
@@ -386,7 +386,7 @@ No test carries RFC6810-4-1, so there is no linked test.
 
 To limit the length of time a cache must keep the data necessary to generate incremental updates, a router MUST send either a Serial Query or a Reset Query no less frequently than once an hour. (Section 6.1, Section 6.2)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Sections 6.1 and 6.2 require the router to send either a Serial Query or a Reset Query no less frequently than once an hour using version-0 PDUs. New sessions still open at rtrVersionMax=2, handlePDU refuses any downgrade below rtrVersionMin=1, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging in handlePDU introduces no version-0 query or polling path. No test carries this id; this row remains an owed version-0 implementation gap.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU moved. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Sections 6.1 and 6.2 require the router to send either a Serial Query or a Reset Query no less frequently than once an hour using version-0 PDUs. New sessions still open at rtrVersionMax=2, handlePDU refuses any downgrade below rtrVersionMin=1, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging in handlePDU introduces no version-0 query or polling path. No test carries this id; this row remains an owed version-0 implementation gap.
 
 No test carries RFC6810-6.1-1, so there is no linked test.
 
@@ -402,7 +402,7 @@ No test carries RFC6810-6.2-1, so there is no linked test.
 
 If there are no more preferred caches, it MUST issue a Reset Query and get an entire new load from the cache. (Section 6.3)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 6.3 requires that on Cache Reset, if there are no more preferred caches, the router MUST issue a Reset Query and get an entire new load from the cache in protocol version 0. Current handlePDU still rejects a version-0 Cache Reset before entering its pduCacheReset branch (rtrVersionMin=1), rejects version-0 downgrade in its code-4 branch, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging does not reach version-0 Cache Reset recovery. No test carries this id; the declared version-0 gap remains unimplemented.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU moved. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 6.3 requires that on Cache Reset, if there are no more preferred caches, the router MUST issue a Reset Query and get an entire new load from the cache in protocol version 0. Current handlePDU still rejects a version-0 Cache Reset before entering its pduCacheReset branch (rtrVersionMin=1), rejects version-0 downgrade in its code-4 branch, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging does not reach version-0 Cache Reset recovery. No test carries this id; the declared version-0 gap remains unimplemented.
 
 No test carries RFC6810-6.3-1, so there is no linked test.
 
@@ -410,7 +410,7 @@ No test carries RFC6810-6.3-1, so there is no linked test.
 
 If no other caches are available, the router MUST issue periodic Reset Queries until it gets a new usable load from the cache. (Section 6.4)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 6.4 requires that after No Data Available, if no other caches are available, the router MUST issue periodic Reset Queries until it gets a new usable load from the cache in protocol version 0. While handlePDU accepts a version-0 Error Report header before response establishment, it never adopts version 0 (rtrVersionMin=1) and syncOnce never retries below version 1, so subsequent Reset Queries stay v1/v2 and no version-0 load can succeed. Adding pduRouterKey staging does not change version-0 support. No test carries this id; the row remains unimplemented.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU moved. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 6.4 requires that after No Data Available, if no other caches are available, the router MUST issue periodic Reset Queries until it gets a new usable load from the cache in protocol version 0. While handlePDU accepts a version-0 Error Report header before response establishment, it never adopts version 0 (rtrVersionMin=1) and syncOnce never retries below version 1, so subsequent Reset Queries stay v1/v2 and no version-0 load can succeed. Adding pduRouterKey staging does not change version-0 support. No test carries this id; the row remains unimplemented.
 
 No test carries RFC6810-6.4-1, so there is no linked test.
 
@@ -434,7 +434,7 @@ No test carries RFC6810-4-2, so there is no linked test.
 
 Caches and routers MUST implement unprotected transport over TCP using a port, rpki-rtr (323); see Section 12. (Section 7)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 7 requires unprotected TCP transport on port rpki-rtr (323) carrying this document's version-0 binary PDUs. Ze implements unprotected TCP defaulting to port 323, but current handlePDU still rejects initial version-0 PDUs and refuses version-0 downgrade (rtrVersionMin=1), and syncOnce never establishes a version below 1. Adding pduRouterKey handling in handlePDU adds no version-0 protocol support. No test carries this id; the row remains unimplemented.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU moved. Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 7 requires unprotected TCP transport on port rpki-rtr (323) carrying this document's version-0 binary PDUs. Ze implements unprotected TCP defaulting to port 323, but current handlePDU still rejects initial version-0 PDUs and refuses version-0 downgrade (rtrVersionMin=1), and syncOnce never establishes a version below 1. Adding pduRouterKey handling in handlePDU adds no version-0 protocol support. No test carries this id; the row remains unimplemented.
 
 No test carries RFC6810-7-1, so there is no linked test.
 

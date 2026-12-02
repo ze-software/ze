@@ -2,16 +2,16 @@
   "stem": "rfc8907",
   "title": "The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol",
   "walked": true,
-  "requirements": 59,
+  "requirements": 60,
   "implementer": "ze",
   "implemented": true,
   "must": {
     "total": 56,
     "kept": 56,
-    "ze-proven": 38,
+    "ze-proven": 48,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 10,
+    "proof-pending": 0,
     "exclusion-unchecked": 2,
     "not-assessed": 0,
     "not-built": 6,
@@ -19,19 +19,19 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 2,
+    "total": 3,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 2,
+    "not-assessed": 3,
     "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 38
+    "unit": 48
   },
   "unmet": [
     "RFC8907-5.4-1",

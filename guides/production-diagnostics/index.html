@@ -185,6 +185,14 @@ show capture raw dump bgp
 <pre><code>show capture raw start bgp
 show capture raw dump bgp pcap
 </code></pre>
+<p>If BFD monitors the peer, you can capture its control packets separately.
+Start the capture before the next flap, then dump it while the ring is active.</p>
+<pre><code>show capture raw action start protocol bfd
+show capture raw action dump protocol bfd format pcap
+show capture raw action stop protocol bfd
+</code></pre>
+<p>The dump returns a base64-encoded pcap in <code>bfd-pcap</code>. If the BFD plugin is
+unavailable, the start command reports why it could not start the capture.</p>
 <p><strong>Live packet capture on the interface (replaces tcpdump):</strong></p>
 <pre><code>show capture interface eth0 tcp port 179 count 20 format text
 show capture interface eth0 tcp port 179 duration 10s format pcap
@@ -311,36 +319,19 @@ that is not in this binary or did not start; check with <code>ze plugin list</co
 <pre><code>ze doctor --json
 ze show diagnostic doctor-ipsec-iface
 </code></pre>
-<p>Three faults share this code and each one used to be silent.</p>
-<table>
-<thead>
-<tr>
-<th>State</th>
-<th>What happens without the check</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>The <code>vpn ipsec</code> section does not parse</td>
-<td class="cell-no">✕</td>
-</tr>
-<tr>
-<td><code>interface</code> is set to the empty name</td>
-<td><code>ze config validate</code> accepts it and it resolves to <code>""</code> at runtime. Every peer without an explicit <code>local-address</code> then fails to establish, with one debug-level line about a missing IPv4 address</td>
-</tr>
-<tr>
-<td><code>interface</code> names a device absent from the host</td>
-<td>Same outcome as the empty name</td>
-</tr>
-</tbody>
-</table>
-<p>An ABSENT <code>interface</code> leaf is not an error and stays silent. A parse failure is
-an error rather than a warning: <code>ParseIPsecConfig</code> fails from exactly one class
-of cause, a malformed <code>esp-group</code> or <code>ike-group</code>, which is a defect and not a
-benign partial config.</p>
-<p>The check reads <code>net.InterfaceByName</code>, while the code whose failure it predicts
-resolves through the iface resolver. It therefore does not honour <code>os-name</code> or
-<code>mac</code> selectors and is blind to VPP interfaces.</p>
+<p>Run <code>ze config validate</code> to check the IPsec configuration. The IKE verifier
+parses the candidate configuration before checking its policy and PKI
+references. If the doctor interface check encounters a parse error, it
+reports the cause and asks you to validate the configuration.</p>
+<p>For a parsed configuration, <code>doctor-ipsec-iface</code> reports an explicitly empty
+interface name, a name the host cannot accept, or a named device it cannot
+find. Omit the <code>interface</code> leaf if you do not use it. At startup, peers that
+depend on the interface for their local address wait for its IPv4 address.
+Peers with an explicit <code>local-address</code> can start independently.</p>
+<p>The doctor check looks up the name in the host's interface table. The IKE
+runtime resolves a logical name through the configured interface backend.
+If the check reports a missing device, account for any <code>os-name</code> or MAC
+selector, or a VPP interface, when comparing it with the runtime result.</p>
 <h3 id="14-plugin-crash-restart-loop">14. Plugin Crash / Restart Loop</h3>
 <pre><code>show errors count 20
 show warnings
@@ -491,7 +482,7 @@ show system platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

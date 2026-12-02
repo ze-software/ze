@@ -141,7 +141,7 @@ Ze does not disable redirects.</p>
 <p>A VRRP group lives under the interface unit's address family, next to the
 addresses it backs:</p>
 <pre><code>interface {
-    backend netlink;
+    backend kernel;
     ethernet eth0 {
         unit 0 {
             ipv4 {
@@ -685,7 +685,7 @@ keyed on a prefix, and a health check needs a script runner with its own timers
 and security surface. Apart from tracking, failover is driven by VRRP's own
 triggers: loss of the Active router's adverts, carrier loss on the VRRP
 interface, or a graceful stop.</p>
-<p><strong>Netlink backend only.</strong> VRRP needs macvlan devices and raw sockets, which the
+<p><strong>Kernel backend only.</strong> VRRP needs macvlan devices and raw sockets, which the
 VPP backend does not provide. A VPP-backed config carrying a VRRP group is
 rejected at validation rather than started in a degraded state.</p>
 <p><strong>Raw socket privileges.</strong> Ze needs <code>CAP_NET_RAW</code> and <code>CAP_NET_ADMIN</code> to send
@@ -709,16 +709,12 @@ filters link-local multicast will break the election.</p>
 <td>A cross-leaf rule was broken (for example <code>accept-mode</code> with <code>version 2</code>, or <code>track</code> on the address-owner group).</td>
 </tr>
 <tr>
-<td><code>doctor-vrrp-backend-unusable</code></td>
-<td>The tree configures VRRP on a backend that cannot run it.</td>
-</tr>
-<tr>
 <td><code>doctor-vrrp-raw-socket</code></td>
 <td>The raw socket VRRP needs cannot be opened, usually missing <code>CAP_NET_RAW</code>. On a host that is not Linux the transport cannot run at all, and the message names the host's OS.</td>
 </tr>
 </tbody>
 </table>
-<p>Run <code>ze show diagnostic &lt;code&gt;</code> for the remediation.</p>
+<p>A VPP-backed tree carrying a VRRP group is reported under <code>doctor-dataplane-mismatch</code> by the config component's data-plane check. Run <code>ze show diagnostic &lt;code&gt;</code> for the remediation.</p>
 <!-- test: test/vrrp/vrrp-config.ci -- every valid shape shown above validates -->
 <!-- test: test/vrrp/vrrp-config-invalid.ci -- every rejection rule described above -->
 <!-- test: test/vrrp/vrrp-doctor.ci -- the diagnostic codes are explainable -->
@@ -771,7 +767,7 @@ filters link-local multicast will break the election.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

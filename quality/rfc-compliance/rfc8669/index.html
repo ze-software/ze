@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>5</strong><b>of 24 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 24 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 24 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>62</strong><b>62 of 83 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>66</strong><b>66 of 83 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>15</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>62</td>
+<td>66</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc8669.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> BGP Prefix-SID attribute</p>
-<p><strong>Test verification:</strong> 13 of 24 MUST proven</p>
-<p><strong>Evidence:</strong> functional 6, unit 7</p>
+<p><strong>Test verification:</strong> 17 of 24 MUST proven</p>
+<p><strong>Evidence:</strong> functional 6, unit 11</p>
 <p><strong>Unmet:</strong> RFC8669-3.1-1, RFC8669-4.1-3, RFC8669-4.1-4, RFC8669-4.1-5, RFC8669-4.1-7, RFC8669-5.1-1, RFC8669-6-2</p>
 
 </section>
@@ -327,9 +327,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc8669:must">Ze verified 13, Tests awaiting verification 4, Not built 7</div>
+<div data-ze-rfc-bar="rfc8669:must">Ze verified 17, Not built 7</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc8669:overview">Ze MUST verified 13, SHOULD verified 3, Tests awaiting verification 4, Not assessed 18, Not built 7</div>
+<div data-ze-rfc-bar="rfc8669:overview">Ze MUST verified 17, SHOULD verified 3, Not assessed 18, Not built 7</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,13 +350,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc8669:must.kept">24</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc8669:must.ze-proven">13</span></td>
+<td><span data-ze-rfc="rfc8669:must.ze-proven">17</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc8669:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc8669:must.proof-pending">4</span></td>
+<td><span data-ze-rfc="rfc8669:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc8669:must.os-gap">0</span></td>
@@ -436,8 +436,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8669-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L24" title="internal/component/bgp/reactor/rfc8669_label_index_family_test.go" target="_blank" rel="noopener"><code>TestClearTransmittedLabelIndexOnlyOnLabeledUnicast</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L80" title="internal/component/bgp/message/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVIsIgnored</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L140" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L141" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L141" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L142" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-malformed-receive.ci#L7" title="test/plugin/prefixsid-malformed-receive.ci" target="_blank" rel="noopener"><code>prefixsid-malformed-receive.ci</code></a></span></div>
 </div></td>
 </tr>
@@ -470,9 +470,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8669-3.1-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L22" title="internal/component/bgp/reactor/rfc8669_label_index_family_test.go" target="_blank" rel="noopener"><code>TestClearTransmittedLabelIndexOnlyOnLabeledUnicast</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L30" title="internal/component/bgp/config/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTLVReservedAndFlagsClearOnTransmission</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L20" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L21" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L89" title="internal/component/bgp/config/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669SRGBFormLabelIndexReservedAndFlagsClearOnTransmission</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L21" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L22" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8669-3.1-4">RFC8669-3.1-4</code></td><td colspan="3"><span class="rfc-subject">RESERVED: 8-bit field. It MUST be clear on transmission and MUST be ignored on reception. (§3.1)</span></td></tr>
@@ -493,9 +493,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8669-3.1-5">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L23" title="internal/component/bgp/reactor/rfc8669_label_index_family_test.go" target="_blank" rel="noopener"><code>TestClearTransmittedLabelIndexOnlyOnLabeledUnicast</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L31" title="internal/component/bgp/config/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTLVReservedAndFlagsClearOnTransmission</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L22" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L23" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L90" title="internal/component/bgp/config/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669SRGBFormLabelIndexReservedAndFlagsClearOnTransmission</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L23" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L24" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8669-3.1-6">RFC8669-3.1-6</code></td><td colspan="3"><span class="rfc-subject">Flags: 16 bits of flags. None are defined by this document. The Flags field MUST be clear on transmission and MUST be ignored on reception. (§3.1)</span></td></tr>
@@ -940,13 +940,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc8669-3-1"><code>RFC8669-3-1</code></a></h3>
 <p>For future extensibility, unknown TLVs MUST be ignored and propagated unmodified. (§3, §6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;For future extensibility, unknown TLVs MUST be ignored and propagated unmodified.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 8669 Sections 3 and 6 (&#39;For future extensibility, unknown TLVs MUST be ignored and propagated unmodified.&#39;), forward_prefix_sid.go (applyEgressPrefixSIDNextHop, prefixSIDNextHopHandler), session_prefix_sid.go (clearLabelIndexTLVs), and all four tagged units. Migrating rfc8669RelayUpdate and TestRFC8669UnknownTLVPropagatedAcrossANextHopChange from NextHopMode to ExportPolicyWithNextHop (BuiltinNextHopUnchanged / BuiltinNextHopSelf) preserves exact next-hop-unchanged and next-hop-self forwarding on both general and route-server rails; prefixsid-malformed-receive.ci migrated its config syntax to bus endpoints without changing any of its 8 sent or 8 expected wire frames. Q1: TestRFC8669UnknownTLVIsIgnored accepts unallocated TLV type 99 unchanged on receive validation; TestClearTransmittedLabelIndexOnlyOnLabeledUnicast and prefixsid-malformed-receive.ci (seq=8) verify unrecognized Label-Index TLV on IPv4 VPN leaves octet-equal with non-zero Reserved/Flags intact; TestRFC8669UnknownTLVPropagatedAcrossANextHopChange verifies unknown TLV type 200 survives byte-identical and in order across both unchanged next hop and next-hop-self on general and RS rails while only SRv6 Service TLVs 5 and 6 are removed. Q2: rejecting unknown TLVs, dropping attribute 40 on next-hop-self, clearing non-LU Label-Index octets, or reordering TLVs fails exact byte equality. Q3: explicit SR-domain settings, valid mandatory attributes, and verified NEXT_HOP before/after isolate unknown-TLV handling. Q4: covers both receive ignore and unmodified propagation (unchanged NH, next-hop-self, unit and live daemon relay).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L141" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L142" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -961,7 +961,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L140" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L141" title="internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go" target="_blank" rel="noopener"><code>TestRFC8669UnknownTLVPropagatedAcrossANextHopChange</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -979,7 +979,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC8669-3.1-1, so there is no linked test.</p>
 <h3><a href="#rfc8669-3.1-2"><code>RFC8669-3.1-2</code></a></h3>
 <p>It MUST be ignored when received for other BGP AFI/SAFI combinations. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;It MUST be ignored when received for other BGP AFI/SAFI combinations.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/prefixsid-malformed-receive.ci moved. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;It MUST be ignored when received for other BGP AFI/SAFI combinations.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1014,13 +1014,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8669-3.1-3"><code>RFC8669-3.1-3</code></a></h3>
 <p>RESERVED: 8-bit field. It MUST be clear on transmission (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go::TestRFC8669LabelIndexTransmissionClearsReservedAndFlags, internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go::TestRFC8669LabelIndexTransmissionClearsReservedAndFlags#2 moved. Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 8669 Section 3.1: &#34;RESERVED: 8-bit field. It MUST be clear on transmission and MUST be ignored on reception.&#34; (transmission clause; reception is RFC8669-3.1-4). ff89fc8110 (a withdraw verdict withdraws both families) changed only the egressRouteFilter closure in the tagged unit to the new three-value signature (suppress, override, follow); session_write.go writeUpdateGated and the raw-forward path read the first two exactly as before and the follow body is nil in this unit, so every input and every assertion is unchanged. The override case still installs a filter answering override with the dirty body, so the clean/dirty subcases still drive raw, packet, parsed, override, general and route-server writers and demand the exact Prefix-SID bytes with Reserved 00 and unknown TLV, SRGB and NLRI preserved (clearTransmittedLabelIndex after policy). Config encoder and labeled-unicast-family units byte-identical. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 8669 Section 3.1 (&#39;RESERVED: 8-bit field. It MUST be clear on transmission&#39;), attribute.EncodePrefixSID, session_prefix_sid.go (clearLabelIndexTLVs), and all four tagged units. TestRFC8669LabelIndexTransmissionClearsReservedAndFlags switched only its rfc8669RelayUpdate argument from NextHopUnchanged to policychain.BuiltinNextHopUnchanged, keeping all 6 writer/relay rails and clean/dirty assertions identical. Q1: bare and SRGB-form config encoders assert exact Reserved=0; TestClearTransmittedLabelIndexOnlyOnLabeledUnicast asserts zeroing Reserved=0xa5 on IPv4/IPv6 labeled unicast (both attribute orders, 0 allocs) while leaving VPN/unicast untouched; TestRFC8669LabelIndexTransmissionClearsReservedAndFlags sends clean (0x00) and dirty (0xa5) Reserved across all 6 rails (raw, packet, parsed, override, general, route-server) and asserts exact cleared wire bytes without mutating borrowed source or Originator SRGB. Q2: non-zero Reserved emitted by either encoder or escaping any of the 6 writer/relay rails fails exact byte assertions. Q3: isolates Label-Index Reserved clearing on labeled unicast while checking unknown TLV, SRGB, NLRI, and source immutability. Q4: covers origination and relay/transmission across IPv4/IPv6 labeled unicast and all writer rails.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L21" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L22" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1040,7 +1040,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L20" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L21" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1079,13 +1079,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8669-3.1-5"><code>RFC8669-3.1-5</code></a></h3>
 <p>Flags: 16 bits of flags. None are defined by this document. The Flags field MUST be clear on transmission (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go::TestRFC8669LabelIndexTransmissionClearsReservedAndFlags, internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go::TestRFC8669LabelIndexTransmissionClearsReservedAndFlags#2 moved. Re-judged 2026-11-02 by an independent auditor who authored none of the changes named. RFC 8669 Section 3.1: &#34;Flags: 16 bits of flags. None are defined by this document. The Flags field MUST be clear on transmission and MUST be ignored on reception.&#34; (transmission; reception is RFC8669-3.1-6). ff89fc8110 (a withdraw verdict withdraws both families) changed only the egressRouteFilter closure in the tagged unit to the new three-value signature (suppress, override, follow); session_write.go writeUpdateGated and the raw-forward path read the first two exactly as before and the follow body is nil in this unit, so every input and every assertion is unchanged. The six writer paths, the override case included, still demand the full expected Prefix-SID with Flags 0000 from dirty input and unchanged adjacent content. Other carriers byte-identical. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 8669 Section 3.1 (&#39;Flags: 16 bits of flags. None are defined by this document. The Flags field MUST be clear on transmission&#39;), attribute.EncodePrefixSID, session_prefix_sid.go (clearLabelIndexTLVs), and all four tagged units. TestRFC8669LabelIndexTransmissionClearsReservedAndFlags switched only its rfc8669RelayUpdate argument from NextHopUnchanged to policychain.BuiltinNextHopUnchanged, keeping all 6 writer/relay rails and clean/dirty assertions identical. Q1: bare and SRGB-form config encoders assert exact Flags=0x0000; TestClearTransmittedLabelIndexOnlyOnLabeledUnicast asserts zeroing Flags=0x5aff on IPv4/IPv6 labeled unicast (both attribute orders, 0 allocs) while leaving VPN/unicast untouched; TestRFC8669LabelIndexTransmissionClearsReservedAndFlags sends clean (0x0000) and dirty (0x5aff) Flags across all 6 rails (raw, packet, parsed, override, general, route-server) and asserts exact cleared wire bytes without mutating borrowed source or Originator SRGB. Q2: non-zero Flags emitted by either encoder or escaping any of the 6 writer/relay rails fails exact byte assertions. Q3: isolates Label-Index Flags clearing on labeled unicast while checking unknown TLV, SRGB, NLRI, and source immutability. Q4: covers origination and relay/transmission across IPv4/IPv6 labeled unicast and all writer rails.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L23" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L24" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1105,7 +1105,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L22" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L23" title="internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go" target="_blank" rel="noopener"><code>TestRFC8669LabelIndexTransmissionClearsReservedAndFlags</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1152,7 +1152,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L55" title="internal/component/bgp/config/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669OriginatorSRGBTLVFlagsClearOnTransmission</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1197,7 +1197,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L170" title="internal/component/bgp/message/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669SRGBUnchangedThroughReceiveValidation</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1247,7 +1247,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_multi_test.go#L120" title="internal/component/bgp/reactor/rfc8669_multi_test.go" target="_blank" rel="noopener"><code>TestRFC8669PrefixSIDKeptPathsKeepExactlyOneCopy</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_test.go#L58" title="internal/component/bgp/reactor/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669PrefixSIDFromEBGPAcceptedWhenConfigured</code></a></td>
@@ -1332,7 +1332,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc8669_test.go#L33" title="internal/component/bgp/plugins/rib/pool/rfc8669_test.go" target="_blank" rel="noopener"><code>TestRFC8669NLRILabelIsTheOutboundLabel</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1413,7 +1413,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8669-6-1"><code>RFC8669-6-1</code></a></h3>
 <p>When a BGP speaker receives a BGP UPDATE message containing a malformed or invalid BGP Prefix-SID attribute attached to an IPv4/ IPv6 Labeled Unicast prefix ([RFC8277]), it MUST ignore the received BGP Prefix-SID attribute and not advertise it to other BGP peers. (§6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;When a BGP speaker receives a BGP UPDATE message containing a malformed or invalid BGP Prefix-SID attribute attached to an IPv4/ IPv6 Labeled Unicast prefix ([RFC8277]), it MUST ignore the received BGP Prefix-SID attribute and not advertise it to other BGP peers.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/prefixsid-malformed-receive.ci moved. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;When a BGP speaker receives a BGP UPDATE message containing a malformed or invalid BGP Prefix-SID attribute attached to an IPv4/ IPv6 Labeled Unicast prefix ([RFC8277]), it MUST ignore the received BGP Prefix-SID attribute and not advertise it to other BGP peers.&#34; The only edit to test/plugin/prefixsid-malformed-receive.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1467,7 +1467,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC8669-6-2, so there is no linked test.</p>
 <h3><a href="#rfc8669-6-3"><code>RFC8669-6-3</code></a></h3>
 <p>Similarly, if a recognized TLV appears more than once in a BGP Prefix-SID attribute while the specification only allows for a single occurrence, then all the occurrences of the TLV other than the first one SHALL be discarded and the Prefix-SID attribute will continue to be processed. (§6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;Similarly, if a recognized TLV appears more than once in a BGP Prefix-SID attribute while the specification only allows for a single occurrence, then all the occurrences of the TLV other than the first one SHALL be discarded and the Prefix-SID attribute will continue to be processed.&#34; The only edit to test/plugin/prefixsid-duplicate-tlv-relay.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/prefixsid-duplicate-tlv-relay.ci moved. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc8669): &#34;Similarly, if a recognized TLV appears more than once in a BGP Prefix-SID attribute while the specification only allows for a single occurrence, then all the occurrences of the TLV other than the first one SHALL be discarded and the Prefix-SID attribute will continue to be processed.&#34; The only edit to test/plugin/prefixsid-duplicate-tlv-relay.ci since the last judgement is f8f7628bdf, which adds a bgp-level filter { import { final accept; } export { final accept; } } with no filter refs, because RFC 8212 Section 3 now makes an EBGP direction with no explicit policy reject. No expect, reject, input or requirement-tag line changed. policy.ConcatChains keeps every peer-level ref and takes the final from the most specific configured level, so a peer-level chain still decides where one exists. An accepting final with no refs neither refuses nor rewrites a route: a withheld, stripped or discarded outcome the file asserts can still come only from the producer under test, and a delivered outcome is the eligibility the test was written under before RFC 8212; without the block the positives would fail for the wrong reason. What the unit proves is unchanged. Verdict unchanged: enforced. Earlier judgements are in this file&#39;s git history.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1822,7 +1822,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 08:00 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

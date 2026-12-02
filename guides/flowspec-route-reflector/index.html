@@ -110,7 +110,7 @@ trap 'rm -f "$CONFIG_SET" "$CONFIG_IMPORT"' EXIT
 sudo /usr/local/bin/ze config cat edge-01.conf | /usr/local/bin/ze config migrate -o "$CONFIG_SET" -
 
 cat &gt;&gt;"$CONFIG_SET" &lt;&lt;'EOF'
-set plugin internal bgp-rr use bgp-rr
+set bus endpoint bgp-rr internal bgp-rr
 
 set bgp router-id 10.0.0.1
 set bgp session asn local 65000
@@ -123,11 +123,10 @@ set bgp peer mitigation-upstream session asn local 65000
 set bgp peer mitigation-upstream session asn remote 65000
 set bgp peer mitigation-upstream session route-reflector-client disable
 set bgp peer mitigation-upstream session cluster-id 10.0.0.1
-set bgp peer mitigation-upstream session next-hop unchanged
+set bgp peer mitigation-upstream filter export filters [ next-hop:unchanged ]
+set bgp peer mitigation-upstream filter export final accept
 set bgp peer mitigation-upstream session family ipv4/flow mode enable
 set bgp peer mitigation-upstream session family ipv4/flow prefix maximum 1000
-set bgp peer mitigation-upstream attach process bgp-rr receive [ update-received state open-received ]
-set bgp peer mitigation-upstream attach process bgp-rr send [ update ]
 
 set bgp peer edge-a description "FlowSpec client edge-a"
 set bgp peer edge-a connection remote ip 10.0.0.11
@@ -136,11 +135,10 @@ set bgp peer edge-a session asn local 65000
 set bgp peer edge-a session asn remote 65000
 set bgp peer edge-a session route-reflector-client enable
 set bgp peer edge-a session cluster-id 10.0.0.1
-set bgp peer edge-a session next-hop unchanged
+set bgp peer edge-a filter export filters [ next-hop:unchanged ]
+set bgp peer edge-a filter export final accept
 set bgp peer edge-a session family ipv4/flow mode enable
 set bgp peer edge-a session family ipv4/flow prefix maximum 1000
-set bgp peer edge-a attach process bgp-rr receive [ update-received state open-received ]
-set bgp peer edge-a attach process bgp-rr send [ update ]
 
 set bgp peer edge-b description "FlowSpec client edge-b"
 set bgp peer edge-b connection remote ip 10.0.0.12
@@ -149,11 +147,10 @@ set bgp peer edge-b session asn local 65000
 set bgp peer edge-b session asn remote 65000
 set bgp peer edge-b session route-reflector-client enable
 set bgp peer edge-b session cluster-id 10.0.0.1
-set bgp peer edge-b session next-hop unchanged
+set bgp peer edge-b filter export filters [ next-hop:unchanged ]
+set bgp peer edge-b filter export final accept
 set bgp peer edge-b session family ipv4/flow mode enable
 set bgp peer edge-b session family ipv4/flow prefix maximum 1000
-set bgp peer edge-b attach process bgp-rr receive [ update-received state open-received ]
-set bgp peer edge-b attach process bgp-rr send [ update ]
 EOF
 
 /usr/local/bin/ze config migrate -o "$CONFIG_IMPORT" format hierarchical "$CONFIG_SET"
@@ -174,12 +171,8 @@ sudo systemctl reload ze.service
 </thead>
 <tbody>
 <tr>
-<td><code>plugin { internal bgp-rr { use bgp-rr; } }</code></td>
-<td>Starts the in-process route reflector plugin.</td>
-</tr>
-<tr>
-<td><code>attach process bgp-rr { receive [ update-received state open-received ]; send [ update ]; }</code> on each peer</td>
-<td>Feeds the reflector what it declares it handles, and lets it reflect back. The received direction is not a preference: reflecting an UPDATE raises the sent event the reflection is waiting on, so a plain <code>update</code> deadlocks it.</td>
+<td><code>bus { endpoint bgp-rr { internal bgp-rr; } }</code></td>
+<td>Starts the in-process route reflector plugin. It receives <code>bgp:update-received</code>, <code>bgp:state</code>, and <code>bgp:open-received</code> and sends <code>bgp:update</code> across BGP peers automatically by default, with no per-peer attachment needed.</td>
 </tr>
 <tr>
 <td><code>family ipv4/flow</code></td>
@@ -190,8 +183,8 @@ sudo systemctl reload ze.service
 <td>Routes from clients are reflected to all clients and non-clients.</td>
 </tr>
 <tr>
-<td><code>next-hop unchanged</code></td>
-<td>Keeps the mitigation next-hop unchanged. Change this only when your design requires next-hop rewrite.</td>
+<td><code>filter { export { filters [ next-hop:unchanged ]; final accept; } }</code></td>
+<td>Keeps the mitigation next-hop unchanged in the export filter chain. Change this only when your design requires a next-hop rewrite (for example <code>next-hop:self</code>).</td>
 </tr>
 <tr>
 <td><code>cluster-id 10.0.0.1</code></td>
@@ -250,7 +243,7 @@ address-family ipv4 flowspec
 </tr>
 <tr>
 <td>Updates are reflected back to the origin</td>
-<td>Confirm the source peer is bound to <code>attach process bgp-rr</code> and is visible in <code>show rr peers</code>.</td>
+<td>Confirm the source peer is visible in <code>show rr peers</code> and not excluded by a <code>bus</code> filter override.</td>
 </tr>
 <tr>
 <td>Clients do not receive non-client routes</td>
@@ -258,7 +251,7 @@ address-family ipv4 flowspec
 </tr>
 <tr>
 <td>Config validates but plugin is absent at runtime</td>
-<td>Confirm the binary was built with the default plugin set and the <code>plugin internal bgp-rr</code> block was imported into the active config.</td>
+<td>Confirm the binary was built with the default plugin set and the <code>bus endpoint bgp-rr</code> block was imported into the active config.</td>
 </tr>
 </tbody>
 </table>
@@ -311,7 +304,7 @@ address-family ipv4 flowspec
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

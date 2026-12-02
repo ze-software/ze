@@ -2,16 +2,16 @@
   "stem": "rfc1994",
   "title": "PPP Challenge Handshake Authentication Protocol (CHAP)",
   "walked": true,
-  "requirements": 27,
+  "requirements": 28,
   "implementer": "ze",
   "implemented": true,
   "must": {
     "total": 16,
     "kept": 16,
-    "ze-proven": 11,
+    "ze-proven": 14,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 3,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 2,
@@ -19,19 +19,19 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 11,
+    "total": 12,
     "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 9,
+    "not-assessed": 10,
     "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 11
+    "unit": 14
   },
   "unmet": [
     "RFC1994-2.3-1",

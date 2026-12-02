@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 5 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 5 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 5 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 0 | 0 of 2 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 1 | 1 of 2 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -73,7 +73,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 2 |
 | Tests linked to requirements | 2 |
 | Recorded audit verdicts | 1 |
-| Fault test records | 0 |
+| Fault test records | 1 |
 | Summary | `rfc/short/rfc3630.md` |
 | Requirement table | `rfc/requirements/rfc3630.md` |
 | RFC text | `rfc/full/rfc3630.txt` |
@@ -86,9 +86,9 @@ Included in automatic checks: OSPF Traffic Engineering (TE) LSA -- the Type 10 a
 
 **Area:** OSPFv2 Traffic Engineering LSA
 
-**Test verification:** 0 of 5 MUST proven
+**Test verification:** 1 of 5 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 1
 
 **Unmet:** -
 
@@ -112,19 +112,19 @@ Included in automatic checks: OSPF Traffic Engineering (TE) LSA -- the Type 10 a
 
 ## Figures
 
-- **MUST bar**: Tests awaiting verification 1
-- **Overview bar**: Not owed 4, Tests awaiting verification 1, Not assessed 5
+- **MUST bar**: Ze verified 1
+- **Overview bar**: Ze MUST verified 1, Not owed 4, Not assessed 5
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 5 |
 | MUST rows kept (the MUST bar) | 1 |
-| Ze verified | 0 |
+| Ze verified | 1 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -187,7 +187,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC3630NonTECapableFloodsTELSAByScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3630_te_test.go#L28) | unit/verify | not verified |
-| positive | [`TestRFC3630NonTECapableFloodsTELSAByScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3630_te_test.go#L23) | unit/verify | not verified |
+| positive | [`TestRFC3630NonTECapableFloodsTELSAByScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3630_te_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC3630-6-1`](#rfc3630-6-1)
 

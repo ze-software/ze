@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 2 | of 12 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 12 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 12 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 25 | 25 of 33 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 29 | 29 of 33 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 34 |
 | Tests linked to requirements | 33 |
 | Recorded audit verdicts | 11 |
-| Fault test records | 25 |
+| Fault test records | 29 |
 | Summary | `rfc/short/rfc7474.md` |
 | Requirement table | `rfc/requirements/rfc7474.md` |
 | RFC text | `rfc/full/rfc7474.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: OSPFv2 manual-key security extension (AuType 3), i
 
 **Area:** OSPFv2 manual-key security extension
 
-**Test verification:** 7 of 12 MUST proven
+**Test verification:** 11 of 12 MUST proven
 
-**Evidence:** unit 7
+**Evidence:** unit 11
 
 **Unmet:** RFC7474-8-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: OSPFv2 manual-key security extension (AuType 3), i
 
 ## Figures
 
-- **MUST bar**: Ze verified 7, Tests awaiting verification 4, Not built 1
-- **Overview bar**: Ze MUST verified 7, SHOULD verified 1, Tests awaiting verification 4, Not assessed 3, Not built 1
+- **MUST bar**: Ze verified 11, Not built 1
+- **Overview bar**: Ze MUST verified 11, SHOULD verified 1, Not assessed 3, Not built 1
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: OSPFv2 manual-key security extension (AuType 3), i
 | Mandatory requirements complete | not complete |
 | MUST rows | 12 |
 | MUST rows kept (the MUST bar) | 12 |
-| Ze verified | 7 |
+| Ze verified | 11 |
 | OS verified | 0 |
-| Tests awaiting verification | 4 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -208,7 +208,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSetBootCountSeedsSequence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L464) | unit/verify | not verified |
+| positive | [`TestSetBootCountSeedsSequence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L464) | unit/verify | mutant, verified |
 
 ### [`RFC7474-2-3`](#rfc7474-2-3)
 
@@ -230,7 +230,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFESNWrapFailureRefusesPackets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L259) | unit/verify | not verified |
-| positive | [`TestBootCountMonotonicAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L428) | unit/verify | not verified |
+| positive | [`TestBootCountMonotonicAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L428) | unit/verify | mutant, verified |
 | positive | [`TestOSPFESNWrapPersistsBeforeRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L186) | unit/verify | not verified |
 
 ### [`RFC7474-2-5`](#rfc7474-2-5)
@@ -279,7 +279,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFAuthType3SequenceTamperRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L294) | unit/verify | not verified |
-| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L184) | unit/verify | not verified |
+| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L184) | unit/verify | mutant, verified |
 
 ### [`RFC7474-5-2`](#rfc7474-5-2)
 
@@ -305,7 +305,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFAuthType3RequiresProtocolIDSuffix`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L330) | unit/verify | not verified |
-| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L185) | unit/verify | not verified |
+| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L185) | unit/verify | mutant, verified |
 
 ### [`RFC7474-6-2`](#rfc7474-6-2)
 

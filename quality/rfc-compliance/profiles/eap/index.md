@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/eap.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 122, Tests awaiting verification 19, OS testing gap 2, Not assessed 3, Not built 26
-- **Overview bar**: Ze MUST verified 122, SHOULD verified 6, Tests awaiting verification 19, OS testing gap 2, Not assessed 55, Not built 27
+- **MUST bar**: Ze verified 143, Tests awaiting verification 1, OS testing gap 2, Not assessed 3, Not built 23
+- **Overview bar**: Ze MUST verified 143, SHOULD verified 6, Tests awaiting verification 1, OS testing gap 2, Not assessed 55, Not built 24
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/eap.json](../../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 172 |
 | MUST rows kept (the MUST bar) | 172 |
-| Ze verified | 122 |
+| Ze verified | 143 |
 | OS verified | 0 |
-| Tests awaiting verification | 19 |
+| Tests awaiting verification | 1 |
 | OS testing gap | 2 |
 | Exclusion unchecked | 0 |
 | Not assessed | 3 |
-| Not built | 26 |
+| Not built | 23 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,7 +52,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 3748](../../rfc3748/) | Extensible Authentication Protocol (EAP) | Ze verified 42, Tests awaiting verification 11, Not built 6 | Ze MUST verified 42, Tests awaiting verification 11, Not assessed 4, Not built 6 |
+| [RFC 3748](../../rfc3748/) | Extensible Authentication Protocol (EAP) | Ze verified 53, Not built 6 | Ze MUST verified 53, Not assessed 4, Not built 6 |
 
 ### Level 3
 
@@ -64,7 +64,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5216](../../rfc5216/) | The EAP-TLS Authentication Protocol | Ze verified 30, Tests awaiting verification 7, OS testing gap 2, Not built 8 | Ze MUST verified 30, SHOULD verified 2, Tests awaiting verification 7, OS testing gap 2, Not assessed 4, Not built 9 |
+| [RFC 5216](../../rfc5216/) | The EAP-TLS Authentication Protocol | Ze verified 40, OS testing gap 2, Not built 5 | Ze MUST verified 40, SHOULD verified 2, OS testing gap 2, Not assessed 4, Not built 6 |
 | [RFC 5998](../../rfc5998/) | An Extension for EAP-Only Authentication in IKEv2 | Ze verified 1, Not built 5 | Ze MUST verified 1, Not assessed 1, Not built 5 |
 | [RFC 7627](../../rfc7627/) | Transport Layer Security (TLS) Session Hash and Extended Master Secret Extension | requirements not reviewed | requirements not reviewed |
 

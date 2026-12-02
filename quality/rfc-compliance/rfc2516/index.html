@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>6</strong><b>of 37 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 37 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 37 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>73</strong><b>73 of 84 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>80</strong><b>80 of 84 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>31</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>73</td>
+<td>80</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc2516.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> PPPoE</p>
-<p><strong>Test verification:</strong> 25 of 37 MUST proven</p>
-<p><strong>Evidence:</strong> unit 25</p>
+<p><strong>Test verification:</strong> 32 of 37 MUST proven</p>
+<p><strong>Evidence:</strong> unit 32</p>
 <p><strong>Unmet:</strong> RFC2516-3-1, RFC2516-x-11, RFC2516-x-14, RFC2516-x-15</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc2516:must">Ze verified 25, Tests awaiting verification 7, OS testing gap 1, Not built 4</div>
+<div data-ze-rfc-bar="rfc2516:must">Ze verified 32, OS testing gap 1, Not built 4</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc2516:overview">Ze MUST verified 25, Tests awaiting verification 7, OS testing gap 1, Not assessed 3, Not built 4</div>
+<div data-ze-rfc-bar="rfc2516:overview">Ze MUST verified 32, OS testing gap 1, Not assessed 3, Not built 4</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,13 +349,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc2516:must.kept">37</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc2516:must.ze-proven">25</span></td>
+<td><span data-ze-rfc="rfc2516:must.ze-proven">32</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc2516:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc2516:must.proof-pending">7</span></td>
+<td><span data-ze-rfc="rfc2516:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc2516:must.os-gap">1</span></td>
@@ -611,7 +611,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2516-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/pre-release/spec-pppoe-virtual-interface-proof.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2516-4-1">RFC2516-4-1</code></td><td colspan="3"><span class="rfc-subject">A value of 0xffff is reserved for future use and MUST NOT be used (§4)</span></td></tr>
 <tr><td></td>
@@ -825,7 +825,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tbody>
 <tr><td><a href="#rfc2516-3-1"><code>RFC2516-3-1</code></a> Once a PPP session is established, both the Host and the Access Concentrator MUST allocate the resources for a PPP virtual interface (§3)</td>
 <td>{gap}, no test</td>
-<td>both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/pre-release/spec-pppoe-virtual-interface-proof.md</td>
+<td>both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md</td>
 </tr>
 <tr><td><a href="#rfc2516-6-1"><code>RFC2516-6-1</code></a> The PPPoE CODE MUST be set to 0x00. (§6)</td>
 <td>no test</td>
@@ -864,7 +864,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L454" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildFrameVerType</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -884,7 +884,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L455" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildFrameVerType</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -959,7 +959,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L508" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADREchoesTags</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1004,7 +1004,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L485" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADIDiscovery</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1019,7 +1019,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L486" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADIDiscovery</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1079,7 +1079,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L509" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADREchoesTags</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1189,7 +1189,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L678" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestUnknownTagIgnored</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1365,7 +1365,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2516-5.4-3"><code>RFC2516-5.4-3</code></a></h3>
 <p>The CODE field is set to 0x65 and the SESSION_ID MUST be set to the unique value generated for this PPPoE session. (§5.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoe/rfc2516_session_id_test.go::TestRFC2516PADSCarriesTheSessionsID moved. the fresh-admission PADS is now observed: two hosts each get CODE 0x65, a non-zero SESSION_ID equal to the SID the table holds for that host, and the two SIDs differ (TestRFC2516AdmittedPADSCarriesTheNewSessionsID); the replay path stays covered; the client refuses a zero-SID PADS (pppoeclient negative). Records observed red on handlePADR and tryReadPADS</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudge against RFC 2516 Section 5.4 (&#34;The CODE field is set to 0x65 and the SESSION_ID MUST be set to the unique value generated for this PPPoE session.&#34;). In 59f67661db, TestRFC2516PADSCarriesTheSessionsID dropped only the removed PppoxFD field from &amp;Session{...} and newAdmittingServer switched from pppoeCreateFn to openSession; all assertions are unchanged. TestRFC2516AdmittedPADSCarriesTheNewSessionsID drives handlePADR for two hosts and asserts each receives PADS CODE 0x65 with a non-zero SESSION_ID matching the session table and bound session transport, and distinct across the two hosts. TestRFC2516PADSCarriesTheSessionsID verifies replay PADS carries CODE 0x65 and the table&#39;s SID while BuildPADSError carries 0x0000. TestRFC2516PADSWithZeroSessionIDIsARefusal verifies Host-side tryReadPADS accepts 0x1234 and returns an error with SID 0 on 0x0000. Verdict enforced stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1529,7 +1529,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2516-7-4"><code>RFC2516-7-4</code></a></h3>
 <p>If the Host wishes to start another PPP session, it MUST return to the PPPoE Discovery stage. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/iface/rfc2516_pppoe_client_test.go::TestRFC2516HostReturnsToDiscoveryForTheNextSession, internal/component/iface/rfc2516_pppoe_client_test.go::TestRFC2516HostReturnsToDiscoveryForTheNextSession#2 moved. Rejudge 2026-11-08: TestRFC2516HostReturnsToDiscoveryForTheNextSession changed only by passing Timing: testPPPoETiming (ReconnectDelayMin 1s) now that keepalive and reconnect timing come from config, and the comment naming the delay. Assertions unchanged: after the first session&#39;s Done the client calls Dial again (Discovery) within 5s, the first session&#39;s Cleanup (PADT) ran first, and the client holds SESSION_ID 0 in state discovery.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudge against RFC 2516 Section 7 (&#34;If the Host wishes to start another PPP session, it MUST return to the PPPoE Discovery stage.&#34;). In 83b7c9c3c9, TestRFC2516HostReturnsToDiscoveryForTheNextSession updated only the NewPPPoEClient/Cleanup signatures, supplied logicalNativeWriter, and checked Stop&#39;s error; all assertions are unchanged. After closing the first session&#39;s Done channel, PPPoEClient.run/runSession runs the first session&#39;s Cleanup (PADT) first, resets state to &#34;discovery&#34; with SESSION_ID 0, and invokes Dial again (Discovery stage) within 5s. Verdict enforced stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1821,7 +1821,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 November 2026 18:36 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -8,7 +8,7 @@ Add a VLAN sub\-interface to the bridge\.
 - Usage: `create interface bridge name <name> unit <vid>`
 - Mode: Daemon
 - Wire method: `ze-iface:interface-unit-add`
-- Backends: `netlink`
+- Backends: `kernel`
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared

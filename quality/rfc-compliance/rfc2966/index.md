@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 6 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 6 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 6 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 14 | 14 of 20 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 17 | 17 of 20 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 | Audit verdicts | 6 | of 6 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
@@ -74,7 +74,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 20 |
 | Tests linked to requirements | 20 |
 | Recorded audit verdicts | 6 |
-| Fault test records | 14 |
+| Fault test records | 17 |
 | Summary | `rfc/short/rfc2966.md` |
 | Requirement table | `rfc/requirements/rfc2966.md` |
 | RFC text | `rfc/full/rfc2966.txt` |
@@ -87,9 +87,9 @@ Included in automatic checks: Domain-wide Prefix Distribution with Two-Level IS-
 
 **Area:** IS-IS up/down bit
 
-**Test verification:** 3 of 6 MUST proven
+**Test verification:** 6 of 6 MUST proven
 
-**Evidence:** unit 3
+**Evidence:** unit 6
 
 **Unmet:** -
 
@@ -111,19 +111,19 @@ Included in automatic checks: Domain-wide Prefix Distribution with Two-Level IS-
 
 ## Figures
 
-- **MUST bar**: Ze verified 3, Tests awaiting verification 3
-- **Overview bar**: Ze MUST verified 3, Tests awaiting verification 3, Not assessed 2
+- **MUST bar**: Ze verified 6
+- **Overview bar**: Ze MUST verified 6, Not assessed 2
 
 | Figure | Rows |
 |---|---|
 | RFCs | 1 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 6 |
 | MUST rows kept (the MUST bar) | 6 |
-| Ze verified | 3 |
+| Ze verified | 6 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -194,7 +194,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L62) | unit/verify | not verified |
-| positive | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L59) | unit/verify | not verified |
+| positive | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC2966-2-3`](#rfc2966-2-3)
 
@@ -205,7 +205,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISLeakFixpoint`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L143) | unit/verify | not verified |
-| positive | [`TestISISLeakFixpoint`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L139) | unit/verify | not verified |
+| positive | [`TestISISLeakFixpoint`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L139) | unit/verify | mutant, verified |
 
 ### [`RFC2966-2-4`](#rfc2966-2-4)
 
@@ -237,12 +237,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 Upon receipt of an IP prefix with this combination, routers must ignore this prefix. (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden behaviour: accepting an IP Internal Reachability (TLV 128) prefix whose metric-type bit says external. TestRFC2966InvalidInternalExternalMetricExcluded sets bit 0x40 on the TLV 128 entry of the cheaper route and requires metricWinner to pick the dearer valid route (id 2, 160); clearing the bit requires the cheap route back (id 3, 2), so both an accept-anyway and a drop-everything implementation go red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 2966 section 3.3 requires a receiver to ignore an internal reachability prefix with an external metric type. The test sets the external-metric bit on the cheaper TLV 128 advertisement and requires the surviving valid path. It then withdraws that valid alternative and reruns SPF. The invalid prefix must have no installed path even when it has no competitor. Clearing that bit restores the cheaper path. A preference ranking that merely hides the forbidden route cannot satisfy the withdrawal assertion.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC2966InvalidInternalExternalMetricExcluded`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L220) | unit/verify | not verified |
-| positive | [`TestRFC2966InvalidInternalExternalMetricExcluded`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L219) | unit/verify | not verified |
+| positive | [`TestRFC2966InvalidInternalExternalMetricExcluded`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L219) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

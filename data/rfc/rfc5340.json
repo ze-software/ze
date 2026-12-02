@@ -8,10 +8,10 @@
   "must": {
     "total": 23,
     "kept": 23,
-    "ze-proven": 6,
+    "ze-proven": 17,
     "os-verified": 0,
     "os-gap": 1,
-    "proof-pending": 11,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 5,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 6
+    "unit": 17
   },
   "unmet": [
     "RFC5340-2.5-2",

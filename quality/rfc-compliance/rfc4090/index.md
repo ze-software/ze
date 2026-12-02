@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 33 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 33 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 33 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 82 | 82 of 90 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 85 | 85 of 90 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 90 |
 | Tests linked to requirements | 90 |
 | Recorded audit verdicts | 38 |
-| Fault test records | 82 |
+| Fault test records | 85 |
 | Summary | `rfc/short/rfc4090.md` |
 | Requirement table | `rfc/requirements/rfc4090.md` |
 | RFC text | `rfc/full/rfc4090.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: Fast Reroute Extensions to RSVP-TE for LSP Tunnels
 
 **Area:** RSVP-TE Fast Reroute
 
-**Test verification:** 29 of 33 MUST proven
+**Test verification:** 32 of 33 MUST proven
 
-**Evidence:** unit 29
+**Evidence:** unit 32
 
 **Unmet:** RFC4090-4.4-5, RFC4090-6-8
 
@@ -120,8 +120,8 @@ Included in automatic checks: Fast Reroute Extensions to RSVP-TE for LSP Tunnels
 
 ## Figures
 
-- **MUST bar**: Ze verified 29, Tests awaiting verification 3, Not built 1
-- **Overview bar**: Ze MUST verified 29, SHOULD verified 6, Tests awaiting verification 3, Not assessed 1, Not built 2
+- **MUST bar**: Ze verified 32, Not built 1
+- **Overview bar**: Ze MUST verified 32, SHOULD verified 6, Not assessed 1, Not built 2
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: Fast Reroute Extensions to RSVP-TE for LSP Tunnels
 | Mandatory requirements complete | not complete |
 | MUST rows | 33 |
 | MUST rows kept (the MUST bar) | 33 |
-| Ze verified | 29 |
+| Ze verified | 32 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -237,7 +237,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. a pr
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestBuildPathNoProtection`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L183) | unit/verify | not verified |
-| positive | [`TestBuildPathIncludesFastReroute`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L168) | unit/verify | not verified |
+| positive | [`TestBuildPathIncludesFastReroute`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L168) | unit/verify | mutant, verified |
 
 ### [`RFC4090-4.3-2`](#rfc4090-4.3-2)
 
@@ -322,7 +322,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestLocalRepairFallsBackToTeardown`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L470) | unit/verify | not verified |
-| positive | [`TestLocalRepairSwitchesFIB`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L426) | unit/verify | not verified |
+| positive | [`TestLocalRepairSwitchesFIB`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L426) | unit/verify | mutant, verified |
 
 ### [`RFC4090-4.2-1`](#rfc4090-4.2-1)
 
@@ -333,7 +333,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. a PA
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEnginePathWithDetourRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L918) | unit/verify | not verified |
-| positive | [`TestEnginePathWithDetourRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L899) | unit/verify | not verified |
+| positive | [`TestEnginePathWithDetourRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L899) | unit/verify | mutant, verified |
 
 ### [`RFC4090-4.2-2`](#rfc4090-4.2-2)
 

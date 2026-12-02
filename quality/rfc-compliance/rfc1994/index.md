@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 9 | of 16 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 16 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 16 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 37 | 37 of 41 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 40 | 40 of 41 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -42,7 +42,7 @@ what the cards above are counted against
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Mandatory requirements (MUST level) | 16 | of 27 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
+| Mandatory requirements (MUST level) | 16 | of 28 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
 
 The 9 counts marked as a part above are the whole of the 16 mandatory requirements: they add up to 16. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
 
@@ -70,7 +70,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 |---|---|
 | Public row | PPP CHAP (MD5) |
 | Automatic checks | Included |
-| Requirements | 27 |
+| Requirements | 28 |
 | Mandatory requirements (MUST level) | 16 |
 | Not applicable, so out of scope | 0 |
 | Declared gaps | 2 |
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 41 |
 | Tests linked to requirements | 41 |
 | Recorded audit verdicts | 15 |
-| Fault test records | 37 |
+| Fault test records | 40 |
 | Summary | `rfc/short/rfc1994.md` |
 | Requirement table | `rfc/requirements/rfc1994.md` |
 | RFC text | `rfc/full/rfc1994.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: PPP CHAP-MD5 (RFC 1994): authenticator (LNS) + pee
 
 **Area:** PPP CHAP (MD5)
 
-**Test verification:** 11 of 16 MUST proven
+**Test verification:** 14 of 16 MUST proven
 
-**Evidence:** unit 11
+**Evidence:** unit 14
 
 **Unmet:** RFC1994-2.3-1, RFC1994-4.1-9
 
@@ -119,8 +119,8 @@ Included in automatic checks: PPP CHAP-MD5 (RFC 1994): authenticator (LNS) + pee
 
 ## Figures
 
-- **MUST bar**: Ze verified 11, Tests awaiting verification 3, Not built 2
-- **Overview bar**: Ze MUST verified 11, SHOULD verified 2, Tests awaiting verification 3, Not assessed 9, Not built 2
+- **MUST bar**: Ze verified 14, Not built 2
+- **Overview bar**: Ze MUST verified 14, SHOULD verified 2, Not assessed 10, Not built 2
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: PPP CHAP-MD5 (RFC 1994): authenticator (LNS) + pee
 | Mandatory requirements complete | not complete |
 | MUST rows | 16 |
 | MUST rows kept (the MUST bar) | 16 |
-| Ze verified | 11 |
+| Ze verified | 14 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -140,7 +140,7 @@ Included in automatic checks: PPP CHAP-MD5 (RFC 1994): authenticator (LNS) + pee
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 11 |
+| SHOULD / MAY rows | 12 |
 | SHOULD verified | 2 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
@@ -150,7 +150,7 @@ Included in automatic checks: PPP CHAP-MD5 (RFC 1994): authenticator (LNS) + pee
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 9 |
+| SHOULD not assessed | 10 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -185,6 +185,7 @@ Source: [data/rfc/rfc1994.json](../../../data/rfc/rfc1994.json).
 | `RFC1994-2.3-4` | Each challenge value SHOULD also be unpredictable, least an attacker trick a peer into responding to a predicted future challenge, and then use the response to masquerade as that peer to an authenticator. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC1994-1.2-1` | The implementation SHOULD provide the capability of logging the error, including the contents of the silently discarded packet, and SHOULD record the event in a statistics counter. (§1.2) | SHOULD | 1.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC1994-x-1` | The secret SHOULD NOT be the same in both directions. (§4.2) | SHOULD NOT | 4.2 | **positive:** no positive test. **negative:** no negative test |
+| `RFC1994-2-2` | This is done upon initial link establishment, and MAY be repeated anytime after the link has been established. (§2) | MAY | 2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC1994-4.1-12` | A Challenge packet MAY also be transmitted at any time during the Network-Layer Protocol phase to ensure that the connection has not been altered. (§4.1) | MAY | 4.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC1994-4.1-13` | For example, it MAY contain ASCII character strings or globally unique identifiers in ASN.1 syntax. (§4.1) | MAY | 4.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC1994-4.1-14` | reply Code previously returned for that specific Challenge (the message portion MAY be different) (§4.1) | MAY | 4.1 | **positive:** no positive test. **negative:** no negative test |
@@ -298,7 +299,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestCHAPIdentifierMonotonic`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L842) | unit/verify | not verified |
+| positive | [`TestCHAPIdentifierMonotonic`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L842) | unit/verify | mutant, verified |
 | positive | [`TestCHAPIdentifierWraps`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L887) | unit/verify | not verified |
 
 ### [`RFC1994-4.1-6`](#rfc1994-4.1-6)
@@ -309,7 +310,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBuildCHAPResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L24) | unit/verify | not verified |
+| positive | [`TestBuildCHAPResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L24) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.1-7`](#rfc1994-4.1-7)
 
@@ -319,7 +320,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestCHAPChallengeRandom`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L959) | unit/verify | not verified |
+| positive | [`TestCHAPChallengeRandom`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L959) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.2-3`](#rfc1994-4.2-3)
 

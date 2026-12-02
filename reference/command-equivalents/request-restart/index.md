@@ -21,7 +21,7 @@ Restart the daemon with graceful\-restart state while keeping the host running\.
 - Command pipes: none
 - Pipe aliases: none
 
-Ze writes \'restart initiated\' before it prepares an in\-place daemon restart and signals the daemon stop\. A BGP daemon writes its graceful\-restart marker and closes sessions without a shutdown notification\, through the same action SSH restart uses\. Starting the daemon again requires a supervisor configured to restart it after this stop\. This command does not reboot the host and takes no arguments\.
+When BGP graceful restart is enabled\, Ze saves the local restart marker before accepting the request\. If the write fails\, Ze reports the error and keeps serving\. On success\, Ze writes \'restart initiated\'\, then closes BGP sessions without a shutdown notification and stops the daemon\. A supervisor or foreground caller starts the next process\. The host stays running\. This command takes no arguments\.
 
 ## Arguments
 

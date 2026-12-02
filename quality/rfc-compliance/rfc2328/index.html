@@ -133,7 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 67 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 67 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 67 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>191</strong><b>191 of 218 tests linked to requirements, 2 without a fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>202</strong><b>202 of 218 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 <article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>69</strong><b>of 67 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
@@ -256,7 +256,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>69</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>193</td>
+<td>202</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc2328.md</code></td>
@@ -276,8 +276,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> OSPFv2</p>
-<p><strong>Test verification:</strong> 58 of 67 MUST proven</p>
-<p><strong>Evidence:</strong> unit 58</p>
+<p><strong>Test verification:</strong> 67 of 67 MUST proven</p>
+<p><strong>Evidence:</strong> unit 67</p>
 <p><strong>Unmet:</strong> -</p>
 
 </section>
@@ -323,9 +323,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc2328:must">Ze verified 58, Tests awaiting verification 9</div>
+<div data-ze-rfc-bar="rfc2328:must">Ze verified 67</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc2328:overview">Ze MUST verified 58, SHOULD verified 2, Tests awaiting verification 9, Not assessed 13</div>
+<div data-ze-rfc-bar="rfc2328:overview">Ze MUST verified 67, SHOULD verified 2, Not assessed 13</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -337,7 +337,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc2328:not-walked">0</span></td>
 </tr>
 <tr><td>Mandatory requirements complete</td>
-<td><span data-ze-rfc="rfc2328:register">not complete</span></td>
+<td><span data-ze-rfc="rfc2328:register">complete</span></td>
 </tr>
 <tr><td>MUST rows</td>
 <td><span data-ze-rfc="rfc2328:must.total">67</span></td>
@@ -346,13 +346,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc2328:must.kept">67</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc2328:must.ze-proven">58</span></td>
+<td><span data-ze-rfc="rfc2328:must.ze-proven">67</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc2328:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc2328:must.proof-pending">9</span></td>
+<td><span data-ze-rfc="rfc2328:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc2328:must.os-gap">0</span></td>
@@ -1084,8 +1084,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_test.go#L30" title="internal/plugins/ospf/rfc2328_virtual_cost_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualCostChangeOriginatesNewInstance</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_route_test.go#L67" title="internal/plugins/ospf/rfc2328_virtual_route_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualCostChangeReoriginatesBackbone</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_virtual_cost_test.go#L15" title="internal/plugins/ospf/spf/rfc2328_virtual_cost_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualCostIsTransitPathCost</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L69" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurable</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L139" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurableV3</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L84" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L154" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurableV3</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_route_test.go#L98" title="internal/plugins/ospf/rfc2328_virtual_route_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualUnusablePathWithdrawsBackboneLink</code></a></span></div>
 </div></td>
 </tr>
@@ -1268,7 +1268,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc2328_header_test.go#L131" title="internal/plugins/ospf/packet/rfc2328_header_test.go" target="_blank" rel="noopener"><code>TestOSPFHeaderRoundTrip</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1328,7 +1328,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/checksum_test.go#L98" title="internal/plugins/ospf/packet/checksum_test.go" target="_blank" rel="noopener"><code>TestOSPFLSAChecksumExcludesAge</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/checksum_test.go#L46" title="internal/plugins/ospf/types/checksum_test.go" target="_blank" rel="noopener"><code>TestFletcherIgnoresLSAge</code></a></td>
@@ -1498,7 +1498,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go#L19" title="internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go" target="_blank" rel="noopener"><code>TestOSPFMaxSeqMaxAgeSilentDiscard</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1588,7 +1588,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc2328_lsage_test.go#L39" title="internal/plugins/ospf/types/rfc2328_lsage_test.go" target="_blank" rel="noopener"><code>TestLSAgeAddSaturates</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1888,7 +1888,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_test.go#L95" title="internal/plugins/ospf/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328SimplePasswordMismatchDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2023,7 +2023,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_test.go#L58" title="internal/plugins/ospf/neighbor/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkDBDescCarriesZeroMTU</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_test.go#L32" title="internal/plugins/ospf/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualInterfaceHasNoMTU</code></a></td>
@@ -2083,7 +2083,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_nsm_test.go#L741" title="internal/plugins/ospf/neighbor/rfc2328_nsm_test.go" target="_blank" rel="noopener"><code>TestOSPFBadLSReqRestart</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2183,7 +2183,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_classless_test.go#L34" title="internal/plugins/ospf/spf/rfc2328_classless_test.go" target="_blank" rel="noopener"><code>TestRFC2328ClasslessPrefixesReachIPRIB</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2243,7 +2243,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_backend_linux_test.go#L158" title="internal/plugins/ospf/transport/rfc2328_backend_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveRejectsInvalidIPv4Envelope</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_backend_linux_test.go#L137" title="internal/plugins/ospf/transport/rfc2328_backend_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveAcceptsValidIPv4Envelope</code></a></td>
@@ -2905,20 +2905,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2328-15-2"><code>RFC2328-15-2</code></a></h3>
 <p>The cost of a virtual link is NOT configured. It is defined to be the cost of the intra-area path between the two defining area border routers. This cost appears in the virtual link&#39;s corresponding routing table entry. When the cost of a virtual link changes, a new router-LSA should be originated for the backbone area. (§15)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (independent judge, c10/c11). Prior clauses unchanged: cost = intra-area path cost carried by the routing table entry (spf/TestRFC2328VirtualCostIsTransitPathCost), a cost change originates a new backbone router-LSA (TestRFC2328VirtualCostChangeOriginatesNewInstance, TestRFC2328VirtualCostChangeReoriginatesBackbone +, TestRFC2328VirtualUnusablePathWithdrawsBackboneLink -). The missing MUST clause &#39;The cost of a virtual link is NOT configured&#39; now has negatives on both virtual-link lists through the operator path (config text -&gt; config.ParseTreeWithYANG over ZeOSPFConfYANG -&gt; ToPluginMap -&gt; parseOSPFConfig): TestRFC2328VirtualLinkCostNotConfigurable (ospf areas area virtual-link) and TestRFC2328VirtualLinkCostNotConfigurableV3 (address-family ipv6, ospf-af-topology grouping), each accepting the link without cost (reaches cfg.VirtualLinks / cfg.V6.VirtualLinks) and refusing `cost 10` with an error naming cost. Their records are no-break declaration-only (the tool cannot mutate an embedded YANG file); the judge observed the red with an overlay mutants (go test -overlay, tree untouched, scratch/ospf-judge-mut) adding `leaf cost { type uint16; }` to both lists of ze-ospf-conf.yang: both units red at the refusal assertion.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Both OSPFv2 and OSPFv3 configuration fixtures verify the linked built-in source, parse a valid virtual link and confirm the remote router reaches the actual plugin config. Inserting only cost 10 into either otherwise identical link must produce a cost refusal. The recorded parser mutation deliberately accepts that field and makes each test fail at acceptance. Transit SPF tests derive 30 and 55 from the same path at different costs and compare with the router entry. The established link tests verify cost and transit next-hop updates, adjacency preservation, a strictly newer backbone Router-LSA carrying the new cost, and withdrawal when transit becomes unreachable or exceeds the encodable metric.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L69" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L84" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurable</code></a></td>
 <td>unit/verify</td>
-<td>no-break without a fault test (declaration-only), so fault detection has not been verified, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L139" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurableV3</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_config_test.go#L154" title="internal/plugins/ospf/rfc2328_virtual_cost_config_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkCostNotConfigurableV3</code></a></td>
 <td>unit/verify</td>
-<td>no-break without a fault test (declaration-only), so fault detection has not been verified, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_route_test.go#L98" title="internal/plugins/ospf/rfc2328_virtual_route_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualUnusablePathWithdrawsBackboneLink</code></a></td>
@@ -3572,7 +3572,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

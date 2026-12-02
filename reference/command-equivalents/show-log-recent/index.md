@@ -18,7 +18,7 @@ Show recent log entries from the in\-memory ring\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `operation <value>`: Filter entries by operation correlation ID; `plugin <value>`: Inspect recent logs from a running plugin process by endpoint name instead of the daemon
 - Pipe aliases: none
 
 Filters \(all optional\)\: level \<lvl\>\, component \<name\>\, count \<N\>\. Newest entries first\. Useful when you cannot access the log file directly\.

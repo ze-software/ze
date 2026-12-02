@@ -8,7 +8,7 @@ Show the live firewall ruleset with per\-term counters\.
 - Usage: `show firewall ruleset <name>`
 - Mode: Read\-only
 - Wire method: `ze-firewall:show-ruleset`
-- Backends: `nft`
+- Backends: `kernel`
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
@@ -21,7 +21,7 @@ Show the live firewall ruleset with per\-term counters\.
 - Command pipes: none
 - Pipe aliases: none
 
-Joins applied desired state with kernel counters from the nft backend\.
+Joins applied desired state with kernel counters from the kernel backend\.
 
 ## Arguments
 

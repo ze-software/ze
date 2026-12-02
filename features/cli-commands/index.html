@@ -64,8 +64,9 @@
 <li><a href="#other">Other</a></li>
 </ol></details></nav><div class="doc-body">
 <h3 id="every-command-starts-with-its-verb">Every command starts with its verb</h3>
-<p><code>show</code>, <code>clear</code>, <code>monitor</code>, <code>request</code>, <code>set</code>, and <code>delete</code> are the six verbs. The
-words after the verb are the YANG path. A bare form with no verb is not in the
+<p>Registered operational commands start with a verb. For example, <code>show</code>
+reads state, <code>create</code> adds a runtime resource, and <code>send</code> transmits a message.
+The words after the verb follow the command's declared path. A bare form with no verb is not in the
 command tree, and the dispatcher answers <code>unknown command</code> for it. <code>daemon reload</code> is now <code>request reload</code>, <code>daemon status</code> is <code>show status</code>, <code>daemon quit</code>
 is <code>request halt</code>, <code>daemon shutdown</code> is <code>request shutdown</code>, and <code>bgp summary</code> is
 <code>show bgp</code>.</p>
@@ -423,6 +424,7 @@ add entries. Browser HTTP adapters use the same History producer and keys, with
 bounded owners that survive editor discard; independently opened SSH and browser
 owners keep the documented whole-snapshot overwrite behavior.</p>
 <p><strong>Login warnings:</strong> When an operator connects via SSH, ze checks for conditions requiring attention and displays warnings in the welcome area. Each warning includes a message and an actionable command. Currently checks for stale prefix data (peers with <code>prefix-updated</code> older than 6 months); run <code>update bgp peer * prefix</code> to refresh from PeeringDB.</p>
+<p><strong>Fleet device registry, reporting, metric history, and alarms:</strong> On a hub serving managed clients, <code>show fleet devices</code> lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; <code>show fleet devices | label &lt;key&gt;=&lt;value&gt;</code> narrows the table by declared label; <code>show fleet device name &lt;name&gt;</code> returns one device's full detail document; <code>show fleet device inventory name &lt;name&gt;</code> returns its last reported hardware and software summary; <code>show fleet device health name &lt;name&gt;</code> returns its last reported per-component health; <code>show fleet health</code> summarizes healthy, degraded, down, and unreported counts across declared devices; <code>show fleet sample latest</code> returns latest per-device metric observations (with <code>device</code>, <code>label</code>, <code>figure</code>, <code>reduce</code>, and <code>rank</code> pipes); <code>show fleet sample series</code> returns dual-resolution time series (with <code>device</code>, <code>label</code>, <code>figure</code>, <code>from</code>, <code>until</code>, <code>reduce</code>, and <code>points</code> pipes); <code>show fleet sample storage</code> reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; <code>show fleet alarm</code> returns bounded pages of open hub-derived alarms (with derived <code>hidden-behind</code> cause IDs, <code>severity</code>, <code>kind</code>, <code>device</code>, <code>hidden</code>, <code>cursor</code>, and <code>limit</code> pipes plus full authorized counts); and <code>show fleet alarm history device &lt;name&gt;</code> returns bounded pages of one device's retained alarm openings and clearings (with derived <code>hidden</code>, <code>hidden-behind</code>, and <code>hidden-unknown</code> overlap markers and <code>cursor</code>/<code>limit</code> pipes). All ten commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and tab-completion over known device names on the per-device commands.</p>
 <p><strong>Plugin debug shell:</strong> <code>ze bgp plugin cli</code> connects to the daemon via SSH, runs the 5-stage plugin handshake, and enters interactive command mode. Developers can test plugin protocol interactions by hand -- sending dispatch-command, subscribe-events, decode-nlri, etc. Accepts defaults (Enter through Q&amp;A) or custom registration parameters (families, plugin name).</p>
 <h3 id="other">Other</h3>
 <table>
@@ -492,7 +494,7 @@ owners keep the documented whole-snapshot overwrite behavior.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:43 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

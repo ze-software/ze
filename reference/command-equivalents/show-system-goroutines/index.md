@@ -18,7 +18,7 @@ Dump goroutine stacks for debugging hangs or deadlocks\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon
 - Pipe aliases: none
 
 Modes\: summary \(groups by state\)\, blocked \(only lock\/channel waiters\)\, full \(all stacks\)\. Default\: summary\. Share the output with support when the daemon stops responding\.

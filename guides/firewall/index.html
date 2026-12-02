@@ -49,7 +49,7 @@
     <h1 id="firewall">Firewall</h1>
     <p>Ze manages nftables packet filter and NAT rules from a single <code>firewall { }</code> YANG
 section. The abstract data model describes matches (from) and actions (then);
-the nft backend lowers them to nftables kernel expressions.</p>
+the kernel firewall backend lowers them to nftables kernel expressions.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
@@ -69,6 +69,7 @@ the nft backend lowers them to nftables kernel expressions.</p>
 <ol>
 <li><a href="#protocol-names">Protocol names</a></li>
 <li><a href="#icmp-type-names">ICMP Type Names</a></li>
+<li><a href="#tcp-flags">TCP Flags</a></li>
 <li><a href="#interface-wildcard">Interface Wildcard</a></li>
 </ol></li>
 <li><a href="#action-types-then-block">Action Types (then block)</a>
@@ -98,6 +99,7 @@ the nft backend lowers them to nftables kernel expressions.</p>
 <li><a href="#restart-and-recovery">Restart and Recovery</a></li>
 <li><a href="#observability">Observability</a></li>
 </ol></li>
+<li><a href="#vpp-backend-compatibility-and-limits">VPP Backend: Compatibility and Limits</a></li>
 <li><a href="#cli">CLI</a></li>
 <li><a href="#lifecycle">Lifecycle</a></li>
 </ol></details></nav><div class="doc-body">
@@ -113,30 +115,53 @@ the nft backend lowers them to nftables kernel expressions.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>nft</code></td>
+<td><code>kernel</code></td>
 <td>Linux</td>
 <td class="cell-yes">✓</td>
 <td>google/nftables netlink library</td>
 </tr>
 <tr>
 <td><code>vpp</code></td>
-<td>Linux with VPP</td>
+<td>Linux with VPP: works, not supported in the first release</td>
 <td class="cell-no">✕</td>
 <td>GoVPP ACL classify pipeline and NAT44-ED</td>
 </tr>
 </tbody>
 </table>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
 }
 </code></pre>
 <p><code>backend vpp</code> needs the VPP component, which only a build with the <code>ze_vpp</code>
 tag carries. Selecting it starts that component with the firewall and orders
-the firewall after it; <code>backend nft</code> does not start it, though the firewall
+the firewall after it; <code>backend kernel</code> does not start it, though the firewall
 still starts after VPP when a <code>vpp {}</code> block runs it. In a build without
 <code>ze_vpp</code>, <code>ze config validate</code>, a commit and daemon boot all refuse
 <code>firewall backend vpp</code> before anything is applied, naming the leaf and the
 <code>ze_vpp</code> tag, where the config used to pass validation and fail at apply.</p>
+<p><code>firewall backend</code> must match <code>interface backend</code> whenever a <code>firewall</code> block is
+configured, <code>firewall backend</code> is set explicitly, or a firewall table producer
+(<code>control-plane-protection</code>, <code>ddos-local</code>, <code>anomaly-shape</code>, or
+<code>flowspec-firewall</code>, including via <code>--plugin</code>) is active:</p>
+<ul>
+<li>Under <code>interface backend vpp</code>, leaving <code>firewall backend</code> at <code>kernel</code> is
+refused at <code>ze config validate</code>, commit, reload, and daemon start, with
+<code>set firewall backend vpp</code> as the fix (or deleting the <code>plugin</code> block /
+dropping <code>--plugin</code> for <code>flowspec-firewall</code>).</li>
+<li>Under <code>interface backend kernel</code>, setting <code>firewall backend vpp</code> is refused
+with <code>set firewall backend kernel</code> or <code>set interface backend vpp</code> as the fix.</li>
+<li><code>ze doctor</code> reports these mismatches under <code>doctor-dataplane-mismatch</code>.</li>
+</ul>
+<p>A VPP firewall configuration pairs matching selectors:</p>
+<pre><code>interface {
+    backend vpp;
+}
+firewall {
+    backend vpp;
+}
+</code></pre>
+<p>See <a href="../dataplane-features/">Features by Data Plane</a> for the full generated
+matrix of selectors, features, and <code>ze:backend</code> gates.</p>
 <h3 id="clean-shutdown-teardown">Clean-shutdown teardown</h3>
 <p><code>flush-on-shutdown</code> controls whether stopping the <code>ze</code> process removes ze-owned
 tables from the kernel. It defaults to <code>true</code>: an orderly stop (SIGTERM, e.g.
@@ -149,7 +174,7 @@ and never restarts the daemon, so it never reaches this path.</p>
 in the kernel -- the way <code>nft -f</code> programs a ruleset and returns. Nothing is torn
 down when <code>ze</code> quits.</p>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     flush-on-shutdown false;   # one-shot: program the rules, exit, leave them running
 }
 </code></pre>
@@ -182,7 +207,7 @@ the latency histogram's last finite bucket is also derived from.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>nft</code></td>
+<td><code>kernel</code></td>
 <td>One nftables netlink round-trip</td>
 <td><code>ze.firewall.nft.netlink-timeout</code></td>
 <td>10s</td>
@@ -251,7 +276,7 @@ filters the traffic and ze does not, which is what the counter reports.</p>
 <p>Ze owns all tables whose kernel name starts with <code>ze_</code>. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.</p>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     table wan {
         family inet;
         chain input {
@@ -323,7 +348,7 @@ the range never judges it by the range's floor. The accept ends only the
 sources share is judged only by the one the listener picks: a static peer
 before a group range of the same address, and the first of two groups whose
 ranges are the same prefix.</p>
-<p>Every term carries a packet counter (the nft backend adds one to each rule),
+<p>Every term carries a packet counter (the kernel firewall backend adds one to each rule),
 so <code>show firewall ruleset gtsm</code> shows how many below-floor SYNs each
 <code>dangerous-...-listen</code> term dropped.</p>
 <p>The ICMP terms name the session by the header the error quotes (the peer as
@@ -456,7 +481,7 @@ learns, matches with no commit. A packet the router forwards to another host
 does not match. A destination translation that carries it publishes a port of
 the router without capturing transit traffic to the same port:</p>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     table publish {
         family ip;
         chain prerouting {
@@ -478,7 +503,7 @@ the router without capturing transit traffic to the same port:</p>
     }
 }
 </code></pre>
-<p>The nft backend lowers it to <code>fib daddr type local</code>. It is valid in a table of
+<p>The kernel firewall backend lowers it to <code>fib daddr type local</code>. It is valid in a table of
 family <code>ip</code> or <code>ip6</code>, and verify refuses it in <code>inet</code>, <code>arp</code>, <code>bridge</code> and
 <code>netdev</code>. The kernel provides the lookup per family, and Ze's kernel is built
 with the <code>ip</code> and <code>ip6</code> ones, so a dual-stack port is published by one term in
@@ -586,6 +611,16 @@ are also accepted.</p>
 <code>nd-router-solicit</code>, <code>nd-router-advert</code>, <code>nd-neighbor-solicit</code>,
 <code>nd-neighbor-advert</code>, <code>nd-redirect</code>, <code>mld2-listener-report</code>.
 Numeric values (0-255) are also accepted.</p>
+<h3 id="tcp-flags">TCP Flags</h3>
+<p><code>tcp-flags</code> accepts a comma-separated list of flag names from <code>fin</code>, <code>syn</code>,
+<code>rst</code>, <code>psh</code>, <code>ack</code>, and <code>urg</code>, for example <code>tcp-flags syn;</code> or
+<code>tcp-flags syn,ack;</code>. Ze builds the bitmask from the listed flags, so flags
+omitted from the leaf are not checked.</p>
+<p>On the <code>kernel</code> backend, Ze prepends a <code>meta l4proto tcp</code> guard before it checks
+TCP flags, so terms without <code>protocol tcp;</code> match TCP only. On the <code>vpp</code>
+backend, Ze lowers <code>tcp-flags</code> to TCP ACL flag masks. The
+leaf is valid in <code>ip</code>, <code>ip6</code>, and <code>inet</code> tables, and verify refuses it in
+<code>arp</code> tables.</p>
 <h3 id="interface-wildcard">Interface Wildcard</h3>
 <p>A trailing <code>*</code> on an interface name produces a prefix match. For example,
 <code>input-interface "l2tp*"</code> matches any interface whose name starts with <code>l2tp</code>
@@ -740,7 +775,7 @@ option, and a segment without the option passes unchanged. With the session
 MTU at 1492, a SYN offering 1460 leaves with 1452 over IPv4 and 1432 over
 IPv6:</p>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     table cpe {
         family inet;
         chain forward {
@@ -760,7 +795,7 @@ IPv6:</p>
 }
 </code></pre>
 <h3 id="nat-rule-placement-in-nftables">NAT rule placement in nftables</h3>
-<p><code>ze config validate</code> checks NAT placement before the nft backend installs the
+<p><code>ze config validate</code> checks NAT placement before the kernel firewall backend installs the
 rules. NAT base chains use family <code>ip</code>, <code>ip6</code> or <code>inet</code>, a priority greater
 than <code>-200</code> so connection tracking runs first, and one of the hooks below.</p>
 <table>
@@ -798,7 +833,7 @@ caused the refusal.</p>
 the NAT translation. This replaces the VyOS <code>nat destination rule N exclude</code>
 pattern.</p>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     table nat-rules {
         family ip;
         chain prerouting {
@@ -834,19 +869,36 @@ pattern.</p>
 </code></pre>
 <h2 id="named-sets">Named Sets</h2>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     table wan {
         family inet;
         set blocked {
             type ipv4;
-            element 10.0.0.1;
-            element 10.0.0.2 { timeout 3600; }
+            flags-timeout;
+            element 10.0.0.1 {}
+            element 10.0.0.2 {
+                timeout 3600;
+            }
+        }
+        set trusted-nets {
+            type ipv4;
+            flags-interval;
+            element 192.0.2.0/24 {}
+            element 198.51.100.1 {}
         }
         chain input {
             type filter;
             hook input;
             priority 0;
             policy drop;
+            term allow-trusted {
+                from {
+                    source-address @trusted-nets;
+                }
+                then {
+                    accept;
+                }
+            }
             term block-list {
                 from {
                     source-address @blocked;
@@ -859,6 +911,37 @@ pattern.</p>
     }
 }
 </code></pre>
+<p><code>flags-interval</code> enables CIDR prefix ranges on <code>ipv4</code> and <code>ipv6</code> sets. A
+<code>flags-interval</code> set accepts canonical CIDR prefixes (for example
+<code>192.0.2.0/24</code> or <code>2001:db8::/32</code>), bare host addresses (for example
+<code>198.51.100.1</code>), and adjacent non-overlapping prefixes. The <code>kernel</code> backend
+expands each element into numerically sorted half-open intervals in nftables.
+When a set combines <code>flags-interval</code> and <code>flags-timeout</code>, Ze attaches each
+per-element timeout to the interval start element.</p>
+<p><code>ze config validate</code>, commit, and reload enforce set-flag and element rules
+before apply:</p>
+<ul>
+<li><strong>Contradictory flags:</strong> <code>flags-constant</code> cannot combine with <code>flags-dynamic</code>
+or <code>flags-timeout</code>.</li>
+<li><strong>Element timeout without <code>flags-timeout</code>:</strong> Any element with a non-zero
+<code>timeout</code> requires <code>flags-timeout;</code> on the enclosing set.</li>
+<li><strong>CIDR prefix without <code>flags-interval</code>:</strong> A CIDR prefix element on an <code>ipv4</code>
+or <code>ipv6</code> set requires <code>flags-interval;</code>.</li>
+<li><strong>Canonical prefixes:</strong> A CIDR prefix with host bits set (for example
+<code>192.0.2.5/24</code>) is refused with its canonical network (<code>192.0.2.0/24</code>).</li>
+<li><strong>Address family and zones:</strong> Every element in an <code>ipv4</code> or <code>ipv6</code> set must
+match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6
+address.</li>
+<li><strong>Non-overlapping intervals:</strong> Overlapping prefixes or host addresses inside
+a <code>flags-interval</code> set are refused. Adjacent non-overlapping intervals (for
+example <code>192.0.2.0/25</code> and <code>192.0.2.128/25</code>) are accepted.</li>
+</ul>
+<p>If a startup configuration file holds an invalid firewall set, <code>ze start</code>
+refuses to start and exits 1, naming the set, the element and the fix: the
+firewall is an essential service, and a router that came up without it would
+be unfiltered. <code>ze config validate</code> refuses the same file with the same fix,
+and <code>ze doctor</code> reports it under <code>config-plugin-verify</code>. A reload with an
+invalid set is refused as a whole so active rules stay in force.</p>
 <h2 id="control-plane-protection-copp">Control-plane protection (CoPP)</h2>
 <p><code>control-plane-protection bgp</code> builds its own table, <code>inet ze_copp</code>, beside
 the firewall component's tables. It is an access list on TCP to the protected
@@ -916,7 +999,7 @@ config apply time, the firewall component emits these as sysctl defaults via
 EventBus. Explicit <code>sysctl { setting { ... } }</code> entries always override
 global-options (three-layer priority: config &gt; transient &gt; default).</p>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     global-options {
         all-ping enable;
         syn-cookies enable;
@@ -1009,7 +1092,7 @@ without asking the IRR server again.</p>
 <li>Commit a term whose from-block names the ASN:</li>
 </ol>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     table wan {
         family inet;
         chain input {
@@ -1178,7 +1261,7 @@ of its own: it sets the EDNS0 DO bit and trusts an upstream validating resolver.
 <li>Commit a term whose from-block names the group:</li>
 </ol>
 <pre><code>firewall {
-    backend nft;
+    backend kernel;
     domain-group cdn {
         domain-names [ api.example.com cdn.example.com ];
         ttl-floor 300;
@@ -1205,7 +1288,9 @@ of its own: it sets the EDNS0 DO bit and trusts an upstream validating resolver.
 <p>Resolve the group first. The commit is refused while its names have never
 resolved, and the refusal names the group and the command that resolves it. A
 term reaches the kernel as two rules, one for the IPv4 addresses and one for the
-IPv6 addresses, so the table family must be <code>inet</code>.</p>
+IPv6 addresses, so the table family must be <code>inet</code>. After every name and family
+has a saved empty answer, both rules and their empty sets stay installed, even
+when the DNS server later fails to answer.</p>
 <p>The sets belong to the <code>firewall-domain</code> plugin, not to the table that names
 them, so the same hold-back behavior the IRR section describes applies here.</p>
 <h3 id="config-leaves_1">Config Leaves</h3>
@@ -1252,10 +1337,9 @@ asked for on both clocks, and a change in one family does not reprogram the
 other. <code>ttl-floor</code> is the shortest Ze will wait whatever the answer says. A TTL
 of 0 means "do not cache" rather than "expired now", so it waits the floor too
 and does not spin.</p>
-<p>The set is reprogrammed only when the addresses actually CHANGED. A name that
-keeps answering the same addresses costs one query and one write of its stored
-expiry (Restart and Recovery, below), so a 60-second TTL does not rewrite the
-kernel's sets 1440 times a day.</p>
+<p>Ze programs the sets when addresses change or the last missing answer completes
+an empty group. A name that keeps answering the same addresses costs one query
+and one write of its stored expiry (Restart and Recovery, below).</p>
 <h3 id="what-a-failed-lookup-does">What a Failed Lookup Does</h3>
 <p>The response code decides, and the four outcomes are different:</p>
 <table>
@@ -1348,6 +1432,87 @@ state: <code>ze_firewall_domain_group_addresses_cached</code>,
 <code>changed</code>, <code>nxdomain</code>, <code>error</code>, <code>panic</code>),
 <code>ze_firewall_domain_group_last_refresh_timestamp</code>, which moves only when a
 refresh changed the addresses, and <code>ze_firewall_domain_group_data_age_seconds</code>.</p>
+<h2 id="vpp-backend-compatibility-and-limits">VPP Backend: Compatibility and Limits</h2>
+<p>VPP works, but it is not supported in the first release, which supports only
+the <code>kernel</code> backend. This section describes the VPP backend for those who try
+it.</p>
+<p>With <code>firewall backend vpp</code> (paired with <code>interface backend vpp</code>), Ze translates
+filter chains to VPP ACL rules and NAT chains to VPP NAT44-ED. Any rule or
+producer table that VPP cannot represent faithfully is refused at commit,
+<code>ze config validate</code>, reload, and daemon start, naming the table, chain, and
+term.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th><code>kernel</code></th>
+<th><code>vpp</code></th>
+<th>Limits on VPP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source-address</code>, <code>destination-address</code>, <code>protocol</code>, <code>icmp-type</code>, <code>icmpv6-type</code>, <code>tcp-flags</code>, <code>accept</code>, <code>drop</code></td>
+<td class="cell-yes">✓</td>
+<td class="cell-yes">✓</td>
+<td></td>
+</tr>
+<tr>
+<td><code>source-port</code>, <code>destination-port</code></td>
+<td class="cell-yes">✓</td>
+<td class="cell-yes">✓</td>
+<td>One port range per term.</td>
+</tr>
+<tr>
+<td><code>connection-state</code></td>
+<td class="cell-yes">✓</td>
+<td><code>established</code>, <code>related</code></td>
+<td>Programmed as <code>PERMIT_REFLECT</code>; <code>new</code> and <code>invalid</code> are refused by <code>verifyConnState</code>.</td>
+</tr>
+<tr>
+<td><code>mark-set</code></td>
+<td class="cell-yes">✓</td>
+<td>Filter chains only</td>
+<td>Within classify limits (IPv4 addresses, exact port, no <code>limit-rate</code> in the same term); refused in NAT chains.</td>
+</tr>
+<tr>
+<td><code>limit-rate</code></td>
+<td class="cell-yes">✓</td>
+<td class="cell-yes">✓</td>
+<td>IPv4 addresses and exact ports only; cannot combine with <code>mark-set</code> in one term.</td>
+</tr>
+<tr>
+<td><code>snat</code>, <code>masquerade</code></td>
+<td class="cell-yes">✓</td>
+<td>IPv4 only</td>
+<td>Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or <code>set firewall backend kernel</code>). No destination or protocol match, no port mapping, and no flags on <code>masquerade</code>.</td>
+</tr>
+<tr>
+<td><code>dnat</code></td>
+<td class="cell-yes">✓</td>
+<td>IPv4 only</td>
+<td>Requires both a <code>protocol</code> match and a <code>destination-port</code> match.</td>
+</tr>
+<tr>
+<td><code>connection-mark</code>, <code>notrack</code>, <code>connection-mark-set</code>, <code>tcp-mss-clamp-to-pmtu</code>, <code>flowtable</code> (<code>flow-offload</code>)</td>
+<td class="cell-yes">✓</td>
+<td>Refused</td>
+<td>Refused by <code>ze:backend "kernel"</code> at commit, validate, reload, and start (<code>flow-offload</code> requires a declared <code>flowtable</code>, so refusal names the <code>flowtable</code> node).</td>
+</tr>
+<tr>
+<td><code>reject</code>, <code>redirect</code>, <code>counter</code>, <code>log</code>, <code>jump</code>, <code>goto</code>, <code>return</code>, non-base chains, named sets, <code>input-interface</code>, <code>output-interface</code>, <code>destination-local</code>, <code>dscp</code>, <code>dscp-set</code>, <code>tcp-mss-set</code></td>
+<td class="cell-yes">✓</td>
+<td>Refused</td>
+<td>Refused by the VPP verifier.</td>
+</tr>
+<tr>
+<td><code>control-plane-protection</code>, <code>firewall irr interface</code> bindings</td>
+<td class="cell-yes">✓</td>
+<td>Refused</td>
+<td>Verified ahead of plugin start by the <code>firewall-producer-tables</code> tree validator at commit, validate, reload, and start.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="cli">CLI</h2>
 <table>
 <thead>
@@ -1468,7 +1633,7 @@ A crash bypasses this path entirely, leaving tables in place.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

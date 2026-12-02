@@ -175,6 +175,11 @@ restart.</p>
 <td><code>backend syslog</code></td>
 <td>Syslog: the local daemon, a Unix socket or a UDP collector, set with <code>destination</code>.</td>
 </tr>
+<tr>
+<td><code>kmsg</code></td>
+<td><code>backend kmsg</code></td>
+<td>Linux kernel log. Ze uses standard error if it cannot open <code>/dev/kmsg</code> for writing.</td>
+</tr>
 </tbody>
 </table>
 <p>Syslog example:</p>
@@ -447,7 +452,7 @@ ze cli -c "show log levels"    # show runtime log levels
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

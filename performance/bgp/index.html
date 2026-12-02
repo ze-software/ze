@@ -52,7 +52,10 @@
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#methodology">Methodology</a></li>
 <li><a href="#environment">Environment</a></li>
-<li><a href="#dut-setup">DUT Setup</a></li>
+<li><a href="#dut-setup">DUT Setup</a>
+<ol>
+<li><a href="#route-path-variant-fib-dummy">Route-path variant (fib dummy)</a></li>
+</ol></li>
 <li><a href="#results">Results</a>
 <ol>
 <li><a href="#ipv4unicast-2026-11-22-8-gb-vm-commit-6803c60c8a-live-forwarding">ipv4/unicast (2026-11-22, 8 GB VM, commit 6803c60c8a, live-forwarding)</a></li>
@@ -162,6 +165,21 @@ Transport: rawInt bridge (UDP encapsulation between Docker eth0 and freeRtr's
 virtual interface layer) -- adds latency vs kernel TCP used by other DUTs.</li>
 </ul>
 <p>Config files: <code>test/perf/configs/</code></p>
+<h3 id="route-path-variant-fib-dummy">Route-path variant (<code>fib dummy</code>)</h3>
+<p>The stock Ze DUT runs the route-server path (<code>bgp-rs</code> and <code>bgp-adj-rib-in</code>).
+Its routes do not pass through the protocol RIB, the system RIB, or a FIB writer.
+To exercise the full control-plane route path without kernel FIB programming, select the route-path overlay:</p>
+<pre><code class="language-bash">PERF_CONFIGS_DIR=test/perf/configs-route-path ./le perf run dut ze
+</code></pre>
+<p>The overlay runs <code>bgp-rib</code>, <code>rib</code> (pulled in by <code>fib { dummy { } }</code>), a covering static route for the sender's next hop, and <code>fib-dummy</code>.
+Neither peer sets <code>rs-client true</code>, so <code>bgp-rib</code> owns best-path selection and dissemination.
+Around each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the perf runner reads <code>show fib dummy counters | json</code> before and after the pass.
+It fails the pass as incomplete unless <code>routes-held</code> returns to its pre-pass value and both <code>installs</code> and <code>removals</code> rise by <code>routes * (1 + repeat)</code>.</p>
+<p>Each result JSON records its configuration directory in <code>config-dir</code>.
+Both <code>./le perf record history</code> and <code>./le perf record evidence</code> refuse any overlay result.
+Committed route-server history in <code>test/perf/history/</code> never receives a route-path figure.
+Record throughput figures only from a known host (the owner's Mac).
+Running the variant elsewhere verifies that the route path reaches the writer.</p>
 <h2 id="results">Results</h2>
 <h3 id="ipv4unicast-2026-11-22-8-gb-vm-commit-6803c60c8a-live-forwarding">ipv4/unicast (2026-11-22, 8 GB VM, commit <code>6803c60c8a</code>, <code>live-forwarding</code>)</h3>
 <p>Measured on <code>main</code> commit <code>6803c60c8a</code> (<code>2026-11-22</code>, <code>darwin/arm64</code>, Docker Colima 8 GB / 4 vCPU). All six DUTs below completed the <code>live-forwarding</code> pass with 0 routes lost (<code>100,000</code> sent, <code>100,000</code> received, <code>3</code> measured iterations kept). <code>rustbgpd</code> (out of memory during <code>cargo build</code> inside the 8 GB VM) and <code>freertr</code> (external <code>../rtr</code> checkout not present beside the detached worktree) were not built in this run; Ze's separate <code>rib-propagation</code> pass lost routes (<code>0/100,000</code> received) and is excluded under the zero-loss comparison rule.</p>
@@ -601,7 +619,7 @@ for details on environment variables (<code>DUT_ROUTES</code>, <code>DUT_REPEAT<
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

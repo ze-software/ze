@@ -370,6 +370,27 @@ ze cli -c "show bgp peer list"  # brief peer list with state
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 ```
 
+Run `ze show doctor` against the running daemon when a peer is missing routes.
+If a listener failed, its row names the local address, port and bind error.
+A BFD failure names the peer and says whether strict mode holds it down.
+Inspect its profile and liveness with `ze show bfd sessions`. A family absent
+from negotiation needs attention on the remote peer or removal from the local
+peer's configuration.
+
+A plugin-readiness error names the missing process. A peer listed alongside
+it sent End-of-RIB while that process was unavailable. Inspect the process
+with `ze show plugin list`. A recovery-owner error concerns the source of a
+withdrawn route. Commit the editor commands in that row to install the RIB
+provider or grant it the source's UPDATEs.
+
+Read-buffer and cache findings can occur together. `ze show cache` lists the
+retained UPDATEs. Doctor names consumers still owing acknowledgements and the
+last recently evicted UPDATE. Inspect those plugins before raising
+`environment reactor forward-pool-max-bytes`. A stopped capture names its
+file and the recording error. For a size limit, review the peer's `capture
+maximum-size` and `capture on-limit` settings before starting a new capture.
+An exhausted encoding registry requires the daemon restart printed by doctor.
+
 ## Kernel Capability Refusal
 
 Ze refuses to start when the configuration uses a subsystem this kernel cannot
@@ -444,6 +465,7 @@ ze env get ze.log              # details for one var
 | `ze.log.relay` | `warn` | Plugin stderr relay threshold |
 | `ze.ssh.host` | -- | Override SSH host for CLI commands |
 | `ze.ssh.port` | -- | Override SSH port for CLI commands |
+| `ze.ssh.handshake.timeout` | `10s` | Time allowed for SSH key exchange and authentication after TCP connects. Set `ZE_SSH_HANDSHAKE_TIMEOUT=90s` on a client connecting to a slow router. An earlier command deadline still applies. |
 | `ze.ssh.known.hosts` | `~/.ssh/known_hosts` | OpenSSH trust file for remote SSH |
 | `ze.config.dir` | -- | Override config directory |
 <!-- source: internal/core/slogutil/slogutil.go -- ze.log registration -->
@@ -457,7 +479,7 @@ ze env get ze.log              # details for one var
 |------|---------|
 | `-d`, `--debug` | Enable debug logging (sets `ze.log=debug`) |
 | `ze config edit -f <file>` | Edit a loose file without opening its store |
-| `--plugin <name>` | Load additional plugin for YANG/native configs (repeatable). Hub/orchestrator configs reject this; use `plugin { internal ... }` or `plugin { external ... }` in the config instead. |
+| `--plugin <name>` | Load additional plugin for YANG/native configs (repeatable). Hub/orchestrator configs reject this; use `bus { endpoint ... }` in the config instead. |
 | `--pprof <addr:port>` | Start pprof HTTP server for profiling |
 | `--chaos-seed <N>` | Chaos testing seed (0=off, -1=time-based) |
 | `--chaos-rate <0-1>` | Chaos fault probability |
@@ -739,11 +761,13 @@ Symptom: session establishes briefly then NOTIFICATION received
    level with no `ze.log` override, including a peer that refuses Ze's OPEN
    before the session ever comes up. It names the peer, the FSM state the
    NOTIFICATION arrived in (`OPENSENT` or `OPENCONFIRM` when the OPEN was
-   refused), the code and subcode as names and numbers, and the peer's
-   shutdown message when it sent one:
+   refused), the NOTIFICATION code (`notify-code`) and subcode as names and
+   numbers, the line's doctor code (`code`, which `ze show diagnostic
+   doctor-bgp-notification-received` explains), and the peer's shutdown
+   message when it sent one:
 
    ```
-   level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM code="OPEN Message Error" code-number=2 subcode=Unspecific subcode-number=0
+   level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
    ```
    <!-- source: internal/component/bgp/reactor/session_handlers.go -- logNotificationReceived -->
 
@@ -780,7 +804,7 @@ Symptom: session establishes briefly then NOTIFICATION received
    ze show plugin list               # list compiled-in plugins
    ```
 
-2. **Check plugin is bound to peer:** Config must have `attach process <name> { receive [...] }` on the peer
+2. **Check bus delivery for the peer:** Run `ze cli -c "show event delivery"` and confirm no `bus { send { ... } receive { ... } }` override excludes the endpoint or peer
 
 3. **Check plugin logs:** Set `ZE_LOG_PLUGIN_RELAY=debug` to see plugin stderr output
 
@@ -806,9 +830,13 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 ### Crash Capture
 
-Ze automatically captures panic stack traces and forwards them to syslog. On
-restart after a crash, `show crashes` displays saved crash reports with ring
-buffer context (the last 64 log entries before the panic).
+When a panic escapes recovery, the Go runtime writes its fatal output to
+stderr and, when the crash directory is available, a pending file. Ze recovers
+the file on its next start and makes it available under `show crashes`.
+When Ze handles the panic itself, its report includes up to 64 recent log
+entries, and it sends a summary to syslog if a destination is configured.
+<!-- source: internal/core/crashlog/crashout.go -- armCrashOutput, harvestPendingCrashes -->
+<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic, buildCrashReport -->
 
 **Configuration (environment variables):**
 
@@ -822,7 +850,7 @@ Crash dir autodetection probes in order: `/perm/ze/crash/` (gokrazy),
 path is printed at startup.
 
 Syslog forwarding uses `ze.log.destination` (no separate config). Crash
-messages use `LOG_CRIT` facility for filtering.
+summaries use the `daemon` facility and `crit` severity.
 
 **CLI (online, daemon running):**
 

@@ -307,3 +307,14 @@ The HTTP endpoint receives a POST with:
 | `X-Archive-Filename` | Generated filename (e.g., `edge-01-router1-20260329-143045.conf`) |
 
 The body is the raw config file content. Any HTTP 2xx response is treated as success. A 3xx redirect is a failure, never followed (see "Location Schemes"), so the receiver answers at the URL the archive block names.
+
+## Facts
+
+What the libraries and the other implementations the archive design rests on
+do, read at the versions named.
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Go's HTTP client sends the userinfo of a request URL as HTTP Basic authentication: when `req.URL.User` is set and the request has no `Authorization` header, `send` sets `Authorization: Basic` from the URL's username and password. An archive `location` with userinfo therefore puts its credentials on the wire as a Basic header, and a header set with `Request.SetBasicAuth` takes precedence over the URL. | Go 1.27.4 (the `go` directive of `go.mod`) `src/net/http/client.go` `send` and `basicAuth` | verified: read the `req.URL.User` branch of `send` and `basicAuth` in the go1.27.4 toolchain source | 2026-11-29 |
+| VyOS T6304 (vyos-1x commit `575f265da`, 2026-09-25) replaces the free-form `commit-archive location <url>` with a named location per destination that selects one protocol, and nests the credentials in an `authentication` node under it, with `username` and `password` leaves as its children: they are not flat leaves of the location. The commit verify requires `username` whenever `authentication` is present, except for `ftp` and `ftps`, and leaves `password` optional. Its `username` constraint is `[[:ascii:]]{1,128}`, which refuses no colon and no control character. | vyos-1x `575f265da` `interface-definitions/include/config-management/remote-auth.xml.i`, `interface-definitions/include/generic-username.xml.i`, `src/conf_mode/system_config-management.py` | verified: read the three files at `575f265da` | 2026-11-29 |
+| From Go 1.27, `crypto/x509` on macOS honours `SSL_CERT_FILE` and `SSL_CERT_DIR`: when either is set, `loadSystemRoots` loads the roots from disk and the platform verifier is not used, unless `GODEBUG=x509sslcertoverrideplatform=0` restores the old behavior. Before Go 1.27 macOS ignored both variables. Ze's `go.mod` declares `go 1.27.4` and sets no `godebug`, so a test CA named by `SSL_CERT_FILE` is trusted on macOS as on Linux. | Go 1.27.4 `src/crypto/x509/root.go` `loadSystemRoots`, `src/crypto/x509/cert_pool.go` `SystemCertPool` doc comment ("This changed in Go 1.27"), `src/crypto/x509/root_darwin.go` | verified: read `loadSystemRoots` and the `SystemCertPool` comment in the go1.27.4 toolchain source; not run on a macOS host | 2026-11-29 |

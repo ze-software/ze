@@ -54,7 +54,7 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show capture raw</code></dd></div>
-<div><dt>Usage</dt><dd><code>show capture raw [action &lt;start|stop|dump&gt;] [protocol &lt;l2tp|bgp&gt;] [format &lt;pcap|json&gt;] [count &lt;count&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show capture raw [action &lt;start|stop|dump&gt;] [protocol &lt;l2tp|bgp|bfd&gt;] [format &lt;pcap|json&gt;] [count &lt;count&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-diag:show-capture-raw</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -65,12 +65,12 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Actions: start (begin capturing), stop (halt), dump (retrieve). Protocols:<br>l2tp, bgp. Output formats: pcap (for Wireshark), json. Limit with count &lt;N&gt;.</p>
+<h3>Description</h3><p>Actions: start (begin capturing), stop (halt), dump (retrieve).<br>Protocols: l2tp, bgp, bfd. Output formats: pcap (for Wireshark), json. Limit with count &lt;N&gt;.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>action</code></td><td>enum</td><td>no</td><td><code>start</code> <code>stop</code> <code>dump</code></td><td>Capture action.</td><td>The verb the command performs. It is required, and a call without one is
 refused with the usage line.</td></tr>
-<tr><td><code>protocol</code></td><td>enum</td><td>no</td><td><code>l2tp</code> <code>bgp</code></td><td>Protocol to capture.</td><td>Narrows the action to one protocol. Absent, the action applies to every
+<tr><td><code>protocol</code></td><td>enum</td><td>no</td><td><code>l2tp</code> <code>bgp</code> <code>bfd</code></td><td>Protocol to capture.</td><td>Narrows the action to one protocol. Absent, the action applies to every
 protocol with a raw capture, and the answer carries one key for each.</td></tr>
 <tr><td><code>format</code></td><td>enum</td><td>no</td><td><code>pcap</code> <code>json</code></td><td>Output format.</td><td>Read by dump alone. The default is json. With pcap the answer carries a
 &lt;protocol&gt;-pcap key holding the base64 file and a &lt;protocol&gt;-packets count.</td></tr>
@@ -141,7 +141,7 @@ protocol. Absent or 0, every captured message is returned.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -63,7 +63,7 @@
 <pre><code class="language-text">ISP / BNG (accel-ppp)
        │ PPPoE + IPv6CP + DHCPv6-PD (/56 or /60)
        ▼ eth1 -&gt; pppoe0 (MTU 1492)
-   Ze CPE (Linux, netlink backend)
+   Ze CPE (Linux, kernel backend)
        │ lan0 / br0 (192.168.50.1/24 + delegated /64)
        ▼
   LAN hosts (DHCPv4 + IPv6 SLAAC + local caching DNS)
@@ -126,7 +126,7 @@
 }
 
 firewall {
-    backend nft;
+    backend kernel;
     table wan-mss {
         family ip;
         chain mss {
@@ -268,7 +268,7 @@ ze doctor
 <ul>
 <li><strong>WAN client is PPPoE only:</strong> Ze has <code>interface { pppoe-client }</code> for CPE WANs. Ze's L2TP implementation is an RFC 2661 BNG LNS/LAC rather than a CPE L2TP client.</li>
 <li><strong>DHCPv4 server only:</strong> <code>service { dhcp-server }</code> serves IPv4 leases; LAN IPv6 hosts autoconfigure via SLAAC and Router Advertisements. There is no <code>show dhcp</code> lease table command yet.</li>
-<li><strong>Linux netlink backend required:</strong> <code>pppoe-client</code> and <code>router-advertisement</code> require Linux with <code>backend netlink</code>, and Router Advertisements require <code>ipv6 { forwarding true; }</code>.</li>
+<li><strong>Linux kernel backend required:</strong> <code>pppoe-client</code> and <code>router-advertisement</code> require Linux with <code>backend kernel</code>, and Router Advertisements require <code>ipv6 { forwarding true; }</code>.</li>
 <li><strong>Forwarding DNS resolver:</strong> <code>service { dns-resolver }</code> operates in forwarding mode over plain UDP/TCP only (no full root recursion, DNSSEC validation, DoT/DoH, or wildcard <code>0.0.0.0</code>/<code>::</code> listeners).</li>
 </ul>
 <h2 id="related-guides">Related guides</h2>
@@ -315,7 +315,7 @@ ze doctor
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

@@ -71,7 +71,7 @@
 <li><a href="#configuration-file">Configuration File</a>
 <ol>
 <li><a href="#section-1-environment">Section 1: Environment</a></li>
-<li><a href="#section-2-plugin-declarations">Section 2: Plugin Declarations</a></li>
+<li><a href="#section-2-bus-endpoint-declarations">Section 2: Bus Endpoint Declarations</a></li>
 <li><a href="#section-3-plugin-configuration">Section 3: Plugin Configuration</a></li>
 </ol></li>
 <li><a href="#plugin-types">Plugin Types</a>
@@ -264,7 +264,7 @@ with their generated summaries.</p>
 </tr>
 <tr>
 <td><strong>Hub mode</strong></td>
-<td><code>plugin { external ... }</code> block</td>
+<td><code>bus { endpoint ... { external { ... } } }</code> or <code>process separate;</code></td>
 <td>Hub orchestrates separate plugin processes (this doc)</td>
 </tr>
 </tbody>
@@ -346,25 +346,30 @@ modeled in <code>ze-hub-conf.yang</code> like every other top-level block.</p>
 <p>An older <code>env { }</code> block existed for a second runtime that parsed the config
 itself. That runtime is deleted, and <code>env { }</code> is not a top-level keyword: it
 fails <code>ze config validate</code> and it fails at boot, with the same message.</p>
-<h3 id="section-2-plugin-declarations">Section 2: Plugin Declarations</h3>
-<p>Which processes to fork. Uses YANG schema from <code>ze-plugin-conf.yang</code>.</p>
-<pre><code>plugin {
-    # Built-in plugins (shipped with ze)
-    external bgp {
-        run "ze bgp";
+<h3 id="section-2-bus-endpoint-declarations">Section 2: Bus Endpoint Declarations</h3>
+<p>Which endpoints to run (in-daemon or as separate processes). Uses YANG schema from <code>ze-plugin-conf.yang</code>.</p>
+<pre><code>bus {
+    # Built-in plugins (shipped with ze, optionally forked with process separate)
+    endpoint bgp {
+        internal bgp;
+        process separate;
     }
-    external rib {
-        run "ze rib";
+    endpoint rib {
+        internal bgp-rib;
+        process separate;
     }
-    external gr {
-        run "ze gr";
+    endpoint gr {
+        internal bgp-gr;
+        process separate;
     }
 
     # Third-party plugins
-    external acme {
-        run "/opt/acme/monitor-plugin";
-        respawn true;           # Restart if it exits, if the plugin permits it
-        timeout 60;             # Startup timeout
+    endpoint acme {
+        external {
+            run "/opt/acme/monitor-plugin";
+            respawn true;           # Restart if it exits, if the plugin permits it
+            timeout 60s;            # Startup timeout
+        }
     }
 }
 </code></pre>
@@ -450,10 +455,12 @@ acme {
 </table>
 <h3 id="third-party-plugins">Third-Party Plugins</h3>
 <p>Any executable that speaks the plugin protocol:</p>
-<pre><code>plugin {
-    external my-plugin {
-        run "/path/to/plugin";
-        respawn true;   # Only if the plugin declares failure-policy restart
+<pre><code>bus {
+    endpoint my-plugin {
+        external {
+            run "/path/to/plugin";
+            respawn true;   # Only if the plugin declares failure-policy restart
+        }
     }
 }
 
@@ -613,7 +620,7 @@ event bgp.peer.up peer=192.0.2.1 asn=65002
 <h2 id="startup-sequence">Startup Sequence</h2>
 <h3 id="10-step-protocol">10-Step Protocol</h3>
 <pre><code>1. Hub parses environment { }      → Set global settings (api-socket, log level, etc.)
-2. Hub parses plugin { } block     → Build process list from ze-plugin-conf.yang
+2. Hub parses bus { } block        → Build endpoint list from ze-plugin-conf.yang
 3. Hub forks each plugin           → ze bgp, ze rib, ze gr, third-party, ...
 4. Each plugin: Stage 1            → Declare YANG module + handlers
 5. Hub registers schemas           → Build handler routing table (SchemaRegistry)
@@ -934,7 +941,7 @@ again).</p>
 <!-- test: internal/core/privilege/membership_test.go TestRestartRemedy -->
 <!-- test: cmd/ze/hub/capabilities_log_test.go TestLogDaemonCapabilitiesNeverWarns -->
 <h3 id="plugin-tls-transport">Plugin TLS Transport</h3>
-<p>External plugins connect back to the engine via TLS. The engine binds TLS listeners (configured via <code>plugin { hub { server &lt;name&gt; { ip ...; port ...; secret ...; } } }</code>), forks child processes with <code>ZE_PLUGIN_HUB_HOST</code>/<code>ZE_PLUGIN_HUB_PORT</code>/<code>ZE_PLUGIN_HUB_TOKEN</code>/<code>ZE_PLUGIN_CA_PEM</code> env vars, and waits for authenticated connect-back. <code>ZE_PLUGIN_CA_PEM</code> carries the certificate authority root that issued the listener's certificate, and the SDK validates the chain against it and nothing else; the full contract is in <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md" target="_blank" rel="noopener">Process Protocol</a>. Each plugin uses a single bidirectional TLS connection with MuxConn for concurrent RPCs.</p>
+<p>External plugins connect back to the engine via TLS. The engine binds TLS listeners (configured via <code>bus { hub { server &lt;name&gt; { ip ...; port ...; secret ...; } } }</code>), forks child processes with <code>ZE_PLUGIN_HUB_HOST</code>/<code>ZE_PLUGIN_HUB_PORT</code>/<code>ZE_PLUGIN_HUB_TOKEN</code>/<code>ZE_PLUGIN_CA_PEM</code> env vars, and waits for authenticated connect-back. <code>ZE_PLUGIN_CA_PEM</code> carries the certificate authority root that issued the listener's certificate, and the SDK validates the chain against it and nothing else; the full contract is in <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md" target="_blank" rel="noopener">Process Protocol</a>. Each plugin uses a single bidirectional TLS connection with MuxConn for concurrent RPCs.</p>
 <h3 id="plugin-process-isolation">Plugin Process Isolation</h3>
 <p>Each external plugin runs in its own process group (<code>Setpgid</code>) for clean signal handling and inherits the daemon's (already-dropped) uid/gid. All plugins run as the same unprivileged user.</p>
 <hr>
@@ -1001,7 +1008,7 @@ $ kill -TERM $(pgrep -f "ze start config.conf")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

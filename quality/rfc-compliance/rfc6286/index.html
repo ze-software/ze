@@ -428,7 +428,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1 - Definition of the BGP Identifier</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC6286-2.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_test.go#L128" title="internal/component/bgp/reactor/config_test.go" target="_blank" rel="noopener"><code>TestParsePeerFromTreeInvalid</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_test.go#L199" title="internal/component/bgp/reactor/config_test.go" target="_blank" rel="noopener"><code>TestParsePeerFromTreeInvalid</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_default_identifier_test.go#L30" title="internal/component/bgp/reactor/rfc6286_default_identifier_test.go" target="_blank" rel="noopener"><code>TestRFC6286DefaultIdentifierSharedOnWire</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_default_reload_test.go#L24" title="internal/component/bgp/reactor/rfc6286_default_reload_test.go" target="_blank" rel="noopener"><code>TestRFC6286DefaultIdentifierSurvivesUnchangedReload</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_router_id_test.go#L35" title="internal/component/bgp/reactor/rfc6286_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC6286GlobalZeroRouterIDRejected</code></a></span></div>
@@ -488,7 +488,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc6286-2.1-1"><code>RFC6286-2.1-1</code></a></h3>
 <p>The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS. The value of the BGP Identifier for a BGP speaker is determined on startup and is the same for every local interface and every BGP peer. (Section 2.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/config.go::parsePeerSettings moved. RFC 6286 Section 2.1 defines a 4-octet, unsigned, non-zero identifier determined at startup and shared across interfaces and peers. This judgment covers the default configuration stated in Conformance Configuration: one nonzero global bgp/router-id, no session override, and no operator-requested identifier change. TestRFC6286DefaultIdentifierSharedOnWire drives ReadConfig, group resolution, PeersFromTree and Session.Accept, then decodes the actual OPEN for three peers across configured IPv4 and IPv6 local addresses, repeated session construction, and identifiers 1, 0x80000000 and 0xffffffff. Its recorded wrong-identifier break changes each expected wire value and fails this unit. TestRFC6286DefaultIdentifierSurvivesUnchangedReload asserts startup identity after initial apply, identity and both Peer objects after unchanged reload, and the OPEN identifier both peer settings emit. Its recorded unsolicited +1 change in the unchanged-global branch fails the initial identity assertion. Existing config tests reject explicit global and peer zero, accept identifier 1 and require the exact inherited value. These separate assertions cover the whole default-path definition. Explicit peer/group/peer-only identifiers and operator-requested reload changes remain supported controls, separately tested and outside this default-path claim.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/config.go::parsePeerSettings moved. Independent re-judgment against RFC 6286 Section 2.1 (&#39;The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS. The value of the BGP Identifier for a BGP speaker is determined on startup and is the same for every local interface and every BGP peer.&#39;) after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: config.go::parsePeerSettings removed only the deleted applyNextHopMode call without touching routerID/parseRouterID; session_negotiate.go::buildOpenFromSnapshot added only coalesceAddPath(caps) without touching BGPIdentifier; config_test.go removed only unrelated TestParsePeerFromTree_NextHopMode while TestParsePeerFromTreeInvalid remained byte-identical. All six tagged test entries (zero global/peer router-id rejection, 0.0.0.1 acceptance, shared wire OPEN BGPIdentifier across IPv4/IPv6 local addresses and repeated sessions, and unchanged-reload preservation) and all five cited producers remain intact on the default configuration path.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -504,7 +504,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_test.go#L128" title="internal/component/bgp/reactor/config_test.go" target="_blank" rel="noopener"><code>TestParsePeerFromTreeInvalid</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_test.go#L199" title="internal/component/bgp/reactor/config_test.go" target="_blank" rel="noopener"><code>TestParsePeerFromTreeInvalid</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -796,7 +796,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

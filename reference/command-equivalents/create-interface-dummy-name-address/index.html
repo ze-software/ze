@@ -57,7 +57,7 @@
 <div><dt>Usage</dt><dd><code>create interface dummy name &lt;name&gt; address &lt;prefix&gt;</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-iface:interface-addr-add</code></dd></div>
-<div><dt>Backends</dt><dd><code>netlink</code></dd></div>
+<div><dt>Backends</dt><dd><code>kernel</code></dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
@@ -71,7 +71,7 @@
 <tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Interface name</td><td>The dummy that receives the address. The dispatcher
 creates it first when it is absent.</td></tr>
 <tr><td><code>prefix</code></td><td>union</td><td>yes</td><td>any value of this type</td><td>Address in CIDR form</td><td>An IPv4 or IPv6 address with its prefix length, for
-example 10.0.0.1/32. Ze passes the string to the netlink backend.</td></tr>
+example 10.0.0.1/32. Ze passes the string to the kernel backend.</td></tr>
 </tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
@@ -137,7 +137,7 @@ example 10.0.0.1/32. Ze passes the string to the netlink backend.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

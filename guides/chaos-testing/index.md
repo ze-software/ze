@@ -29,7 +29,13 @@ prints its own option list.
 
 ## Chaos Tool
 
-The chaos tool, `./le chaos run`, is a chaos simulator that runs multiple BGP peers against a ze route server, validates route propagation, and injects faults.
+`./le chaos run` simulates BGP peers, checks route propagation, and injects faults.
+For Ze, the generated configuration assigns eBGP peers to the route server
+and iBGP peers to the route reflector. The route server relays routes between
+its eBGP clients. The reflector sends eligible routes to iBGP clients. The
+configuration explicitly accepts test routes on import and export and loads
+Adj-RIB-In to replay routes to peers that connect later.
+<!-- source: internal/chaos/scenario/config.go -- GenerateConfig -->
 
 ![chaos dashboard](img/chaos-dashboard.webp)
 
@@ -65,6 +71,85 @@ ze start chaos.conf
 # Multi-family
 ./le chaos run --families ipv4/unicast,ipv6/unicast --chaos-rate 0.2 --pipe | ./bin/ze -
 ```
+
+### Swarm Fuzzing and Wire-Level Faults (VOPR-style)
+
+In `--in-process` mode, `le chaos` supports deterministic wire-level TCP stream
+faults on mocknet connections and online reactor invariant checks inspired by
+TigerBeetle's VOPR simulator:
+
+- **Wire-level stream faults (`mocknet.FaultConn`)**: `--stream-fragment-rate`
+  splits BGP reads and writes into chunks up to 19 bytes (splitting headers and
+  UPDATE payloads mid-frame), `--stream-blackhole-rate` stalls one direction on
+  the virtual clock to simulate half-open blackholes, and `--stream-reset-rate`
+  writes truncated frames before abruptly resetting the connection.
+- **Online `StateChecker`**: samples every live reactor peer on each virtual
+  tick and at settle, checking all recorded `Peer.FSMHistory()` transitions
+  against RFC 4271 Section 8.2.2, checking non-zero `RemoteRouterID` and legal
+  negotiated `HoldTime`/`KeepaliveTime` bounds while Established (RFC 4271
+  Section 4.2), asserting monotonic per-peer lifetime counters, querying
+  `show bgp rib status` at settle, computing a deterministic FNV-64a checkpoint
+  hash, and checking `reactor.ReadPoolInUse()` for buffer leaks after teardown.
+- **Multi-seed swarm runner (`./le chaos fuzz`)**: sweeps random seeds in fast
+  in-process mode, randomizing peer topology, address families (unicast and
+  multicast), Graceful Restart OPEN negotiation, BGP chaos actions (including
+  RFC 7606 `malformed-update`), and stream fault rates per seed. Supports
+  parallel `--workers <N>`, wall-clock `--time-budget <dur>`, `--check-determinism`,
+  and `--shrink` to automatically minimize failing profiles and event traces.
+
+```bash
+# Sweep 20 random seeds across 4 concurrent workers with automatic failure shrinking
+./le chaos fuzz --seeds 20 --workers 4 --duration 15s --shrink
+
+# Run a 5-minute continuous campaign checking run-to-run state hash determinism
+./le chaos fuzz --time-budget 5m --workers 4 --check-determinism --out-dir tmp/fuzz-failures
+
+# Reproduce a single seed with wire-level fragmentation enabled
+./le chaos run --in-process --seed 1000 --duration 15s --stream-fragment-rate 0.5 --properties all
+```
+<!-- source: internal/chaos/mocknet/fault_conn.go -- StreamFaultConfig, NewFaultConn, FaultConn -->
+<!-- source: internal/chaos/inprocess/state_checker.go -- StateChecker, IsLegalFSMTransition, ValidateNegotiatedTimers, CheckReadPoolLeaks -->
+<!-- source: internal/chaos/fuzz/swarm.go -- SwarmProfile, Profile.ReproCommand -->
+<!-- source: internal/chaos/fuzz/shrink.go -- MinimizeProfile, ShrinkFailure -->
+<!-- source: internal/chaos/fuzz/runner.go -- Run, CLIRun -->
+<!-- source: internal/le/chaos/fuzz/fuzz.go -- Answer -->
+
+### Interface Faults (Linux netns)
+
+`iface-link-flap` and `iface-addr-remove` send netlink requests to bring a Linux interface
+down and back up or remove and restore an address. On a plain loopback run
+with no interface configured, both actions are no-ops. Inside a network
+namespace carrying a veth pair between Ze and the simulated peers, configure the
+target interface and peer source address on the command line:
+
+```bash
+# Inside a Linux network namespace with veth0 (10.242.0.1/24) <-> veth1 (10.242.0.2/24):
+./le chaos run \
+  --local-addr 10.242.0.1 \
+  --peer-local-addr 10.242.0.2 \
+  --chaos-actions iface-link-flap,iface-addr-remove \
+  --fault-iface veth1 \
+  --fault-addr 10.242.0.2/24 \
+  --fault-iface-cycles 1 \
+  --fault-iface-interval 500ms \
+  --duration 60s
+```
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--fault-iface <name>` | Interface targeted by `iface-link-flap` and `iface-addr-remove` | *(empty — no-op)* |
+| `--fault-addr <cidr>` | IP/prefix cycled on `--fault-iface` by `iface-addr-remove` | *(empty — no-op)* |
+| `--fault-iface-cycles <N>` | Link down/up cycles per `iface-link-flap` (1–20) | `1` |
+| `--fault-iface-interval <dur>` | Pause between interface fault state transitions | `500ms` |
+| `--peer-local-addr <addr>` | Optional source IP simulated peers bind when connecting to Ze | *(kernel default)* |
+
+Configured interface fault parameters apply to both automatic scheduled ticks
+and manual triggers (web dashboard or MCP `chaos_control`) when a trigger omits
+explicit `iface`/`addr` parameters; explicit trigger parameters take precedence.
+<!-- source: internal/chaos/orchestrator/cli.go -- validateIfaceFaultFlags, buildIfaceFaultParams -->
+<!-- source: internal/chaos/engine/scheduler.go -- SchedulerConfig.ActionParams -->
+<!-- source: internal/chaos/inprocess/chaos.go -- DispatchManualTrigger, mergeActionParams -->
+<!-- source: internal/chaos/peer/simulator_actions_iface_linux.go -- executeIfaceLinkFlap, executeIfaceAddrRemove -->
 
 ### Session Start
 
@@ -186,6 +271,19 @@ docker run --rm -v ./bird.conf:/etc/bird.conf:ro \
 ```
 <!-- source: internal/chaos/orchestrator/subcommand.go -- event logging, replay, shrink modes -->
 
+New event logs record the peer roles, address families, property selection,
+and convergence deadline. Live and in-process runs check the observations
+before shutdown clears peer state. Replay uses the same cutoff and requires
+the checkpoint and a continuous record sequence in new-format logs.
+Timed runs (`--duration`) pause automatic fault and route-churn scheduling
+during a final settle window before the observation cutoff so disconnected
+peers can finish reconnecting and in-flight withdrawals can converge.
+Full-table heavy peers are opt-in (`--heavy-peers 10 --heavy-routes 1000000`;
+`--heavy-peers` defaults to `0`).
+<!-- source: internal/chaos/replay/replay.go -- Run -->
+<!-- source: internal/chaos/orchestrator/scheduler.go -- schedulerStopTime -->
+<!-- source: internal/chaos/orchestrator/cli.go -- heavy-peers default -->
+
 ### Property Validation
 
 ```bash
@@ -193,11 +291,12 @@ docker run --rm -v ./bird.conf:/etc/bird.conf:ro \
 ./le chaos run --properties list    # Show available properties
 ```
 
-Properties validated:
-- **Convergence:** All routes reach all peers despite faults
-- **State consistency:** RIB matches peer state after recovery
-- **No data loss:** Updates eventually delivered
-- **Graceful degradation:** Sessions restart on critical faults
+Route consistency checks the routes each peer can receive under the scenario's
+roles and address families. The same prefix in different families counts as
+separate routes. The convergence check counts deliveries that arrived late
+and routes that were already overdue when withdrawn or disconnected. The
+property list shows the additional checks.
+<!-- source: internal/chaos/validation/property.go -- AllPropertiesWithReachability -->
 
 ### Simulated Network Topology
 
@@ -261,6 +360,7 @@ Seed `0` disables chaos entirely (zero overhead). Seed `-1` uses the current tim
 | `./le chaos selftest unit` | Run chaos simulator unit tests |
 | `./le chaos selftest cli-unit` | Run the orchestrator's command-line tests through `le chaos run` |
 | `./le chaos run <options>` | Run the chaos orchestrator |
+| `./le chaos fuzz <options>` | Run VOPR-style multi-seed in-process swarm fuzzing |
 
 ## When to Use
 

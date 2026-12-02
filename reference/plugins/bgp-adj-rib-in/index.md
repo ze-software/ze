@@ -9,11 +9,11 @@ Adj-RIB-In storage (raw hex replay)
 | Registry area | BGP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/adj_rib_in` |
-| YANG modules | 0 |
+| YANG modules | 1 |
 
 ## Configuration
 
-None
+`bgp/pre-policy-rib`
 
 ## Dependencies
 
@@ -36,5 +36,5 @@ Order only when both plugins are selected; never auto-loads a plugin.
 
 Package: `internal/component/bgp/plugins/adj_rib_in`
 
-YANG files: None
+YANG files: `internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang`
 Metadata source: `Registration`

@@ -18,7 +18,7 @@ Show who did what and when on this box\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `operation <value>`: Filter entries by operation correlation ID
 - Pipe aliases: none
 
 Returns audit log entries with timestamps\, actors\, and actions\. Filters \(all optional\, combinable\)\: action \<type\>\, actor \<name\>\, surface \<name\> \(cli\, web\, api\)\, since\/until \<RFC3339\>\, count \<N\>\. Actions include config\-commit\, login\, peer\-teardown\, and more\.

@@ -8,10 +8,10 @@
   "must": {
     "total": 59,
     "kept": 56,
-    "ze-proven": 44,
+    "ze-proven": 51,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 7,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 5,
@@ -34,7 +34,7 @@
   },
   "proven-by-kind": {
     "functional": 1,
-    "unit": 43
+    "unit": 50
   },
   "unmet": [
     "RFC9552-5.1-7",

@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/mpls.json](../../../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 127, Tests awaiting verification 9, OS testing gap 2, Not built 181
-- **Overview bar**: Ze MUST verified 127, SHOULD verified 6, Tests awaiting verification 10, OS testing gap 2, Not assessed 49, Not built 184
+- **MUST bar**: Ze verified 136, OS testing gap 2, Not built 181
+- **Overview bar**: Ze MUST verified 136, SHOULD verified 6, Tests awaiting verification 1, OS testing gap 2, Not assessed 49, Not built 184
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/mpls.json](../../../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 319 |
 | MUST rows kept (the MUST bar) | 319 |
-| Ze verified | 127 |
+| Ze verified | 136 |
 | OS verified | 0 |
-| Tests awaiting verification | 9 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 2 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -58,7 +58,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5036](../../rfc5036/) | LDP Specification | Ze verified 29, Tests awaiting verification 3, Not built 59 | Ze MUST verified 29, Tests awaiting verification 3, Not assessed 3, Not built 60 |
+| [RFC 5036](../../rfc5036/) | LDP Specification | Ze verified 32, Not built 59 | Ze MUST verified 32, Not assessed 3, Not built 60 |
 
 ### Level 2
 
@@ -77,13 +77,13 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 3209](../../rfc3209/) | RSVP-TE: Extensions to RSVP for LSP Tunnels | Ze verified 23, Tests awaiting verification 2, OS testing gap 2, Not built 32 | Ze MUST verified 23, Tests awaiting verification 3, OS testing gap 2, Not assessed 2, Not built 32 |
+| [RFC 3209](../../rfc3209/) | RSVP-TE: Extensions to RSVP for LSP Tunnels | Ze verified 25, OS testing gap 2, Not built 32 | Ze MUST verified 25, Tests awaiting verification 1, OS testing gap 2, Not assessed 2, Not built 32 |
 
 ### Level 5
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 4090](../../rfc4090/) | Fast Reroute Extensions to RSVP-TE for LSP Tunnels | Ze verified 29, Tests awaiting verification 3, Not built 1 | Ze MUST verified 29, SHOULD verified 6, Tests awaiting verification 3, Not assessed 1, Not built 2 |
+| [RFC 4090](../../rfc4090/) | Fast Reroute Extensions to RSVP-TE for LSP Tunnels | Ze verified 32, Not built 1 | Ze MUST verified 32, SHOULD verified 6, Not assessed 1, Not built 2 |
 | [RFC 5443](../../rfc5443/) | LDP IGP Synchronization | Ze verified 5, Not built 3 | Ze MUST verified 5, Not assessed 6, Not built 3 |
 
 ### Level 6
@@ -96,4 +96,4 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5286](../../rfc5286/) | Basic Specification for IP Fast Reroute: Loop-Free Alternates | Ze verified 2, Tests awaiting verification 1, Not built 3 | Ze MUST verified 2, Tests awaiting verification 1, Not assessed 24, Not built 3 |
+| [RFC 5286](../../rfc5286/) | Basic Specification for IP Fast Reroute: Loop-Free Alternates | Ze verified 3, Not built 3 | Ze MUST verified 3, Not assessed 24, Not built 3 |

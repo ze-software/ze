@@ -104,7 +104,7 @@ start. Details: <code>docs/architecture/mpls/mpls-kernel.md</code>, "On a kernel
 the patch".</p>
 <p>A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table. The
 requirement belongs to fib-kernel, the plugin that programs kernel labels.
-LDP and RSVP-TE load it under <code>interface { backend netlink; }</code> with no
+LDP and RSVP-TE load it under <code>interface { backend kernel; }</code> with no
 <code>fib { }</code> block, and a <code>fib { kernel { } }</code> block loads it too.</p>
 <p>On <code>interface { backend vpp; }</code>, fib-vpp programs the same LDP and RSVP-TE
 swap and pop entries into VPP's MPLS table 0, and <code>mpls { enable true; }</code>
@@ -121,7 +121,7 @@ ze show mpls forwarding limit 500    # cap the response size
 the <code>operation</code> (<code>push</code>, <code>swap</code>, or <code>pop</code>), any outgoing <code>out-labels</code>, the
 <code>next-hop</code>, and the egress <code>device</code>. <code>show mpls forwarding</code> reads from the
 selected data plane's registered reader: the kernel AF_MPLS table and labeled IP
-routes under <code>netlink</code>, or VPP MPLS table 0 and VPP's labeled IP routes under
+routes under <code>kernel</code>, or VPP MPLS table 0 and VPP's labeled IP routes under
 <code>vpp</code>.</p>
 <h2 id="metrics">Metrics</h2>
 <ul>
@@ -192,7 +192,7 @@ and the reason.</p>
 <p>Inspect LDP state with <code>show ldp neighbor</code> (session state, transport address)
 and <code>show ldp binding</code> (FEC-to-label bindings). A label binding learned from a
 neighbor programs an ingress push entry toward that neighbor, in the kernel MPLS
-FIB under <code>interface { backend netlink; }</code> and in VPP under <code>backend vpp</code>.
+FIB under <code>interface { backend kernel; }</code> and in VPP under <code>backend vpp</code>.
 <code>show mpls forwarding</code> reads the data plane the backend selects: under
 <code>backend vpp</code> it lists the labels in VPP MPLS table 0 and VPP's labeled IP
 routes, in the same row format as the kernel table. When VPP does not answer,
@@ -247,7 +247,7 @@ the command fails and names <code>ze doctor</code>. It does not answer an empty 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

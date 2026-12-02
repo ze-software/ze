@@ -10,18 +10,18 @@ BGP peers\, sessions\, RIB\, and protocol tools\.
 - Wire method: `ze-bgp:overview`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `decode`, `encode`, `health`, `irr`, `peer`, `reject-asn`, `rib`, `update-delay`
+- Subcommands: `decode`, `encode`, `family`, `health`, `irr`, `peer`, `reject-asn`, `rib`, `update-delay`
 - Answer shape: tab
 - Address fields: address
-- Column order: address\, name\, hostname\, domain\, description\, group\, remote\-as\, peer\-type\, state\, uptime\, state\-changed\, last\-error\, routes\-received\, routes\-accepted\, routes\-sent\, updates\-received\, updates\-sent\, keepalives\-received\, keepalives\-sent\, eor\-received\, eor\-sent\, connections\-dropped\; router\-id\, local\-as\, uptime\, peers\-configured\, peers\-established\, family\, peers\-in\-family\, peers
+- Column order: address\, name\, hostname\, domain\, description\, group\, remote\-as\, peer\-type\, fsm\-state\, administrative\-down\, family\-negotiated\, up\-down\, established\-at\, bgp\-version\, local\-as\, state\, uptime\, state\-changed\, last\-error\, messages\-received\, messages\-sent\, session\-messages\-received\, session\-messages\-sent\, incoming\-queue\-updates\, outgoing\-queue\-work\-items\, outgoing\-buffer\-bytes\, accepted\-prefixes\, sent\-prefixes\, routes\-received\, routes\-accepted\, routes\-sent\, updates\-received\, updates\-sent\, keepalives\-received\, keepalives\-sent\, eor\-received\, eor\-sent\, connections\-established\, connections\-dropped\; router\-id\, local\-as\, uptime\, peers\-configured\, peers\-established\, family\, peers\-in\-family\, table\-version\, rib\-entries\, rib\-record\-bytes\, peer\-record\-bytes\, peer\-outgoing\-buffer\-bytes\, peers
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill\, resolve\, origin
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
-- Pipe aliases: `peers`: The peer rows\, without the aggregate fields (`display peers`); `summary`: The aggregate fields\, without the peer rows (`display router-id local-as uptime peers-configured peers-established`)
+- Pipe aliases: `peers`: The peer rows\, without the aggregate fields (`display peers`); `summary`: Router statistics and a compact per\-peer session table (`display address name remote-as bgp-version fsm-state up-down established-at messages-received messages-sent incoming-queue-updates outgoing-queue-work-items outgoing-buffer-bytes accepted-prefixes sent-prefixes administrative-down family-negotiated description router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries rib-record-bytes peer-record-bytes peer-outgoing-buffer-bytes peers`)
 
-Typed with no subcommand\, lists every peer with state\, ASN\, prefixes received\, and uptime\. Optionally scope by address family\: ipv4\, ipv6\, or l2vpn\.
+Lists the router and every configured peer\. The summary pipe shows session status and route counts\. Use the family command to limit the view to one address family\.
 
 ## Arguments
 

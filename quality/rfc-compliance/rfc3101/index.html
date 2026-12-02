@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 28 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 28 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 28 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>64</strong><b>64 of 106 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>76</strong><b>76 of 106 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -260,7 +260,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>31</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>64</td>
+<td>76</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc3101.md</code></td>
@@ -280,8 +280,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> OSPF NSSA</p>
-<p><strong>Test verification:</strong> 15 of 28 MUST proven</p>
-<p><strong>Evidence:</strong> unit 15</p>
+<p><strong>Test verification:</strong> 27 of 28 MUST proven</p>
+<p><strong>Evidence:</strong> interop 1, unit 26</p>
 <p><strong>Unmet:</strong> RFC3101-3.2-3</p>
 
 </section>
@@ -327,9 +327,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc3101:must">Ze verified 15, Tests awaiting verification 12, Not built 1</div>
+<div data-ze-rfc-bar="rfc3101:must">Ze verified 27, Not built 1</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc3101:overview">Ze MUST verified 15, SHOULD verified 2, Tests awaiting verification 13, Not assessed 4, Not built 1</div>
+<div data-ze-rfc-bar="rfc3101:overview">Ze MUST verified 27, SHOULD verified 2, Tests awaiting verification 1, Not assessed 4, Not built 1</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,13 +350,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc3101:must.kept">28</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc3101:must.ze-proven">15</span></td>
+<td><span data-ze-rfc="rfc3101:must.ze-proven">27</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc3101:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc3101:must.proof-pending">12</span></td>
+<td><span data-ze-rfc="rfc3101:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc3101:must.os-gap">0</span></td>
@@ -849,7 +849,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L57" title="internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go" target="_blank" rel="noopener"><code>TestOSPFNSSANbitMismatch</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L48" title="internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go" target="_blank" rel="noopener"><code>TestOSPFNSSANbitMismatch</code></a></td>
@@ -899,7 +899,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_test.go#L33" title="internal/plugins/ospf/lsdb/rfc3101_nssa_test.go" target="_blank" rel="noopener"><code>TestOSPFType7Origination</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -969,7 +969,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_test.go#L35" title="internal/plugins/ospf/lsdb/rfc3101_nssa_test.go" target="_blank" rel="noopener"><code>TestOSPFType7Origination</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1014,7 +1014,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go#L42" title="internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go" target="_blank" rel="noopener"><code>TestOSPFNSSAPBitBoundaryPolicy</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go#L34" title="internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go" target="_blank" rel="noopener"><code>TestOSPFNSSAPBitBoundaryPolicy</code></a></td>
@@ -1074,7 +1074,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L32" title="internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go" target="_blank" rel="noopener"><code>TestOSPFNSSABorderRouterDefaultsEveryArea</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L62" title="internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go" target="_blank" rel="noopener"><code>TestOSPFv3NSSABorderRouterOriginatesDefault</code></a></td>
@@ -1169,7 +1169,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_import_lifecycle_test.go#L126" title="internal/plugins/ospf/rfc3101_nssa_import_lifecycle_test.go" target="_blank" rel="noopener"><code>TestNSSAImportReoriginatesAfterForwardingInterfaceDown</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1194,7 +1194,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_scope_test.go#L93" title="internal/plugins/ospf/rfc3101_nssa_scope_test.go" target="_blank" rel="noopener"><code>TestNSSAASBRUsesOriginatingArea</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_recalc_test.go#L44" title="internal/plugins/ospf/spf/rfc3101_external_nssa_recalc_test.go" target="_blank" rel="noopener"><code>TestNSSAExternalCalculationRunsOnType7Change</code></a></td>
@@ -1214,7 +1214,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_scope_test.go#L148" title="internal/plugins/ospf/rfc3101_nssa_scope_test.go" target="_blank" rel="noopener"><code>TestExternalForwardingScopeRejectsIneligiblePaths</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_scope_test.go#L128" title="internal/plugins/ospf/rfc3101_nssa_scope_test.go" target="_blank" rel="noopener"><code>TestExternalForwardingScopeAcceptsEligiblePaths</code></a></td>
@@ -1239,7 +1239,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_scope_test.go#L149" title="internal/plugins/ospf/rfc3101_nssa_scope_test.go" target="_blank" rel="noopener"><code>TestExternalForwardingScopeRejectsIneligiblePaths</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_scope_test.go#L129" title="internal/plugins/ospf/rfc3101_nssa_scope_test.go" target="_blank" rel="noopener"><code>TestExternalForwardingScopeAcceptsEligiblePaths</code></a></td>
@@ -1264,7 +1264,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_recalc_test.go#L43" title="internal/plugins/ospf/spf/rfc3101_external_nssa_recalc_test.go" target="_blank" rel="noopener"><code>TestNSSAExternalCalculationRunsOnType7Change</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1324,7 +1324,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L85" title="internal/plugins/ospf/spf/rfc3101_area_type_test.go" target="_blank" rel="noopener"><code>TestOSPFNSSAType3SummaryImport</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1498,7 +1498,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_import_lifecycle_test.go#L202" title="internal/plugins/ospf/rfc3101_nssa_import_lifecycle_test.go" target="_blank" rel="noopener"><code>TestNSSAPerSourcePropagationEnabled</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2011,7 +2011,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:43 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

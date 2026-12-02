@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 16 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 16 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 29 | 29 of 30 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 16 | of 16 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -183,7 +184,7 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The unused bits are reserved for future use. They MUST be transmitted as 0 (§4.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader moved. Forbidden: a reserved (non-F) per-peer flag bit transmitted as 1 on the Loc-RIB header. internal/component/bgp/plugins/bmp/bmp_locrib_test.go::TestLocRIBPeerHeader: ph.Flags != 0 is Errorf, red on any set bit. Single-polarity marker: no producer sets a flag, so no negative input exists. The row claims only the transmit half; the 'ignored on receipt' clause of the same sentence is not quoted and has no row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9069 Section 4.2 ('The unused bits are reserved for future use. They MUST be transmitted as 0') at HEAD. locRIBPeerHeader (bmp_locrib.go) is the sole PeerTypeLocRIB constructor and sets Flags=0; writePeerHeader (header.go) writes Flags unmodified. TestLocRIBPeerHeader asserts PeerType==PeerTypeLocRIB and Flags==0 (fails on any set bit). Single-polarity annotation holds (no Ze path sets any reserved bit on PeerType=3). Note: the row quotes only the transmit half; the receipt-ignore clause is not in this row.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -193,7 +194,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs. (§6.1.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance moved. Re-read the full RFC 9069 section 6.1.1 emulated-peer obligation, the current TestLocRIBSinglePeerUpPerInstance, its complete stored-path fixtures, and both Peer Up producers. Two valid best-change batches with distinct prefixes and next hops must produce exactly one Loc-RIB Peer Up plus two non-End-of-RIB Route Monitoring messages; the test reads all three and fails on no peer or a duplicate per-source peer. Its one-shot assertion is stricter than the required at-least-one lower bound for Ze's single supported Loc-RIB instance. The single-polarity annotation correctly names the shared per-collector senderSession.locRIBUpSent guard in ensureLocRIBPeerUp/primeLocRIBPeerUp; both feed producers construct the same emulated instance, rather than exposing a separate input-selected peer-creation mode. Runtime admission now checks validateLocRIBRuntimeConfig before any startup mutation and before any reload candidate is published: a process without the RIB event bus refuses a requested Loc-RIB configuration with its cause and exact internal-plugin remedy. It therefore does not accept an instance whose required peer/dump cannot exist. Supported available-bus monitoring retains the subscription, initial replay and actual collector delivery checked by the existing initial-dump test. The main-thread external functional proof now observes the exact unavailable-bus refusal and internal-plugin remedy, successful daemon SSH, and absence of the refused BMP process from the real subsystem list. The main-thread internal functional proof observes a complete Peer Type 3 UPDATE over the collector transport; its generic collector does not itself assert a prefix or Peer Up ordering. The exact one-peer/two-route count and replayed-prefix delivery assertions remain in the independently read unit collector tests, which also passed in the main-thread full BMP run. These together discharge the runtime-mode concern without changing the daemon's existing nonfatal plugin-refusal policy.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9069 Section 6.1.1 ('There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs.') at HEAD. ensureLocRIBPeerUp and primeLocRIBPeerUp (bmp_locrib.go) emit the PeerType=3 Peer Up behind the per-collector senderSession.locRIBUpSent.CompareAndSwap one-shot guard. TestLocRIBSinglePeerUpPerInstance drives two distinct best-change batches through handleBestChange over net.Pipe and asserts exactly one PeerType=3 Peer Up, two non-EOR Route Monitoring messages, zero EORs, and locRIBUp set; missing or duplicate Peer Ups fail. Single-polarity annotation accurately names senderSession.locRIBUpSent for Ze's single global Loc-RIB instance.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -224,7 +225,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 Peer Address: Zero-filled. The remote peer address is not applicable. (§5.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader moved. Forbidden: a non-zero Peer Address on the Loc-RIB header. internal/component/bgp/plugins/bmp/bmp_locrib_test.go::TestLocRIBPeerHeader: ph.Address != [16]byte{} is Errorf. Single-polarity marker.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9069 Section 5.1 ('Peer Address: Zero-filled. The remote peer address is not applicable.') at HEAD. locRIBPeerHeader (bmp_locrib.go) leaves Address all-zero and writePeerHeader (header.go) copies all 16 bytes directly to wire offsets 10..26. TestLocRIBPeerHeader asserts ph.Address == [16]byte{} and fails on any non-zero octet. Single-polarity annotation holds (no Ze path assigns Peer Address on PeerType=3).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -257,7 +258,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 Peer Autonomous System (AS): Set to the primary router BGP autonomous system number (ASN). (§5.1). Corrected 2026-08-31: this row read "Peer AS MUST be 0", which is what the RFC requires of the Peer ADDRESS, row RFC9069-x-5, and the reverse of what it requires of this field. The value is the 4-octet ASN, read from the `bgp session asn local` leaf rather than from a session that may not exist: an OPEN cache is empty until a peer comes up, which is the very case this RFC exists to serve, and an ASN read from the two-octet My AS field of an AS4 speaker is AS_TRANS rather than the router's. Proven positive by TestLocRIBPeerHeader and by TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity, which commits the leaf over the reload rail with the OPEN cache EMPTY, and negative by TestLocRIBPeerHeaderCarriesTheIdentityItIsGiven
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader moved. Forbidden: Peer AS other than the router's primary ASN (zero, a constant, AS_TRANS). internal/component/bgp/plugins/bmp/bmp_locrib_test.go::TestLocRIBPeerHeader PeerAS != 4200000001 Errorf; ::TestLocRIBPeerHeaderCarriesTheIdentityItIsGiven two identities must give 65001 and 65002; internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity reads Peer AS 4200000001 off the wire with the OPEN cache empty.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9069 Section 5.1 ('Peer Autonomous System (AS): Set to the primary router BGP autonomous system number (ASN).') at HEAD. locRIBPeerHeader sets PeerAS from localIdentity() (parsed from bgp config). Positive: TestLocRIBPeerHeader pins 4-octet ASN 4200000001; TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity commits loc-rib=true over the reload rail with an empty openCache and asserts PeerAS==4200000001 and ASN4 capability==4200000001 off the net.Pipe wire. Negative: TestLocRIBPeerHeaderCarriesTheIdentityItIsGiven passes two distinct identities (65001, 65002) and asserts distinct exact PeerAS values, catching hardcoded or zero-filled PeerAS.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -279,7 +280,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 Peer BGP ID: Set the ID to the router-id of the VRF instance if VRF is used; otherwise, set to the global instance router-id. (§5.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBPeerHeader moved. Forbidden: Peer BGP ID other than the global instance router-id. internal/component/bgp/plugins/bmp/bmp_locrib_test.go::TestLocRIBPeerHeader PeerBGPID != 0x0a141e01 Errorf. Single-polarity marker. The VRF clause is conditional on a VRF Loc-RIB instance, which ze does not implement (one global instance), so it has no reachable case.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9069 Section 5.1 ('Peer BGP ID: Set the ID to the router-id of the VRF instance if VRF is used; otherwise, set to the global instance router-id.') at HEAD. locRIBPeerHeader sets PeerBGPID from localIdentity().routerID and writePeerHeader encodes it big-endian at offsets 30..34; missing identity suppresses emission rather than emitting zero. TestLocRIBPeerHeader asserts ph.PeerBGPID == 0x0a141e01. Single-polarity annotation holds (Ze has one global instance and no VRF Loc-RIB instances).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

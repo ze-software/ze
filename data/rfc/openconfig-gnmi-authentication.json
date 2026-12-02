@@ -1,0 +1,48 @@
+{
+  "stem": "openconfig-gnmi-authentication",
+  "title": "gNMI Authentication and Encryption",
+  "walked": true,
+  "requirements": 24,
+  "implementer": "ze",
+  "implemented": true,
+  "must": {
+    "total": 20,
+    "kept": 20,
+    "ze-proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 8,
+    "not-built": 12,
+    "not-owed": 0,
+    "not-owed-by-kind": {}
+  },
+  "should": {
+    "total": 3,
+    "proven": 0,
+    "os-verified": 0,
+    "os-gap": 0,
+    "not-owed": 0,
+    "proof-pending": 0,
+    "exclusion-unchecked": 0,
+    "not-assessed": 3,
+    "not-built": 0,
+    "not-owed-by-kind": {}
+  },
+  "proven-by-kind": {},
+  "unmet": [
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-13",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-14",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-15",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-16",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-17",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-4",
+    "OPENCONFIG-GNMI-AUTHENTICATION-x-5"
+  ]
+}

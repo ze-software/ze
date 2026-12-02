@@ -18,7 +18,7 @@ Show how much memory the daemon is using\, from the OS\'s view\.
 - Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon
 - Pipe aliases: none
 
 Returns VmRSS\, VmSize\, VmSwap\, and thread count from \/proc\/self\/status \(Linux only\)\. This is what the operating system reports the process is using\. For the Go runtime allocator view \(heap\, GC\)\, use \'show runtime memory\'\.

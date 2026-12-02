@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 3 | of 97 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 97 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 97 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 152 | 152 of 229 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 189 | 189 of 229 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 230 |
 | Tests linked to requirements | 229 |
 | Recorded audit verdicts | 61 |
-| Fault test records | 152 |
+| Fault test records | 189 |
 | Summary | `rfc/short/rfc9830.md` |
 | Requirement table | `rfc/requirements/rfc9830.md` |
 | RFC text | `rfc/full/rfc9830.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: BGP Extensions for SR Policy
 
 **Area:** BGP SR Policy
 
-**Test verification:** 37 of 97 MUST proven
+**Test verification:** 73 of 97 MUST proven
 
-**Evidence:** unit 37
+**Evidence:** unit 73
 
 **Unmet:** RFC9830-2.4.4.2.4-4, RFC9830-2.4.5-2, RFC9830-2.4.5-3, RFC9830-2.4.5-4, RFC9830-2.4.5-5, RFC9830-2.4.5-6, RFC9830-2.4.5-7, RFC9830-2.4.5-8, RFC9830-3-3, RFC9830-4.1-2, RFC9830-4.2.1-1, RFC9830-4.2.1-4, RFC9830-4.2.1-5, RFC9830-4.2.1-8, RFC9830-4.2.1-9, RFC9830-4.2.2-1, RFC9830-4.2.2-2, RFC9830-4.2.2-5, RFC9830-4.2.3-1, RFC9830-4.2.3-2, RFC9830-5-5, RFC9830-5-6, RFC9830-5-7, RFC9830-5-8
 
@@ -119,8 +119,8 @@ Included in automatic checks: BGP Extensions for SR Policy
 
 ## Figures
 
-- **MUST bar**: Ze verified 37, Tests awaiting verification 36, Not built 24
-- **Overview bar**: Ze MUST verified 37, Tests awaiting verification 36, Not assessed 41, Not built 24
+- **MUST bar**: Ze verified 73, Not built 24
+- **Overview bar**: Ze MUST verified 73, Not assessed 41, Not built 24
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: BGP Extensions for SR Policy
 | Mandatory requirements complete | not complete |
 | MUST rows | 97 |
 | MUST rows kept (the MUST bar) | 97 |
-| Ze verified | 37 |
+| Ze verified | 73 |
 | OS verified | 0 |
-| Tests awaiting verification | 36 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -174,47 +174,47 @@ Source: [data/rfc/rfc9830.json](../../../data/rfc/rfc9830.json).
 | `RFC9830-2.4.1-2` | The Preference sub-TLV is OPTIONAL; it MUST NOT appear more than once in the SR Policy encoding. (§2.4.1) | MUST NOT | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L264). **negative:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L268) |
 | `RFC9830-2.4.1-3` | Specifies the length of the value field (i.e., not including Type and Length fields) in terms of octets. The value MUST be 6. (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L251). **negative:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L273) |
 | `RFC9830-2.4.1-4` | The Flags field MUST be set to zero on transmission (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L255). **negative:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L260) |
-| `RFC9830-2.4.1-5` | The Flags field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L24). **positive:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L255). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L457). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L25). **negative:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L265). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L458) |
+| `RFC9830-2.4.1-5` | The Flags field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L24). **positive:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L255). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L460). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L25). **negative:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L265). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L461) |
 | `RFC9830-2.4.1-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L257). **negative:** `unit/verify` [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L261) |
-| `RFC9830-2.4.1-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L26). **positive:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L260). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L459). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L27). **negative:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L266). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L460) |
+| `RFC9830-2.4.1-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.1) | MUST | 2.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L26). **positive:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L260). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L462). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L27). **negative:** `unit/verify` [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L266). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L463) |
 | `RFC9830-2.4.2-2` | The Binding SID sub-TLV is OPTIONAL; it MUST NOT appear more than once in the SR Policy encoding. (§2.4.2) | MUST NOT | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L301). **negative:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L305) |
 | `RFC9830-2.4.2-4` | 6 when an SR-MPLS BSID is present, or 2 when no BSID is present. (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L281). **negative:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L283) |
 | `RFC9830-2.4.2-12` | The value MUST be 18 when a SRv6 BSID is present (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830BindingSIDSRv6Decode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_bsid_srv6_test.go#L80). **positive:** `unit/verify` [`TestRFC9830BindingSIDSRv6Encode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_bsid_srv6_test.go#L26). **negative:** `unit/verify` [`TestRFC9830BindingSIDSRv6Decode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_bsid_srv6_test.go#L93). **negative:** `unit/verify` [`TestRFC9830BindingSIDSRv6Encode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_bsid_srv6_test.go#L29) |
 | `RFC9830-2.4.2-5` | The unassigned bits in the Flags field MUST be set to zero upon transmission (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L28). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L29) |
 | `RFC9830-2.4.2-6` | The unassigned bits in the Flags field MUST be set to zero upon transmission and MUST be ignored upon receipt. (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L30). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L118). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L31). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L205) |
 | `RFC9830-2.4.2-7` | RESERVED: 1 octet of reserved bits. MUST be set to zero on transmission (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L286). **negative:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L298) |
-| `RFC9830-2.4.2-8` | RESERVED: 1 octet of reserved bits. MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L32). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L120). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L461). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L33). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L206). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L462) |
+| `RFC9830-2.4.2-8` | RESERVED: 1 octet of reserved bits. MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L32). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L120). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L464). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L33). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L206). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L465) |
 | `RFC9830-2.4.2-9` | Traffic Class (TC), S, and TTL (Total of 12 bits) are RESERVED and MUST be set to zero (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L290). **negative:** `unit/verify` [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L295) |
-| `RFC9830-2.4.2-10` | Traffic Class (TC), S, and TTL (Total of 12 bits) are RESERVED and MUST be set to zero and MUST be ignored. (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L34). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L122). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L463). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L35). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L207). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L464) |
+| `RFC9830-2.4.2-10` | Traffic Class (TC), S, and TTL (Total of 12 bits) are RESERVED and MUST be set to zero and MUST be ignored. (§2.4.2) | MUST | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L34). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L122). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L466). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L35). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L207). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L467) |
 | `RFC9830-2.4.2-11` | The Label field is validated by the SRPM but MUST NOT contain the reserved MPLS label values (0-15). (§2.4.2) | MUST NOT | 2.4.2 | **positive:** `unit/verify` [`TestRFC9830BindingSIDLabelRange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L557). **negative:** `unit/verify` [`TestRFC9830BindingSIDLabelRange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L549) |
 | `RFC9830-2.4.3-3` | The value MUST be 26 when the SRv6 Endpoint Behavior and SID Structure is present; else, it MUST be 18. (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L316). **negative:** no negative test. **{single-polarity}:** buildSRv6BindingSIDSubTLV always writes the 18-octet form and never appends the SRv6 Endpoint Behavior and SID Structure (internal/component/bgp/plugins/nlri/srpolicy/config.go:409-416), so the 26-octet case has no producer and there is no contrasting length to assert. The same 18-versus-26 rule for the Type B segment sub-TLV, where ze DOES produce both, is covered with both polarities under RFC9830-2.4.4.2.2-1 |
 | `RFC9830-2.4.3-4` | The unassigned bits in the Flags field MUST be set to zero upon transmission (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L323). **negative:** `unit/verify` [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L328) |
-| `RFC9830-2.4.3-5` | The unassigned bits in the Flags field MUST be set to zero upon transmission and MUST be ignored upon receipt. (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L36). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L124). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L465). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L37). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L208). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L466) |
+| `RFC9830-2.4.3-5` | The unassigned bits in the Flags field MUST be set to zero upon transmission and MUST be ignored upon receipt. (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L36). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L124). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L468). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L37). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L208). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L469) |
 | `RFC9830-2.4.3-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L325). **negative:** `unit/verify` [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L329) |
-| `RFC9830-2.4.3-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L38). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L128). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L467). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L39). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L209). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L468) |
+| `RFC9830-2.4.3-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.3) | MUST | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L38). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L128). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L470). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L39). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L209). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L471) |
 | `RFC9830-2.4.3-9` | The SRv6 Endpoint Behavior and SID Structure MUST NOT be included when the SRv6 SID has not been included (§2.4.3) | MUST NOT | 2.4.3 | **positive:** `unit/verify` [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L319). **negative:** no negative test. **{single-polarity}:** the SRv6 Binding SID sub-TLV ze writes always carries the 16-octet SID and never the Endpoint Behavior and SID Structure (internal/component/bgp/plugins/nlri/srpolicy/config.go:409-416), so the forbidden combination has no producer to drive a negative from. The parallel Type B rule, where an endpoint-behavior token without a preceding SRv6 SID IS refused, is covered with both polarities under RFC9830-2.4.4.2.2-4 |
 | `RFC9830-2.4.4-4` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.4) | MUST | 2.4.4 | **positive:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L365). **negative:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L369) |
-| `RFC9830-2.4.4-5` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4) | MUST | 2.4.4 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L40). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L130). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L469). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L41). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L210). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L470) |
+| `RFC9830-2.4.4-5` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4) | MUST | 2.4.4 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L40). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L130). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L472). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L41). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L210). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L473) |
 | `RFC9830-2.4.4.1-2` | The Weight sub-TLV is OPTIONAL; it MUST NOT appear more than once inside the Segment List sub-TLV. (§2.4.4.1) | MUST NOT | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L374). **negative:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L393) |
 | `RFC9830-2.4.4.1-3` | Specifies the length of the value field (i.e., not including Type and Length fields) in terms of octets. The value MUST be 6. (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L378). **negative:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L390) |
 | `RFC9830-2.4.4.1-4` | The Flags field MUST be set to zero on transmission (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L382). **negative:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L386) |
-| `RFC9830-2.4.4.1-5` | The Flags field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L42). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L134). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L471). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L43). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L211). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L472) |
+| `RFC9830-2.4.4.1-5` | The Flags field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L42). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L134). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L474). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L43). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L211). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L475) |
 | `RFC9830-2.4.4.1-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L384). **negative:** `unit/verify` [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L387) |
-| `RFC9830-2.4.4.1-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L44). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L138). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L473). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L45). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L212). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L474) |
+| `RFC9830-2.4.4.1-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.1) | MUST | 2.4.4.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L44). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L138). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L476). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L45). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L212). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L477) |
 | `RFC9830-2.4.4.2.1-1` | Specifies the length of the value field (i.e., not including Type and Length fields) in terms of octets. The value MUST be 6. (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L409). **negative:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L423) |
 | `RFC9830-2.4.4.2.1-2` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L412). **negative:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L420) |
-| `RFC9830-2.4.4.2.1-3` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L46). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L142). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L475). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L47). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L213). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L476) |
+| `RFC9830-2.4.4.2.1-3` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L46). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L142). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L478). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L47). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L213). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L479) |
 | `RFC9830-2.4.4.2.1-4` | The S bit MUST be zero upon transmission (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L414). **negative:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L418) |
-| `RFC9830-2.4.4.2.1-5` | The S bit MUST be zero upon transmission and MUST be ignored upon reception. (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L48). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L146). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L477). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L49). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L214). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L478) |
+| `RFC9830-2.4.4.2.1-5` | The S bit MUST be zero upon transmission and MUST be ignored upon reception. (§2.4.4.2.1) | MUST | 2.4.4.2.1 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L48). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L146). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L480). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L49). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L214). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L481) |
 | `RFC9830-2.4.4.2.2-1` | The value MUST be 26 when the SRv6 Endpoint Behavior and SID Structure is present; else, it MUST be 18. (§2.4.4.2.2) | MUST | 2.4.4.2.2 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L444). **negative:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L446) |
 | `RFC9830-2.4.4.2.2-2` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.4.2.2) | MUST | 2.4.4.2.2 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L449). **negative:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L452) |
-| `RFC9830-2.4.4.2.2-3` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.2.2) | MUST | 2.4.4.2.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L50). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L161). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L479). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L51). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L215). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L480) |
+| `RFC9830-2.4.4.2.2-3` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.2.2) | MUST | 2.4.4.2.2 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L50). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L161). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L482). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L51). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L215). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L483) |
 | `RFC9830-2.4.4.2.2-4` | The SRv6 Endpoint Behavior and SID Structure MUST NOT be included when the SRv6 SID has not been included. (§2.4.4.2.2) | MUST NOT | 2.4.4.2.2 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L469). **negative:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L472) |
 | `RFC9830-2.4.4.2.3-1` | The unassigned bits in the Flags field MUST be set to zero upon transmission (§2.4.4.2.3) | MUST | 2.4.4.2.3 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L426). **positive:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L456). **negative:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L459) |
-| `RFC9830-2.4.4.2.3-2` | The unassigned bits in the Flags field MUST be set to zero upon transmission and MUST be ignored upon receipt. (§2.4.4.2.3) | MUST | 2.4.4.2.3 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L52). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L150). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L481). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L53). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L216). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L482) |
-| `RFC9830-2.4.4.2.3-3` | If B-Flag appears with Segment Type A, it MUST be ignored. (§2.4.4.2.3) | MUST | 2.4.4.2.3 | **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L157). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L483). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L217). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L484) |
+| `RFC9830-2.4.4.2.3-2` | The unassigned bits in the Flags field MUST be set to zero upon transmission and MUST be ignored upon receipt. (§2.4.4.2.3) | MUST | 2.4.4.2.3 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L52). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L150). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L484). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L53). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L216). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L485) |
+| `RFC9830-2.4.4.2.3-3` | If B-Flag appears with Segment Type A, it MUST be ignored. (§2.4.4.2.3) | MUST | 2.4.4.2.3 | **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L157). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L486). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L217). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L487) |
 | `RFC9830-2.4.4.2.4-2` | Reserved: 2 octets of reserved bits. This field MUST be set to zero on transmission (§2.4.4.2.4) | MUST | 2.4.4.2.4 | **positive:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L463). **negative:** `unit/verify` [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L465) |
-| `RFC9830-2.4.4.2.4-3` | Reserved: 2 octets of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.2.4) | MUST | 2.4.4.2.4 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L54). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L165). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L485). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L55). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L218). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L486) |
+| `RFC9830-2.4.4.2.4-3` | Reserved: 2 octets of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.4.2.4) | MUST | 2.4.4.2.4 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L54). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L165). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L488). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L55). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L218). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L489) |
 | `RFC9830-2.4.4.2.4-4` | The total of the locator block, locator node, function, and argument lengths MUST be less than or equal to 128 (§2.4.4.2.4) | MUST | 2.4.4.2.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the four SID-structure lengths are parsed as independent octets with no sum check (internal/component/bgp/plugins/nlri/srpolicy/config.go:312-318) and written verbatim into the segment sub-TLV (internal/component/bgp/plugins/nlri/srpolicy/config.go:478-481), so a configuration whose locator block, locator node, function and argument lengths total more than 128 is encoded rather than refused |
 | `RFC9830-2.4.5-2` | The ENLP sub-TLV is OPTIONAL; it MUST NOT appear more than once in the SR Policy encoding. (§2.4.5) | MUST NOT | 2.4.5 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze never writes an ENLP sub-TLV of its own, once or twice. A configured generic attribute 0x17 goes out as the operator's octets with no sub-TLV check (internal/component/bgp/textparse/rawattr.go::decodeTypedRawAttribute keeps a code with no keyword opaque), so nothing refuses a value that breaks this. ze implements no ENLP sub-TLV (type 14): internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap writes none and internal/core/bgp/attribute/tunnel_encap.go decodes none. No owner decision declines ENLP, so this is owed with it |
 | `RFC9830-2.4.5-3` | Length: Specifies the length of the value field (i.e., not including Type and Length fields) in terms of octets. The value MUST be 3. (§2.4.5) | MUST | 2.4.5 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze writes no ENLP sub-TLV, so it sets no ENLP length. A configured generic attribute 0x17 goes out as the operator's octets with no sub-TLV check (internal/component/bgp/textparse/rawattr.go::decodeTypedRawAttribute keeps a code with no keyword opaque), so nothing refuses a value that breaks this. ze implements no ENLP sub-TLV (type 14): internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap writes none and internal/core/bgp/attribute/tunnel_encap.go decodes none. No owner decision declines ENLP, so this is owed with it |
@@ -226,13 +226,13 @@ Source: [data/rfc/rfc9830.json](../../../data/rfc/rfc9830.json).
 | `RFC9830-2.4.6-3` | The Priority sub-TLV is OPTIONAL; it MUST NOT appear more than once in the SR Policy encoding. (§2.4.6) | MUST NOT | 2.4.6 | **positive:** `unit/verify` [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L349). **negative:** `unit/verify` [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L352) |
 | `RFC9830-2.4.6-4` | Length: Specifies the length of the value field (i.e., not including Type and Length fields) in terms of octets. The value MUST be 2. (§2.4.6) | MUST | 2.4.6 | **positive:** `unit/verify` [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L340). **negative:** `unit/verify` [`TestRFC9830PriorityLengthIsValueLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L526) |
 | `RFC9830-2.4.6-5` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.6) | MUST | 2.4.6 | **positive:** `unit/verify` [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L344). **negative:** `unit/verify` [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L346) |
-| `RFC9830-2.4.6-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.6) | MUST | 2.4.6 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L56). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L169). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L487). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L57). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L219). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L488) |
+| `RFC9830-2.4.6-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.6) | MUST | 2.4.6 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L56). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L169). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L490). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L57). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L219). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L491) |
 | `RFC9830-2.4.7-5` | The SR Policy Candidate Path Name sub-TLV is OPTIONAL; it MUST NOT appear more than once in the SR Policy encoding. (§2.4.7) | MUST NOT | 2.4.7 | **positive:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L507). **negative:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L514) |
 | `RFC9830-2.4.7-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.7) | MUST | 2.4.7 | **positive:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L496). **negative:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L503) |
-| `RFC9830-2.4.7-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.7) | MUST | 2.4.7 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L58). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L171). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L489). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L59). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L220). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L490) |
+| `RFC9830-2.4.7-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.7) | MUST | 2.4.7 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L58). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L171). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L492). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L59). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L220). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L493) |
 | `RFC9830-2.4.8-5` | The SR Policy Name sub-TLV is OPTIONAL; it MUST NOT appear more than once in the SR Policy encoding. (§2.4.8) | MUST NOT | 2.4.8 | **positive:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L508). **negative:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L515) |
 | `RFC9830-2.4.8-6` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission (§2.4.8) | MUST | 2.4.8 | **positive:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L497). **negative:** `unit/verify` [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L504) |
-| `RFC9830-2.4.8-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.8) | MUST | 2.4.8 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L60). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L173). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L491). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L61). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L221). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L492) |
+| `RFC9830-2.4.8-7` | RESERVED: 1 octet of reserved bits. This field MUST be set to zero on transmission and MUST be ignored on receipt. (§2.4.8) | MUST | 2.4.8 | **positive:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L60). **positive:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L173). **positive:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L494). **negative:** `unit/verify` [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L61). **negative:** `unit/verify` [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L221). **negative:** `unit/verify` [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L495) |
 | `RFC9830-3-3` | Type 3 (bits 11): Reserved for future use and SHOULD NOT be used. Upon reception, an implementation MUST treat it like Type 0. (§3) | MUST | 3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze performs no color-based steering: the Color Extended Community is carried as eight opaque octets (internal/core/bgp/attribute/community.go::ParseExtendedCommunities) and no code reads its Color-Only bits. ze fills the SR Policy controller role only: it originates candidate paths (internal/component/bgp/plugins/nlri/srpolicy/config.go::parseConfigRoute), makes no received SR Policy locally usable and holds no SRPM. No owner decision declines the headend role, so this is owed with it |
 | `RFC9830-4.1-2` | In such a case, the NO_ADVERTISE community [RFC1997] MUST be attached to the SR Policy update (see further details in Section 4.2.3). (§4.1) | MUST | 4.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze attaches neither a route target nor NO_ADVERTISE to an SR Policy advertisement. parseConfigRoute builds exactly one attribute, the Tunnel Encapsulation attribute (internal/component/bgp/plugins/nlri/srpolicy/config.go:218-225), and deliberately ignores the pre-parsed attribute block that carries communities for other families (internal/component/bgp/plugins/nlri/srpolicy/config.go:43-44), so an SR Policy route ze originates carries no community at all |
 | `RFC9830-4.2.1-1` | When a BGP speaker receives an SR Policy NLRI from a neighbor, it MUST first perform validation based on the following rules in addition to the validation described in Section 5 (§4.2.1) | MUST | 4.2.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the Section 4.2.1 receive validation is partial. Ze judges the NLRI length (internal/component/bgp/plugins/nlri/srpolicy/split.go::judgeSRPolicySection, registered per family and read by internal/component/bgp/message/rfc7606.go::validateMPNLRISyntax) and the Tunnel Encapsulation attribute, present with exactly one Tunnel Type 15 TLV (internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap); the Route Target / NO_ADVERTISE criterion (RFC9830-4.2.1-4, RFC9830-4.2.1-5) is not evaluated on receipt, so an SR Policy update carrying neither reaches the RIB |
@@ -341,8 +341,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L121) | unit/verify | not verified |
-| positive | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L93) | unit/verify | not verified |
+| negative | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.1-2`](#rfc9830-2.1-2)
 
@@ -353,7 +353,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L127) | unit/verify | not verified |
-| positive | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L115) | unit/verify | not verified |
+| positive | [`TestRFC9830NLRIAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L115) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.1-3`](#rfc9830-2.1-3)
 
@@ -389,7 +389,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9830SinglePolicyTLVPerAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L195) | unit/verify | not verified |
+| positive | [`TestRFC9830SinglePolicyTLVPerAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L195) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.2-3`](#rfc9830-2.2-3)
 
@@ -459,7 +459,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L268) | unit/verify | not verified |
-| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L264) | unit/verify | not verified |
+| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L264) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.1-3`](#rfc9830-2.4.1-3)
 
@@ -470,7 +470,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L273) | unit/verify | not verified |
-| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L251) | unit/verify | not verified |
+| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L251) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.1-4`](#rfc9830-2.4.1-4)
 
@@ -481,7 +481,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L260) | unit/verify | not verified |
-| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L255) | unit/verify | not verified |
+| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L255) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.1-5`](#rfc9830-2.4.1-5)
 
@@ -492,10 +492,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L25) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L458) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L461) | unit/verify | revert, verified |
 | negative | [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L265) | unit/verify | not verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L457) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L460) | unit/verify | revert, verified |
 | positive | [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L255) | unit/verify | not verified |
 
 ### [`RFC9830-2.4.1-6`](#rfc9830-2.4.1-6)
@@ -507,7 +507,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L261) | unit/verify | not verified |
-| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L257) | unit/verify | not verified |
+| positive | [`TestRFC9830PreferenceSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L257) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.1-7`](#rfc9830-2.4.1-7)
 
@@ -518,10 +518,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L27) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L460) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L463) | unit/verify | revert, verified |
 | negative | [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L266) | unit/verify | not verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L26) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L459) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L462) | unit/verify | revert, verified |
 | positive | [`TestRFC9830PreferenceFlagsAndReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L260) | unit/verify | not verified |
 
 ### [`RFC9830-2.4.2-2`](#rfc9830-2.4.2-2)
@@ -533,7 +533,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L305) | unit/verify | not verified |
-| positive | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L301) | unit/verify | not verified |
+| positive | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L301) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.2-4`](#rfc9830-2.4.2-4)
 
@@ -592,7 +592,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L298) | unit/verify | not verified |
-| positive | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L286) | unit/verify | not verified |
+| positive | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L286) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.2-8`](#rfc9830-2.4.2-8)
 
@@ -603,10 +603,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L33) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L462) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L465) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L206) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L461) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L464) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L120) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.2-9`](#rfc9830-2.4.2-9)
@@ -618,7 +618,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L295) | unit/verify | not verified |
-| positive | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L290) | unit/verify | not verified |
+| positive | [`TestRFC9830BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L290) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.2-10`](#rfc9830-2.4.2-10)
 
@@ -629,10 +629,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L35) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L464) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L467) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L207) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L463) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L466) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L122) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.2-11`](#rfc9830-2.4.2-11)
@@ -654,7 +654,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L316) | unit/verify | not verified |
+| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L316) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.3-4`](#rfc9830-2.4.3-4)
 
@@ -665,7 +665,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L328) | unit/verify | not verified |
-| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L323) | unit/verify | not verified |
+| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L323) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.3-5`](#rfc9830-2.4.3-5)
 
@@ -676,10 +676,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L37) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L466) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L469) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L208) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L465) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L468) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L124) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.3-6`](#rfc9830-2.4.3-6)
@@ -691,7 +691,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L329) | unit/verify | not verified |
-| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L325) | unit/verify | not verified |
+| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L325) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.3-7`](#rfc9830-2.4.3-7)
 
@@ -702,10 +702,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L39) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L468) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L471) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L209) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L467) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L470) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L128) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.3-9`](#rfc9830-2.4.3-9)
@@ -716,7 +716,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L319) | unit/verify | not verified |
+| positive | [`TestRFC9830SRv6BindingSIDSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L319) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4-4`](#rfc9830-2.4.4-4)
 
@@ -727,7 +727,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L369) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L365) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L365) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4-5`](#rfc9830-2.4.4-5)
 
@@ -738,10 +738,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L41) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L470) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L473) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L210) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L469) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L472) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L130) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.1-2`](#rfc9830-2.4.4.1-2)
@@ -753,7 +753,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L393) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L374) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L374) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.1-3`](#rfc9830-2.4.4.1-3)
 
@@ -764,7 +764,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L390) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L378) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L378) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.1-4`](#rfc9830-2.4.4.1-4)
 
@@ -775,7 +775,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L386) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L382) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L382) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.1-5`](#rfc9830-2.4.4.1-5)
 
@@ -786,10 +786,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L43) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L472) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L475) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L211) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L42) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L471) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L474) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L134) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.1-6`](#rfc9830-2.4.4.1-6)
@@ -801,7 +801,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L387) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L384) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentListSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L384) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.1-7`](#rfc9830-2.4.4.1-7)
 
@@ -812,10 +812,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L45) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L474) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L477) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L212) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L473) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L476) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L138) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.1-1`](#rfc9830-2.4.4.2.1-1)
@@ -827,7 +827,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L423) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L409) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L409) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.1-2`](#rfc9830-2.4.4.2.1-2)
 
@@ -838,7 +838,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L420) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L412) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L412) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.1-3`](#rfc9830-2.4.4.2.1-3)
 
@@ -849,10 +849,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L47) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L476) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L479) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L213) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L475) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L478) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L142) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.1-4`](#rfc9830-2.4.4.2.1-4)
@@ -864,7 +864,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L418) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L414) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L414) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.1-5`](#rfc9830-2.4.4.2.1-5)
 
@@ -875,10 +875,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L49) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L478) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L481) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L214) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L477) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L480) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L146) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.2-1`](#rfc9830-2.4.4.2.2-1)
@@ -890,7 +890,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L446) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L444) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L444) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.2-2`](#rfc9830-2.4.4.2.2-2)
 
@@ -901,7 +901,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L452) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L449) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L449) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.2-3`](#rfc9830-2.4.4.2.2-3)
 
@@ -912,10 +912,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L51) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L480) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L483) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L215) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L479) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L482) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L161) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.2-4`](#rfc9830-2.4.4.2.2-4)
@@ -927,7 +927,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L472) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L469) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L469) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.3-1`](#rfc9830-2.4.4.2.3-1)
 
@@ -938,7 +938,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L459) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L426) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeASubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L426) | unit/verify | mutant, verified |
 | positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L456) | unit/verify | not verified |
 
 ### [`RFC9830-2.4.4.2.3-2`](#rfc9830-2.4.4.2.3-2)
@@ -950,10 +950,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L53) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L482) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L485) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L216) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L481) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L484) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L150) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.3-3`](#rfc9830-2.4.4.2.3-3)
@@ -964,9 +964,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L484) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L487) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L217) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L483) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L486) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L157) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.4-2`](#rfc9830-2.4.4.2.4-2)
@@ -978,7 +978,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L465) | unit/verify | not verified |
-| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L463) | unit/verify | not verified |
+| positive | [`TestRFC9830SegmentTypeBSubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L463) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.4.2.4-3`](#rfc9830-2.4.4.2.4-3)
 
@@ -993,10 +993,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L486) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L489) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L218) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L485) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L488) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L165) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.4.2.4-4`](#rfc9830-2.4.4.2.4-4)
@@ -1072,7 +1072,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L352) | unit/verify | not verified |
-| positive | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L349) | unit/verify | not verified |
+| positive | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L349) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.6-4`](#rfc9830-2.4.6-4)
 
@@ -1083,7 +1083,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PriorityLengthIsValueLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L526) | unit/verify | not verified |
-| positive | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L340) | unit/verify | not verified |
+| positive | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L340) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.6-5`](#rfc9830-2.4.6-5)
 
@@ -1094,7 +1094,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L346) | unit/verify | not verified |
-| positive | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L344) | unit/verify | not verified |
+| positive | [`TestRFC9830PrioritySubTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L344) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.6-6`](#rfc9830-2.4.6-6)
 
@@ -1105,10 +1105,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L57) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L488) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L491) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L219) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L487) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L490) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L169) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.7-5`](#rfc9830-2.4.7-5)
@@ -1120,7 +1120,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L514) | unit/verify | not verified |
-| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L507) | unit/verify | not verified |
+| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L507) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.7-6`](#rfc9830-2.4.7-6)
 
@@ -1131,7 +1131,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L503) | unit/verify | not verified |
-| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L496) | unit/verify | not verified |
+| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L496) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.7-7`](#rfc9830-2.4.7-7)
 
@@ -1144,10 +1144,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L59) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L490) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L493) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L220) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L489) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L492) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L171) | unit/verify | revert, verified |
 
 ### [`RFC9830-2.4.8-5`](#rfc9830-2.4.8-5)
@@ -1159,7 +1159,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L515) | unit/verify | not verified |
-| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L508) | unit/verify | not verified |
+| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L508) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.8-6`](#rfc9830-2.4.8-6)
 
@@ -1170,7 +1170,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L504) | unit/verify | not verified |
-| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L497) | unit/verify | not verified |
+| positive | [`TestRFC9830NameSubTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go#L497) | unit/verify | mutant, verified |
 
 ### [`RFC9830-2.4.8-7`](#rfc9830-2.4.8-7)
 
@@ -1183,10 +1183,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L61) | unit/verify | revert, verified |
-| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L492) | unit/verify | revert, verified |
+| negative | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L495) | unit/verify | revert, verified |
 | negative | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L221) | unit/verify | revert, verified |
 | positive | [`TestRFC9830FieldsToIgnoreAreZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L491) | unit/verify | revert, verified |
+| positive | [`TestRFC9830ReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go#L494) | unit/verify | revert, verified |
 | positive | [`TestRFC9830ReceivedFieldsAreIgnoredNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L173) | unit/verify | revert, verified |
 
 ### [`RFC9830-3-3`](#rfc9830-3-3)
@@ -1340,7 +1340,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9012AllSubTLVsPropagate`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9012_test.go#L194) | unit/verify | not verified |
-| positive | [`TestRFC9012AllSubTLVsPropagate`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9012_test.go#L180) | unit/verify | not verified |
+| positive | [`TestRFC9012AllSubTLVsPropagate`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9012_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC9830-5-1`](#rfc9830-5-1)
 
@@ -1417,7 +1417,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. inte
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9830NoSemanticVerification`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L348) | unit/verify | not verified |
-| positive | [`TestRFC9830NoSemanticVerification`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L336) | unit/verify | not verified |
+| positive | [`TestRFC9830NoSemanticVerification`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9830_test.go#L336) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

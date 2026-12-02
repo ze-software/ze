@@ -439,7 +439,7 @@ comparison. The detailed source evidence remains in the appendices below.</p>
 <td class="cell-yes">✓</td>
 <td class="cell-yes">✓</td>
 <td class="cell-partial">∿</td>
-<td>Ze has a netlink backend; VyOS manages Linux interfaces; freeRtr abstracts interfaces through Java and helpers rather than a Ze-like netlink backend.</td>
+<td>Ze has a kernel backend; VyOS manages Linux interfaces; freeRtr abstracts interfaces through Java and helpers rather than a Ze-like kernel backend.</td>
 </tr>
 <tr>
 <td>VPP interface backend or configuration</td>
@@ -614,7 +614,7 @@ comparison. The detailed source evidence remains in the appendices below.</p>
 <td class="cell-yes">✓</td>
 <td class="cell-yes">✓</td>
 <td class="cell-yes">✓</td>
-<td>Ze supports tc/VPP backends and L2TP shaping; VyOS and freeRtr have more policy options.</td>
+<td>Ze supports kernel/VPP backends and L2TP shaping; VyOS and freeRtr have more policy options.</td>
 </tr>
 <tr>
 <td>Netns/container interface binding</td>
@@ -1678,7 +1678,7 @@ multi-image boot management, and broader package or installer flows.</p>
 <p>Ze has source-confirmed <code>commit confirmed</code> in file mode, but not yet in
 ZeFS session mode. It also has strong source-confirmed coverage in BGP,
 OSPF, IS-IS, LDP, RSVP-TE, RPKI, BMP, MRT, YANG-modelled config,
-REST/OpenAPI, gNMI, MCP, plugin SDKs, VPP/netlink backends,
+REST/OpenAPI, gNMI, MCP, plugin SDKs, VPP/kernel backends,
 PPPoE/L2TP BNG, appliance tooling, testing, and diagnostics. Ze is
 deeper in selected modern control-plane and API areas. VyOS and freeRtr
 are broader router OSes today.</p>
@@ -1698,7 +1698,7 @@ about non-BGP router OS breadth.</p>
 <tbody>
 <tr>
 <td>Product identity</td>
-<td>Present. Go module, own Network OS architecture, Go 1.26, OpenConfig/YANG, netlink, govpp, gNMI, gokrazy dependencies. <span class="ev-src"><span class="ev-ref"><code>github.com/ze-software/ze</code></span></span></td>
+<td>Present. Go module, own Network OS architecture, Go 1.26, OpenConfig/YANG, netlink library, govpp, gNMI, gokrazy dependencies. <span class="ev-src"><span class="ev-ref"><code>github.com/ze-software/ze</code></span></span></td>
 <td>Present. <code>vyos-1x</code> is the command definitions, configuration scripts, data, Python libraries, validators, templates, and tests package. Image build lives in <code>vyos-build</code>.</td>
 <td>Present. Free/open router process, speaks routing protocols, re-encapsulates packets, can export FIBs to external dataplanes.</td>
 <td>Ze. VyOS. freeRtr. <span class="ev-src"><span class="ev-ref"><code>go.mod:1-40</code></span><span class="ev-ref"><code>docs/architecture/core-design.md:1-40</code></span><span class="ev-ref"><code>README.md:1-45</code></span><span class="ev-ref"><code>readme.md:1-15</code></span></span></td>
@@ -1726,14 +1726,14 @@ about non-BGP router OS breadth.</p>
 </tr>
 <tr>
 <td>Interfaces and L2/L3</td>
-<td>Present. Ze has a typed interface backend abstraction with <code>netlink</code> as the default backend and a registered <code>vpp</code> backend; apply loads the configured backend and dispatches interface lifecycle, addressing, link state, tunnel, VLAN, bridge, MAC, MTU and route queries through it. Some interface kinds remain Linux/netlink-gated, so Ze is narrower than VyOS/freeRtr in appliance breadth, but interface control is not netlink-only.</td>
+<td>Present. Ze has a typed interface backend abstraction with <code>kernel</code> as the default backend and a registered <code>vpp</code> backend; apply loads the configured backend and dispatches interface lifecycle, addressing, link state, tunnel, VLAN, bridge, MAC, MTU and route queries through it. Some interface kinds remain Linux/kernel-gated, so Ze is narrower than VyOS/freeRtr in appliance breadth, but interface control is not kernel-only.</td>
 <td>Present and broad. Many first-class XML interface nodes, Python owners, common includes for addressing, DHCP, VRF, MTU, IPv6 ND, mirror, VLAN, QoS, containers, selected VPP interface definitions.</td>
 <td>Present and broad. Central <code>cfgIfc</code> model, VPDN/tunnel types, bridge/VLAN/PPP/LLDP/MACsec classes, native/P4/XDP dataplane support.</td>
 <td>Ze. <span class="ev-src"><span class="ev-ref"><code>internal/component/iface/backend.go:56-59</code></span><span class="ev-ref"><code>internal/component/iface/register.go:198-214,413-418</code></span><span class="ev-ref"><code>internal/plugins/iface/netlink/register.go:10-12</code></span><span class="ev-ref"><code>internal/plugins/iface/vpp/register.go:13-15</code></span><span class="ev-ref"><code>internal/plugins/iface/vpp/ifacevpp.go:8-10</code></span></span></td>
 </tr>
 <tr>
 <td>Firewall, NAT, security, VPN, AAA</td>
-<td>Present for nft/VPP firewall, NAT, dynamic sets, conntrack, IRR source validation, IPsec/IKE, PKI, SSH, AAA/RADIUS/TACACS, L2TP PPP auth/accounting. Some VPN/service gaps remain.</td>
+<td>Present for kernel/VPP firewall, NAT, dynamic sets, conntrack, IRR source validation, IPsec/IKE, PKI, SSH, AAA/RADIUS/TACACS, L2TP PPP auth/accounting. Some VPN/service gaps remain.</td>
 <td>Present and broad. Firewall/NAT, zone/group model, conntrack helpers, WireGuard, OpenVPN, IPsec, L2TP, SSTP/PPTP, PPPoE server, PKI, system login, RADIUS/TACACS, HTTPS API auth.</td>
 <td>Present and broad. ACL/QoS/NAT/PBR in readme, IPsec/IKE/OpenVPN/WireGuard/MACsec/SGT, RADIUS/TACACS/local auth, SSH/TLS/DTLS service code, RPKI.</td>
 <td>Security, VPN, AAA appendix.</td>
@@ -2140,7 +2140,7 @@ about non-BGP router OS breadth.</p>
 <tbody>
 <tr>
 <td>Ze</td>
-<td>Typed Go interface backend abstraction. The <code>iface</code> component parses configuration into typed entries, then dispatches lifecycle, addressing, routes, link state, tunnels, VLANs, bridge operations, MAC, MTU, and route queries through the active <code>Backend</code>. <code>netlink</code> is the default backend, <code>vpp</code> is also registered, and <code>OnConfigure</code> loads the configured backend. Some interface leaves and kinds are still explicitly Linux/netlink-gated, including DHCP client, mirror, veth, bridge, tunnel, WireGuard, XFRM, and PPPoE, so Ze is narrower than VyOS/freeRtr in appliance breadth, but its interface control plane is not netlink-only.</td>
+<td>Typed Go interface backend abstraction. The <code>iface</code> component parses configuration into typed entries, then dispatches lifecycle, addressing, routes, link state, tunnels, VLANs, bridge operations, MAC, MTU, and route queries through the active <code>Backend</code>. <code>kernel</code> is the default backend, <code>vpp</code> is also registered, and <code>OnConfigure</code> loads the configured backend. Some interface leaves and kinds are still explicitly Linux/kernel-gated, including DHCP client, mirror, veth, bridge, tunnel, WireGuard, XFRM, and PPPoE, so Ze is narrower than VyOS/freeRtr in appliance breadth, but its interface control plane is not kernel-only.</td>
 <td><span class="ev-src"><span class="ev-ref"><code>internal/component/iface/backend.go</code></span><span class="ev-ref"><code>internal/component/iface/register.go</code></span><span class="ev-ref"><code>internal/plugins/iface/netlink/register.go</code></span><span class="ev-ref"><code>internal/plugins/iface/vpp/register.go</code></span><span class="ev-ref"><code>internal/plugins/iface/vpp/ifacevpp.go</code></span></span></td>
 </tr>
 <tr>
@@ -2178,7 +2178,7 @@ about non-BGP router OS breadth.</p>
 <td>Ze firewall guide says Ze manages nftables packet filter and NAT from one <code>firewall {}</code> YANG section, with tables, base chains, type, hook, priority, policy. YANG enumerates families <code>inet</code>, <code>ip</code>, <code>ip6</code>, <code>arp</code>, <code>bridge</code>, <code>netdev</code>, chain types <code>filter</code>, <code>nat</code>, <code>route</code>, hooks <code>input</code>, <code>output</code>, <code>forward</code>, <code>prerouting</code>, <code>postrouting</code>, <code>ingress</code>, <code>egress</code>, policies <code>accept/drop</code>. <span class="ev-src"><span class="ev-ref"><code>docs/guide/firewall.md:1-24</code></span><span class="ev-ref"><code>internal/component/firewall/yang/ze-firewall-conf.yang:16-51</code></span></span></td>
 <td>VyOS firewall root and flowtable present; IPv4, IPv6, bridge hook includes. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/firewall.xml.in:1-30</code></span><span class="ev-ref"><code>interface-definitions/firewall.xml.in:361-394</code></span></span></td>
 <td>freeRtr ACL object is <code>access-list</code>; ACL help covers permit/deny, protocol, source/target address and ports, flags, TOS, DSCP, TTL, SGT, length, log. Interface attaches access groups. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgAceslst.java:63-73</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgAceslst.java:81-146</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgIfc.java:1697-1700</code></span></span></td>
-<td>Ze and VyOS expose nft/netfilter concepts. freeRtr exposes router-style ACLs and interface attachments rather than nft-style tables.</td>
+<td>Ze and VyOS expose nftables/netfilter concepts. freeRtr exposes router-style ACLs and interface attachments rather than nftables-style tables.</td>
 </tr>
 <tr>
 <td>Firewall primitives</td>
@@ -2186,7 +2186,7 @@ about non-BGP router OS breadth.</p>
 <td>Ze match table includes source/destination address, ports, protocol, interfaces, ICMP/ICMPv6, conntrack state, marks, DSCP, TCP flags, named sets; actions include accept, drop, reject, jump, goto, return, SNAT, DNAT, masquerade, redirect, notrack, flow-offload, marks, DSCP set, TCP MSS, counter, log, limit-rate, exclude. <span class="ev-src"><span class="ev-ref"><code>docs/guide/firewall.md:59-83</code></span><span class="ev-ref"><code>docs/guide/firewall.md:104-129</code></span></span></td>
 <td>VyOS firewall group/match model includes address, domain, remote, interface, IPv4/IPv6 network, MAC and port groups; group and zone roots are present (rule-include files not expanded here). <span class="ev-src"><span class="ev-ref"><code>interface-definitions/firewall.xml.in:30-334</code></span></span></td>
 <td>freeRtr ACL help covers object groups for source and target address and ports; packet fields include flags, TOS, flow, DSCP, precedence, length, TTL, SGT and log. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgAceslst.java:105-126</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgAceslst.java:127-146</code></span></span></td>
-<td>freeRtr has broad packet match support but not inspected as a stateful nft-style ruleset language.</td>
+<td>freeRtr has broad packet match support but not inspected as a stateful nftables-style ruleset language.</td>
 </tr>
 <tr>
 <td>Stateful firewall</td>
@@ -2215,7 +2215,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>NAT/NPT</td>
 <td>NAT66/NPTv6 and NAT64</td>
-<td>Ze: not found in inspected sources as dedicated NPTv6 or NAT64. It can use nft <code>ip6</code>/<code>inet</code> NAT chain actions, but dedicated NPT/NAT64 model not found.</td>
+<td>Ze: not found in inspected sources as dedicated NPTv6 or NAT64. It can use nftables <code>ip6</code>/<code>inet</code> NAT chain actions, but dedicated NPT/NAT64 model not found.</td>
 <td>VyOS NAT66/NPTv6 model help says <code>Network Prefix Translation (NAT66/NPTv6)</code> and has source and destination NAT66 rules plus masquerade. NAT64 source translation: (owner node, source rule, translation). <span class="ev-src"><span class="ev-ref"><code>interface-definitions/nat66.xml.in:3-5</code>, <code>:15-24</code>, <code>:93-111</code>, <code>:128-145</code></span><span class="ev-ref"><code>interface-definitions/nat64.xml.in:3-16</code></span></span></td>
 <td>freeRtr: IPv4/IPv6 NAT rules are emitted from VRF for both families. NAT64 translation is supported and tested via the family-agnostic <code>ipv[46] nat</code>, but there is no dedicated <code>nat64</code> keyword and NPTv6 is absent. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgVrf.java:456-460</code>, <code>:696-699</code></span><span class="ev-ref"><code>src/rtr.ftr:988</code></span><span class="ev-ref"><code>src/rtr.csv:992</code></span></span></td>
 <td>VyOS has the clearest dedicated NPTv6/NAT64 configuration.</td>
@@ -2351,7 +2351,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Route filters only</td>
 <td>Route filters, access-lists, prefix-lists</td>
-<td>Ze firewall IRR prefix-list filtering resolves ASN/AS-SET to nft interval sets and can bind per-interface source validation; BGP RPKI config below. General route policy intentionally out of scope. <span class="ev-src"><span class="ev-ref"><code>docs/guide/firewall.md:250-308</code></span></span></td>
+<td>Ze firewall IRR prefix-list filtering resolves ASN/AS-SET to nftables interval sets and can bind per-interface source validation; BGP RPKI config below. General route policy intentionally out of scope. <span class="ev-src"><span class="ev-ref"><code>docs/guide/firewall.md:250-308</code></span></span></td>
 <td>VyOS policy model has access-list, access-list6, as-path-list, route-filter communities, and other policy objects. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/policy.xml.in:8-36</code>, <code>:81-97</code>, <code>:140-152</code>, <code>:204-248</code></span></span></td>
 <td>freeRtr route filters exist via access-list, prefix-list, route-map, route-policy in startup/defaults and router/interface filtering; route-policy can match access-list and prefix-list. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgInit.java:208-214</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgRouplc.java:227-234</code>, <code>:435-448</code></span></span></td>
 <td>Route policy beyond filters was not expanded per non-goal.</td>
@@ -2371,7 +2371,7 @@ about non-BGP router OS breadth.</p>
 <ol>
 <li><strong>Ze generic VPNs</strong>: WireGuard, OpenVPN, and generic VPN IPsec/IKE were not found as first-class Ze components in inspected sources. Searches did find vendor WireGuard code and IPsec-related OSPF/interoperability references, but no source-owned generic VPN config subsystem.</li>
 <li><strong>Ze firewall zones</strong>: no explicit zone-policy/security-zone model found.</li>
-<li><strong>Ze NPTv6/NAT64</strong>: no dedicated NPTv6 or NAT64 model found. Ze can express NAT in nft <code>ip6/inet</code> chains, but dedicated NPT/NAT64 was not found.</li>
+<li><strong>Ze NPTv6/NAT64</strong>: no dedicated NPTv6 or NAT64 model found. Ze can express NAT in nftables <code>ip6/inet</code> chains, but dedicated NPT/NAT64 was not found.</li>
 <li><strong>Ze system RADIUS AAA</strong>: RADIUS was found for L2TP PPP sessions. Management login RADIUS was not found in inspected sources.</li>
 <li><strong>freeRtr stateful firewall</strong>: interface <code>inspect</code> builds a bidirectional <code>tabSession</code> (<code>src/org/freertr/ip/ipFwdIface.java:150</code>, <code>:1594</code>; <code>src/org/freertr/tab/tabSession.java:62-105</code>) giving CBAC/reflexive-style state; there is no rule-level <code>established/related</code> match keyword.</li>
 <li><strong>freeRtr firewall zones</strong>: no explicit zone-policy/security-zone model found after alternate searches.</li>
@@ -2505,7 +2505,7 @@ about non-BGP router OS breadth.</p>
 <td>NAT and conntrack</td>
 <td>NAT helpers or ALGs</td>
 <td>NAT implementation present, helper list found in system conntrack. Ze lists helper/protocol names including <code>snmp</code>, <code>sqlnet</code>, <code>netbios-ns</code>. VPP firewall NAT Linux code exists. A full ALG/helper service inventory beyond the listed names is not established from inspected source. <span class="ev-src"><span class="ev-ref"><code>internal/component/config/system/conntrack.go</code></span><span class="ev-ref"><code>internal/component/config/system/conntrack.go:121-124</code></span><span class="ev-ref"><code>internal/plugins/firewall/vpp/nat_linux.go</code></span></span></td>
-<td>Present. CLI has helpers for FTP, H.323, PPTP, SIP, TFTP. Conf mode maps ALGs to kernel modules and nft helper rules for FTP, H323, NFS, PPTP, RTSP, SIP, SQLNet, TFTP. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/system_conntrack.xml.in:272-320</code></span><span class="ev-ref"><code>src/conf_mode/system_conntrack.py:38-73</code></span></span></td>
+<td>Present. CLI has helpers for FTP, H.323, PPTP, SIP, TFTP. Conf mode maps ALGs to kernel modules and nftables helper rules for FTP, H323, NFS, PPTP, RTSP, SIP, SQLNet, TFTP. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/system_conntrack.xml.in:272-320</code></span><span class="ev-ref"><code>src/conf_mode/system_conntrack.py:38-73</code></span></span></td>
 <td>NAT support present and PPTP protocol handling present, but explicit generic NAT ALG/helper list not found in inspected sources. NAT config defaults exist; PPTP client/server protocol classes are imported and registered; PPTP client uses TCP 1723. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgVrf.java:239-242</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgAll.java:77-78</code>, <code>:792-795</code></span><span class="ev-ref"><code>src/org/freertr/clnt/clntPptp.java:289-300</code></span></span></td>
 <td>VyOS has the clearest explicit ALG inventory. freeRtr has protocol services and NAT config, but no source-grounded "NAT helper list" beyond protocol implementations found.</td>
 </tr>
@@ -2624,7 +2624,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Supportability</td>
 <td>Diagnostics and support bundle</td>
-<td>Present. Production diagnostics guide covers tcp-check, traceroute, kernel logs, CPU/heap profiles, file descriptors, goroutines, DNS lookup, ping, netlink, packet capture, sockets, memory. Doctor checks registered for appliances. No single "support bundle" archive command found in inspected Ze sources. <span class="ev-src"><span class="ev-ref"><code>docs/guide/production-diagnostics.md:1-65</code>, <code>:70-183</code></span><span class="ev-ref"><code>internal/appliance/doctor_checks.go:13-26</code>, <code>:37-56</code></span></span></td>
+<td>Present. Production diagnostics guide covers tcp-check, traceroute, kernel logs, CPU/heap profiles, file descriptors, goroutines, DNS lookup, ping, netlink monitor, packet capture, sockets, memory. Doctor checks registered for appliances. No single "support bundle" archive command found in inspected Ze sources. <span class="ev-src"><span class="ev-ref"><code>docs/guide/production-diagnostics.md:1-65</code>, <code>:70-183</code></span><span class="ev-ref"><code>internal/appliance/doctor_checks.go:13-26</code>, <code>:37-56</code></span></span></td>
 <td>Present. <code>generate_tech-support_archive.py</code> creates tech-support archive, runs <code>show tech-support report</code>, archives <code>/var/log</code>, <code>/tmp</code>, <code>/home</code>, config dirs with filters. <span class="ev-src"><span class="ev-ref"><code>src/op_mode/generate_tech-support_archive.py:28-31</code>, <code>:43-63</code>, <code>:65-103</code></span></span></td>
 <td class="cell-partial">∿</td>
 <td>VyOS has explicit support archive. Ze has broad built-in diagnostics but no inspected bundle. freeRtr has operational diagnostics and archive/backup, no inspected bundle.</td>
@@ -2883,7 +2883,7 @@ about non-BGP router OS breadth.</p>
 <li><strong>Ze NETCONF:</strong> not found in inspected sources. No management NETCONF implementation is present under Ze <code>cmd</code>, <code>internal</code>, <code>docs</code>, or tests.</li>
 <li><strong>Ze commit-confirm session mode:</strong> file-mode <code>commit confirmed &lt;N&gt;</code> exists with auto-revert, <code>confirm</code>, and <code>confirm abort</code>, but <code>model_commands.go</code> rejects it in ZeFS session mode.</li>
 <li><strong>VyOS gNMI:</strong> not found in inspected sources. No gNMI management server exists under <code>src</code>, <code>python</code>, <code>interface-definitions</code>, <code>op-mode-definitions</code>, <code>schema</code>, or <code>README.md</code>.</li>
-<li><strong>VyOS NETCONF:</strong> not found as management API in inspected sources. The only <code>netconf</code> hits were netlink-event comments/classes in <code>vyos-network-event-logger</code>, not NETCONF RPC/server code.</li>
+<li><strong>VyOS NETCONF:</strong> not found as management API in inspected sources. The only <code>netconf</code> hits were netlink event comments/classes in <code>vyos-network-event-logger</code>, not NETCONF RPC/server code.</li>
 <li><strong>VyOS web UI/HTMX/MCP:</strong> not found in inspected sources. The repo contains HTTP API/GraphQL services but no browser router UI or HTMX/MCP integration in inspected paths.</li>
 <li><strong>freeRtr REST/OpenAPI/JSON management output:</strong> freeRtr has HTTP API permissions (<code>servHttp.java:439-444</code>) and XML/NETCONF sessions but no REST API with defined data types and an OpenAPI description; JSON CLI output does exist as a <code>json</code> table mode (<code>userFormat.java:39</code>).</li>
 <li><strong>freeRtr rollback:</strong> <code>configure revert</code> restores running to startup (<code>userExec.java:3759-3772</code>) and a session-drop auto-revert exists (<code>userLine.java:445-483</code>), but there is no numbered-revision rollback like Ze/VyOS.</li>
@@ -3280,7 +3280,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Diagnostics</td>
 <td>Symptom-based operational diagnostics</td>
-<td>Production diagnostics guide maps symptoms to built-in commands: TCP check, traceroute, kernel log, CPU profile, heap profile, FDs, goroutines, DNS, ping, netlink, capture; detailed BGP, CPU, memory, FD and goroutine workflows, <code>:26-136</code>; platform limitations for <code>/proc</code> commands, <code>:238-243</code>. <span class="ev-src"><span class="ev-ref"><code>docs/guide/production-diagnostics.md:1-24</code></span></span></td>
+<td>Production diagnostics guide maps symptoms to built-in commands: TCP check, traceroute, kernel log, CPU profile, heap profile, FDs, goroutines, DNS, ping, netlink monitor, capture; detailed BGP, CPU, memory, FD and goroutine workflows, <code>:26-136</code>; platform limitations for <code>/proc</code> commands, <code>:238-243</code>. <span class="ev-src"><span class="ev-ref"><code>docs/guide/production-diagnostics.md:1-24</code></span></span></td>
 <td>Tech-support report gathers version, uptime, load, CPU, process stats, storage, devices, memory, config, routes, protocols, neighbor tables, nftables, connections and logs; report runner executes command sections and writes stdout or files. <span class="ev-src"><span class="ev-ref"><code>src/op_mode/tech_support.py:293-401</code></span><span class="ev-ref"><code>src/op_mode/show_techsupport_report.py:75-121</code>, <code>:142-205</code></span></span></td>
 <td><code>show platform</code> prints uptime, pid, config files, class, CPU and memory, <code>show process cpu</code>, <code>show watchdog gc/thread/iface/memory</code>, <code>show logging process</code>, and <code>show sensor</code> handlers appear in. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgInit.java:415-430</code></span><span class="ev-ref"><code>src/org/freertr/user/userShow.java:536-543</code>, <code>:659-682</code>, <code>:691-717</code>, <code>:936</code></span></span></td>
 <td>Ze diagnostics are command-focused and appliance-aware. VyOS tech support is broad collection. freeRtr has extensive show diagnostics.</td>
@@ -3344,7 +3344,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Testing</td>
 <td>Topology and interop tests</td>
-<td>Native Docker interop against FRR, BIRD, GoBGP, ExaBGP, and strongSwan is implemented by <code>internal/le/interoplab/bgp</code>, <code>internal/le/interoplab/ipsec</code>, and the action table in; <span data-ze-stat="interop.scenarios_display">420+</span> scenarios across <span data-ze-stat="interop.suite_count">8</span> lab suites cover routing, VPNs, access and multi-node topologies. <span class="ev-src"><span class="ev-ref"><code>internal/le/integration/gates.go</code></span></span></td>
+<td>Native Docker interop against FRR, BIRD, GoBGP, ExaBGP, and strongSwan is implemented by <code>internal/le/interoplab/bgp</code>, <code>internal/le/interoplab/ipsec</code>, and the action table in; <span data-ze-stat="interop.scenarios_display">440+</span> scenarios across <span data-ze-stat="interop.suite_count">8</span> lab suites cover routing, VPNs, access and multi-node topologies. <span class="ev-src"><span class="ev-ref"><code>internal/le/integration/gates.go</code></span></span></td>
 <td>GitHub workflow builds a custom ISO and runs smoketests in containers with privileged options; VPP smoketest and config-load jobs, <code>:225-252</code>, <code>:325-352</code>. Topology/interop beyond QEMU/VPP smoketest not found in inspected <code>vyos-1x</code> source. <span class="ev-src"><span class="ev-ref"><code>.github/workflows/package-smoketest.yml:150-183</code>, <code>:192-218</code></span></span></td>
 <td>Readme says <code>img</code> VM images are used for interop and dataplane testing; tester can launch multiple routers with generated ports and captures, selftest/topology scripts and. <span class="ev-src"><span class="ev-ref"><code>readme.md:55-60</code></span><span class="ev-ref"><code>src/org/freertr/user/userTester.java:36-48</code>, <code>:1437-1440</code>, <code>:2422-2429</code></span><span class="ev-ref"><code>src/t*.sh</code></span><span class="ev-ref"><code>cfg/*.tst</code></span></span></td>
 <td>Ze has most explicit source docs for third-party interop.</td>
@@ -3432,7 +3432,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Dependency model</td>
 <td>Language and system dependencies</td>
-<td>lists direct Go dependencies including Bubble Tea, goyang, nftables, DHCP, DNS, Prometheus, netlink, govpp, WireGuard control, gRPC/protobuf. <span class="ev-src"><span class="ev-ref"><code>go.mod:5-28</code></span></span></td>
+<td>lists direct Go dependencies including Bubble Tea, goyang, nftables, DHCP, DNS, Prometheus, netlink library, govpp, WireGuard control, gRPC/protobuf. <span class="ev-src"><span class="ev-ref"><code>go.mod:5-28</code></span></span></td>
 <td>lists build deps, including gcc, libzmq3-dev, Python libs, protobuf compiler, lxml, xmltodict. Runtime depends on system packages and Python libraries in. <span class="ev-src"><span class="ev-ref"><code>debian/control:5-38</code></span><span class="ev-ref"><code>debian/control:45-87</code></span></span></td>
 <td class="cell-no">✕</td>
 <td>[analysis] Ze has explicit module-managed dependencies. VyOS depends heavily on distribution packages and external daemons/libraries. freeRtr appears self-contained in inspected Java sources, with fewer package-manager dependency boundaries.</td>
@@ -3520,7 +3520,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Protocol implementation model</td>
 <td>Own implementations vs external reuse</td>
-<td>Ze implements protocol engines/plugins in Go and also imports protocol-related libs for integration. Evidence: plugin registration and SDK engine in; dependencies include, DHCP, netlink, govpp, WireGuard control in. <span class="ev-src"><span class="ev-ref"><code>internal/plugins/redistribute/register.go</code></span><span class="ev-ref"><code>github.com/miekg/dns</code></span><span class="ev-ref"><code>go.mod:12-26</code></span></span></td>
+<td>Ze implements protocol engines/plugins in Go and also imports protocol-related libs for integration. Evidence: plugin registration and SDK engine in; dependencies include, DHCP, netlink library, govpp, WireGuard control in. <span class="ev-src"><span class="ev-ref"><code>internal/plugins/redistribute/register.go</code></span><span class="ev-ref"><code>github.com/miekg/dns</code></span><span class="ev-ref"><code>go.mod:12-26</code></span></span></td>
 <td>VyOS often renders external daemon configs and applies them. BGP conf mode uses <code>FRRender</code> in <code>generate/apply</code> call <code>FRRender.generate/apply</code> at <code>:596-601</code>; system services are restarted via systemd as shown above. <span class="ev-src"><span class="ev-ref"><code>protocols_bgp.py:26-27</code></span></span></td>
 <td>freeRtr has many in-tree protocol classes by package names and fields, for example <code>cfgRtr</code> fields <code>rtrOspf4</code>, <code>rtrOspf6</code>, <code>rtrIsis</code>, <code>rtrBgp</code>, <code>rtrRpki</code> in; no external Java imports found by dependency scan. <span class="ev-src"><span class="ev-ref"><code>cfg/cfgRtr.java:108-166</code></span></span></td>
 <td>[analysis] Ze is mixed: own control-plane code plus Go libraries for OS/protocol helpers. VyOS is primarily orchestration over Linux and daemons such as FRR, nft, strongSwan, VPP, etc. freeRtr is closest to an own-stack protocol implementation in inspected sources.</td>
@@ -3672,7 +3672,7 @@ about non-BGP router OS breadth.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

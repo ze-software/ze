@@ -113,10 +113,35 @@ flow-export {
 }
 ```
 
+<!-- source: internal/plugins/flowexport/exporter.go -- exportEpoch -->
+
+NetFlow v9 `sysUpTime`, with the `FIRST_SWITCHED` and `LAST_SWITCHED` of
+each flow record, and the sFlow v5 datagram `uptime` count the milliseconds
+since the router booted, read from the Linux boot clock (`CLOCK_BOOTTIME`).
+A config reload or a daemon restart does not restart them; only a reboot
+does. Both fields are 32 bits wide, so they wrap after about 49.7 days of
+uptime, as the formats define. IPFIX carries absolute times instead. When
+the boot clock cannot be read, which happens only off Linux, the exporter
+counts from its own start and logs `doctor-flowexport-boot-clock-unread`.
+`ze doctor` reports the same warning, with its fix, for a config that names
+a collector.
+
 ### Sampling
 
 Packet sampling uses the Linux `tc sample` action plus the kernel `psample`
-module and exports sampled packet headers as sFlow flow samples.
+module and exports sampled packet headers as sFlow flow samples. For each
+sampled interface, Ze reports `sample_pool` as a per-source accumulated rate
+estimate that wraps modulo `2^32`. It never saturates at `0xFFFFFFFF`, which
+sFlow v5 reserves for an unavailable counter, and resets with `sequence_number`
+when the encoder restarts.
+<!-- source: internal/plugins/flowexport/sflow/flow_adapter.go -- FlowEncoder.EncodeFlowSample, sourceState -->
+
+Because packet sampling installs a Linux kernel traffic-control filter,
+configuring `flow-export sampling` under `interface backend vpp` is refused at
+`ze config validate`, commit, reload, and daemon start (and reported by
+`ze doctor` under `doctor-dataplane-mismatch`), with the fix
+`set interface backend kernel`.
+<!-- source: internal/plugins/flowexport/register.go -- samplingDataPlaneInUse -->
 
 | Field | Default | Description |
 |-------|---------|-------------|
@@ -142,6 +167,24 @@ flow-export {
 Conntrack-based per-flow records are exported via NetFlow v9 and IPFIX. The
 exporter walks the conntrack table on a fixed interval and emits one record per
 tracked flow.
+
+Flow export also listens for the kernel's connection teardown events to capture
+flows that end between dumps. If the kernel refuses that subscription, flow
+export continues with periodic dumps. Run `ze show warnings` to see the
+reason under `doctor-flowexport-conntrack-destroy-unavailable`. Flows that
+start and end between dumps may be missed while that warning is active.
+<!-- source: internal/plugins/flowexport/conntrack_worker.go -- conntrackWorker.Start, conntrackWorker.Stop -->
+<!-- source: internal/plugins/flowexport/register.go -- exporterRun.activate -->
+
+The Linux kernel conntrack table sees none of the flows VPP forwards. Setting
+`flow-export conntrack enabled true` under `interface backend vpp` is refused at
+`ze config validate`, commit, reload, and daemon start (and reported by
+`ze doctor` under `doctor-dataplane-mismatch`), with the fix
+`set interface backend kernel` or turning conntrack export off. Counter-only
+flow export (with neither sampling nor conntrack records enabled) commits on
+both `kernel` and `vpp`. See [Features by Data Plane](../dataplane-features/index.md).
+<!-- source: internal/plugins/flowexport/register.go -- conntrackDataPlaneInUse -->
+<!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
 | Field | Default | Description |
 |-------|---------|-------------|
@@ -283,7 +326,7 @@ The component registers the following metrics:
   <!-- source: internal/plugins/flowexport/ipfix/data.go -- writeCounterRecord -->
 - **Conntrack export combines periodic dumps with destroy events.** Records
   are emitted on each table dump (`active-timeout`), and a
-  `NFNLGRP_CONNTRACK_DESTROY` netlink listener exports each torn-down flow's
+  `NFNLGRP_CONNTRACK_DESTROY` netlink multicast listener exports each torn-down flow's
   residual counters immediately, so flows that begin and end between two dumps
   are not lost. The destroy listener needs `CAP_NET_ADMIN` and the
   `nf_conntrack_netlink` module; without them the worker logs that it is

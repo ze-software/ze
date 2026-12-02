@@ -8,10 +8,10 @@
   "must": {
     "total": 97,
     "kept": 97,
-    "ze-proven": 37,
+    "ze-proven": 73,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 36,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 24,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 37
+    "unit": 73
   },
   "unmet": [
     "RFC9830-2.4.4.2.4-4",

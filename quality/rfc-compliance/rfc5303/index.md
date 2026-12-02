@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 17 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 17 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 17 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 29 | 29 of 35 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 32 | 32 of 35 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 35 |
 | Tests linked to requirements | 35 |
 | Recorded audit verdicts | 10 |
-| Fault test records | 29 |
+| Fault test records | 32 |
 | Summary | `rfc/short/rfc5303.md` |
 | Requirement table | `rfc/requirements/rfc5303.md` |
 | RFC text | `rfc/full/rfc5303.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: The point-to-point handshake has per-requirement t
 
 **Area:** IS-IS point-to-point three-way
 
-**Test verification:** 8 of 17 MUST proven
+**Test verification:** 11 of 17 MUST proven
 
-**Evidence:** unit 8
+**Evidence:** unit 11
 
 **Unmet:** RFC5303-3.1-2, RFC5303-3.1-3, RFC5303-3.2-12, RFC5303-3.2-4, RFC5303-3.2-8, RFC5303-3.2-9
 
@@ -119,8 +119,8 @@ Included in automatic checks: The point-to-point handshake has per-requirement t
 
 ## Figures
 
-- **MUST bar**: Ze verified 8, Tests awaiting verification 3, Not built 6
-- **Overview bar**: Ze MUST verified 8, Tests awaiting verification 3, Not assessed 1, Not built 6
+- **MUST bar**: Ze verified 11, Not built 6
+- **Overview bar**: Ze MUST verified 11, Not assessed 1, Not built 6
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: The point-to-point handshake has per-requirement t
 | Mandatory requirements complete | not complete |
 | MUST rows | 17 |
 | MUST rows kept (the MUST bar) | 17 |
-| Ze verified | 8 |
+| Ze verified | 11 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -204,7 +204,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISP2PIIHCarriesThreeWayOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L129) | unit/verify | not verified |
-| positive | [`TestISISP2PIIHCarriesThreeWayOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L125) | unit/verify | not verified |
+| positive | [`TestISISP2PIIHCarriesThreeWayOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L125) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.1-2`](#rfc5303-3.1-2)
 
@@ -231,7 +231,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISP2PThreeWayStateFieldPresentWithoutNeighbor`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L49) | unit/verify | not verified |
-| positive | [`TestISISP2PThreeWayStateFieldIncluded`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L16) | unit/verify | not verified |
+| positive | [`TestISISP2PThreeWayStateFieldIncluded`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-1`](#rfc5303-3.2-1)
 
@@ -268,7 +268,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISThreeWayExtendedLocalCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L206) | unit/verify | not verified |
-| positive | [`TestISISThreeWayExtendedLocalCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L203) | unit/verify | not verified |
+| positive | [`TestISISThreeWayExtendedLocalCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L203) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-4`](#rfc5303-3.2-4)
 

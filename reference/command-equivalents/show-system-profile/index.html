@@ -54,7 +54,7 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show system profile</code></dd></div>
-<div><dt>Usage</dt><dd><code>show system profile [type &lt;cpu|heap|goroutine|allocs&gt;] [duration &lt;duration&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show system profile [type &lt;cpu|heap|goroutine|allocs|mutex|block&gt;] [duration &lt;duration&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-cmd:show-system-profile</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -64,13 +64,15 @@
 <div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>plugin &lt;value&gt;</code>: Inspect a running plugin process by endpoint name instead of the daemon<br><code>summary</code>: Summarize top functions from the captured pprof profile</dd></div>
 </dl>
-<h3>Description</h3><p>Types: cpu (requires duration, e.g. 30s), heap, goroutine, allocs<br>(instant snapshots). Output is pprof format you can open with<br>&#39;go tool pprof&#39;. Send the file to support for deep analysis.</p>
+<h3>Description</h3><p>Types: cpu (requires duration, e.g. 30s), heap, goroutine, allocs, mutex,<br>and block (instant snapshots). Bare output is pprof format you can open with<br>&#39;go tool pprof&#39;; pipe through &#39;| summary&#39; for top functions in JSON.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>type</code></td><td>enum</td><td>no</td><td><code>cpu</code> <code>heap</code> <code>goroutine</code> <code>allocs</code></td><td>Profile type.</td><td>The word is optional and the default is heap. Only cpu runs for a time
-and reads duration. The three others return at once. The response carries the pprof
-bytes as base64 in data, with format pprof-base64.</td></tr>
+<tr><td><code>type</code></td><td>enum</td><td>no</td><td><code>cpu</code> <code>heap</code> <code>goroutine</code> <code>allocs</code> <code>mutex</code> <code>block</code></td><td>Profile type.</td><td>The word is optional and the default is heap. Only cpu runs for a time
+and reads duration. The five others return at once. Bare output carries pprof
+bytes as base64 in data with format pprof-base64; pipe through &#39;| summary&#39; for
+top functions in JSON.</td></tr>
 <tr><td><code>duration</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Profile duration.</td><td>The value is a Go duration with a unit, from 1s to 60s, and the default
 is 10s. Only a cpu profile reads it. A second cpu profile is refused while one runs.</td></tr>
 </tbody></table>
@@ -138,7 +140,7 @@ is 10s. Only a cpu profile reads it. A second cpu profile is refused while one r
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

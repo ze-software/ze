@@ -178,7 +178,7 @@ Press Escape to move back through the menu and return to the shell.
 |------|---------|
 | `-d`, `--debug` | Enable debug logging |
 | `-f <file>` | Start from an explicit config file |
-| `--plugin <name>` | Load plugin before starting a YANG/native config (repeatable). Hub/orchestrator configs reject this; use `plugin { internal ... }` or `plugin { external ... }` in the config instead. |
+| `--plugin <name>` | Load plugin before starting a YANG/native config (repeatable). Hub/orchestrator configs reject this; use `bus { endpoint ... }` in the config instead. |
 | `--pprof <addr:port>` | Start pprof HTTP server |
 | `-V`, `--version` | Show version (also available as `ze show version`) |
 | `--chaos-seed <N>` | Enable chaos self-test mode |
@@ -260,7 +260,7 @@ validates on the host it is written for:
 |------|------|
 | `config-kernel-capability` | The config uses a subsystem this kernel cannot carry |
 | `config-node-other-os` | The config uses a node the schema holds only on another operating system (`interface xfrm`, `interface pppoe-client` and `mirror` exist only on Linux). The message names the node and its OS, and says to validate on that OS |
-| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to netlink, nft and tc on Linux only), or a hardware inventory a verifier reads (the CPU list for VPP) is absent here |
+| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), or a hardware inventory a verifier reads (the CPU list for VPP) is absent here |
 
 `ze show diagnostic <code>` explains each one.
 <!-- source: internal/component/config/os_restricted.go -- NodeOfAnotherOSError -->
@@ -544,13 +544,14 @@ plaintext is deliberately returned to the requesting caller.
 
 `ze request restart` restarts the daemon in place through the same dispatcher
 as SSH and the browser CLI. It requires permission to run `request restart`.
-The daemon answers `restart initiated` before it prepares its graceful stop.
-With BGP, the existing restart action writes the graceful-restart marker and
-closes sessions without a shutdown notification. Starting the process again
-uses exit 75 after teardown. The generated systemd unit and gokrazy's normal
-supervision loop start the next process; a foreground caller must start it
-again itself. The command
-does not reboot the host and takes no arguments.
+When BGP graceful restart is enabled, Ze saves the restart marker on this
+router before it accepts the request. If the write fails, Ze reports the
+storage error and keeps the daemon and its peers running. On success, Ze
+writes `restart initiated`, then closes BGP sessions without sending a
+shutdown notification. The daemon exits with status 75 and the host stays
+running. The generated systemd unit and gokrazy start the next process.
+When running Ze in the foreground, the caller must start it again.
+The command takes no arguments.
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request restart -->
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
@@ -709,7 +710,11 @@ ze show warnings source bgp            # only warnings from the bgp subsystem
 ze show errors                         # JSON: {"errors":   [...], "count": N}
 ze show errors source l2tp             # only errors from the l2tp subsystem
 ze show errors source l2tp count 5     # last 5 errors from l2tp
+ze cli -c "show errors | operation <id>"  # errors correlated with one operation ID
 ```
+
+`show errors` accepts the command-owned `| operation <id>` pipe filter
+(over MCP: `pipe: [{"name": "operation", "args": ["<id>"]}]`).
 
 **Issue shape** (every entry in both responses):
 
@@ -722,6 +727,7 @@ ze show errors source l2tp count 5     # last 5 errors from l2tp
 | `message` | string | Human-readable one-liner |
 | `detail` | object | Optional structured context (family, code/subcode, reason, ...) |
 | `fix` | string | Optional: the command that fixes the subject, when the producer knows one; omitted when empty |
+| `operation-id` | string | Optional: process-scoped correlation ID (`op-<N>`) of the command or reload that raised the issue; omitted when empty |
 | `raised` | RFC 3339 time | When the issue first appeared on the bus |
 | `updated` | RFC 3339 time | Most recent raise time (warnings advance; errors equal raised) |
 
@@ -731,11 +737,11 @@ ze show errors source l2tp count 5     # last 5 errors from l2tp
 
 | Severity | Source/Code | When raised | When cleared |
 |----------|-------------|-------------|--------------|
-| warning | `bgp / prefix-threshold` | Per-family prefix count crosses the configured warning threshold upward | Per-family count drops below threshold |
-| warning | `bgp / prefix-stale` | `peer { prefix { updated ... } }` date is older than 180 days | Peer re-added with a fresher date, or peer removed |
-| error | `bgp / notification-sent` | This ze instance sends a NOTIFICATION to a peer (code/subcode in `detail`) | Never (errors are events) |
-| error | `bgp / notification-received` | A peer sends a NOTIFICATION to this ze instance | Never |
-| error | `bgp / session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, hold-timer with no notification, peer FIN) and no other event reported the close | Never |
+| warning | `bgp / doctor-bgp-prefix-threshold` | Per-family prefix count crosses the configured warning threshold upward | Per-family count drops below threshold |
+| warning | `bgp / doctor-bgp-prefix-stale` | `peer { prefix { updated ... } }` date is older than 180 days | Peer re-added with a fresher date, or peer removed |
+| error | `bgp / doctor-bgp-notification-sent` | This ze instance sends a NOTIFICATION to a peer (code/subcode in `detail`) | Never (errors are events) |
+| error | `bgp / doctor-bgp-notification-received` | A peer sends a NOTIFICATION to this ze instance | Never |
+| error | `bgp / doctor-bgp-session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, hold-timer with no notification, peer FIN) and no other event reported the close | Never |
 | error | `bgp / doctor-bgp-peer-not-reading` | Ze closes a session because the peer accepted no data for a whole write budget (the budget is in `detail`, the fix on the event) | Never |
 | error | `bgp / doctor-bgp-write-path-held` | Ze closes a session while another writer still holds its write path, so what that writer had not sent is dropped, and a NOTIFICATION that was due is not sent (the fix is on the event) | Never |
 
@@ -771,12 +777,15 @@ ze show audit
 ze show audit action config-commit
 ze show audit actor alice surface web count 20
 ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
+ze cli -c "show audit | operation <id>"
 ze show aaa accounting
 ```
 
 `show audit` returns `entries` and `count`. Each entry includes `timestamp`,
-`actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome`.
-Filters are optional and can be combined. Time filters use RFC 3339.
+`actor`, `remote-addr`, `surface`, `action`, `detail`, `outcome`, and optional
+`operation-id`. Filters are optional and can be combined, including the
+command-owned `| operation <id>` pipe filter (over MCP:
+`pipe: [{"name": "operation", "args": ["<id>"]}]`). Time filters use RFC 3339.
 
 `show aaa accounting` currently reports TACACS+ accounting queue drops:
 `dropped-records` is the number of START/STOP accounting records that could not
@@ -793,22 +802,35 @@ OS view. Available via daemon SSH (online RPC); YANG registration only.
 
 ```
 ze show runtime memory             # runtime.MemStats (alloc, heap, GC) + hardware enrichment
+ze cli -c "show runtime memory | plugin <name>"  # Go runtime memory and CPU vitals of one plugin process
 ze show system cpu                 # goroutine count, logical CPUs, GOMAXPROCS + hardware
 ze show system date                # wall-clock time: RFC3339, Unix, timezone
 ze show system platform            # runtime platform type and capabilities
 ze show system dns                 # learned resolver records and each dns-source consumer's selection
+ze show system triage              # single-call bounded live triage snapshot (10 sections)
+ze show system reload status       # reload generation fence, last outcome, and last-operation-id
+ze show system reload history      # bounded 32-entry reload transaction journal (optional count <N> and | operation <id>)
+ze show system watchdog            # daemon liveness watchdog status, probes, hung handlers, and recent stalls
+ze show system drift               # read-only dataplane drift check across registered subsystems (| subsystem <name>)
+ze show system bad-packets         # recent malformed or task-panic wire frames (count <1..16>, | protocol <name>)
 ```
 
 Each response is a flat JSON map with kebab-case keys:
 
 | Command | Top-level keys |
 |---------|----------------|
-| `show runtime memory` | `alloc`, `total-alloc`, `sys`, `heap-alloc`, `heap-sys`, `heap-in-use`, `heap-objects`, `stack-in-use`, `num-gc`, `gc-cpu-pct`, `hardware` (optional: physical memory + ECC from `host.DetectMemory()`) |
+| `show runtime memory` | `alloc`, `total-alloc`, `sys`, `heap-alloc`, `heap-sys`, `heap-in-use`, `heap-objects`, `stack-in-use`, `num-gc`, `gc-cpu-pct`, `hardware` (optional: physical memory + ECC from `host.DetectMemory()`); with `\| plugin <name>`, inspects that plugin process and includes `plugin`, `process-mode`, `pid`, `num-goroutines`, `num-cpu`, `max-procs`, `go-version` (or `fallback: true` host snapshot if an external plugin cannot answer) |
 | `show system cpu` | `num-cpu`, `num-goroutines`, `max-procs`, `go-version`, `hardware` (optional: `host.DetectCPU()`) |
 | `show system date` | `time` (RFC3339), `unix`, `unix-nano`, `timezone`, `utc-offset-secs`; an enabled NTP client adds `ntp-synced`, `ntp-source`, `ntp-offset` |
 | `show system dns` | `records` (each learned record: `origin`, `rank`, `interface`, `unit`, `addresses`, `received`, `expires`, and when set `fallback`, `priority`, `name`, `transport`, `port`, `path`), `consumers` (each: `consumer`, `selections` with `path`, `instance`, `sources`, `mode`, `default`, `received-interfaces`, `used`, `servers`, `self`, `serves`); the router is first, as consumer `system` (`docs/features/dns-resolver.md`) |
 | `show system platform` | `type` (gokrazy, systemd, container, plain-linux, darwin), `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable` |
 | `show system conntrack` | `count`, `max`, `buckets`, `expect-max`, `accounting`, `timestamp`, `checksum`, `log-invalid`, `modules` (loaded nf_conntrack_* list), `helpers` (one row per assigned kernel helper: `module`, `kernel-helper`, `protocol`, `ports`, `families`), `timeouts` (per-protocol), `tcp-behavior` (be-liberal, loose, max-retrans, ignore-invalid-rst) |
+| `show system triage` | `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime` (includes `watchdog-running`, `stall-count`, `hung-handler-count`, and `bad-packet-count`; bounded newest-first lists with `total-count` and `truncated`; unavailable sources return `available: false`) |
+| `show system reload status` | `generation`, `last-outcome`, `last-reload-at`, `last-operation-id` (optional) |
+| `show system reload history` | `entries` (newest-first, up to 32: `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state`, `plugins`, `error`), `count`; accepts `count <N>` and `\| operation <id>` |
+| `show system watchdog` | `running`, `interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at`, `probes`, `hung-handlers`, `recent-stalls` |
+| `show system drift` | `status` (`clean`, `drifted`, or `error`), `subsystems` (per-subsystem `subsystem`, `status`, `checked`, `drifted`, `truncated`, `findings`, `error`), `count`, `drifted-count`; accepts `\| subsystem <name>` |
+| `show system bad-packets` | `packets` (newest-first, up to 16: `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`), `count`, `total-recorded`, `capacity`; accepts `count <1..16>` and `\| protocol <name>` |
 
 `show system date` refuses when the NTP state provider is unavailable, including
 a build without NTP support. Install a build with NTP support and retry
@@ -842,6 +864,9 @@ correct; pick `show system *` when you want runtime-first with hardware
 as context, `show host *` when you want hardware-first.
 
 <!-- source: internal/component/cmd/show/system.go -- handleShowSystemMemory/CPU/Date -->
+<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage, triageRuntime -->
+<!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemPipeFilter -->
+<!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolPipeFilter -->
 
 ### show plugin list
 
@@ -862,7 +887,7 @@ applies to the answer: `show plugin list | json`, `| yaml`, `| table`, `| count`
 
 | Key | Value |
 |-----|-------|
-| `name` | The plugin name, as `plugin { internal ... }` spells it |
+| `name` | The plugin name, as `bus { endpoint <name> { internal ... } }` spells it |
 | `description` | What the plugin does |
 | `outcome` | `succeeded`, `soft-failure`, `hard-failure`, or `unknown` |
 | `families` | The address families it handles, when it declares any |
@@ -990,8 +1015,8 @@ ze show plugin conformance run "./my-plugin --flag"                     # judge 
 ze show plugin conformance run "./my-plugin --flag" name acme-monitor   # name the plugin in the report
 ```
 
-The value after `run` is the run string of `plugin { external <name> { run
-...; } }`, as one quoted token. A shell starts it. Without `name`, the plugin
+The value after `run` is the run string of `bus { endpoint <name> { external { run
+...; } } }`, as one quoted token. A shell starts it. Without `name`, the plugin
 name is the file name of the program. The budget is `ze.plugin.query.timeout`,
 5 seconds by default.
 
@@ -1095,6 +1120,7 @@ running: stopped and started again` (the `was-running` field says which).
 | `plugin <name> was not restarted: its removal is still pending` | a reload removed the plugin and the removal has not settled: the plugin has not acknowledged it, or putting it back failed. `ze request reload` retries the removal's recovery |
 | `plugin <name> cannot be restarted: no plugin server runs here` | the process that answered holds no plugin server; the fix is `ze start` |
 | `plugin <name> cannot be restarted: plugin startup has not begun` | the daemon has not handed its plugins to a process manager yet |
+| `plugin <name> cannot be restarted while startup is in progress` | plugin startup has not finished wiring runtime supervision yet; wait for startup to finish, run `ze show doctor`, then run `ze request plugin restart <name>` |
 | `plugin <name> did not start again` | the restart itself failed. The plugin stays down, and `ze doctor` names it with the error |
 
 The restart waits 3 seconds, the daemon's stop budget, for the stopped process
@@ -1231,13 +1257,40 @@ two you are reading.
 | `holding` | `holding` when the client's last fetch applied nothing, because the configuration the device runs differs from its baseline or could not be compared with it; `not-holding` otherwise. `no-daemon` when no daemon answered |
 | `held-by-hub` | The version of the copy of this device's configuration the hub keeps, as the hub's last fetch answer named it (`held-version`): what `update fleet divergence name <client> adopt version <hash>` and the revert on the hub take. `none` when the hub keeps no copy, `not-fetched` before the hub answered a fetch of this run of the client or when the daemon runs no hub client. `no-daemon` when no daemon answered |
 | `revert-offered` | What the hub's last fetch answer said of a revert (`discard-version`): `none` when it offered none, `offered` when it offered to discard the version this device runs, `stale` when it named another version, so the offer does not apply to what the device runs now. `not-fetched` and `no-daemon` as for `held-by-hub` |
+| `chain-hash` | The persisted or runtime 40-character lowercase hex SHA-1 configuration hash chain head (`meta/managed/chain-state`), or `none` when unanchored |
+| `chain-state` | Runtime hash-chain synchronization state: `in-sync` (client and hub chains agree), `mismatched` (chains disagree or resync failed), `uninitialized` (not yet anchored), or `no-daemon` when no daemon answered |
+| `last-resync` | Delivery method of the last configuration change applied in this daemon run: `none`, `diff`, or `full-replay` |
 
 The command refuses, and prints no status, when the store cannot be opened or
 one of the keys above cannot be read: `ze show data check` says why. It also
 refuses when the `plugin` block of the configuration cannot be read, and names
 `ze config validate`.
 
-<!-- source: internal/component/managed/cmd_fleet.go -- fleetStatus, answerFleetStatusWith, readFleetStatus, decodeDaemonFleetStatus, daemonClientReport, hubAnswerOf, heldByHubWord, revertOfferedWord -->
+<!-- source: internal/component/managed/cmd_fleet.go -- fleetStatus, answerFleetStatusWith, readFleetStatus, decodeDaemonFleetStatus, daemonClientReport, reportOf, hubAnswerOf, heldByHubWord, revertOfferedWord -->
+<!-- source: internal/component/managed/chain.go -- ChainStatus, ReadChainState, ChainStateInSync, ChainStateMismatched, ChainStateUninitialized, ChainStateNoDaemon, LastResyncNone, LastResyncDiff, LastResyncFullReplay -->
+
+### show fleet devices
+
+Run `ze cli -c "show fleet devices"` on the hub to list devices by name.
+The table includes disconnected devices, declarations that have never
+connected and retained records whose client entry was removed. Use
+`ze cli -c "show fleet devices | label site=lon"` for devices whose
+declaration assigns the label `site=lon`. A removed device has no labels.
+
+| Columns | What they tell you |
+|---------|--------------------|
+| `connected`, `ever-connected`, `connected-since`, `last-seen`, `source-address` | Whether the device has a session now, whether it has ever authenticated, when the most recent session opened and closed, and which address the hub saw |
+| `hub-version`, `device-version`, `last-fetch`, `last-fetch-result` | The hash the hub currently serves, the hash the device presented on its last fetch, when it fetched, and whether the hub served a configuration, confirmed it was current or returned an error |
+| `config-state`, `diverged` | A held configuration is `diverged`. Otherwise a device that has never fetched is `never-fetched`, a refused acknowledgement is `rejected`, and an applied acknowledgement for the hub's current hash is `in-sync`. The other devices are `pending` |
+| `labels`, `removed` | The labels on the current declaration and whether the hub retains history for a device whose declaration is gone |
+
+Run `ze cli -c "show fleet device name edge-01"` to read the same fields
+for one device with its first connection, most recent acknowledgement,
+fetch and acknowledgement errors, removal time, and record storage status.
+An unknown name directs you to the list. When the running hub cannot supply
+its registry, the error directs you to `ze show doctor`.
+
+<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, registryReadRefusal -->
 
 ### show fleet divergence list
 
@@ -1564,7 +1617,7 @@ health checks, configuration, logs, and diagnostics into a compressed tar.gz
 with one JSON file per module. No shell-outs; gokrazy-safe.
 
 ```
-ze request support archive                             # Full bundle, all 20 modules
+ze request support archive                             # Full bundle, all registered modules (20 static + live runtime)
 ze request support archive --module version,doctor     # Only named modules
 ze request support archive --exclude dmesg             # All except named modules
 ze request support archive --json                      # Output manifest JSON to stdout
@@ -1574,6 +1627,12 @@ ze request support archive --sensitive                 # Include passwords (defa
 ze request support archive --since 2h                  # Time scope for log collection
 ze request support archive --output /var/support/      # Output directory (default: cwd)
 ```
+
+Alongside the 20 static host/config modules, `internal/core/supportreg`
+registers 10 bounded live runtime modules: 7 core modules (`log-ring`,
+`report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`) always
+present, plus 3 daemon-backed modules (`event-ring`, `plugins`,
+`reload-history`) registered while the plugin server is running.
 
 Through the daemon (SSH, `ze cli -c`, MCP, REST, gRPC, the web), the caller's
 host is not the router, so no directory of the caller's can be named. The
@@ -1587,12 +1646,16 @@ the local command on the router.
 
 ```
 ze cli -c "request support archive module version,doctor reason 'BGP flap'"
+ze cli -c "request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history"
 ze cli -c "show data cat support/archive/ze-support-router1-20261102-101500.tar.gz"
 ```
 
 <!-- source: internal/component/support/support.go -- Run, Answer, storeAnswer, collect, SupportManifest -->
 <!-- source: internal/component/command/blob.go -- BlobRemoteOctetsMax -->
-<!-- source: internal/component/support/modules.go -- moduleRegistry, ModuleNames, ModuleList -->
+<!-- source: internal/core/supportreg/registry.go -- Register, Names, Snapshot -->
+<!-- source: internal/component/support/modules.go -- ModuleNames, ModuleList, filterModules -->
+<!-- source: internal/component/support/runtime_collectors.go -- collectLogRing, collectReport, collectHealth, collectWatchdog, collectBadPackets, collectDrift, collectGoroutines -->
+<!-- source: internal/component/plugin/server/support_modules.go -- registerSupportModules, unregisterSupportModules -->
 
 ### ze thanks / ze thanks licence
 
@@ -1724,18 +1787,33 @@ for compact diffing across snapshots.
 
 ### show traffic control
 
-Traffic control (TC) state. Queries the active TC backend for qdisc, class,
-and filter state per interface. Returns "traffic control not available on
-this platform" when no TC backend is loaded (e.g. on macOS).
+Traffic control (TC) state and live qdisc/class statistics. Queries the active
+traffic-control backend when configured, or falls back to the stateless
+read-only `kernel` reader on Linux even when `traffic { control { } }` is absent.
+Returns `"traffic control not available on this platform"` when neither an active
+backend nor a platform reader is registered (e.g. on macOS).
 
 ```
 ze show traffic control            # Summary of all interfaces with qdiscs
-ze show traffic control <ifname>   # Detail for one interface
+ze show traffic control <ifname>   # Detail for one interface (with stats and classes)
 ```
+
+Each summary row reports `interface`, `qdisc` (the real kernel qdisc kind such as
+`htb`, `tbf`, `fq_codel`, `pfifo_fast`, or `noqueue`), `handle`, `rate-bps`,
+`class-count`, and `filter-count`. When the backend reports queue statistics
+(Linux kernel), summary rows also carry flat `bytes`, `packets`, `qlen`,
+`backlog`, `drops`, `overlimits`, and `requeues` fields. Single-interface detail
+returns `interface`, `qdisc`, `handle`, `rate-bps`, `class-count`,
+`default-class`, a `stats` object (when available), and a `classes` array where
+each entry carries `name`, `handle`, `rate-bps`, `ceil-bps`, `priority`, and its
+own `stats` object (when available). Under `backend vpp`, `stats` is omitted
+rather than reporting synthetic zeros.
 
 For a Linux TBF root, `rate-bps` reports the kernel's rate in bits per second,
 not its native byte-per-second unit. It is zero when the root has no TBF rate.
 TBF has no configured classes; its rate is a root property.
+<!-- source: internal/component/traffic/cmd/traffic.go -- handleShowTraffic, buildTrafficDetail, buildTrafficSummaryRow -->
+<!-- source: internal/component/traffic/backend.go -- ReadQdiscs, ReadAllQdiscs -->
 
 ### show flow export
 
@@ -1864,7 +1942,7 @@ value is `text`. The full pipe operator set applies. See the
 ### show route / show neighbor
 
 Kernel routing and neighbor tables. These commands are object-rooted (no
-`ip` namespace); they dispatch through the iface backend; on the netlink
+`ip` namespace); they dispatch through the iface backend; on the kernel
 backend they read the live kernel state, on VPP they reject under
 exact-or-reject since the kernel FIB/ARP table is not the authoritative
 forwarding source there.
@@ -1978,7 +2056,7 @@ Each entry reports the incoming label (`in-label`), the `operation`
 applied (`swap` when an outgoing label stack is programmed, `pop` for
 disposition / implicit-null), any `out-labels`, the `next-hop`, and the
 egress `device`. The table is the one used by the data plane that
-`interface { backend }` selects: the kernel MPLS FIB under `netlink`, and
+`interface { backend }` selects: the kernel MPLS FIB under `kernel`, and
 VPP MPLS table 0 plus VPP's labeled IP routes under `vpp`. The rows have the
 same format on both. When the table cannot be read, the command fails and
 says why. That happens on a non-Linux host (the error names the OS), when VPP
@@ -2117,7 +2195,7 @@ the `pki {}` config section.
 ze show pki certificates                                # List all loaded certs (CA + device)
 ze show pki certificate name <name>                     # Full details for a named certificate
 ze show pki certificate name <name> pem                 # PEM-encoded certificate (+ intermediate)
-ze show pki certificate name <name> bundle pem          # Certificate + private key in one PEM
+ze show pki certificate name <name> bundle pem confirm  # Certificate + private key (explicit RBAC + confirm)
 ze show pki certificate name <name> fingerprint         # SHA-256 fingerprint (colon-separated hex)
 ze show pki certificate name <name> fingerprint sha512  # SHA-512 fingerprint
 ze show pki local-ca pem                                # Root of the local certificate authority
@@ -2134,9 +2212,13 @@ key usage, private key presence, and chain validation status.
 **`show pki certificate name <name> pem`** returns the certificate in PEM
 format. Includes the intermediate certificate if one is stored.
 
-**`show pki certificate name <name> bundle pem`** returns the certificate
-and its private key concatenated in PEM format (device certificates
-only). Useful for clients that need a single PEM file (e.g. OpenConnect).
+**`show pki certificate name <name> bundle pem confirm`** returns the
+certificate and its PKCS#8 private key in one PEM stream (device certificates
+only). This command requires both an explicit RBAC `edit` grant and the
+`confirm` keyword. Every allowed export and every refused attempt writes a
+redacted `pki-private-key-export` audit entry with zero private-key bytes.
+Certificate-only `show pki certificate name <name> pem` needs neither grant nor
+`confirm`.
 
 **`show pki certificate name <name> fingerprint [sha256|sha384|sha512]`**
 returns the DER fingerprint as colon-separated hex. Defaults to SHA-256.
@@ -2165,17 +2247,18 @@ without it the handlers reject under exact-or-reject.
 ze show firewall ruleset <name>         # Rules + per-term counters for table <name>
 ze show firewall group                  # List all known group names (applied sets)
 ze show firewall group <name>           # Elements of a named group
+ze show firewall trace table <name> ... # Read-only synthetic packet trace against applied rules
 ```
 
 **`show firewall ruleset`** joins the applied desired state (chains +
-terms) with kernel counters read back via the nft backend's `GetCounters`
+terms) with kernel counters read back via the kernel firewall backend's `GetCounters`
 call. Every rule is auto-instrumented with an anonymous counter
 expression when applied. The expression sits after the term's matches
 and ahead of its actions, so the row reports the packets that term
 matched and not the packets the chain saw. The term name is stored in
 nftables' `Rule.UserData` and recovered on readback so the join is
 explicit (not index-based). Rejects when no firewall backend is loaded or when the
-active backend is not `nft`.
+active backend is not `kernel`.
 
 **`show firewall group`** reads from the applied-state snapshot, not
 the kernel -- groups (nftables named sets) are part of the desired
@@ -2183,7 +2266,20 @@ state the operator typed into config. Calling with no argument returns
 `{ name, tables[], members }` per group; a positional name returns the
 raw elements.
 
+**`show firewall trace`** evaluates a synthetic packet read-only against
+`firewall.LastApplied()` across both kernel and VPP backends without touching
+nftables or VPP. Accepts mandatory `table <name>` (bare table name without
+`ze_`) and optional `chain <name>`, `protocol <tcp|udp|icmp|icmpv6>`,
+`source-address <ip>`, `destination-address <ip>`, `source-port <1..65535>`,
+`destination-port <1..65535>`, `input-interface <if>`, `output-interface <if>`,
+and `connection-state <new|established|related|invalid>`. Returns `table`,
+`family`, `chain`, `verdict`, `steps`, and optional `matched-chain`,
+`matched-term`, `default-policy`, and `incomplete` (set when a term relies on a
+kernel-only predicate marked `unevaluated: true`).
+
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup -->
+<!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace, parseTraceQuery -->
+<!-- source: internal/component/firewall/explain.go -- EvaluatePacket, TraceQuery, TraceStep, TraceResult -->
 <!-- source: internal/component/firewall/engine.go -- runEngine; OnConfigApply stores LastApplied -->
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules (UserData + auto Counter), readRuleCounter -->
 
@@ -2267,10 +2363,10 @@ second says the name holds no address of that family. An entry whose name has
 stopped answering also carries `failing-since`.
 
 **`update firewall domain-group <name>`** resolves every name in the group at
-once rather than waiting for a TTL. It is the only path back from a cold cache,
-because a commit naming a group Ze has never resolved is refused. A name that
-fails keeps the addresses Ze already had for it, and the command reports what
-did resolve beside what did not.
+once rather than waiting for a TTL. Resolve a new group before committing a
+rule that names it. When every name and family has returned an empty answer,
+Ze installs both empty sets with the rules. A name that fails keeps its
+previous answer, and the command reports which names resolved.
 
 **`clear firewall domain-group <name>`** is how addresses are removed. It drops
 them from memory and from ZeFS and re-applies the tables. Use it when a name is
@@ -2326,10 +2422,14 @@ Levels: emerg, alert, crit, err, warning, notice, info, debug. Linux only.
 ze show system goroutines summary    # Count by state
 ze show system goroutines blocked    # Only waiting goroutines
 ze show system goroutines full       # Full stack dump
+ze cli -c "show system goroutines mode blocked | plugin <name>"  # Goroutines of one plugin process
 ```
 
 The `full` mode uses singleflight deduplication: concurrent requests share
-a single 16 MB allocation.
+a single 16 MB allocation. Pipe through `| plugin <name>` to inspect an internal
+or forked plugin process on its independent runtime-inspect worker (returning
+`plugin`, `process-mode`, and `pid`, or a non-destructive `fallback: true` host
+`/proc/<pid>` and `stderr-tail` snapshot if an external plugin cannot answer).
 
 <!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines -->
 
@@ -2348,34 +2448,47 @@ Returns result (connected/refused/timeout) and latency-ms.
 ### show mtu
 
 ```
-ze show mtu                          # Measure every IPsec peer and the reference address
-ze show mtu host 192.0.2.1           # Measure one address instead of the peers
-ze show mtu exhaustive               # Probe every size on the wire, discarding the cached and the reported path MTU
+ze show mtu                          # Measure every IPsec and non-IPsec tunnel endpoint plus the reference address
+ze show mtu host 192.0.2.1           # Measure one address instead of the tunnel endpoints
+ze show mtu exhaustive               # Probe every size on the wire, discarding cached and reported path MTU
 ze show mtu host 2001:db8::1 detail  # Report every probe sent and every reply received
 ```
 
-`host` takes one IPv4 or IPv6 address, and a value that is not an address is
-refused by the grammar. `exhaustive` and `detail` are bare words and go with either
-form. The answer is one document: `status`, `measurements`, `tunnels`,
-`commands`, `notes` and `caveats` always; `inventory`, `verdict` and
-`reference` on a run over the peers; `underlay` once the route's interface
-was read. Every measurement row says which prober produced its figure:
-`prober: ike` when the peer's live IKE SA confirmed or measured the path with
-a padded exchange (`ike-confirmed` is the largest size it proved; `path-mtu`
-stays the ICMP figure unless IKE refuted it), `prober: icmp` otherwise, with
-`ike-declined` saying why a live SA was not used and each row's `caveats`
-naming what its prober cannot see. The
-reference address is the `environment { mtu { reference-address } }` leaf, or
-the first `system { name-server }` when the leaf is not set; with neither, a run
-over the peers is refused before any probe is sent. The
-payload keys, the run and its outcomes are
-`docs/architecture/diagnostics/path-mtu.md`. The command changes nothing on
-the router: the commands it lists are for the operator to apply.
+`host` takes one IPv4 or IPv6 address, and the grammar refuses non-address
+values. `exhaustive` and `detail` are bare words that work with either form.
+A default run measures every IPsec peer and every GRE, GRETap, IP6GRE,
+IP6GRETap, VXLAN, WireGuard, IPIP, SIT, IP6Tnl, and IPIP6 tunnel with a
+unicast remote endpoint. Multi-peer WireGuard interfaces size to the tightest
+peer ceiling and emit one `set interface wireguard` command. The answer is one
+document with `status`, `measurements`, `tunnels`, `commands`, `notes`, and
+`caveats`. A default run adds `inventory`, `reference`, and `verdict` (when
+IPsec inventory is registered or any non-IPsec tunnel exists). `underlay`
+appears once Ze reads the route interface. Every measurement row names its
+prober (`ike` when a live IKE SA confirmed or measured the path, `icmp`
+otherwise). The reference address comes from `environment { mtu {
+reference-address } }` or the first `system { name-server }`. Without either,
+Ze refuses a default run before it sends any probe. See
+`docs/architecture/diagnostics/path-mtu.md` for all keys and outcomes. The
+command changes nothing on the router and lists remediation commands for the
+operator to apply.
+
+For IPsec, `encapsulation` says whether the child receives ESP in UDP.
+`outbound-encapsulation` says whether this router sends ESP in UDP and
+determines the UDP contribution to `overhead`. A padded IKE exchange on the UDP/4500 socket can still
+carry a different-path caveat. On an untranslated MOBIKE path the router sends
+bare ESP, which a middlebox can handle differently from IKE. The caveat clears
+when IKE and outbound ESP-in-UDP use the same UDP endpoints.
+
+When several tunnels share a remote address, Ze measures ICMP once. The IKE
+measurement names the `peer` that confirmed it. Other tunnels using that
+peer's figure report `assumed: true`. If the IKE destination moves after the
+ICMP measurement, `ike-declined` reports `target-moved` and the ICMP figure stands.
 
 A run over two aes128gcm tunnels whose path is clamped at 1400, as
 `test/plugin/show-mtu-oversized-tunnels.ci` builds it, answers (the notes, the
-caveats and each row's `exchanges` elided; the IKE SAs are aes256-cbc, so the
-padded exchange asked at 1400 left at the 1388 grid point and confirmed it):
+caveats and each row's `exchanges` elided). The two far peers initiate plain
+IKE sessions. With aes256-cbc and SHA-256 integrity, an unmarked exchange
+requested at 1400 octets fits the 1388-octet grid point.
 
 ```json
 {
@@ -2383,13 +2496,13 @@ padded exchange asked at 1400 left at the 1388 grid point and confirmed it):
   "inventory": "registered",
   "verdict": "action-needed",
   "measurements": [
-    {"target": "10.99.2.1", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "ike-confirmed": 1388},
-    {"target": "10.99.2.3", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "ike-confirmed": 1388}
+    {"target": "10.99.2.1", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "peer": "site-b", "ike-confirmed": 1388},
+    {"target": "10.99.2.3", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "peer": "site-c", "ike-confirmed": 1388}
   ],
   "reference": {"host": "10.99.2.9", "path-mtu": 1400, "method": "via ICMP", "prober": "icmp"},
   "underlay": {"interface": "sr0", "kind": "veth", "mtu": 1600, "source": "route to 10.99.2.1", "advice": "circuit-clamped"},
   "tunnels": [
-    {"peer": "site-b", "remote": "10.99.2.1", "interface": "xa", "mode": "tunnel", "encapsulation": false, "transform": "aes128gcm/none",
+    {"kind": "ipsec", "peer": "site-b", "remote": "10.99.2.1", "interface": "xa", "overhead": 52, "mode": "tunnel", "encapsulation": false, "outbound-encapsulation": false, "transform": "aes128gcm/none",
      "path-mtu": 1400, "assumed": false, "current-mtu": 1500, "ceiling": 1346, "recommended": 1314, "mss": 1274,
      "verdict": "oversized", "octets": 154, "sized": true}
   ],
@@ -2706,25 +2819,117 @@ returns an error. An unknown peer name returns "peer not found".
 ### show system profile
 
 ```
-ze show system profile heap                     # Heap profile
+ze show system profile heap                     # Heap profile (base64 pprof)
 ze show system profile cpu duration 10s         # CPU profile (1s-60s)
 ze show system profile goroutine                # Goroutine profile
 ze show system profile allocs                   # Allocation profile
+ze show system profile mutex                    # Contended mutex profile
+ze show system profile block                    # Blocking wait profile
+ze cli -c "show system profile type heap | summary"   # Top 32 functions in JSON
+ze cli -c "show system profile type mutex | summary"  # Top contended mutex stacks
+ze cli -c "show system profile type heap | plugin <name> | summary"  # Top functions in one plugin process
 ```
 
-Returns base64-encoded pprof data. CPU profiling is mutex-protected:
-concurrent requests return an error.
+Bare output returns base64-encoded pprof bytes (`format: "pprof-base64"`) for
+`go tool pprof`. Pipe through `| summary` to decode the profile inside the
+daemon and return up to 32 top functions sorted by cumulative then flat total
+(`format: "summary"`, `sample-type`, `sample-unit`, `total`, `top-functions`,
+and `truncated`). `mutex` and `block` responses also include `sampling-rate`.
+Pipe through `| plugin <name>` (composable with `| summary` in either order) to
+profile an internal or forked plugin process; unreachable external plugins
+return a non-destructive `fallback: true` host snapshot.
+CPU profiling is mutex-protected: concurrent requests return an error.
 
 <!-- source: internal/component/cmd/show/profile.go -- handleShowSystemProfile -->
+<!-- source: internal/component/cmd/show/profile_summary.go -- summarizePprof -->
+
+### show system trace
+
+```
+ze show system trace                  # Flight-recorder status and snapshot metadata
+ze show system trace id <id>          # Fetch one snapshot (go-trace-base64)
+```
+
+Without `id`, returns recorder status (`enabled`, `min-age`, `max-bytes`,
+`snapshot-count`, `max-snapshots`) and metadata for retained snapshots without
+raw trace bytes. With `id <id>`, returns that snapshot's metadata plus
+`format: "go-trace-base64"` and base64-encoded Go execution trace bytes for
+`go tool trace`.
+
+### request system trace snapshot
+
+```
+ze request system trace snapshot      # Capture a flight-recorder snapshot now
+```
+
+Freezes the daemon's rolling Go execution flight recorder into the 4-slot
+in-memory snapshot ring immediately (bypassing the automatic capture cooldown)
+and returns the captured snapshot's `id`, `captured-at`, `trigger`, `detail`,
+and `bytes`.
+
+<!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
+
+### show system reload status
+
+```
+ze show system reload status          # Reload generation counter, last outcome, timestamp, and last-operation-id
+```
+
+Returns `generation`, `last-outcome` (`applied`, `failed`, or `none`),
+`last-reload-at`, and optional `last-operation-id` (`op-<N>`) of the most recent
+processed reload. Reads only under a leaf lock and never acquires
+`Server.txLock`.
+
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
+
+### show system reload history
+
+```
+ze show system reload history                              # Recent reload transactions (up to 32, newest first)
+ze show system reload history count 5                      # Last 5 reload transactions
+ze cli -c "show system reload history | operation <id>"    # Filter to one reload operation-id
+```
+
+Returns `entries` (newest-first, bounded to 32) and `count`, recording
+`generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`,
+`duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`,
+`rolled-back`, or `no-op`), per-plugin `plugins` steps (`verify-ms`,
+`apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`.
+Accepts the command-owned `| operation <id>` pipe filter (over MCP:
+`pipe: [{"name": "operation", "args": ["<id>"]}]`) and never acquires
+`Server.txLock`.
+
+<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
+
+### show system watchdog
+
+```
+ze show system watchdog               # Liveness watchdog status, probes, hung handlers, and recent stalls
+```
+
+Returns live status from the always-on daemon liveness watchdog (`running`,
+`interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at`,
+`probes`), the 16-slot `hung-handlers` ring (operator handlers that ignored
+cancellation past their bounded timeout and raised
+`doctor-command-handler-hung`), and the 8-slot `recent-stalls` ring (captured
+goroutine stacks capped at `256 KiB` and any auto-captured `trace-snapshot-id`
+when `doctor-daemon-stall-detected` fired). Reads only under leaf locks and
+never acquires `Server.txLock`.
+
+<!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 
 ### show system memory
 
 ```
 ze show system memory        # OS process memory (VmRSS/VmSize) from /proc/self/status
+ze cli -c "show system memory | plugin <name>"  # OS memory, wchan, and FD count of one plugin process
 ```
 
 Returns vm-rss-kb, vm-size-kb, vm-swap-kb, vm-peak-kb, vm-data-kb,
-vm-stack-kb, threads. Linux only.
+vm-stack-kb, threads. With `| plugin <name>`, reads `/proc/<pid>/status`,
+`wchan`, and `fd-count` for forked external plugins (`process-mode: "external"`),
+or reads `/proc/self/status` with `shared-daemon-process: true` for in-daemon
+plugins. Linux only.
 
 <!-- source: internal/component/cmd/show/memory_map_linux.go -- handleShowSystemMemoryMap -->
 
@@ -2806,17 +3011,17 @@ either form. See [self-update](../self-update/index.md).
 ### show bgp
 
 ```
-ze show bgp                          # Every configured peer
-ze show bgp ipv4                     # Expanded to ipv4/unicast
-ze show bgp ipv6                     # Expanded to ipv6/unicast
-ze show bgp l2vpn                    # Expanded to l2vpn/evpn
-ze show bgp <afi>/<safi>             # Full AFI/SAFI form (e.g. ipv4/vpn)
+ze show bgp
+ze show bgp family ipv4 unicast
+ze show bgp family ipv6 unicast
+ze show bgp family l2vpn evpn
 ```
 
-The family argument is validated against the families any peer has
-actually negotiated; unknown or un-negotiated families reject with the
-sorted set of currently-negotiated families so the operator sees
-exactly what is reachable on the running daemon.
+The family view names a registered AFI and SAFI. It shows configured peers
+including those that are down, with `family-negotiated` indicating whether
+the selected family was negotiated. When no peer is configured for a
+registered family, the peer table is empty. A rejected pair lists the
+registered families.
 
 The answer carries the aggregate fields and the peer rows as siblings, with no
 wrapper around them:
@@ -2845,44 +3050,60 @@ key. A script that read the group from `description` reads `group` now.
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerSettings -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
 
-A family argument adds `family` and `peers-in-family` beside them. Two aliases
-name the halves, so an operator asks for one half and names no field:
+The family view adds `family` and `peers-in-family` beside them. The same
+pipe aliases are available on both commands.
 
 ```
-ze show bgp | peers      # the peer rows alone, as a table
-ze show bgp | summary    # the aggregate fields alone
+ze show bgp | peers
+ze show bgp | summary
+ze show bgp family ipv4 unicast | summary
 ```
 
-`show bgp` takes an optional family argument and carries no subcommand of its
-own. A token that names no family and no subcommand comes back as an unknown
-command, so a mistyped subcommand is not reported as an invalid family. The
-family is the last token the command reads, so a token after it is refused the
-same way: `show bgp ipv4 rubbish` names no command and answers no summary.
+`| peers` selects the complete peer rows. `| summary` keeps router and table
+context and the peer session fields, including the actual BGP FSM state,
+administrative status, and elapsed up or down time. An Established session has
+an `established-at` UTC timestamp. Message counters count complete frames read
+or accepted by the transport. The End-of-RIB UPDATE counts once. The
+`messages-received` and `messages-sent` totals follow the configured peer across
+reconnects. Use either overview without `| summary` for the current connection's
+`session-messages-received` and `session-messages-sent` totals. The family view
+includes peers configured for the family and reports whether each negotiated it.
 
-The two aliases and the column order are declared on `show bgp`, and a command
-inherits a declaration from its own path or an ancestor of it. The BGP owner
-confines the parent's metadata with an inheritance boundary. The first keyword
-under `show bgp` supplies an empty floor: `show bgp peer` covers
-`show bgp peer 192.0.2.1 detail`, including selector spellings and newly
-registered branches. So no child command under `show bgp` inherits the parent's
-`| summary` or `| peers`.
+`InQ (UPDATEs)` counts UPDATEs waiting in the peer's receive queue.
+`OutQ (work items)` counts entries waiting in the outbound worker's queue and
+overflow buffer, including synchronization entries. Both depths cover the
+whole peer, including in a family summary.
+
+With the BGP RIB running, the summary shows distinct accepted and sent prefixes
+per peer. The table revision and destination count describe the learned
+best-path records in the selected family or across all families. The byte
+totals `rib-record-bytes` and `peer-record-bytes` cover the inline records
+in the displayed scope. `peer-outgoing-buffer-bytes` measures the backing
+arrays allocated for the selected peers' outbound buffers.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, addSummarySessionFields -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers, peerSnapshots, Stats -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- outboundSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- RIBManager.statusWithPrefixCounts -->
+<!-- source: internal/component/bgp/plugins/rib/bestprev_shard.go -- bestPrevShards.selectedTableStatus -->
+
+The bare output retains the underlying peer diagnostics. Former spellings
+such as `show bgp ipv4` and `show bgp ipv4/unicast` report the replacement
+`show bgp family ipv4 unicast`.
+
+Both overview commands declare their columns and aliases. Other branches
+declare their own metadata, including selector spellings and newly
+registered branches.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
 
-A single accepted family token remains an argument of `show bgp`, so
-`show bgp ipv4 | peers` keeps the summary's aliases, columns, shape and address
-fields. The boundary uses the same family predicate as the overview handler;
-a token after the family still meets the child floor. A child's own declaration
-on an equal or longer path takes precedence.
+A former one-token family spelling still routes through the overview's
+diagnostic when followed by a pipe. It is refused with the replacement
+syntax. A branch with its own declaration takes precedence.
 <!-- source: internal/component/command/column_order.go -- lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, isFamilyArg -->
 
-That empty floor is not a claim about a child's answer. A command on the branch
-root or deeper declares its own order and keeps it. Twenty
-commands under `show bgp` declare one, and each of the twenty also declares
-whether its answer holds rows. `ze help command "<path>" --json` answers what one
-of them declares.
+`ze help command "<path>" --json` shows a command's declared metadata.
 <!-- source: internal/component/command/column_order.go -- declarationRegistry.declare -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns, registerShapes -->
 
@@ -2902,11 +3123,8 @@ command's summary under `description` and its long explanation under
 <!-- source: internal/le/cli/list/report.go -- joinAliases -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, pipeOperationsFor -->
 
-`show bgp summary` was a second spelling of this command until 2026-08. It is
-removed, not aliased, so it answers an unknown-command error. `show bgp` gives
-the ordered table, and `show bgp | summary` gives the aggregate fields that
-`show bgp summary | summary` gave. An authorization entry keyed on the literal
-`show bgp summary` matches nothing after the removal; key it on `show bgp`.
+`show bgp summary` was removed in 2026-08. Use `show bgp | summary`.
+An authorization entry for this view keys on `show bgp`.
 
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd; internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, handleBgpOverview -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases, registerColumns -->
@@ -3057,7 +3275,7 @@ line rather than silently defaulting to "all".
 The `clear` verb resets runtime/operational state without touching
 configuration. Backends that expose a real counter-reset syscall
 (VPP's `sw_interface_clear_stats`, once wired) zero the kernel
-counters directly. Linux netlink has no generic counter-reset, so ze
+counters directly. Linux netlink API has no generic counter-reset, so ze
 falls back to a per-interface baseline: the current raw counter
 values are captured, and every subsequent `show interface [counters]`
 read subtracts the baseline before returning so the operator sees
@@ -3732,8 +3950,10 @@ that the record cannot be read) and the live route,
 commits one config from it as a new version of this device's config (the name
 in `meta/instance/name`, or `ze.conf`). The active pointer moves to the new
 version, the previous active becomes the rollback, and `file/active/<name>`
-holds the new bytes. Credentials, identity, runtime state and every other
-version are unchanged. The artifact's config is its active version, or its
+holds the new bytes. Ze also installs the saved IRR lists and firewall DNS
+answers the configuration references. Credentials, identity, unrelated
+configuration and unrelated filter data stay on the destination. The artifact's
+config is its active version, or its
 `file/active/<name>` mirror when it has no pointer (a seed). `name
 <source-name>` selects one config from an artifact that holds several. Without
 it the artifact's only config is taken, else the one named like this device;
@@ -3744,6 +3964,11 @@ path <file> config`. A confirmed commit a stopped daemon left open on this
 device's config refuses it with that window's refusal, naming
 `ze start <config>`, because that daemon's next start reverts the commit and
 would undo the restore.
+
+A backup with complete saved filter inputs works while the IRR and DNS
+servers are unavailable. If a required record is absent or invalid, Ze names
+the selected configuration and the affected reference before writing the
+destination. Refresh that input on the source and take a new backup.
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- restoreConfig -->
 
 `ze data restore <file> full` replaces the whole live tree with every key of the
@@ -3753,12 +3978,14 @@ artifact, history, credentials and identity included. The previous tree moves to
 artifact that fails `ze data check` is refused before anything is written. The
 canonical seed name `<configdir>/database.zefs` is refused before the store lock,
 because the live store refuses that name: import it with `ze init --from`, or
-move it to another name and restore that. A full restore is offline only: while
-a daemon owns the store it names the daemon's SSH endpoint and asks you to stop
-the daemon; there is no live full restore. The restore records a durable
+move it to another name and restore that. While a daemon owns the store,
+`ze data restore <file> full` asks that daemon to stage the artifact. A
+successful reply confirms the daemon accepted the full restore. It applies the
+recovery after clean shutdown. An offline restore records a durable
 `database.import-intent` before it moves anything. When it is interrupted, every
 opener, `ze start` included, refuses and prints `ze data restore <file> full`,
 and that command alone finishes the restore.
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestoreFullThrough, restoreFullThroughDaemon -->
 
 `rm` removes each key it is given, printing `removed <key>` for each and then
 `<n> entries removed from <store>`. A key the store does not hold is an error
@@ -3823,6 +4050,7 @@ or write a file on the daemon's own host:
 ```
 request data backup path <absolute-file> [spare <n>] [force]
 request data restore path <absolute-file> config [name <source-name>] [client <name>]
+request data restore path <absolute-file> full
 request data repair path <absolute-output>
 delete data key <key>
 update data key <key> content <base64>
@@ -3839,15 +4067,17 @@ request config artifact restore config artifact <id> [name <source-name>] [clien
 
 Import accepts complete raw input under one basename, including unvalidated
 configuration bytes. Existing configurations gain a native active version;
-new names gain their active file key. Restore checks and selects the artifact's
-active configuration, then uses the current daemon's ordinary candidate and
-reload. An unserved managed client, ambiguous source, pending candidate, open
-confirmed-commit window or missing reload owner refuses the affected restore.
+new names gain their active file key. Restore selects the active configuration
+and checks its required saved filter inputs while the private artifact is open.
+It applies that selection through the same live restore as a daemon-host path.
+An unserved managed client, ambiguous source, missing or invalid required input,
+pending candidate, open confirmed-commit window or missing runtime owner
+refuses the affected restore.
 Both commands require edit authorization and retain their source unchanged.
 Abort completed source transfers after use and delete artifacts when finished.
 <!-- source: internal/component/config/cli/artifact_import.go -- artifactImport -->
 <!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource -->
 
 `request data repair path <absolute-output>` writes the salvage `ze data
 repair --output` writes, from the store the daemon owns, while it runs. The
@@ -3953,25 +4183,41 @@ denied the command.
 Both refuse a relative path, a `..` element and a symlink, each naming the
 rule. `backup` walks the daemon's own store under its write lock and answers
 `path`, `keys` and `bytes`. `force` replaces an existing file and never lifts
-the refusal of a name the store owns. `restore` stages the artifact's config
-as the candidate and runs the reload a SIGHUP runs: the config becomes active
-only when that reload accepts it, and a refused config leaves the active config
-and its pointers as they were. It answers `path`, `source-name`, `config-name`
-and `version`.
+the refusal of a name the store owns. A `config` restore stages the artifact's
+configuration and any required saved IRR prefixes and firewall DNS answers. Ze
+holds affected BGP route evaluations while the firewall switches its rules and
+sets, even when the configuration text matches the running version. A
+config-only restore uses the ordinary candidate and reload. The answer contains
+`path`, `source-name`, `config-name` and `version`.
 
-`client <name>` restores the config a hub serves to one managed client instead
-of the hub's own. The selected config becomes a new active version of
-`client-<name>.conf` under the store guard, and `file/active/client-<name>.conf`
-holds it. The hub does not reload. The write pushes `config-changed` to the
-client, which fetches the config and applies it through its own reload. The
+For example, `request data restore path /var/backups/router.zefs config name
+router.conf` can restore the firewall's saved DNS answers while its resolver
+is unavailable. If the backup lacks a valid answer for a required name and
+address family, Ze names the configuration and reference and refuses before
+staging. Refresh the required input on the source and take a new backup.
+
+A `full` restore stages the entire artifact. The daemon returns an acceptance
+receipt with its byte count and digest and applies the recovery after a clean
+shutdown. This form takes neither a config name nor a managed client.
+<!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore -->
+
+`client <name>` restores the config a hub serves to one managed client when
+the selected config requires no saved filter inputs. It becomes a new active
+version of `client-<name>.conf` under the store guard, and
+`file/active/client-<name>.conf` holds it. The hub does not reload. The write
+pushes `config-changed` to the client, which fetches the config and applies it
+through its own reload. The
 source selection is the same, with `client-<name>.conf` in place of the
 device's name. A daemon that serves no managed client refuses, and so does a
-hub with no `client <name>` entry under `plugin hub server`. The answer also
-carries `client`.
+hub with no `client <name>` entry under `bus hub server`. The hub also refuses
+before staging if the selected configuration needs saved filter inputs because
+managed delivery carries only text. To restore those inputs directly on a
+client, run `ze request fleet disable` there, stop Ze, and use `ze data restore
+<file> config` on the client. A successful hub restore also answers `client`.
 <!-- source: internal/component/config/storage/cli/main.go -- Run, openStore, cmdWrite, cmdImport -->
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestore, parseRestoreArgs -->
-<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSource, RestoreConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup, handleDataRestore, restoreConfigFromSource, handleDataKeyDelete, configurationKeyError, removeKeyError -->
+<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs, RestoreConfig -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup, handleDataRestore, restoreSelectedConfigFromSource, handleDataKeyDelete, configurationKeyError, removeKeyError -->
 <!-- source: internal/component/config/storage/store.go -- RuntimeKey -->
 <!-- source: internal/component/config/storage/cli/cmd_backup.go -- cmdBackup, daemonAddress -->
 <!-- source: internal/component/config/storage/backup.go -- Backup, storeOwnedName -->
@@ -4259,13 +4505,13 @@ Many commands take a `peer <selector>` argument:
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show bgp peer list` | read-only | List all peers (IP, ASN, state, uptime). A dynamic peer whose OPEN has not arrived has no AS yet, so its row carries no `remote-as` rather than AS 0; `show bgp`, `show bgp peer <sel> detail` and the `as` of `show bgp health` do the same <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS; internal/component/bgp/plugins/cmd/peer/health.go -- handleShowBGPHealth --> |
-| `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `prefix-stale` warning) |
+| `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `doctor-bgp-prefix-stale` warning) |
 | `show bgp peer <sel> capabilities` | read-only | Negotiated capabilities |
 | `show bgp peer <sel> statistics` | read-only | Per-peer update statistics with rates |
 | `show bgp peer <sel> history` | read-only | FSM transition history |
 | `show bgp` | read-only | BGP summary table (all peers) |
 | `show bgp update-delay` | read-only | The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (`converged`, `establish-wait`, `max-delay`), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon <!-- source: internal/component/bgp/plugins/cmd/peer/update_delay.go -- handleBgpUpdateDelay --> |
-| `show bgp <afi/safi>` | read-only | Per-family summary: filter to peers that negotiated this AFI/SAFI. Shorthands `ipv4`, `ipv6`, `l2vpn` expand to `ipv4/unicast`, `ipv6/unicast`, `l2vpn/evpn`. Unknown or un-negotiated families reject with the list of families currently negotiated on this daemon. Response adds `family` + `peers-in-family`; `peers-established` is the filtered count. A token after the family is refused as an unknown command |
+| `show bgp family <afi> <safi>` | read-only | Select peers configured for the registered family, including down sessions, and show whether they negotiated it. The payload adds `family` and `peers-in-family`. Use `\| summary` for a compact session view. |
 | `request peer <sel> pause` | write | Pause read loop (flow control) |
 | `request peer <sel> resume` | write | Resume read loop |
 | `request peer <sel> teardown [<code>] [<msg>]` | write | Graceful close with NOTIFICATION |
@@ -4340,6 +4586,10 @@ local routes, while an external destination rejects both. An internal
 learned-route rejection reports `policy.final-source: learned-export-policy`.
 
 Output is structured JSON with fields: `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (the wire-level attribute operations the chain applies, such as `AS_PATH set`, which `text-before` and `text-after` cannot show). An export dry-run toward an internal peer lists no `AS_PATH` operation, because the export chain applies no `as-path-prepend` or `remove-private` toward one (RFC 4271 Section 5.1.2).
+
+If the dry-run discards AS4_PATH during reconstruction, `reason` gives the
+cause and the route text shows the encoded AS_PATH. An attribute the display
+had to omit is also named in `reason`. The policy decision appears in `action`.
 
 If the remote AS is unresolved, `action` is `undetermined` and `reason` tells you
 to wait for establishment and repeat `show policy test`. No filter executes,
@@ -4491,12 +4741,20 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 |---------|--------|---------|
 | `show bgp rib status` | read-only | RIB summary (peer count, routes, families) |
 | `show bgp rib` | read-only | Stream Adj-RIB-In and Adj-RIB-Out routes |
+| `show bgp adj-rib-in pre-policy` | read-only | Show the original routes retained by `bgp pre-policy-rib`. Use `peer`, `family`, or `exact` pipes to select routes. `selection-totals` counts the retained destinations and paths for that selection, and `coverage` reports which snapshots are complete. <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show --> |
 | `show bgp rib \| received` | read-only | Stream received routes only. Each row carries `age`, the whole seconds since the route's stored attributes last changed: an equal re-announcement keeps it growing, and a daemon restart starts every route again <!-- source: internal/component/bgp/plugins/rib/rib_route_age.go -- writeRouteAge --> |
 | `show bgp rib \| advertised` | read-only | Stream advertised routes only |
+| `show bgp rib \| candidates \| family <family>` | read-only | Show accepted paths and locally originated contributions for the family, with `exact` for one prefix or `covering` for an address. Local rows identify the destination peer and receipt of the origination. |
+| `show bgp rib \| family <family> \| detail <prefix-or-address>` | read-only | Show available paths for one prefix. An address selects the longest match per selected family. The report includes the learned-path selection and peers with advertisements for the prefix. |
+| `show bgp rib \| family <family> \| totals` | read-only | Count distinct destinations and individual matching paths after applying the preceding RIB filters. A destination can have several paths, including paths with different ADD-PATH IDs. <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_totals.go -- countRouteDestinations --> |
 | `show bgp rib \| peer <selector>` | read-only | Stream routes for one peer selector |
 | `show bgp rib \| received \| covering <address>` | read-only | Stream the received routes whose prefix contains the address, most specific first within each peer; refused on advertised routes and on `show bgp rib best` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, refuseCoveringScope, coveringOnBestRefusal --> |
 | `show bgp rib \| received \| exact <prefix>` | read-only | Stream the received routes of exactly that prefix, every ADD-PATH path of it, for example `show bgp rib \| received \| exact 10.0.0.0/8`; `prefix` is a text filter that also matches longer prefixes sharing its leading text. Refused on advertised routes, on `show bgp rib best`, and beside `covering` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, parseExactPrefix, refuseExactScope, exactOnBestRefusal, walkConflictRefusal --> |
 | `show bgp rib \| path <pattern>` | read-only | Stream the routes whose AS path matches the pattern: AS numbers joined by commas, matched as a run anywhere in the path. `^` first ties the run to the start of the path and `$` last ties it to the end, so `path 65001$` lists the routes AS 65001 originates and `path ^65010,65001$` lists the routes whose path is exactly those two AS numbers. A `$` anywhere but directly after the last AS number is refused. `show bgp rib best` takes the same filter <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePathPattern, pathPattern.matches --> |
+| `show bgp rib \| regexp <expression>` | read-only | Match an RE2 expression against space-separated decimal ASNs. For example, `regexp _65001$` selects paths ending with AS 65001. Quote expressions containing whitespace or pipes |
+| `show bgp rib \| cidr-only` | read-only | Select IPv4 unicast prefixes that differ from the natural /8, /16 or /24 mask for their address class |
+| `show bgp rib \| community-list <name>` | read-only | Select retained candidates permitted by the named `policy community-match` list, using its ordered standard, extended or large community entries. Use `received` for accepted learned paths only |
+| `show bgp rib \| as-path-list <name>` | read-only | Select retained candidates permitted by the named `policy as-path-list`. Use `received` for accepted learned paths only |
 | `show bgp rib best` | read-only | Best-path per prefix |
 | `show bgp rib best status` | read-only | Best-path computation status |
 | `show bgp adj-rib-in` | read-only | Show raw hex Adj-RIB-In entries per peer; each route includes `filtered` (`bool`) and, when import-filtered, `filter-step` naming the denying ingress step <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- show --> |
@@ -4523,6 +4781,21 @@ authority returns an error, rather than an empty candidate table.
 <!-- source: internal/component/sysrib/register.go -- routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- candidates, enqueue, stoppedError -->
 <!-- source: internal/component/sysrib/route_view.go -- open -->
+
+### FIB Dummy Commands
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show fib dummy` | read-only | Table of selected system RIB routes held in memory by `fib-dummy` and written nowhere. Columns: `table`, `prefix`, `protocol`, `route-type` (omitted for ordinary routes, otherwise `blackhole`, `unreachable`, or `prohibit`), `next-hop` (omitted when none), `interface` (omitted when none), `paths`, and `programmed` (always `no`). |
+| `show fib dummy counters` | read-only | Document reporting `forwarding` (always `none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`. |
+
+Both commands are declared once by `fib-dummy` and support generic pipes such as
+`| count`, `| json`, and `| match` on every command surface. Named-table static
+routes, policy routing, IPsec tunnel-source guards, and interface addresses are
+outside the system RIB and do not appear in `show fib dummy`.
+
+<!-- source: internal/plugins/fib/dummy/register.go -- commandDecls -->
+<!-- source: internal/plugins/fib/dummy/show.go -- routeRow, countersSnapshot, routeRows, counters -->
 
 ### IRR Filter Commands
 
@@ -4611,7 +4884,7 @@ Batch operations: `send bgp <selector> cached <id1>,<id2>`.
 |---------|--------|---------|
 | `show static` | read-only | Show all configured static routes in JSON: prefix, action, next-hops with address/weight/BFD status, metric, tag |
 
-The static route plugin programs routes directly to the kernel (netlink multipath) or VPP. It auto-loads when the config contains a `static { }` section. See [Static Routes Guide](../static-routes/index.md).
+The static route plugin programs routes directly to the kernel (netlink route multipath) or VPP. It auto-loads when the config contains a `static { }` section. See [Static Routes Guide](../static-routes/index.md).
 <!-- source: internal/plugins/static/cmd_show.go -- ForwardToPlugin proxy -->
 
 ### Sysctl (Kernel Tunables)
@@ -4817,7 +5090,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show log levels` | read-only | List subsystems with current log levels |
-| `show log recent` | read-only | Show recent log entries from in-memory ring |
+| `show log recent` | read-only | Show recent log entries from in-memory ring; supports `\| plugin <name>` to query one plugin process's log ring (with non-destructive host `stderr-tail` fallback for unreachable external plugins) and `\| operation <id>` (composable with `\| plugin <name>`, MCP `pipe: [{"name": "operation", "args": ["<id>"]}]`) to filter by `operation-id` |
 | `request log level <subsystem> <level>` | write | Set log level at runtime |
 
 Levels: debug, info, warn, err, disabled.
@@ -4855,8 +5128,20 @@ active after enabling debug or applying a profile.
 | `request fleet disable` | write | Leave the fleet: store the managed flag as false, end the hub connection and answer once it has ended. Needs no hub and no connection <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container disable --> |
 | `request fleet enable` | write | Rejoin the fleet: store the managed flag as true and start the hub client with no restart, or, in a daemon that started unmanaged, at the next `ze start`. Refused while the configuration names no hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container enable --> |
 | `show fleet status` | read-only | Whether this device follows a hub, the hub its configuration declares, and its baseline and active hashes: the same answer `ze show fleet status` gives <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container fleet --> |
+| `show fleet devices` | read-only | List declared and remembered managed devices on a hub (`\| label <key>=<value>` narrows by declared label) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container devices --> |
+| `show fleet device name <name>` | read-only | Connection, configuration, fetch, and acknowledgement history of one managed device on a hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container device --> |
+| `show fleet device inventory name <name>` | read-only | Latest reported hardware and software inventory of one managed device on a hub, or explicit `not-reported` <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container inventory --> |
+| `show fleet device health name <name>` | read-only | Latest reported per-component health of one managed device on a hub, or explicit `not-reported` <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container health --> |
+| `show fleet health` | read-only | Aggregated healthy, degraded, down, and unreported device counts plus the degraded and down device rows on a hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container health --> |
+| `show fleet sample latest` | read-only | Latest metric observations reported by authorized managed devices on a hub (`\| device`, `\| label`, `\| figure`, `\| reduce`, `\| rank`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container latest --> |
+| `show fleet sample series` | read-only | Dual-resolution metric history series across authorized managed devices over a half-open UTC range (`\| device`, `\| label`, `\| figure`, `\| from`, `\| until`, `\| reduce`, `\| points`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container series --> |
+| `show fleet sample storage` | read-only | Hub-wide metric history budgets, effective retention, checkpoint health, and caller-scoped per-device byte usage <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container storage --> |
+| `show fleet alarm` | read-only | Open hub-derived fleet alarms visible to the caller, with derived `hidden-behind` cause IDs, complete authorized counts, and continuation pagination (`\| severity`, `\| kind`, `\| device`, `\| hidden true\|false`, `\| cursor`, `\| limit`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm --> |
+| `show fleet alarm history device <name>` | read-only | Retained alarm openings and clearings for one authorized managed device, with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and pagination (`\| cursor`, `\| limit`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container history --> |
+| `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| device`, `\| type`, `\| since`, `\| until`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |
 | `show event list` | read-only | List available event types <!-- source: internal/plugins/meta/yang/ze-command-meta-cmd.yang -- module ze-command-meta-cmd --> |
 | `show event delivery` | read-only | Show which peers feed which attached processes <!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container delivery --> |
+| `show event recent [namespace <name>] [count <n>]` | read-only | Show recent events from the global event ring with `timestamp`, `namespace`, `event-type`, and optional `source`, `subject`, `direction`, and `operation-id`; supports `\| operation <id>` (MCP `pipe: [{"name": "operation", "args": ["<id>"]}]`) <!-- source: internal/component/cmd/show/show.go -- handleShowEventRecent --> |
 
 ---
 

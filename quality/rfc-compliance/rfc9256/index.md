@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 2 | of 22 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 22 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 22 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 4 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 3 | 3 of 4 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 4 |
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 3 |
-| Fault test records | 0 |
+| Fault test records | 3 |
 | Summary | `rfc/short/rfc9256.md` |
 | Requirement table | `rfc/requirements/rfc9256.md` |
 | RFC text | `rfc/full/rfc9256.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: Segment Routing Policy Architecture
 
 **Area:** Segment Routing Policy Architecture
 
-**Test verification:** 0 of 22 MUST proven
+**Test verification:** 3 of 22 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 3
 
 **Unmet:** RFC9256-2.1-1, RFC9256-2.1-3, RFC9256-2.11-1, RFC9256-2.2-1, RFC9256-2.2-2, RFC9256-2.2-3, RFC9256-2.4-1, RFC9256-2.4-2, RFC9256-2.6-1, RFC9256-2.9-1, RFC9256-4-6, RFC9256-4-7, RFC9256-5.1-2, RFC9256-5.1-5, RFC9256-5.2-1, RFC9256-6.1-3, RFC9256-6.2-4, RFC9256-6.2.3-3, RFC9256-6.2.3-4, RFC9256-7-1
 
@@ -120,8 +120,8 @@ Included in automatic checks: Segment Routing Policy Architecture
 
 ## Figures
 
-- **MUST bar**: Tests awaiting verification 3, Not built 19
-- **Overview bar**: Tests awaiting verification 3, Not assessed 46, Not built 20
+- **MUST bar**: Ze verified 3, Not built 19
+- **Overview bar**: Ze MUST verified 3, Not assessed 46, Not built 20
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: Segment Routing Policy Architecture
 | Mandatory requirements complete | not complete |
 | MUST rows | 22 |
 | MUST rows kept (the MUST bar) | 22 |
-| Ze verified | 0 |
+| Ze verified | 3 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -277,7 +277,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9256IdentificationTuple`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L48) | unit/verify | not verified |
+| positive | [`TestRFC9256IdentificationTuple`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC9256-2.1-3`](#rfc9256-2.1-3)
 
@@ -344,7 +344,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9256SymbolicNamesAreNotIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L117) | unit/verify | not verified |
-| positive | [`TestRFC9256SymbolicNamesAreNotIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L106) | unit/verify | not verified |
+| positive | [`TestRFC9256SymbolicNamesAreNotIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC9256-2.9-1`](#rfc9256-2.9-1)
 
@@ -386,7 +386,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. ze v
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9256SegmentTypesAreAOrB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L130) | unit/verify | not verified |
+| positive | [`TestRFC9256SegmentTypesAreAOrB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go#L130) | unit/verify | mutant, verified |
 
 ### [`RFC9256-5.1-5`](#rfc9256-5.1-5)
 

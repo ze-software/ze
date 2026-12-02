@@ -120,7 +120,31 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-config-reference</code></td>
-<td>Dangling policy/filter references, reported before load validation can refuse the configuration</td>
+<td>A BGP filter chain names an undefined filter. Open the file with <code>ze config edit &lt;file&gt;</code> and correct the reference or define the intended policy. If doctor could not build the policy namespace, <code>ze config validate &lt;file&gt;</code> reports the load error.</td>
+</tr>
+<tr>
+<td><code>doctor-config-bgp-peer</code></td>
+<td>The BGP configuration was rejected. Use the correction supplied by the peer validator. For errors that name only the offending setting, open the named configuration in the editor.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peer-incomplete</code></td>
+<td>The named peer lacks a required address or AS, or uses a dynamic address in a static peer definition. Enter the editor command in the finding and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peers-not-started</code></td>
+<td>The daemon is running, but the named peers are waiting because a configured family has no loaded decoder. Correct the family or load its decoder, then commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-md5</code></td>
+<td>This Ze platform cannot install the peer's configured TCP MD5 key. Run the authenticated peering on Linux and check the same file there with <code>ze doctor config &lt;file&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-bfd-strict-without-engine</code></td>
+<td>The listed peers wait for BFD, but the configuration has no BFD engine. In the configuration editor, run <code>set bfd enabled true</code> and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-neighbor-table</code></td>
+<td>BGP cannot read the IPv6 neighbor table to obtain a next hop's link-local address. The message identifies the missing component or kernel backend. After correcting it, check the table with <code>ze show neighbor ipv6</code>.</td>
 </tr>
 <tr>
 <td><code>doctor-tls-*</code></td>
@@ -188,7 +212,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-plugin-delivery-disagreement</code></td>
-<td>Inside the daemon only: a peer's <code>attach process</code> block and the events a plugin declared do not meet, so the event is never delivered. A warning per finding, fixed by the <code>attach process</code> change it names</td>
+<td>Inside the daemon only: a participant's <code>bus</code> delivery filter and the messages a plugin declared do not meet, so the event is never delivered. A warning per finding, fixed by the <code>bus</code> filter change it names</td>
 </tr>
 <tr>
 <td><code>doctor-plugin-claim-unbacked</code></td>
@@ -216,7 +240,15 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-hub-managed-collision</code></td>
-<td>A <code>plugin/hub/server</code> block declares managed clients on the address the plugin acceptor binds, so its managed listener cannot bind and its clients are refused</td>
+<td>A <code>bus/hub/server</code> block declares managed clients on the address the bus acceptor binds, so its managed listener cannot bind and its clients are refused</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-drift</code></td>
+<td>Inside the daemon (<code>show doctor</code>): a managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (<code>managed-chain-drift</code> on the hub, <code>managed-client-chain-drift</code> on the client)</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-unreadable</code></td>
+<td>A persisted managed configuration hash chain key (<code>meta/managed/chain-state</code> on a client via post-config <code>managed-chain</code>, or <code>meta/managed/client/&lt;name&gt;/chain</code> on a hub via runtime <code>managed-chain-unreadable</code>) failed storage read, write, or strict JSON decode; healed on the next confirmed full replay</td>
 </tr>
 <tr>
 <td><code>doctor-service-executable</code></td>
@@ -394,7 +426,7 @@ measured.</p>
 <p>The report bus surfaces individual anomalies:</p>
 <ul>
 <li><strong>Warnings</strong> are state-based (raised when a condition exists, cleared when it
-resolves). Example: <code>session-stuck</code> clears when the peer reaches Established.</li>
+resolves). Example: <code>doctor-bgp-session-stuck</code> clears when the peer reaches Established.</li>
 <li><strong>Errors</strong> are event-based (recorded when something happens). Example:
 <code>fib-sync-failure</code> fires once per failed route install.</li>
 </ul>
@@ -416,37 +448,37 @@ show warnings source bgp
 </thead>
 <tbody>
 <tr>
-<td><code>session-stuck</code></td>
+<td><code>doctor-bgp-session-stuck</code></td>
 <td>bgp</td>
 <td>warning</td>
 <td>Peer non-Established &gt;5 min</td>
 </tr>
 <tr>
-<td><code>session-flap</code></td>
+<td><code>doctor-bgp-session-flap</code></td>
 <td>bgp</td>
 <td>warning</td>
 <td>&gt;3 transitions in 5 min</td>
 </tr>
 <tr>
-<td><code>eor-timeout</code></td>
+<td><code>doctor-bgp-eor-timeout</code></td>
 <td>bgp</td>
 <td>warning</td>
 <td>EOR incomplete after GR restart-time</td>
 </tr>
 <tr>
-<td><code>route-count-anomaly</code></td>
+<td><code>doctor-bgp-route-count-anomaly</code></td>
 <td>bgp</td>
 <td>error</td>
 <td>&gt;50% prefix drop (min 100 prefixes)</td>
 </tr>
 <tr>
-<td><code>prefix-threshold</code></td>
+<td><code>doctor-bgp-prefix-threshold</code></td>
 <td>bgp</td>
 <td>warning</td>
 <td>Prefix count at warning level</td>
 </tr>
 <tr>
-<td><code>prefix-stale</code></td>
+<td><code>doctor-bgp-prefix-stale</code></td>
 <td>bgp</td>
 <td>warning</td>
 <td>Prefix data &gt;180 days old</td>
@@ -596,6 +628,12 @@ show warnings source bgp
 <td>This ze was built wrong: a YANG module compiled into it names a <code>ze:validate</code> function or a <code>ze:reference</code> source that no package in it registers, so that leaf would be checked by nothing or refuse every value. ze refuses to start before it reads the configuration, which is not at fault. The refusal names the module, the extension, the name and the schema path; ze records it before it exits, and <code>ze doctor</code> reports it from that record until ze next starts cleanly. The fix is a ze built with the package that registers the name</td>
 </tr>
 <tr>
+<td><code>doctor-managed-chain-drift</code></td>
+<td>managed</td>
+<td>warning</td>
+<td>A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject <code>chain</code> with fix <code>ze show fleet status</code> and cleared automatically when a later resync or reconnect converges (<code>persistChainState</code>)</td>
+</tr>
+<tr>
 <td><code>iface-errors</code></td>
 <td>iface</td>
 <td>warning</td>
@@ -678,8 +716,11 @@ registration, then handle the <code>doctor-check</code> callback at runtime.</p>
     return nil, nil
 })
 </code></pre>
-<p>The engine invokes plugin checks only at runtime (<code>show doctor</code>), not
-during offline <code>ze doctor</code>. Set <code>Fix</code> to the command that clears the finding,
+<p>The daemon invokes plugin checks during <code>show doctor</code>, and local <code>ze doctor</code>
+asks the running daemon over SSH first. When no daemon answers, <code>ze doctor</code>
+runs local checks and adds <code>doctor-runtime-not-checked</code>
+(<code>docs/architecture/doctor-and-health-checks.md</code>).</p>
+<p>Set <code>Fix</code> to the command that clears the finding,
 alone, with no <code>fix:</code> label. A check that reads live state the daemon holds
 (not the config file) declares <code>Phase: rpc.DoctorPhaseRuntime</code>; the same phase
 is open to an in-tree check registered with <code>diagnostic.RegisterDoctorCheck</code>,
@@ -762,7 +803,7 @@ is present and emits the registered code.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

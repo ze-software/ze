@@ -10,8 +10,8 @@ Figures as of the last build, read from [data/rfc/profiles/looking-glass.json](.
 
 ## Figures
 
-- **MUST bar**: Ze verified 293, Tests awaiting verification 9, Not built 4
-- **Overview bar**: Ze MUST verified 293, SHOULD verified 7, Not owed 2, Tests awaiting verification 13, Not assessed 82, Not built 4
+- **MUST bar**: Ze verified 302, Not built 4
+- **Overview bar**: Ze MUST verified 302, SHOULD verified 11, Not owed 2, Not assessed 81, Not built 5
 
 | Figure | Rows |
 |---|---|
@@ -20,9 +20,9 @@ Figures as of the last build, read from [data/rfc/profiles/looking-glass.json](.
 | Mandatory requirements complete | not complete |
 | MUST rows | 308 |
 | MUST rows kept (the MUST bar) | 306 |
-| Ze verified | 293 |
+| Ze verified | 302 |
 | OS verified | 0 |
-| Tests awaiting verification | 9 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -32,17 +32,17 @@ Figures as of the last build, read from [data/rfc/profiles/looking-glass.json](.
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 2 |
 | SHOULD / MAY rows | 93 |
-| SHOULD verified | 7 |
+| SHOULD verified | 11 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 0 |
-| SHOULD tests awaiting verification | 4 |
+| SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 82 |
-| SHOULD not built | 0 |
+| SHOULD not assessed | 81 |
+| SHOULD not built | 1 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
 
@@ -54,7 +54,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 4, Not assessed 30, Not built 2 | looking-glass: required by rfc/short/rfc4271.md |
+| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | looking-glass: required by rfc/short/rfc4271.md |
 
 ### Level 4
 
@@ -78,7 +78,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|---|
 | [RFC 6793](../../rfc6793/) (cycle with rfc5668) | BGP Support for Four-Octet Autonomous System (AS) Number Space | Ze verified 30 | Ze MUST verified 30, Not assessed 6 | looking-glass: required by rfc/short/rfc6793.md |
 | [RFC 7911](../../rfc7911/) | Advertisement of Multiple Paths in BGP | Ze verified 9 | Ze MUST verified 9, Not assessed 4 | looking-glass: required by rfc/short/rfc7911.md |
-| [RFC 8522](../../rfc8522/) | Looking Glass Command Set | Ze verified 9, Tests awaiting verification 9 | Ze MUST verified 9, SHOULD verified 1, Tests awaiting verification 13 | looking-glass: required by rfc/short/rfc8522.md |
+| [RFC 8522](../../rfc8522/) | Looking Glass Command Set | Ze verified 18 | Ze MUST verified 18, SHOULD verified 4, Not built 1 | looking-glass: required by rfc/short/rfc8522.md |
 
 ### Level 7
 

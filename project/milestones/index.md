@@ -6,10 +6,11 @@ Landmark capabilities in Ze's development, newest to oldest.
 
 ### Key points
 
-No milestone recorded for this month.
+- BGP route aggregation (routing)
 
 ### Update reports
 
+- [23 Nov](../changes/2026-11-23/)
 - [9 Nov](../changes/2026-11-09/)
 
 ## October 2026

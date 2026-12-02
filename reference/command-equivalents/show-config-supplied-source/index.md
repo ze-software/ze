@@ -18,7 +18,7 @@ Read the masked source tree at an optional path\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `implied`: Include registered defaults and implied configuration beside written config
 - Pipe aliases: none
 
 Display a source tree before inheritance resolution\, with parsed secret leaves masked\. An unparseable whole source is returned for repair\.

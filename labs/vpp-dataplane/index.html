@@ -49,8 +49,9 @@
                     <h1 id="lab-title">VPP Dataplane Evidence</h1>
                     <p>
                         Ze programs FIB, traffic, and firewall state into a
-                        real VPP daemon over GoVPP -- the evidence behind the
-                        production numbers quoted in the VPP guide.
+                        real VPP daemon over GoVPP. VPP works, but it is not supported in
+                        the first release, which supports only the Linux
+                        kernel data plane.
                     </p>
                 </div>
                 <div class="status-panel reveal">
@@ -67,12 +68,12 @@
                             correctly.
                         </p>
                         <p>
-                            This is the evidence behind the numbers already
-                            published in the VPP guide: on the reference
-                            hardware IPng Networks runs in production on
-                            AS8298, VPP forwards at roughly 35 Mpps on a
-                            4-core Xeon D-1518 -- line rate where the default
-                            kernel-FIB path would be dropping packets.
+                            This lab is evidence for the later release that
+                            supports VPP; the first release does not support it. It
+                            proves that Ze programs VPP correctly, not how fast
+                            VPP forwards: the throughput figures in the VPP
+                            guide are IPng Networks' measurements of VPP itself
+                            on the hardware they run in production on AS8298.
                         </p>
                     </div>
                     <div class="status-table" aria-label="Lab facts">
@@ -156,7 +157,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

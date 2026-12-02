@@ -374,7 +374,13 @@ the peer, with no profile. Its <code>fix</code> field gives the profile with an 
 block to define and the <code>connection { bfd { profile &lt;name&gt;; } }</code> line that
 names it. An IBGP peer, a profile with an
 <code>auth</code> block, and a static next-hop's <code>bfd-profile</code> draw no warning, because
-the recommendation covers the BFD session of an EBGP peer only.</p>
+the recommendation covers the BFD session of an EBGP peer only.
+The saved-configuration check in <code>ze doctor</code> shows the profile edits together.
+Enter the type, key ID and hexadecimal key agreed with the neighbor in one candidate.
+Changing a shared profile changes every session that uses it. A peer with no
+profile also needs <code>set bgp peer &lt;name&gt; connection bfd profile &lt;profile&gt;</code>. If
+an existing profile matches the neighbor's credentials and session mode, that
+single command attaches it.</p>
 <pre><code>bgp {
     peer peer1 {
         connection {
@@ -1269,7 +1275,7 @@ document for the full gap list and the intended follow-up order.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

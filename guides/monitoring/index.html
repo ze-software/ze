@@ -72,6 +72,7 @@
 <li><a href="#contained-panics">Contained Panics</a></li>
 <li><a href="#pppoe-client-ipv6-metrics">PPPoE Client IPv6 Metrics</a></li>
 <li><a href="#loc-rib-import-policy-metrics">Loc-RIB Import Policy Metrics</a></li>
+<li><a href="#aaa-login-service-metrics">AAA Login-Service Metrics</a></li>
 <li><a href="#bgp-metrics">BGP Metrics</a>
 <ol>
 <li><a href="#instance">Instance</a></li>
@@ -85,9 +86,11 @@
 <li><a href="#well-known-community-suppressions">Well-Known Community Suppressions</a></li>
 <li><a href="#as-set-withdrawals">AS_SET Withdrawals</a></li>
 <li><a href="#announces-refused-for-size">Announces Refused For Size</a></li>
-<li><a href="#sends-refused-by-the-attach-permission">Sends Refused By The Attach Permission</a></li>
+<li><a href="#sends-refused-by-the-bus-filter">Sends Refused By The Bus Filter</a></li>
 <li><a href="#prefix-limits-rfc-4486">Prefix Limits (RFC 4486)</a></li>
 </ol></li>
+<li><a href="#managed-fleet-metrics">Managed Fleet Metrics</a></li>
+<li><a href="#access-and-security-protocol-metrics">Access and Security Protocol Metrics</a></li>
 </ol></li>
 <li><a href="#single-command">Single Command</a></li>
 </ol></details></nav><div class="doc-body">
@@ -261,9 +264,17 @@ ze cli -c "monitor event | match rx"  # Regex filter on output
 }
 </code></pre>
 <h2 id="programmatic-access">Programmatic Access</h2>
-<p>Plugins can subscribe to events via the SDK:</p>
-<pre><code>attach process my-plugin {
-    receive [ update state ]
+<p>Plugins declare the messages they receive via the SDK and receive them by
+default once declared under <code>bus { endpoint ... }</code>. Add a <code>receive</code> filter only
+when narrowing which messages or senders reach the endpoint:</p>
+<pre><code>bus {
+    endpoint my-plugin {
+        external { run "/usr/local/bin/my-plugin"; }
+        encoding json;
+        receive {
+            allow [ bgp:update bgp:state ];
+        }
+    }
 }
 </code></pre>
 <p>The plugin receives events through its <code>OnEvent</code> callback. See <a href="../plugins/">Plugins guide</a> for details.</p>
@@ -992,6 +1003,26 @@ hidden path is and which chain hid it: <code>show rib candidates prefix &lt;pref
 </tr>
 </tbody>
 </table>
+<h3 id="aaa-login-service-metrics">AAA Login-Service Metrics</h3>
+<p>Ze counts every login attempt refused by <code>system authorization login-service</code> so operators can spot misconfigured sets or blocked automation directly.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_aaa_login_service_refused_total</code></td>
+<td>counter</td>
+<td><code>service</code></td>
+<td>Login attempts refused by <code>system/authorization/login-service</code>, labeled by target login service (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>, or <code>unknown</code> when unnamed)</td>
+</tr>
+</tbody>
+</table>
 <h3 id="bgp-metrics">BGP Metrics</h3>
 <h4 id="instance">Instance</h4>
 <table>
@@ -1429,7 +1460,7 @@ did not fit and <code>attributes</code> when the path-attribute block did not.</
 so a plugin sees its own announce refused. A <code>queued</code> increment has no such
 channel and the counter is the only signal besides the log line. Act on either by
 sending fewer prefixes per announce, or by reducing the attributes on the route.</p>
-<h4 id="sends-refused-by-the-attach-permission">Sends Refused By The Attach Permission</h4>
+<h4 id="sends-refused-by-the-bus-filter">Sends Refused By The Bus Filter</h4>
 <table>
 <thead>
 <tr>
@@ -1441,27 +1472,23 @@ sending fewer prefixes per announce, or by reducing the attributes on the route.
 </thead>
 <tbody>
 <tr>
-<td><code>ze_bgp_send_refused_total</code></td>
+<td><code>ze_bus_send_refused_total</code></td>
 <td>counter</td>
-<td><code>process</code>, <code>type</code></td>
-<td>A process asked to generate a message toward a peer whose config does not attach it with that send type. Nothing reached the peer</td>
+<td><code>participant</code>, <code>message</code></td>
+<td>Counts sends refused by the compiled bus filter.</td>
 </tr>
 </tbody>
 </table>
-<p>A peer feeds and is fed by the processes its <code>attach process &lt;name&gt;</code> blocks
-name, and the <code>send</code> list inside a block is the permission to originate toward
-that peer. An increment means a program addressed a peer it was never attached
-to: the peer was dropped from that command and nothing went on its wire. <code>type</code>
-is <code>update</code> for a route, a withdrawal or an End-of-RIB marker, and <code>refresh</code> for
-a route refresh or a soft clear.</p>
-<p>A steady non-zero rate with no config change is usually a program that widened
-its selector to <code>peer *</code> and is now reaching for peers the operator never linked
-it to. A step at reload is usually the opposite: an attach block was removed
-while the program kept announcing. The WARN line beside each increment names the
-peer, which this counter deliberately does not (an error path should not carry
-peer-driven cardinality), and it prints the exact block to add.</p>
-<p>An operator at the CLI, over SSH or through the REST API never appears here:
-their authority is checked by AAA, and <code>send</code> grants authority to a program.</p>
+<p>For a BGP send, <code>participant</code> identifies the endpoint and <code>message</code> is
+<code>bgp:update</code>, <code>bgp:refresh</code> or <code>bgp:raw</code>. A command aimed at several peers
+increments the counter once for each refused peer. The others can still receive
+the message. The accompanying warning names the refused peer and the filter
+change that would permit the send. A command with no sender increments the
+counter once with participant <code>unset</code> and reaches no peer.</p>
+<p>Look for a changed peer selector or a narrowed bus filter when a series starts
+rising. The same counter records other refused bus messages, so select the BGP
+message when investigating peer output. An operator's BGP command is authorized
+through AAA and bypasses the plugin send filter.</p>
 <h4 id="prefix-limits-rfc-4486">Prefix Limits (RFC 4486)</h4>
 <table>
 <thead>
@@ -1476,7 +1503,7 @@ their authority is checked by AAA, and <code>send</code> grants authority to a p
 <tr>
 <td><code>ze_bgp_prefix_count</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
 <td>Current prefix count</td>
 </tr>
 <tr>
@@ -1494,19 +1521,19 @@ their authority is checked by AAA, and <code>send</code> grants authority to a p
 <tr>
 <td><code>ze_bgp_prefix_warning_exceeded</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
 <td>1 if count &gt;= warning</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_ratio</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
 <td>count / maximum (0.0 to 1.0+)</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_maximum_exceeded_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>family</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
 <td>Times maximum exceeded</td>
 </tr>
 <tr>
@@ -1520,6 +1547,103 @@ their authority is checked by AAA, and <code>send</code> grants authority to a p
 <td>gauge</td>
 <td><code>peer</code></td>
 <td>1 if prefix data older than 6 months</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>mode</code> label carries the closed per-family counting mode (<code>offered</code> or <code>installed</code>) configured via <code>session { family { &lt;afi/safi&gt; { prefix { count offered|installed; } } } }</code>. Static limit gauges (<code>ze_bgp_prefix_maximum</code>, <code>ze_bgp_prefix_warning</code>) and peer-level metrics (<code>ze_bgp_prefix_teardown_total</code>, <code>ze_bgp_prefix_stale</code>) omit <code>mode</code>. When a peer is removed or reloaded with a different <code>count</code> mode, obsolete <code>(peer, family, mode)</code> series are deleted so scrapes reflect only the active mode.</p>
+<p><strong>PromQL migration:</strong> Existing selectors matching <code>{peer, family}</code> continue to match unchanged after the <code>mode</code> label is added. Aggregations grouped with <code>by (peer, family)</code> should include <code>mode</code> (<code>by (peer, family, mode)</code>) when separating or surfacing which counting mode produced a peer's series.</p>
+<h3 id="managed-fleet-metrics">Managed Fleet Metrics</h3>
+<p>A hub serving managed clients exports fleet session, fetch, and registry
+persistence metrics:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_managed_clients_declared</code></td>
+<td>gauge</td>
+<td></td>
+<td>Managed clients declared in the running hub configuration</td>
+</tr>
+<tr>
+<td><code>ze_managed_clients_connected</code></td>
+<td>gauge</td>
+<td></td>
+<td>Managed clients currently connected to the hub</td>
+</tr>
+<tr>
+<td><code>ze_managed_handshakes_pending</code></td>
+<td>gauge</td>
+<td></td>
+<td>Unauthenticated managed handshakes in progress (capped at 32)</td>
+</tr>
+<tr>
+<td><code>ze_managed_config_fetch_total</code></td>
+<td>counter</td>
+<td><code>result</code></td>
+<td>Config fetch requests (<code>served</code>, <code>current</code>, <code>error</code>)</td>
+</tr>
+<tr>
+<td><code>ze_managed_config_changed_pushed_total</code></td>
+<td>counter</td>
+<td></td>
+<td><code>config-changed</code> notifications pushed to connected clients</td>
+</tr>
+<tr>
+<td><code>ze_managed_device_records_written_total</code></td>
+<td>counter</td>
+<td><code>result</code></td>
+<td>Persisted device history writes (<code>ok</code> or <code>failed</code>)</td>
+</tr>
+<tr>
+<td><code>ze_managed_config_held_total</code></td>
+<td>counter</td>
+<td><code>result</code></td>
+<td>Held config uploads recorded on the hub</td>
+</tr>
+</tbody>
+</table>
+<h3 id="access-and-security-protocol-metrics">Access and Security Protocol Metrics</h3>
+<p>Untrusted wire parse errors and IKE datagram send failures are counted here rather than emitted as per-packet warnings:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_ipsec_malformed_inbound_total</code></td>
+<td>gauge</td>
+<td>-</td>
+<td>Cumulative inbound IKE packets that failed wire parsing and were dropped while SA state stayed unchanged (RFC 7296 Section 2.4)</td>
+</tr>
+<tr>
+<td><code>ze_ipsec_send_failures_total</code></td>
+<td>gauge</td>
+<td><code>peer</code>, <code>kind</code></td>
+<td>Cumulative IKE datagram send failures on established sessions and path probes (<code>kind</code>: <code>ike</code>, <code>path-probe-df-clear</code>)</td>
+</tr>
+<tr>
+<td><code>ze_ppp_malformed_frames_total</code></td>
+<td>counter</td>
+<td><code>protocol</code>, <code>reason</code></td>
+<td>Malformed PPP frames or control packets discarded by the session parser. <code>protocol</code> is <code>frame</code>, <code>lcp</code>, <code>ipcp</code>, or <code>ipv6cp</code>. <code>reason</code> is <code>parse-error</code> or <code>echo-missing-magic</code>.</td>
+</tr>
+<tr>
+<td><code>ze_pppoe_discovery_parse_errors_total</code></td>
+<td>counter</td>
+<td>-</td>
+<td>Malformed PPPoE discovery frames discarded by <code>dispatchDiscovery</code> before server handling (separate from well-formed <code>ze_pppoe_discovery_refusals_total</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -1585,7 +1709,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

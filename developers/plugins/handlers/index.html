@@ -73,7 +73,7 @@ They are registered on the <code>sdk.Plugin</code> before calling <code>Run()</c
 </ol></li>
 <li><a href="#pre-run-configuration">Pre-Run Configuration</a>
 <ol>
-<li><a href="#setstartupsubscriptions">SetStartupSubscriptions</a></li>
+<li><a href="#declaring-event-subscriptions">Declaring event subscriptions</a></li>
 <li><a href="#setencoding">SetEncoding</a></li>
 <li><a href="#declarecapabilitiesfrom">DeclareCapabilitiesFrom</a></li>
 </ol></li>
@@ -84,7 +84,7 @@ They are registered on the <code>sdk.Plugin</code> before calling <code>Run()</c
 <li><a href="#updateroute">UpdateRoute</a></li>
 <li><a href="#dispatchcommand">DispatchCommand</a></li>
 <li><a href="#emitevent">EmitEvent</a></li>
-<li><a href="#subscribeevents-unsubscribeevents">SubscribeEvents / UnsubscribeEvents</a></li>
+<li><a href="#unsubscribeevents">UnsubscribeEvents</a></li>
 <li><a href="#decodenlri-encodenlri">DecodeNLRI / EncodeNLRI</a></li>
 <li><a href="#decodempreach-decodempunreach">DecodeMPReach / DecodeMPUnreach</a></li>
 <li><a href="#decodeupdate">DecodeUpdate</a></li>
@@ -724,16 +724,13 @@ the callback runs and then the result is sent back through the channel.</p>
 </code></pre>
 <h3 id="onstarted">OnStarted</h3>
 <p>Called after the 5-stage startup completes but before the event loop begins.
-This is the safe place to make engine calls (e.g., <code>SubscribeEvents</code>).
+Use this callback for engine work that requires the plugin to be ready.
 <code>OnConfigure</code> can call owner operations explicitly declared configure-safe,
 including <code>RouteViewOpen</code> and <code>RouteViewDistances</code>. Other engine methods receive
 a refusal during configure. Engine calls from <code>OnShareRegistry</code> still wait for
 the callback's response, so they belong in <code>OnStarted</code>.</p>
-<pre><code class="language-go">p.OnStarted(func(ctx context.Context) error {
-    // Safe to call engine methods here
-    return p.SubscribeEvents(ctx, []string{"update", "state"}, []string{"*"}, "json")
-})
-</code></pre>
+<p>For example, the VPP plugin calls its runtime’s <code>Start</code> method from
+<code>OnStarted</code> after the ready acknowledgement.</p>
 <h3 id="nlri-handlers">NLRI Handlers</h3>
 <p>Plugins that handle address families register encode/decode handlers.</p>
 <p>The decode handler takes a third argument, <code>addPath</code>. It states whether each
@@ -764,20 +761,21 @@ p.OnDecodeCapability(func(code uint8, hex string) (any, error) {
 </code></pre>
 <h2 id="pre-run-configuration">Pre-Run Configuration</h2>
 <p>These methods configure the plugin before calling <code>Run()</code>:</p>
-<h3 id="setstartupsubscriptions">SetStartupSubscriptions</h3>
-<p>Sets event subscriptions included in the Stage 5 "ready" RPC, registered
-atomically before <code>SignalAPIReady</code>. This avoids the race between the engine
-sending routes and the plugin subscribing.</p>
-<pre><code class="language-go">p.SetStartupSubscriptions(
-    []string{"update", "state"},    // event types
-    []string{"*"},                   // peer filter
-    "json",                          // format
-)
+<h3 id="declaring-event-subscriptions">Declaring event subscriptions</h3>
+<p>List the messages the plugin accepts in its Stage 1 <code>sdk.Registration</code>.
+Each <code>Receives</code> entry names a message and can restrict senders and tags. The
+server activates these subscriptions at ready, before peers start.</p>
+<pre><code class="language-go">reg.Receives = []sdk.MessageReceiveDecl{
+    {Message: "bgp:update"},
+    {Message: "bgp:state"},
+}
 </code></pre>
+<p>Use <code>p.SetEventFormat</code>, <code>p.SetEncoding</code> and <code>p.SetEnvelope</code> before <code>Run()</code>
+to configure how the process receives those events.</p>
 <h3 id="setencoding">SetEncoding</h3>
 <p>Sets the event encoding preference (<code>"json"</code> or <code>"text"</code>). Text encoding uses
 space-delimited output parseable by <code>strings.Fields</code> instead of nested JSON.
-Must be called after <code>SetStartupSubscriptions</code> and before <code>Run()</code>.</p>
+Call it before <code>Run()</code>.</p>
 <pre><code class="language-go">p.SetEncoding("text")
 </code></pre>
 <h3 id="declarecapabilitiesfrom">DeclareCapabilitiesFrom</h3>
@@ -865,11 +863,27 @@ progress already read.</p>
 <p>Pushes an event into the engine's delivery pipeline for plugin-to-plugin communication.</p>
 <pre><code class="language-go">delivered, err := p.EmitEvent(ctx, "bgp", "rpki", "received", "192.168.1.1", eventJSON)
 </code></pre>
-<h3 id="subscribeevents-unsubscribeevents">SubscribeEvents / UnsubscribeEvents</h3>
-<p>Subscribe or unsubscribe from event delivery.</p>
-<pre><code class="language-go">err := p.SubscribeEvents(ctx, []string{"update"}, []string{"*"}, "json")
-err = p.UnsubscribeEvents(ctx)
+<p>The message MUST be declared in the Stage 1 <code>Sends</code>; the bus refuses an
+undeclared emit. Engine subscribers run before <code>EmitEvent</code> returns, so a nil
+error means they acted; <code>delivered</code> counts only the plugin processes the event
+was queued for.</p>
+<p>A filter plugin whose export filter definitions can change in its own config
+emits <code>bgp:filter-definition-changed</code> from its <code>OnConfigApply</code> and
+<code>OnConfigRollback</code> handlers, after it installed the changed definition and
+before it answers, naming each changed filter as <code>&lt;plugin&gt;:&lt;filter&gt;</code>:</p>
+<pre><code class="language-go">_, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
+	`{"refs":["my-filter:EXPORT"]}`)
 </code></pre>
+<p>The BGP reactor then re-judges, on their next reoffer, the routes it sent
+through that filter. A failed emit leaves the reactor judging by the old
+definition: put it back, emit the same refs again, and answer the error
+(<code>docs/architecture/api/process-protocol.md</code>, "Export filter definition
+change"). The in-tree filters do this through <code>filterapi.DefinitionPublisher</code>.
+A plugin that never emits leaves those routes judged by its old definition
+until their source sends them again.</p>
+<h3 id="unsubscribeevents">UnsubscribeEvents</h3>
+<p><code>p.UnsubscribeEvents(ctx)</code> clears the process’s active subscriptions. Declare
+the initial subscriptions in the registration’s <code>Receives</code> field.</p>
 <h3 id="decodenlri-encodenlri">DecodeNLRI / EncodeNLRI</h3>
 <p>Request NLRI encoding/decoding from the engine via the plugin registry.</p>
 <pre><code class="language-go">hex, err := p.EncodeNLRI(ctx, "ipv4/flow", []string{"destination-ipv4", "10.0.0.0/24"})
@@ -935,7 +949,7 @@ return fmt.Errorf("validation failed")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

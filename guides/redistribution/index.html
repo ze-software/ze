@@ -515,13 +515,13 @@ flushed, a route it now accepts is advertised, and a changed set replaces what
 was advertised. A commit that fails after IS-IS or OSPF applied it takes the
 new chain back, and the routes are judged again by the chain of the config
 still running.</p>
-<p>That block is the whole configuration. It needs no <code>plugin</code> block and no
-<code>attach process</code> block. The orchestrator that dispatches the routes auto-loads
+<p>That block is the whole configuration. It needs no <code>bus</code> endpoint block and no
+per-peer <code>bus</code> wiring. The orchestrator that dispatches the routes auto-loads
 because the <code>redistribute</code> root is present, and it installs the rules from that
 root itself. It needs no <code>bgp</code> block either: a router that runs IS-IS or OSPF
 without BGP redistributes static, connected and IGP routes between them. When a
-rule names BGP, BGP must be configured (below). The two peer bindings the rules
-depend on are derived from the rules (below).</p>
+rule names BGP, BGP must be configured (below). The bus delivery the rules
+depend on comes from the registered defaults (below).</p>
 <h3 id="sources-and-destinations">Sources and Destinations</h3>
 <p>A source is a name a component registers at startup, so which names this build
 accepts depends on which components it carries. No command prints the set. A
@@ -574,13 +574,22 @@ token first.</p>
 </tbody>
 </table>
 <p><code>connected</code> needs an active interface provider to learn interface addresses.
-An empty <code>interface { }</code> root starts the configured backend's monitor, including
-addresses already present on the host. When connected starts or restarts, it
-subscribes before requesting that inventory, so addresses need no new change
-to reach the Loc-RIB and redistribution. The same path serves internal and
-external connected plugins. The request does not start an absent provider:
-without one, connected has no initial address inventory and continues without
-waiting for a reply.</p>
+It declares <code>interface</code> as an unconditional optional dependency, so loading
+<code>connected { }</code> pulls the interface plugin and starts the configured backend's
+monitor ahead of <code>connected</code>, even without an <code>interface { }</code> stanza. When
+connected starts or restarts, it subscribes before requesting that inventory,
+so addresses already present on the host need no new change to reach the
+Loc-RIB and redistribution. The same path serves internal and external
+connected plugins. The replay request itself does not start an absent provider:
+in a build without the interface plugin, or if the provider is not running,
+connected has no initial address inventory and continues without waiting for a
+reply.</p>
+<p>On Linux a config that holds BGP loads <code>connected</code> the same way, with no
+<code>connected { }</code> block. The BGP RIB declares it as an unconditional optional
+dependency, so that a received next hop on a directly connected subnet resolves
+and the route can be selected (<code>docs/architecture/route-selection.md</code>, "Phase 2:
+Best-Path Selection"). Loading it redistributes nothing: connected prefixes
+reach BGP peers only through an <code>import connected</code> rule.</p>
 <p>When the internal connected plugin stops, it removes its paths from the
 Loc-RIB and preserves paths that other protocols hold for the same prefixes.</p>
 <p>A live removal first drains accepted address changes and redistribution replays,
@@ -626,36 +635,36 @@ address must still meet the wire-format and negotiated-capability checks.</p>
 <p><strong>A protocol is never redistributed into itself.</strong> <code>destination isis { import isis }</code> parses and moves nothing, at every guard: the config evaluator, the
 dispatch fan-out and the replay all ask one predicate.</p>
 <h3 id="what-the-rules-wire-for-you">What the Rules Wire For You</h3>
-<p>A <code>redistribute</code> rule needs no <code>attach process</code> block. Ze derives the two it
-implies, and each one only when a rule implies it.</p>
+<p>A <code>redistribute</code> rule needs no per-peer <code>bus</code> block. Registered bus defaults
+cover both paths automatically, and each applies only when a rule uses it.</p>
 <table>
 <thead>
 <tr>
 <th>You write</th>
-<th>Ze grants every peer</th>
+<th>Effective bus delivery</th>
 <th>Because</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>import bgp</code> (or <code>ibgp</code>, <code>ebgp</code>)</td>
-<td><code>receive [ update state refresh ]</code> toward <code>bgp-rib</code></td>
-<td>the source is the daemon's own Loc-RIB, and a plugin sees a peer's UPDATEs only where that peer grants them</td>
+<td>peers deliver <code>bgp:update</code>, <code>bgp:state</code>, and <code>bgp:refresh</code> to <code>bgp-rib</code></td>
+<td>the source is the daemon's own Loc-RIB, fed by peers on the bus</td>
 </tr>
 <tr>
 <td><code>destination bgp</code></td>
-<td><code>receive [ state ]</code> and <code>send [ update ]</code> toward <code>redistribute-orchestrator</code></td>
-<td>that plugin puts the route on the peer's wire, and <code>send</code> is the permission to do so</td>
+<td><code>redistribute-orchestrator</code> receives <code>bgp:state</code> and sends <code>bgp:update</code> to peers</td>
+<td>that plugin puts the redistributed route on the peer's wire</td>
 </tr>
 </tbody>
 </table>
 <p>Two things follow, and both are deliberate:</p>
 <ul>
-<li>A peer that already names one of those processes keeps its own binding,
-exactly as written. A narrower grant you typed stays narrow, and you never get
-a second binding for one process.</li>
-<li>A rule implies only its own binding. A router that only imports IS-IS into
-OSPF gains neither.</li>
+<li>A peer or endpoint whose own <code>bus</code> block narrows delivery keeps its override.
+Configuration validation refuses a missing required edge and names the filter to correct on peers that
+participate in BGP redistribution.</li>
+<li>A rule loads only what it needs. A router that only imports IS-IS into OSPF
+requires no BGP participants at all.</li>
 </ul>
 <h3 id="startup-order-does-not-decide-the-outcome">Startup Order Does Not Decide the Outcome</h3>
 <p>A producer emits its routes once, when it has them. A destination protocol
@@ -760,15 +769,18 @@ report and no separate redistribution check exists.</p>
 <p>If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record <code>doctor-bgp-redistribution</code>. <code>ze show errors</code>
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run <code>ze show bgp peers</code>, restore the named
+peer selector and original cause. Run <code>ze show bgp peer list</code>, restore the named
 session, negotiated family or <code>send [ update ]</code> grant, then retry the source
 change or its replay. These are bounded incident records; later success does
-not rewrite an earlier failed operation. An accepted retained loser with zero
+not rewrite an earlier failed operation. When an announcement reaches no peer
+and BGP retains no candidate, the incident includes the warnings BGP returned.
+An accepted retained loser with zero
 announcements is not reported as a delivery failure. A withdrawal BGP did not
 confirm keeps the route's original admission at the BGP instance that
 accepted it, and the orchestrator also records
 <code>doctor-redistribute-withdrawal-unconfirmed</code>: the next removal of the route or
 reload of the rules withdraws it there again under the same admission.</p>
+<!-- test: internal/component/bgp/redistribute/consumer_no_peer_doctor_test.go TestBGPConsumerNoPeerRaisesRedistribution -->
 </div>
 </div>
             </section>
@@ -818,7 +830,7 @@ reload of the rules withdraws it there again under the same admission.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:43 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

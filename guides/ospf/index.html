@@ -319,9 +319,9 @@ ospf {
 </code></pre>
 <p>The <code>ospf redistribute &lt;source&gt;</code> list holds only <code>nssa-propagate</code>. The metric, metric type and tag of a redistributed route are set by a <code>modify</code> instance matching <code>protocol [ &lt;source&gt; ]</code> on the export chain. A tag meant only for a route that carries none goes in a second instance that also matches <code>tag [ 0 ]</code>.</p>
 <p>A reload that changes the export chain judges the routes OSPF already holds again: a route the new chain rejects has its AS-external LSA flushed, a route it now accepts is originated, and a changed metric, metric type or tag re-originates the LSA with them. A reload that fails, in OSPF or in another plugin, restores the previous OSPF interfaces, costs, instances, address families and export chain. OSPF judges its retained routes against that restored chain again. A failure to restore the engines is reported to the daemon for recovery.</p>
-<p>The <code>redistribute</code> block is the whole configuration. It needs no <code>plugin</code> block
-and no <code>attach process</code> block. <code>import bgp</code> names the daemon's own Loc-RIB, and
-each peer's delivery to it is derived from the rule. See
+<p>The <code>redistribute</code> block is the whole configuration. It needs no <code>bus</code> endpoint
+block and no per-peer <code>bus</code> wiring. <code>import bgp</code> names the daemon's own Loc-RIB,
+and BGP peers feed it via the bus defaults. See
 <a href="../redistribution/">Route Filters and Redistribution</a>, "Route Redistribution".</p>
 <p>Received external LSAs are resolved by the external SPF stage, which runs after the intra-area and inter-area route tables are built. Each external is resolved against its ASBR (or a non-zero forwarding address, re-resolved through the route table; unreachable externals are skipped). Type 1 (E1) cost is the distance to the forwarding target plus the advertised metric; type 2 (E2) cost is the advertised metric only, tie-broken by the forwarding distance. A type 1 external always wins over a type 2 regardless of cost, and any external ranks below an intra-area or inter-area route for the same prefix. The winning path installs as one <code>locrib.Path</code>, ranked at the declared OSPF distance (default 110).</p>
 <p><code>default-information originate</code> advertises a default route: <code>0.0.0.0/0</code> as an OSPFv2 Type 5 AS-External-LSA, and <code>::/0</code> as an OSPFv3 AS-External-LSA, whose LS Type is <code>0x4005</code> rather than <code>0x0005</code> (RFC 5340 Section 4.4.3.6). The two numbers are not interchangeable and the wrong one fails quietly: RFC 5340 Appendix A.4.2.1 reads <code>0x0005</code> as U=0 with S2S1=00, which is link-local scope, so a v2-numbered default floods to the directly attached routers and no further. With <code>always</code> it originates unconditionally; otherwise it originates only while a non-OSPF default route exists in the Loc-RIB (OSPF's own default does not satisfy the condition). The engine re-evaluates the condition at config-apply and live on Loc-RIB default-route changes, withdrawing the LSA when the condition lapses.</p>
@@ -739,7 +739,7 @@ $ ze-demo card topic-ospf recap</code></pre>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:43 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

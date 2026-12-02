@@ -31,7 +31,8 @@
             }
         },
         {
-            "title": "Give Ze its own system.",
+            "title": "Make a Linux A/B appliance.",
+            "title_accent": "Linux A/B appliance",
             "label": "Appliance",
             "body": "Build a dedicated router on hardware or a VM with Ze's immutable operating system. Ze manages the network configuration, while the guide covers installation, authenticated SSH, updates and previous-slot recovery.",
             "success_label": "Availability",
@@ -42,7 +43,7 @@
             }
         },
         {
-            "title": "Test a network topology.",
+            "title": "Build a Containerlab topology.",
             "label": "Containerlab",
             "body": "Use netlab with containerlab to run Ze in a test network. Start with the supplied topology to explore routing and check how Ze behaves before using it in your own network.",
             "success_label": "Success check",

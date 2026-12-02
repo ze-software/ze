@@ -17,6 +17,7 @@ Go carries an estimated 10-15% CPU overhead against C/Rust implementations. That
 - **Throughput:** 970,873 routes/sec sustained during propagation (±28,277 r/s)
 - **Withdrawal:** 592ms from withdrawal sent to receiver idle (±1ms)
 - **Full results:** [All DUTs, all runs, full methodology](https://ze-software.net/performance/bgp/)
+- **Go samples:** [Hot-path Go micro-benchmarks tracked over time (ns/op, B/op, allocs/op)](https://ze-software.net/performance/samples/)
 
 ```
 # build all DUT images, then run

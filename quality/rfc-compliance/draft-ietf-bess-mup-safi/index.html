@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>DRAFT-IETF-BESS-MUP-SAFI requirements and tests - Ze</title>
-        <meta name="description" content="DRAFT-IETF-BESS-MUP-SAFI: BGP Extensions for the Mobile User Plane (MUP) SAFI. 47 mandatory requirements included in automatic checks, 30 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="DRAFT-IETF-BESS-MUP-SAFI: BGP Extensions for the Mobile User Plane (MUP) SAFI. 47 mandatory requirements included in automatic checks, 25 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="DRAFT-IETF-BESS-MUP-SAFI requirements and tests - Ze" />
-        <meta property="og:description" content="DRAFT-IETF-BESS-MUP-SAFI: BGP Extensions for the Mobile User Plane (MUP) SAFI. 47 mandatory requirements included in automatic checks, 30 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="DRAFT-IETF-BESS-MUP-SAFI: BGP Extensions for the Mobile User Plane (MUP) SAFI. 47 mandatory requirements included in automatic checks, 25 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="DRAFT-IETF-BESS-MUP-SAFI requirements and tests - Ze" />
-        <meta name="twitter:description" content="DRAFT-IETF-BESS-MUP-SAFI: BGP Extensions for the Mobile User Plane (MUP) SAFI. 47 mandatory requirements included in automatic checks, 30 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="DRAFT-IETF-BESS-MUP-SAFI: BGP Extensions for the Mobile User Plane (MUP) SAFI. 47 mandatory requirements included in automatic checks, 25 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -128,17 +128,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>17</strong><b>of 47 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>22</strong><b>of 47 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 47 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 47 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 47 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>48</strong><b>48 of 48 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>62</strong><b>62 of 66 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>30</strong><b>of 47 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>17</strong><b>of 47 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>25</strong><b>of 47 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -206,7 +205,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -239,7 +238,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Declared gaps</td>
-<td>30</td>
+<td>25</td>
 </tr>
 <tr><td>Declared gaps a test demonstrates</td>
 <td>0</td>
@@ -251,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>50</td>
+<td>68</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>48</td>
+<td>66</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
-<td>17</td>
+<td>21</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>48</td>
+<td>62</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/draft-ietf-bess-mup-safi.md</code></td>
@@ -280,9 +279,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> BGP Mobile User Plane SAFI 85</p>
-<p><strong>Test verification:</strong> 17 of 47 MUST proven</p>
-<p><strong>Evidence:</strong> unit 17</p>
-<p><strong>Unmet:</strong> DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7, DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2</p>
+<p><strong>Test verification:</strong> 22 of 47 MUST proven</p>
+<p><strong>Evidence:</strong> functional 4, unit 18</p>
+<p><strong>Unmet:</strong> DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6, DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7, DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3, DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4, DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2, DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1, DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -291,11 +290,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>17</strong></td>
+<td><strong>22</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>30</strong></td>
+<td><strong>25</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -322,14 +321,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (17):</strong> <a href="#draft-ietf-bess-mup-safi-3.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.2-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.2-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-6"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-6</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-7"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-7</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-9"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-9</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-10"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-10</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4.1-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.5-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.5-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-5"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (30):</strong> <a href="#draft-ietf-bess-mup-safi-3.3.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.1-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.2-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.7-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.10-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.10-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.9-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.1-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.5-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.8-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.9-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.11-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-5"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-6"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-7"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (22):</strong> <a href="#draft-ietf-bess-mup-safi-3.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.2-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.2-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-6"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-6</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-7"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-7</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-9"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-9</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-10"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-10</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4.1-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.5-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.5-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-5"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (25):</strong> <a href="#draft-ietf-bess-mup-safi-3.3.1-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.1-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.2-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.2-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-3</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.4-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.4-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.7-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.7-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.10-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.10-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.10-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.10-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.3-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.6-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.9-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.9-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.3.1-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.1.4.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.1-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.5-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.5-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.8-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.8-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.9-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.9-2</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.11-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.11-1</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-4</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-5"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-5</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-6"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-6</code></a>, <a href="#draft-ietf-bess-mup-safi-3.3.12-7"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="draft-ietf-bess-mup-safi:must">Ze verified 17, Not built 30</div>
+<div data-ze-rfc-bar="draft-ietf-bess-mup-safi:must">Ze verified 22, Not built 25</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="draft-ietf-bess-mup-safi:overview">Ze MUST verified 17, Not assessed 20, Not built 30</div>
+<div data-ze-rfc-bar="draft-ietf-bess-mup-safi:overview">Ze MUST verified 22, Not assessed 20, Not built 25</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,7 +349,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.kept">47</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.ze-proven">17</span></td>
+<td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.ze-proven">22</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.os-verified">0</span></td>
@@ -368,7 +367,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.not-built">30</span></td>
+<td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.not-built">25</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="draft-ietf-bess-mup-safi:must.not-owed">0</span></td>
@@ -543,9 +542,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) and ze reads no prefix SID locator anywhere in internal/component/bgp, so the ISD Address field is never checked against the originator of the prefix SID locator</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L664" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L726" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-bess-mup-safi-3.3.3-2">DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2</code></td><td colspan="3"><span class="rfc-subject">When a BGP speaker receives an MP_UNREACH_NLRI attribute update message it MUST delete the withdrawn Interwork Segment Discovery route from the routing instance table where it was created. (Section 3.3.3)</span></td></tr>
 <tr><td></td>
@@ -561,9 +560,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) and ze reads no prefix SID locator anywhere in internal/component/bgp, so the DSD nexthop is never compared with the originator of the prefix SID locator</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L245" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L299" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci#L6" title="test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci" target="_blank" rel="noopener"><code>mup-dsd-nexthop-locator-mismatch-withdraw.ci</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-bess-mup-safi-3.3.6-2">DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2</code></td><td colspan="3"><span class="rfc-subject">When a BGP speaker receives an MP_UNREACH_NLRI attribute update message it MUST delete the withdrawn Direct Segment Discovery route from the routing instance table where it was created. (Section 3.3.6)</span></td></tr>
 <tr><td></td>
@@ -653,10 +653,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L111" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L112" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_02_relay_test.go#L29" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_02_relay_test.go" target="_blank" rel="noopener"><code>TestMUPT1ST02TreatAsWithdraw</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L38" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go" target="_blank" rel="noopener"><code>TestMUPT1STMandatoryFieldsWithinLength</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L137" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L138" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_truncation_test.go#L53" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_truncation_test.go" target="_blank" rel="noopener"><code>TestMUPT1STFixedOctetsWithinLength</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L46" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go" target="_blank" rel="noopener"><code>TestMUPT1STMandatoryFieldsWithinLength</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_truncation_test.go#L37" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_truncation_test.go" target="_blank" rel="noopener"><code>TestMUPT1STSourceAddressWithinLength</code></a></span></div>
@@ -667,7 +667,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L113" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L114" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L69" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go" target="_blank" rel="noopener"><code>TestMUPT1STTLVFraming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L77" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go" target="_blank" rel="noopener"><code>TestMUPT1STTLVFraming</code></a></span></div>
 </div></td>
@@ -688,7 +688,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-10">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L115" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L116" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L71" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go" target="_blank" rel="noopener"><code>TestMUPT1STTLVFraming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L83" title="internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go" target="_blank" rel="noopener"><code>TestMUPT1STTLVFraming</code></a></span></div>
 </div></td>
@@ -754,35 +754,42 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) without consulting the UPDATE path attributes, so an ISD route arriving without a Prefix-SID attribute is not treated as withdrawn</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L391" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L596" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDTreatAsWithdraw</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L418" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L611" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDTreatAsWithdraw</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-isd-without-prefix-sid-withdraw.ci#L4" title="test/plugin/mup-isd-without-prefix-sid-withdraw.ci" target="_blank" rel="noopener"><code>mup-isd-without-prefix-sid-withdraw.ci</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-bess-mup-safi-3.3.3-4">DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4</code></td><td colspan="3"><span class="rfc-subject">If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.3)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>3.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) and ze reads no prefix SID locator anywhere in internal/component/bgp, so a mismatch between the nexthop and the locator originator is never detected on ISD or DSD routes</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L727" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L242" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestRejectedMUPWithdrawDispatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L785" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-isd-originator-mismatch-withdraw.ci#L5" title="test/plugin/mup-isd-originator-mismatch-withdraw.ci" target="_blank" rel="noopener"><code>mup-isd-originator-mismatch-withdraw.ci</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-bess-mup-safi-3.3.6-4">DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4</code></td><td colspan="3"><span class="rfc-subject">If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>3.3.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> the Direct Segment Discovery form of the nexthop and locator check. The ingress recognizer reads the architecture and route type alone (internal/component/bgp/plugins/nlri/mup/rfc7606.go, RecognizeNLRI) and ze reads no prefix SID locator anywhere in internal/component/bgp, so a DSD route whose MP_REACH_NLRI nexthop differs from the locator originator is stored rather than treated as withdrawn</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L300" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L234" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestRejectedMUPWithdrawDispatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L357" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci#L7" title="test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci" target="_blank" rel="noopener"><code>mup-dsd-nexthop-locator-mismatch-withdraw.ci</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-bess-mup-safi-3.3.6-5">DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5</code></td><td colspan="3"><span class="rfc-subject">When a BGP speaker receives a MP_REACH_NLRI attribute update message with a Direct Segment Discovery route without a prefix SID attribute, than it MUST be treated as if it contained a malformed prefix SID attribute and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>3.3.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L76" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L108" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithPrefixSIDKeptOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L119" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L156" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithPrefixSIDKeptOnReceive</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-bess-mup-safi-3.3.1-4">DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4</code></td><td colspan="3"><span class="rfc-subject">In 3GPP 5G specific case, if the BGP AFI is IPv4, the function MUST be GTP4.E [I-D.ietf-dmm-srv6-mobile-uplane], or MUST be GTP6.E [I-D.ietf-dmm-srv6-mobile-uplane] if the BGP AFI is IPv6. (Section 3.3.1)</span></td></tr>
@@ -1099,17 +1106,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>{gap}, no test</td>
 <td>EncodeRoute takes the next-hop verbatim from the route command (internal/component/bgp/plugins/nlri/mup/encode.go:173-191) for a Type 2 ST route and ze runs no MUP Controller function that substitutes the controller address</td>
 </tr>
-<tr><td><a href="#draft-ietf-bess-mup-safi-3.3.3-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1</code></a> However, the receiving BGP speaker MUST ensure that the value of Address filed in the NLRI is an address of the originator of the locator value in the prefix SID attribute. (Section 3.3.3)</td>
-<td>{gap}, no test</td>
-<td>DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) and ze reads no prefix SID locator anywhere in internal/component/bgp, so the ISD Address field is never checked against the originator of the prefix SID locator</td>
-</tr>
 <tr><td><a href="#draft-ietf-bess-mup-safi-3.3.3-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2</code></a> When a BGP speaker receives an MP_UNREACH_NLRI attribute update message it MUST delete the withdrawn Interwork Segment Discovery route from the routing instance table where it was created. (Section 3.3.3)</td>
 <td>{gap}, no test</td>
 <td>nlrisplit now registers SplitMUP for SAFI 85 (internal/core/bgp/nlri/nlrisplit/register.go), so insertPoolNLRIs stores a received MUP NLRI as an opaque entry keyed on the whole NLRI and removePoolNLRIs deletes exactly the NLRI a withdrawal names (internal/component/bgp/plugins/rib/rib.go). What remains is that ze models no MUP routing instance: the entry lives in the peer&#39;s Adj-RIB-In alone, and no RFC requirement tagged test drives an ISD withdrawal through it</td>
-</tr>
-<tr><td><a href="#draft-ietf-bess-mup-safi-3.3.6-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1</code></a> However, the receiving BGP speaker MUST ensure that the received nexthop value in the MP_REACH_NLRI attribute is identical to the originator of the locator value in the prefix SID attribute. (Section 3.3.6)</td>
-<td>{gap}, no test</td>
-<td>DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) and ze reads no prefix SID locator anywhere in internal/component/bgp, so the DSD nexthop is never compared with the originator of the prefix SID locator</td>
 </tr>
 <tr><td><a href="#draft-ietf-bess-mup-safi-3.3.6-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2</code></a> When a BGP speaker receives an MP_UNREACH_NLRI attribute update message it MUST delete the withdrawn Direct Segment Discovery route from the routing instance table where it was created. (Section 3.3.6)</td>
 <td>{gap}, no test</td>
@@ -1126,18 +1125,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td><a href="#draft-ietf-bess-mup-safi-3.1.4.1-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2</code></a> The NLRI architecture field MUST be encoded as shown above if a BGP speaker receives 3gpp-5g specific BGP Type 2 ST route. Otherwise the NLRI is considered as a malformed. A BGP speaker MUST handle such a malformed NLRI as a &#34;Treat-as-withdraw&#34; [RFC7606]. (Section 3.1.4.1)</td>
 <td>{gap}, no test</td>
 <td>writeMUPNLRI always writes architecture type 1 (internal/component/bgp/plugins/nlri/mup/encode.go), but the ingress recognizer answers a received NLRI whose architecture is not 3gpp-5g as an unimplemented type and discards it (internal/component/bgp/plugins/nlri/mup/rfc7606.go, RecognizeNLRI), so a T2ST NLRI encoded for another architecture is not treated as withdraw and an earlier route of its key is not removed</td>
-</tr>
-<tr><td><a href="#draft-ietf-bess-mup-safi-3.3.3-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3</code></a> When a BGP speaker receives the Interwork Segment Dicovery routes with a MP_REACH_NLRI attribute without a prefix SID attribute, then it MUST be treated as if it contained a malformed prefix SID attribute and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (Section 3.3.3)</td>
-<td>{gap}, no test</td>
-<td>DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) without consulting the UPDATE path attributes, so an ISD route arriving without a Prefix-SID attribute is not treated as withdrawn</td>
-</tr>
-<tr><td><a href="#draft-ietf-bess-mup-safi-3.3.3-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4</code></a> If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.3)</td>
-<td>{gap}, no test</td>
-<td>DecodeNLRIHex surfaces only route type, architecture type and RD from a received MUP NLRI (internal/component/bgp/plugins/nlri/mup/mup.go:56-73) and ze reads no prefix SID locator anywhere in internal/component/bgp, so a mismatch between the nexthop and the locator originator is never detected on ISD or DSD routes</td>
-</tr>
-<tr><td><a href="#draft-ietf-bess-mup-safi-3.3.6-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4</code></a> If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</td>
-<td>{gap}, no test</td>
-<td>the Direct Segment Discovery form of the nexthop and locator check. The ingress recognizer reads the architecture and route type alone (internal/component/bgp/plugins/nlri/mup/rfc7606.go, RecognizeNLRI) and ze reads no prefix SID locator anywhere in internal/component/bgp, so a DSD route whose MP_REACH_NLRI nexthop differs from the locator originator is stored rather than treated as withdrawn</td>
 </tr>
 <tr><td><a href="#draft-ietf-bess-mup-safi-3.3.1-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4</code></a> In 3GPP 5G specific case, if the BGP AFI is IPv4, the function MUST be GTP4.E [I-D.ietf-dmm-srv6-mobile-uplane], or MUST be GTP6.E [I-D.ietf-dmm-srv6-mobile-uplane] if the BGP AFI is IPv6. (Section 3.3.1)</td>
 <td>{gap}, no test</td>
@@ -1252,16 +1239,53 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#draft-ietf-bess-mup-safi-3.3.3-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1</code></a></h3>
 <p>However, the receiving BGP speaker MUST ensure that the value of Address filed in the NLRI is an address of the originator of the locator value in the prefix SID attribute. (Section 3.3.3)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-11-28 by an independent auditor (3c4d467c): TestMUPISDOriginatorMismatch exercises the registered updateCheckFor -&gt; checkISDOriginator -&gt; MatchPrefix path across IPv6 /128 &amp; /64 and IPv4 /32 &amp; /24 ISD routes, proving matching NLRI Addresses stay kept with zero mismatch and zero unresolved warnings even when MP_REACH_NLRI next hop differs while mismatching NLRI Addresses withdraw with field=&#34;address&#34; even when MP_REACH_NLRI next hop matches.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L726" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L664" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#draft-ietf-bess-mup-safi-3.3.3-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2</code></a></h3>
 <p>When a BGP speaker receives an MP_UNREACH_NLRI attribute update message it MUST delete the withdrawn Interwork Segment Discovery route from the routing instance table where it was created. (Section 3.3.3)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
 <p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2, so there is no linked test.</p>
 <h3><a href="#draft-ietf-bess-mup-safi-3.3.6-1"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1</code></a></h3>
 <p>However, the receiving BGP speaker MUST ensure that the received nexthop value in the MP_REACH_NLRI attribute is identical to the originator of the locator value in the prefix SID attribute. (Section 3.3.6)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.6-1, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-11-28 by an independent auditor (3c4d467c): TestMUPDSDNextHopLocatorMismatch asserts exact kept NLRIs with zero doctor-bgp-mup-locator-mismatch and zero doctor-bgp-mup-locator-unresolved warnings across TLV 140, TLV 232, host /128 TLV 236, 32-octet global-half, and covering IPv6 SourceRouterIDs matches (and exact DSD withdrawal on 16-, 32-link-local-only, and 4-octet mismatches for IPv4/IPv6 MUP + ADD-PATH), and test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci proves end-to-end wire MP_REACH_NLRI next-hop extraction under both internal and forked IS-IS.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L299" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L245" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci#L6" title="test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci" target="_blank" rel="noopener"><code>mup-dsd-nexthop-locator-mismatch-withdraw.ci</code></a></td>
+<td>functional/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#draft-ietf-bess-mup-safi-3.3.6-2"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2</code></a></h3>
 <p>When a BGP speaker receives an MP_UNREACH_NLRI attribute update message it MUST delete the withdrawn Direct Segment Discovery route from the routing instance table where it was created. (Section 3.3.6)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
@@ -1443,7 +1467,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L137" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L138" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1458,7 +1482,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L111" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L112" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1483,7 +1507,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L113" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L114" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1538,7 +1562,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L115" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L116" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go" target="_blank" rel="noopener"><code>TestMUPMalformedT1STTreatAsWithdraw</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1645,30 +1669,113 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-2, so there is no linked test.</p>
 <h3><a href="#draft-ietf-bess-mup-safi-3.3.3-3"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3</code></a></h3>
 <p>When a BGP speaker receives the Interwork Segment Dicovery routes with a MP_REACH_NLRI attribute without a prefix SID attribute, then it MUST be treated as if it contained a malformed prefix SID attribute and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (Section 3.3.3)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3, so there is no linked test.</p>
-<h3><a href="#draft-ietf-bess-mup-safi-3.3.3-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4</code></a></h3>
-<p>If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.3)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4, so there is no linked test.</p>
-<h3><a href="#draft-ietf-bess-mup-safi-3.3.6-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4</code></a></h3>
-<p>If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-10-14 (independent auditor) after the receive recognizer changed. recognizerFor (mup/rfc7606.go) now runs RecognizeNLRI then ValidateNLRI, which checks the NLRI body alone: Retain hands it one NLRI and no path attributes, and no code in internal/component/bgp reads a Prefix-SID SRv6 locator or compares it with a DSD MP_REACH next hop, so a DSD route whose next hop and locator differ is still stored rather than treated as withdrawn. The {gap} annotation&#39;s phrase &#34;reads the architecture and route type alone&#34; is now out of date (the body is also validated), but its conclusion holds.</p>
-<p>No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4, so there is no linked test.</p>
-<h3><a href="#draft-ietf-bess-mup-safi-3.3.6-5"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5</code></a></h3>
-<p>When a BGP speaker receives a MP_REACH_NLRI attribute update message with a Direct Segment Discovery route without a prefix SID attribute, than it MUST be treated as if it contained a malformed prefix SID attribute and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-19 (independent auditor, after 691bd048e9). draft-ietf-bess-mup-safi Section 3.3.6: &#34;When a BGP speaker receives a MP_REACH_NLRI attribute update message with a Direct Segment Discovery route without a prefix SID attribute, than it MUST be treated as if it contained a malformed prefix SID attribute and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied.  A BGP speaker MUST skip such NLRIs and continue processing of rest of the Update message.&#34; The earlier unimplemented verdict is superseded: mup/rfc7606.go::CheckDSDPrefixSID is registered by mup/register.go for both ipv4/mup and ipv6/mup through nlritype.RegisterUpdateCheck, and the receive path (Session.applyRFC7606 -&gt; applyTypedNLRIDiscard -&gt; typedNLRIEdit -&gt; nlritype.RetainUpdate) moves an announced DSD route with no Prefix-SID out of MP_REACH_NLRI into MP_UNREACH_NLRI per NLRI, keeping its siblings and the session; typedNLRIUpdateAttrs counts a Prefix-SID that RFC 7606 attribute-discard removes (the RFC 8669 Section 4 EBGP rule) as absent. Tests drive whole hex UPDATE bodies through Session.enforceRFC7606 and assert exact bytes: TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive (kept MP_REACH NLRI equals the ISD sibling, MP_UNREACH NLRI equals the DSD route, no error, for both an absent and an EBGP-discarded Prefix-SID) and TestMUPDSDWithPrefixSIDKeptOnReceive (DSD with a Prefix-SID, and ISD plus Type 2 ST without one, return RFC7606ActionNone and the UPDATE byte for byte). The recorded discrimination breaks are panics, which prove reach only, so five overlay mutants were run (go test -overlay, tags ze_core ze_bgp): Keep instead of Withdraw when the Prefix-SID is absent (positive red, both cases); withdraw a DSD even with a Prefix-SID (negative DSD case red); drop the route-type test so every type is withdrawn (positive and negative ISD/T2ST case red); Discard instead of Withdraw (positive red, &#34;withdrawn, not dropped&#34;); ignore attribute-discard entries in typedNLRIUpdateAttrs (positive EBGP-discard case red). All five killed. Residual: only AFI 1 is exercised; the AFI 2 family is covered by the same registration loop, not by a test. test/plugin/mup-dsd-without-prefix-sid-withdraw.ci exists but is untagged and was not run here.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-11-28 by an independent auditor (3c4d467c): Both mup/rfc7606_test.go::TestMUPISDWithoutPrefixSIDTreatAsWithdraw (IPv4/IPv6 MUP, ADD-PATH, and MP_UNREACH_NLRI exemption) and reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go::TestMUPISDWithoutPrefixSIDOnReceive drive absent and RFC 8669 EBGP-discarded Prefix-SID ISD updates through RetainUpdate and applyRFC7606 asserting exact MP_UNREACH_NLRI withdrawal, kept T2ST sibling, exact non-reset action (RFC7606ActionNone / RFC7606ActionAttributeDiscard), and byte-identical conforming ISD/T2ST preservation, backed end-to-end by test/plugin/mup-isd-without-prefix-sid-withdraw.ci.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L108" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithPrefixSIDKeptOnReceive</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L611" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDTreatAsWithdraw</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L418" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDOnReceive</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L76" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L596" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDTreatAsWithdraw</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L391" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPISDWithoutPrefixSIDOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-isd-without-prefix-sid-withdraw.ci#L4" title="test/plugin/mup-isd-without-prefix-sid-withdraw.ci" target="_blank" rel="noopener"><code>mup-isd-without-prefix-sid-withdraw.ci</code></a></td>
+<td>functional/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#draft-ietf-bess-mup-safi-3.3.3-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4</code></a></h3>
+<p>If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-11-28 by an independent auditor (3c4d467c): TestMUPISDOriginatorMismatch covers IPv6 and IPv4 ISD Address mismatch withdrawal (keeping sibling) and conforming ISD preservation (zero warnings despite differing next hop), TestRejectedMUPWithdrawDispatch proves applyRFC7606 and processValidatedMessage withdrawal dispatch across existing-MP_UNREACH_NLRI and all-rejected shapes, and test/plugin/mup-isd-originator-mismatch-withdraw.ci proves end-to-end wire MP_UNREACH_NLRI withdrawal of the mismatched ISD, sibling T2ST relay, and conforming ISD preservation despite differing next hop.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L785" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L727" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPISDOriginatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L242" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestRejectedMUPWithdrawDispatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-isd-originator-mismatch-withdraw.ci#L5" title="test/plugin/mup-isd-originator-mismatch-withdraw.ci" target="_blank" rel="noopener"><code>mup-isd-originator-mismatch-withdraw.ci</code></a></td>
+<td>functional/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#draft-ietf-bess-mup-safi-3.3.6-4"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4</code></a></h3>
+<p>If the result of the match is not identical then the receiving BGP speaker MUST consider it as a malformed NLRI and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-28 by an independent auditor (3c4d467c): Replaces unimplemented; TestMUPDSDNextHopLocatorMismatch proves IPv4/IPv6 MUP + ADD-PATH DSD mismatch withdrawal (keeping sibling T2ST) and conforming DSD preservation with zero warnings, TestRejectedMUPWithdrawDispatch proves applyRFC7606 and processValidatedMessage withdrawal dispatch beside existing MP_UNREACH_NLRI and all-rejected shapes, and test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci proves end-to-end wire MP_UNREACH_NLRI withdrawal, sibling T2ST relay, and doctor-bgp-mup-locator-mismatch under both internal and forked IS-IS.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L357" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L300" title="internal/component/bgp/plugins/nlri/mup/rfc7606_test.go" target="_blank" rel="noopener"><code>TestMUPDSDNextHopLocatorMismatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L234" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestRejectedMUPWithdrawDispatch</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci#L7" title="test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci" target="_blank" rel="noopener"><code>mup-dsd-nexthop-locator-mismatch-withdraw.ci</code></a></td>
+<td>functional/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#draft-ietf-bess-mup-safi-3.3.6-5"><code>DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5</code></a></h3>
+<p>When a BGP speaker receives a MP_REACH_NLRI attribute update message with a Direct Segment Discovery route without a prefix SID attribute, than it MUST be treated as if it contained a malformed prefix SID attribute and the &#34;Treat-as-withdraw procedure of [RFC7606] is applied. (§3.3.6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-28 by an independent auditor (3c4d467c): TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive drives whole UPDATE bodies through Session.enforceRFC7606 for both absent and RFC 8669 EBGP-discarded Prefix-SID and asserts exact MP_UNREACH_NLRI == dsd, MP_REACH_NLRI == t2st, and no session reset, while TestMUPDSDWithPrefixSIDKeptOnReceive asserts RFC7606ActionNone and byte-identical UPDATEs for DSD with Prefix-SID and T2ST without one.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L156" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithPrefixSIDKeptOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L119" title="internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go" target="_blank" rel="noopener"><code>TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -2140,7 +2247,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 November 2026 18:36 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

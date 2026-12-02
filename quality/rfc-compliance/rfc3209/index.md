@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 6 | of 59 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 59 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 59 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 53 | 53 of 59 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 55 | 55 of 59 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 59 |
 | Tests linked to requirements | 59 |
 | Recorded audit verdicts | 17 |
-| Fault test records | 53 |
+| Fault test records | 55 |
 | Summary | `rfc/short/rfc3209.md` |
 | Requirement table | `rfc/requirements/rfc3209.md` |
 | RFC text | `rfc/full/rfc3209.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: RSVP-TE (RFC 3209): PATH/RESV signaling, ERO, LABE
 
 **Area:** RSVP-TE
 
-**Test verification:** 23 of 59 MUST proven
+**Test verification:** 25 of 59 MUST proven
 
-**Evidence:** unit 23
+**Evidence:** unit 25
 
 **Unmet:** RFC3209-2.6-1, RFC3209-2.6-2, RFC3209-2.6-3, RFC3209-4.1.1.1-1, RFC3209-4.1.1.1-2, RFC3209-4.1.1.1-3, RFC3209-4.2.2-1, RFC3209-4.2.2-2, RFC3209-4.2.2-3, RFC3209-4.2.3-1, RFC3209-4.2.3-2, RFC3209-4.2.5-1, RFC3209-4.6.1-2, RFC3209-4.6.2-2, RFC3209-4.7.4-1, RFC3209-4.7.4-2, RFC3209-5.2.2-1, RFC3209-5.2.2-2, RFC3209-5.2.2-3, RFC3209-5.3-1, RFC3209-5.3-10, RFC3209-5.3-11, RFC3209-5.3-2, RFC3209-5.3-3, RFC3209-5.3-4, RFC3209-5.3-5, RFC3209-5.3-6, RFC3209-5.3-7, RFC3209-5.3-8, RFC3209-5.3-9, RFC3209-5.4-1, RFC3209-5.4-2
 
@@ -120,8 +120,8 @@ Included in automatic checks: RSVP-TE (RFC 3209): PATH/RESV signaling, ERO, LABE
 
 ## Figures
 
-- **MUST bar**: Ze verified 23, Tests awaiting verification 2, OS testing gap 2, Not built 32
-- **Overview bar**: Ze MUST verified 23, Tests awaiting verification 3, OS testing gap 2, Not assessed 2, Not built 32
+- **MUST bar**: Ze verified 25, OS testing gap 2, Not built 32
+- **Overview bar**: Ze MUST verified 25, Tests awaiting verification 1, OS testing gap 2, Not assessed 2, Not built 32
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: RSVP-TE (RFC 3209): PATH/RESV signaling, ERO, LABE
 | Mandatory requirements complete | not complete |
 | MUST rows | 59 |
 | MUST rows kept (the MUST bar) | 59 |
-| Ze verified | 23 |
+| Ze verified | 25 |
 | OS verified | 0 |
-| Tests awaiting verification | 2 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 2 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -287,7 +287,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRSVPSenderTemplateReservedZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L371) | unit/verify | not verified |
+| positive | [`TestRSVPSenderTemplateReservedZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L371) | unit/verify | mutant, verified |
 
 ### [`RFC3209-4.6.1-2`](#rfc3209-4.6.1-2)
 
@@ -319,7 +319,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEngineResvWithoutLabelRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_engine_test.go#L465) | unit/verify | not verified |
-| positive | [`TestBuildResvRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_build_test.go#L75) | unit/verify | not verified |
+| positive | [`TestBuildResvRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3209_build_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC3209-4.1-2`](#rfc3209-4.1-2)
 

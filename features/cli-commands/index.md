@@ -2,12 +2,14 @@
 
 ### Every command starts with its verb
 
-`show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six verbs. The
-words after the verb are the YANG path. A bare form with no verb is not in the
+Registered operational commands start with a verb. For example, `show`
+reads state, `create` adds a runtime resource, and `send` transmits a message.
+The words after the verb follow the command's declared path. A bare form with no verb is not in the
 command tree, and the dispatcher answers `unknown command` for it. `daemon
 reload` is now `request reload`, `daemon status` is `show status`, `daemon quit`
 is `request halt`, `daemon shutdown` is `request shutdown`, and `bgp summary` is
 `show bgp`.
+<!-- source: internal/component/command/verbs.go -- Verbs -->
 
 `stop`, `restart`, and `reboot` retain their bare SSH exec spelling as controls.
 The adapter sends their canonical `request shutdown`, `request restart` and
@@ -311,6 +313,12 @@ owners keep the documented whole-snapshot overwrite behavior.
 
 **Login warnings:** When an operator connects via SSH, ze checks for conditions requiring attention and displays warnings in the welcome area. Each warning includes a message and an actionable command. Currently checks for stale prefix data (peers with `prefix-updated` older than 6 months); run `update bgp peer * prefix` to refresh from PeeringDB.
 <!-- source: internal/component/ssh/session.go -- createSessionModel login warning collection -->
+
+**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | label <key>=<value>` narrows the table by declared label; `show fleet device name <name>` returns one device's full detail document; `show fleet device inventory name <name>` returns its last reported hardware and software summary; `show fleet device health name <name>` returns its last reported per-component health; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `device`, `label`, `figure`, `from`, `until`, `reduce`, and `points` pipes); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `limit` pipes plus full authorized counts); and `show fleet alarm history device <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`limit` pipes). All ten commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and tab-completion over known device names on the per-device commands.
+<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, completeFleetDevices -->
+<!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
+<!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
+<!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
 
 **Plugin debug shell:** `ze bgp plugin cli` connects to the daemon via SSH, runs the 5-stage plugin handshake, and enters interactive command mode. Developers can test plugin protocol interactions by hand -- sending dispatch-command, subscribe-events, decode-nlri, etc. Accepts defaults (Enter through Q&A) or custom registration parameters (families, plugin name).
 <!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->

@@ -8,7 +8,8 @@ commands.
 
 Authorization is separate from authentication. Authentication (covered
 in `authentication.md`) decides *who the user is*. Authorization decides
-*what they can do*.
+*what they can do*. Named `login-service` sets under `system authorization`
+sit beside `profile` and decide *which login doors* an account can enter.
 
 ## Concepts
 
@@ -340,6 +341,59 @@ system {
 
 See `tacacs.md` for full TACACS+ configuration.
 
+### Login-service sets
+
+Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`) that an account can authenticate through.
+
+```
+system {
+    authorization {
+        login-service ops-ssh-web {
+            service [ ssh web ]
+        }
+        login-service api-only {
+            service [ rest grpc ]
+        }
+        login-service no-login {
+        }
+    }
+    authentication {
+        user alice {
+            password "$2a$10$..."
+            profile [ admin ]
+            login-service ops-ssh-web
+        }
+        user grafana {
+            password "$2a$10$..."
+            profile [ monitoring ]
+            login-service api-only
+        }
+        tacacs-profile 15 {
+            profile [ admin ]
+            login-service ops-ssh-web
+        }
+        radius {
+            server 10.0.0.1 {
+                port 1812
+                key "$9$encrypted-key"
+            }
+            default-profile [ read-only ]
+            login-service ops-ssh-web
+        }
+    }
+}
+```
+<!-- source: internal/component/authz/yang/ze-authz-conf.yang -- system.authorization.login-service, system.authentication.user.login-service -->
+<!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- system.authentication.tacacs-profile.login-service -->
+<!-- source: internal/component/radius/yang/ze-radius-conf.yang -- system.authentication.radius.login-service -->
+
+The `login-service` leaf on `user`, `tacacs-profile`, and `radius` is a YANG leafref to `system authorization login-service` with `require-instance true`. Commit and `ze config validate` reject any reference to an undefined set and list the defined sets. Each `service` value is validated against the login services registered in this build.
+<!-- source: internal/component/config/validators.go -- LoginServiceValidator -->
+<!-- source: internal/component/config/loginservice/registry.go -- Names, Registered -->
+
+Omitting `login-service` on an account or remote mapping admits that account on every door. Assigning a `login-service` set with an empty `service` list (`no-login` above) denies every checked door. Refer to [Authentication](../authentication/index.md#login-service-authorization) for surface coverage, reload behavior, and the recovery account rule.
+<!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService, CheckLoginSet -->
+
 ## Built-in profiles
 
 Ze provides two built-in profiles that can be referenced without
@@ -521,6 +575,59 @@ deployments that do not use authorization.
 | No assignments configured | Allow all | Allow all | N/A |
 | Assignments configured | Deny | Deny | Evaluate profiles |
 
+### Explicit-grant commands (default-deny)
+
+Sensitive commands that expose secret material register `RequireExplicitAuthz`
+and `NotReadOnly`. Today `show pki certificate name <name> bundle pem confirm`
+uses this gate.
+
+An explicit-grant command always defaults to deny. It refuses unconfigured
+RBAC, `default-action allow` (including `admin`), `read-only`, and the recovery
+account. It also refuses shared or unauthenticated API callers, internal RPC,
+and plugin endpoints without an explicit compiled bus grant. Broad prefixes
+(such as `show` or `show pki`) and wildcard regexes (such as `.*`) do not grant
+access.
+
+To allow private-key bundle export, add an explicit `allow` entry in the
+profile's `edit` section. Write either the canonical command path (for all
+certificates) or the certificate-scoped form (for one certificate):
+
+```
+system {
+    authorization {
+        profile pki-exporter {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show pki certificate name bundle pem"
+                }
+            }
+        }
+        profile pki-dev1-only {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show pki certificate name dev-1 bundle pem"
+                }
+            }
+        }
+    }
+}
+```
+
+A `deny` entry with a lower sequence number overrides a later `allow` entry.
+When TACACS+ command authorization is enabled, Ze sends the command tokens over
+RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
+only to local explicit-grant evaluation.
+
 ## Validation
 
 `ze config validate` checks that:
@@ -549,6 +656,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 | Using `match "show"` to allow all show commands and denying specific ones with higher entry numbers | The first match wins; entry 10 `allow "show"` matches before entry 20 `deny "show bgp secret"` | Put the more specific `deny` entry at a lower number than the broader `allow` |
 | Expecting regex to be anchored by default | Go regex `MatchString` matches anywhere in the string; `"restart"` matches `"show restart status"` | Anchor explicitly: `"^restart( \|$)"` |
 | Referencing a profile name that does not exist | Commit and `ze config validate` refuse it, naming the profiles that exist: a user's `profile` and a `tacacs-profile`'s `profile` are leafrefs to `system authorization profile` | Define the profile in the same commit, or name one that exists |
+| Referencing an undefined `login-service` set or unregistered service name | Commit and `ze config validate` refuse undefined set references through the leafref. They also reject unregistered or compiled-out service names and list offered services | Define the set under `system authorization login-service` and use only services offered by this build |
 
 ## Reference
 
@@ -558,15 +666,18 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 | Profile evaluation | `internal/component/authz/authz.go` |
 | Store (thread-safe registry) | `internal/component/authz/authz.go` |
 | StoreAuthorizer adapter | `internal/component/authz/register.go` |
-| Canonical command builder | `internal/component/aaa/command_args.go` |
+| Canonical command builder | `internal/component/aaa/command_args.go` (`CanonicalCommand`, `ExplicitAuthorizer`, `AuthorizeExplicit`) |
 | Read-only verb classification | `internal/component/plugin/server/command.go` (`IsReadOnlyPath`) |
-| Dispatcher authorization check | `internal/component/plugin/server/command.go` (`isAuthorized`, `isAuthorizedCommandArgs`) |
+| Dispatcher authorization check | `internal/component/plugin/server/command.go` (`isAuthorized`, `isAuthorizedExplicit`, `isAuthorizedCommandArgs`) |
 | Configuration-mode permission table | `internal/component/cli/config_permission.go` (`ConfigPermission`) |
 | SSH editor authorizer binding | `cmd/ze/hub/session_factory.go` (`buildSessionModelFactory`) |
 | Built-in admin profile | `internal/component/authz/authz.go` (`builtinAdminProfile`) |
 | Built-in read-only profile | `internal/component/authz/authz.go` (`builtinReadOnlyProfile`) |
+| Login-service registry | `internal/component/config/loginservice/registry.go` (`Register`, `MustRegister`, `Names`, `Registered`, `Lookup`) |
+| Login-service validator | `internal/component/config/validators.go` (`LoginServiceValidator`) |
+| Login-service gate | `internal/component/aaa/login_profiles.go` (`CheckLoginService`, `CheckLoginSet`, `SetAcceptedLoginSets`) |
 
-<!-- source: internal/component/authz/authz.go -- Entry.matches, Section.evaluate -->
+<!-- source: internal/component/authz/authz.go -- Entry.matches, Section.evaluate, Store.AuthorizeExplicit -->
 <!-- source: internal/component/authz/register.go -- StoreAuthorizer -->
-<!-- source: internal/component/aaa/command_args.go -- CanonicalCommand -->
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath, isAuthorized -->
+<!-- source: internal/component/aaa/command_args.go -- CanonicalCommand, ExplicitAuthorizer, AuthorizeExplicit -->
+<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath, isAuthorized, isAuthorizedExplicit -->

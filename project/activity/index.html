@@ -769,21 +769,21 @@
 </div>
 <section class="activity-view activity-size panel" id="activity-size" role="tabpanel" aria-labelledby="activity-tab-size" data-history="../../data/repo-history.json">
     <h2>Repository size</h2>
-    <p class="size-headline"><strong><span data-ze-history="total:lines">9,089,856</span></strong> lines on <strong><span data-ze-history="day:date">2026-11-23</span></strong></p>
+    <p class="size-headline"><strong><span data-ze-history="total:lines">9,857,769</span></strong> lines on <strong><span data-ze-history="day:date">2026-12-02</span></strong></p>
     <p>The figures count the files committed as of that day. Lines include comments and blank lines, and a binary file counts as a file with no lines. Each day is a UTC day by author date, measured at the last commit of that day.</p>
     <div class="size-sections">
-        <div class="stat"><span>Third-party Go</span><strong><span data-ze-history="third-party-go:lines">2,067,063</span></strong></div>
-        <div class="stat"><span>Third-party other</span><strong><span data-ze-history="third-party-other:lines">331,775</span></strong></div>
-        <div class="stat"><span>Go tests</span><strong><span data-ze-history="go-tests:lines">2,416,413</span></strong></div>
-        <div class="stat"><span>Go production</span><strong><span data-ze-history="go-production:lines">1,991,663</span></strong></div>
-        <div class="stat"><span>Functional tests</span><strong><span data-ze-history="functional-tests:lines">314,977</span></strong></div>
-        <div class="stat"><span>RFC corpus</span><strong><span data-ze-history="rfc-corpus:lines">981,306</span></strong></div>
-        <div class="stat"><span>Plans</span><strong><span data-ze-history="plans:lines">472,204</span></strong></div>
-        <div class="stat"><span>Agent rules</span><strong><span data-ze-history="agent-rules:lines">27,140</span></strong></div>
-        <div class="stat"><span>Documentation</span><strong><span data-ze-history="documentation:lines">255,137</span></strong></div>
-        <div class="stat"><span>Website</span><strong><span data-ze-history="website:lines">49,112</span></strong></div>
-        <div class="stat"><span>Schemas</span><strong><span data-ze-history="schemas:lines">46,574</span></strong></div>
-        <div class="stat"><span>Other</span><strong><span data-ze-history="other:lines">136,492</span></strong></div>
+        <div class="stat"><span>Third-party Go</span><strong><span data-ze-history="third-party-go:lines">2,067,130</span></strong></div>
+        <div class="stat"><span>Third-party other</span><strong><span data-ze-history="third-party-other:lines">624,988</span></strong></div>
+        <div class="stat"><span>Go tests</span><strong><span data-ze-history="go-tests:lines">2,601,981</span></strong></div>
+        <div class="stat"><span>Go production</span><strong><span data-ze-history="go-production:lines">2,173,138</span></strong></div>
+        <div class="stat"><span>Functional tests</span><strong><span data-ze-history="functional-tests:lines">344,920</span></strong></div>
+        <div class="stat"><span>RFC corpus</span><strong><span data-ze-history="rfc-corpus:lines">1,010,707</span></strong></div>
+        <div class="stat"><span>Plans</span><strong><span data-ze-history="plans:lines">484,992</span></strong></div>
+        <div class="stat"><span>Agent rules</span><strong><span data-ze-history="agent-rules:lines">27,657</span></strong></div>
+        <div class="stat"><span>Documentation</span><strong><span data-ze-history="documentation:lines">266,375</span></strong></div>
+        <div class="stat"><span>Website</span><strong><span data-ze-history="website:lines">56,213</span></strong></div>
+        <div class="stat"><span>Schemas</span><strong><span data-ze-history="schemas:lines">48,498</span></strong></div>
+        <div class="stat"><span>Other</span><strong><span data-ze-history="other:lines">151,170</span></strong></div>
     </div>
     <div class="size-explorer" hidden>
         <div class="size-legend" role="group" aria-label="Sections drawn in the charts"></div>
@@ -800,10 +800,10 @@
 <div class="activity-view" id="activity-calendar" role="tabpanel" aria-labelledby="activity-tab-calendar">
     <h2>Commit calendar</h2>
 <section class="stats" aria-label="Summary">
-        <div class="stat"><span id="total-label">Total commits</span><strong id="total-value">18,904</strong></div>
-        <div class="stat"><span id="active-label">Days with commits</span><strong id="active-value">339</strong></div>
+        <div class="stat"><span id="total-label">Total commits</span><strong id="total-value">19,803</strong></div>
+        <div class="stat"><span id="active-label">Days with commits</span><strong id="active-value">336</strong></div>
         <div class="stat"><span id="peak-label">Peak commit day</span><strong id="peak-value">337</strong></div>
-        <div class="stat"><span>Days shown</span><strong>359</strong></div>
+        <div class="stat"><span>Days shown</span><strong>336</strong></div>
         <div class="metric-control">
             <div class="metric-switch" aria-label="Activity metric">
                 <button type="button" data-metric="lines" aria-pressed="false">Added Lines</button>
@@ -812,100 +812,69 @@
         </div>
     </section>
     <p class="activity-note">The lines count every file committed outside the third-party trees (vendor/, third_party/, website/assets/vendor/): the files the Repository size view counts in every section but its third-party ones. Lines include comments and blank lines. A change to a binary file, or one that turns a file between text and binary, counts no lines. A renamed file counts its lines as deleted under the old name and added under the new one. A merge commit counts as a commit, and the lines it changes itself are not counted. Each commit counts on the UTC day of its author date. Under Added Lines, the cumulative curve also draws every committed file, the third-party trees included, as a second line.</p>
-    <p class="activity-note">Commits in this window added 13,291,956 lines and deleted 6,599,188 lines, a net change of 6,692,768 lines. Under Added Lines, a day's color counts only the lines it added. The window reaches back to the first commit, so the net change is the number of lines these files hold at the newest commit the calendar reads, apart from the lines of a file that turned between text and binary and the lines a merge commit changed itself.</p>
+    <p class="activity-note">Commits in this window added 13,745,002 lines and deleted 6,771,694 lines, a net change of 6,973,308 lines. Under Added Lines, a day's color counts only the lines it added.</p>
                     <div class="dashboard-grid">
                         <div class="left-stack">
 <div class="chart-scroll">
             <div class="chart">
                 <div class="months" aria-hidden="true">
-<span class="month-label" style="grid-column:1">Dec</span>
+<span class="month-label" style="grid-column:1">Jan</span>
 <span class="month-label" style="grid-column:2"></span>
 <span class="month-label" style="grid-column:3"></span>
 <span class="month-label" style="grid-column:4"></span>
-<span class="month-label" style="grid-column:5">Jan</span>
-<span class="month-label" style="grid-column:6"></span>
+<span class="month-label" style="grid-column:5"></span>
+<span class="month-label" style="grid-column:6">Feb</span>
 <span class="month-label" style="grid-column:7"></span>
 <span class="month-label" style="grid-column:8"></span>
 <span class="month-label" style="grid-column:9"></span>
-<span class="month-label" style="grid-column:10">Feb</span>
+<span class="month-label" style="grid-column:10">Mar</span>
 <span class="month-label" style="grid-column:11"></span>
 <span class="month-label" style="grid-column:12"></span>
 <span class="month-label" style="grid-column:13"></span>
-<span class="month-label" style="grid-column:14">Mar</span>
+<span class="month-label" style="grid-column:14">Apr</span>
 <span class="month-label" style="grid-column:15"></span>
 <span class="month-label" style="grid-column:16"></span>
 <span class="month-label" style="grid-column:17"></span>
-<span class="month-label" style="grid-column:18">Apr</span>
+<span class="month-label" style="grid-column:18">May</span>
 <span class="month-label" style="grid-column:19"></span>
 <span class="month-label" style="grid-column:20"></span>
 <span class="month-label" style="grid-column:21"></span>
-<span class="month-label" style="grid-column:22">May</span>
-<span class="month-label" style="grid-column:23"></span>
+<span class="month-label" style="grid-column:22"></span>
+<span class="month-label" style="grid-column:23">Jun</span>
 <span class="month-label" style="grid-column:24"></span>
 <span class="month-label" style="grid-column:25"></span>
 <span class="month-label" style="grid-column:26"></span>
-<span class="month-label" style="grid-column:27">Jun</span>
+<span class="month-label" style="grid-column:27">Jul</span>
 <span class="month-label" style="grid-column:28"></span>
 <span class="month-label" style="grid-column:29"></span>
 <span class="month-label" style="grid-column:30"></span>
-<span class="month-label" style="grid-column:31">Jul</span>
+<span class="month-label" style="grid-column:31">Aug</span>
 <span class="month-label" style="grid-column:32"></span>
 <span class="month-label" style="grid-column:33"></span>
 <span class="month-label" style="grid-column:34"></span>
-<span class="month-label" style="grid-column:35">Aug</span>
-<span class="month-label" style="grid-column:36"></span>
+<span class="month-label" style="grid-column:35"></span>
+<span class="month-label" style="grid-column:36">Sep</span>
 <span class="month-label" style="grid-column:37"></span>
 <span class="month-label" style="grid-column:38"></span>
 <span class="month-label" style="grid-column:39"></span>
-<span class="month-label" style="grid-column:40">Sep</span>
+<span class="month-label" style="grid-column:40">Oct</span>
 <span class="month-label" style="grid-column:41"></span>
 <span class="month-label" style="grid-column:42"></span>
 <span class="month-label" style="grid-column:43"></span>
-<span class="month-label" style="grid-column:44">Oct</span>
-<span class="month-label" style="grid-column:45"></span>
+<span class="month-label" style="grid-column:44"></span>
+<span class="month-label" style="grid-column:45">Nov</span>
 <span class="month-label" style="grid-column:46"></span>
 <span class="month-label" style="grid-column:47"></span>
 <span class="month-label" style="grid-column:48"></span>
-<span class="month-label" style="grid-column:49">Nov</span>
-<span class="month-label" style="grid-column:50"></span>
-<span class="month-label" style="grid-column:51"></span>
-<span class="month-label" style="grid-column:52"></span>
+<span class="month-label" style="grid-column:49">Dec</span>
                 </div>
                 <div class="chart-body">
                     <div class="weekday-labels" aria-hidden="true"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span></div>
-                    <div class="activity-grid" role="img" aria-label="Daily activity from 2025-12-01 to 2026-11-24">
-<div class="day-cell outside pre-repo" data-date="2025-11-30" data-date-label="Sun 30 Nov 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sun 30 Nov 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-01" data-date-label="Mon 01 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Mon 01 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-02" data-date-label="Tue 02 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Tue 02 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-03" data-date-label="Wed 03 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Wed 03 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-04" data-date-label="Thu 04 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Thu 04 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-05" data-date-label="Fri 05 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Fri 05 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-06" data-date-label="Sat 06 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sat 06 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-07" data-date-label="Sun 07 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sun 07 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-08" data-date-label="Mon 08 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Mon 08 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-09" data-date-label="Tue 09 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Tue 09 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-10" data-date-label="Wed 10 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Wed 10 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-11" data-date-label="Thu 11 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Thu 11 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-12" data-date-label="Fri 12 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Fri 12 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-13" data-date-label="Sat 13 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sat 13 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-14" data-date-label="Sun 14 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sun 14 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-15" data-date-label="Mon 15 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Mon 15 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-16" data-date-label="Tue 16 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Tue 16 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-17" data-date-label="Wed 17 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Wed 17 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell pre-repo" data-date="2025-12-18" data-date-label="Thu 18 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Thu 18 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-19" data-date-label="Fri 19 Dec 2025" data-lines="46686" data-lines-display="46,686" data-lines-level="1" data-deleted="814" data-deleted-display="814" data-third-party-added="0" data-third-party-deleted="0" data-commits="22" data-commits-display="22" data-commits-level="1" data-level="1" aria-label="Fri 19 Dec 2025: 46686 lines added, 814 lines deleted, 22 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-20" data-date-label="Sat 20 Dec 2025" data-lines="53856" data-lines-display="53,856" data-lines-level="1" data-deleted="3641" data-deleted-display="3,641" data-third-party-added="0" data-third-party-deleted="0" data-commits="46" data-commits-display="46" data-commits-level="1" data-level="1" aria-label="Sat 20 Dec 2025: 53856 lines added, 3641 lines deleted, 46 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-21" data-date-label="Sun 21 Dec 2025" data-lines="26805" data-lines-display="26,805" data-lines-level="1" data-deleted="2941" data-deleted-display="2,941" data-third-party-added="0" data-third-party-deleted="0" data-commits="44" data-commits-display="44" data-commits-level="1" data-level="1" aria-label="Sun 21 Dec 2025: 26805 lines added, 2941 lines deleted, 44 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-22" data-date-label="Mon 22 Dec 2025" data-lines="30311" data-lines-display="30,311" data-lines-level="1" data-deleted="15131" data-deleted-display="15,131" data-third-party-added="0" data-third-party-deleted="0" data-commits="24" data-commits-display="24" data-commits-level="1" data-level="1" aria-label="Mon 22 Dec 2025: 30311 lines added, 15131 lines deleted, 24 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-23" data-date-label="Tue 23 Dec 2025" data-lines="4941" data-lines-display="4,941" data-lines-level="1" data-deleted="1036" data-deleted-display="1,036" data-third-party-added="0" data-third-party-deleted="0" data-commits="13" data-commits-display="13" data-commits-level="1" data-level="1" aria-label="Tue 23 Dec 2025: 4941 lines added, 1036 lines deleted, 13 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-24" data-date-label="Wed 24 Dec 2025" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Wed 24 Dec 2025: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-25" data-date-label="Thu 25 Dec 2025" data-lines="769" data-lines-display="769" data-lines-level="1" data-deleted="3" data-deleted-display="3" data-third-party-added="0" data-third-party-deleted="0" data-commits="1" data-commits-display="1" data-commits-level="1" data-level="1" aria-label="Thu 25 Dec 2025: 769 lines added, 3 lines deleted, 1 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-26" data-date-label="Fri 26 Dec 2025" data-lines="2040" data-lines-display="2,040" data-lines-level="1" data-deleted="104" data-deleted-display="104" data-third-party-added="0" data-third-party-deleted="0" data-commits="5" data-commits-display="5" data-commits-level="1" data-level="1" aria-label="Fri 26 Dec 2025: 2040 lines added, 104 lines deleted, 5 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-27" data-date-label="Sat 27 Dec 2025" data-lines="13817" data-lines-display="13,817" data-lines-level="1" data-deleted="2572" data-deleted-display="2,572" data-third-party-added="0" data-third-party-deleted="0" data-commits="17" data-commits-display="17" data-commits-level="1" data-level="1" aria-label="Sat 27 Dec 2025: 13817 lines added, 2572 lines deleted, 17 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-28" data-date-label="Sun 28 Dec 2025" data-lines="15650" data-lines-display="15,650" data-lines-level="1" data-deleted="6527" data-deleted-display="6,527" data-third-party-added="0" data-third-party-deleted="0" data-commits="28" data-commits-display="28" data-commits-level="1" data-level="1" aria-label="Sun 28 Dec 2025: 15650 lines added, 6527 lines deleted, 28 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-29" data-date-label="Mon 29 Dec 2025" data-lines="10621" data-lines-display="10,621" data-lines-level="1" data-deleted="1542" data-deleted-display="1,542" data-third-party-added="0" data-third-party-deleted="0" data-commits="14" data-commits-display="14" data-commits-level="1" data-level="1" aria-label="Mon 29 Dec 2025: 10621 lines added, 1542 lines deleted, 14 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-30" data-date-label="Tue 30 Dec 2025" data-lines="18815" data-lines-display="18,815" data-lines-level="1" data-deleted="13328" data-deleted-display="13,328" data-third-party-added="0" data-third-party-deleted="0" data-commits="36" data-commits-display="36" data-commits-level="1" data-level="1" aria-label="Tue 30 Dec 2025: 18815 lines added, 13328 lines deleted, 36 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2025-12-31" data-date-label="Wed 31 Dec 2025" data-lines="20348" data-lines-display="20,348" data-lines-level="1" data-deleted="3662" data-deleted-display="3,662" data-third-party-added="0" data-third-party-deleted="0" data-commits="22" data-commits-display="22" data-commits-level="1" data-level="1" aria-label="Wed 31 Dec 2025: 20348 lines added, 3662 lines deleted, 22 commits" tabindex="0"></div>
+                    <div class="activity-grid" role="img" aria-label="Daily activity from 2026-01-01 to 2026-12-02">
+<div class="day-cell outside" data-date="2025-12-28" data-date-label="Sun 28 Dec 2025" data-lines="15650" data-lines-display="15,650" data-lines-level="1" data-deleted="6527" data-deleted-display="6,527" data-third-party-added="0" data-third-party-deleted="0" data-commits="28" data-commits-display="28" data-commits-level="1" data-level="1" aria-label="Sun 28 Dec 2025: 15650 lines added, 6527 lines deleted, 28 commits" tabindex="0"></div>
+<div class="day-cell outside" data-date="2025-12-29" data-date-label="Mon 29 Dec 2025" data-lines="10621" data-lines-display="10,621" data-lines-level="1" data-deleted="1542" data-deleted-display="1,542" data-third-party-added="0" data-third-party-deleted="0" data-commits="14" data-commits-display="14" data-commits-level="1" data-level="1" aria-label="Mon 29 Dec 2025: 10621 lines added, 1542 lines deleted, 14 commits" tabindex="0"></div>
+<div class="day-cell outside" data-date="2025-12-30" data-date-label="Tue 30 Dec 2025" data-lines="18815" data-lines-display="18,815" data-lines-level="1" data-deleted="13328" data-deleted-display="13,328" data-third-party-added="0" data-third-party-deleted="0" data-commits="36" data-commits-display="36" data-commits-level="1" data-level="1" aria-label="Tue 30 Dec 2025: 18815 lines added, 13328 lines deleted, 36 commits" tabindex="0"></div>
+<div class="day-cell outside" data-date="2025-12-31" data-date-label="Wed 31 Dec 2025" data-lines="20348" data-lines-display="20,348" data-lines-level="1" data-deleted="3662" data-deleted-display="3,662" data-third-party-added="0" data-third-party-deleted="0" data-commits="22" data-commits-display="22" data-commits-level="1" data-level="1" aria-label="Wed 31 Dec 2025: 20348 lines added, 3662 lines deleted, 22 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-01-01" data-date-label="Thu 01 Jan 2026" data-lines="20777" data-lines-display="20,777" data-lines-level="1" data-deleted="9033" data-deleted-display="9,033" data-third-party-added="0" data-third-party-deleted="0" data-commits="34" data-commits-display="34" data-commits-level="1" data-level="1" aria-label="Thu 01 Jan 2026: 20777 lines added, 9033 lines deleted, 34 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-01-02" data-date-label="Fri 02 Jan 2026" data-lines="16529" data-lines-display="16,529" data-lines-level="1" data-deleted="2640" data-deleted-display="2,640" data-third-party-added="0" data-third-party-deleted="0" data-commits="16" data-commits-display="16" data-commits-level="1" data-level="1" aria-label="Fri 02 Jan 2026: 16529 lines added, 2640 lines deleted, 16 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-01-03" data-date-label="Sat 03 Jan 2026" data-lines="16964" data-lines-display="16,964" data-lines-level="1" data-deleted="9198" data-deleted-display="9,198" data-third-party-added="0" data-third-party-deleted="0" data-commits="34" data-commits-display="34" data-commits-level="1" data-level="1" aria-label="Sat 03 Jan 2026: 16964 lines added, 9198 lines deleted, 34 commits" tabindex="0"></div>
@@ -1233,63 +1202,70 @@
 <div class="day-cell" data-date="2026-11-21" data-date-label="Sat 21 Nov 2026" data-lines="13533" data-lines-display="13,533" data-lines-level="1" data-deleted="2298" data-deleted-display="2,298" data-third-party-added="0" data-third-party-deleted="0" data-commits="23" data-commits-display="23" data-commits-level="1" data-level="1" aria-label="Sat 21 Nov 2026: 13533 lines added, 2298 lines deleted, 23 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-11-22" data-date-label="Sun 22 Nov 2026" data-lines="102984" data-lines-display="102,984" data-lines-level="2" data-deleted="40692" data-deleted-display="40,692" data-third-party-added="9496" data-third-party-deleted="6048" data-commits="186" data-commits-display="186" data-commits-level="3" data-level="2" aria-label="Sun 22 Nov 2026: 102984 lines added, 40692 lines deleted, 186 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-11-23" data-date-label="Mon 23 Nov 2026" data-lines="50591" data-lines-display="50,591" data-lines-level="1" data-deleted="29588" data-deleted-display="29,588" data-third-party-added="0" data-third-party-deleted="0" data-commits="145" data-commits-display="145" data-commits-level="3" data-level="1" aria-label="Mon 23 Nov 2026: 50591 lines added, 29588 lines deleted, 145 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2026-11-24" data-date-label="Tue 24 Nov 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Tue 24 Nov 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell outside" data-date="2026-11-25" data-date-label="Wed 25 Nov 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Wed 25 Nov 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell outside" data-date="2026-11-26" data-date-label="Thu 26 Nov 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Thu 26 Nov 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell outside" data-date="2026-11-27" data-date-label="Fri 27 Nov 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Fri 27 Nov 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
-<div class="day-cell outside" data-date="2026-11-28" data-date-label="Sat 28 Nov 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sat 28 Nov 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-24" data-date-label="Tue 24 Nov 2026" data-lines="96514" data-lines-display="96,514" data-lines-level="2" data-deleted="27638" data-deleted-display="27,638" data-third-party-added="0" data-third-party-deleted="0" data-commits="83" data-commits-display="83" data-commits-level="2" data-level="2" aria-label="Tue 24 Nov 2026: 96514 lines added, 27638 lines deleted, 83 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-25" data-date-label="Wed 25 Nov 2026" data-lines="97677" data-lines-display="97,677" data-lines-level="2" data-deleted="44084" data-deleted-display="44,084" data-third-party-added="0" data-third-party-deleted="0" data-commits="99" data-commits-display="99" data-commits-level="2" data-level="2" aria-label="Wed 25 Nov 2026: 97677 lines added, 44084 lines deleted, 99 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-26" data-date-label="Thu 26 Nov 2026" data-lines="66161" data-lines-display="66,161" data-lines-level="1" data-deleted="23249" data-deleted-display="23,249" data-third-party-added="0" data-third-party-deleted="0" data-commits="74" data-commits-display="74" data-commits-level="2" data-level="1" aria-label="Thu 26 Nov 2026: 66161 lines added, 23249 lines deleted, 74 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-27" data-date-label="Fri 27 Nov 2026" data-lines="107569" data-lines-display="107,569" data-lines-level="2" data-deleted="23394" data-deleted-display="23,394" data-third-party-added="0" data-third-party-deleted="0" data-commits="90" data-commits-display="90" data-commits-level="2" data-level="2" aria-label="Fri 27 Nov 2026: 107569 lines added, 23394 lines deleted, 90 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-28" data-date-label="Sat 28 Nov 2026" data-lines="92410" data-lines-display="92,410" data-lines-level="1" data-deleted="42397" data-deleted-display="42,397" data-third-party-added="44" data-third-party-deleted="0" data-commits="213" data-commits-display="213" data-commits-level="4" data-level="1" aria-label="Sat 28 Nov 2026: 92410 lines added, 42397 lines deleted, 213 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-29" data-date-label="Sun 29 Nov 2026" data-lines="52975" data-lines-display="52,975" data-lines-level="1" data-deleted="6834" data-deleted-display="6,834" data-third-party-added="0" data-third-party-deleted="0" data-commits="190" data-commits-display="190" data-commits-level="3" data-level="1" aria-label="Sun 29 Nov 2026: 52975 lines added, 6834 lines deleted, 190 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-11-30" data-date-label="Mon 30 Nov 2026" data-lines="79985" data-lines-display="79,985" data-lines-level="1" data-deleted="17818" data-deleted-display="17,818" data-third-party-added="1176" data-third-party-deleted="30" data-commits="240" data-commits-display="240" data-commits-level="4" data-level="1" aria-label="Mon 30 Nov 2026: 79985 lines added, 17818 lines deleted, 240 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-12-01" data-date-label="Tue 01 Dec 2026" data-lines="78686" data-lines-display="78,686" data-lines-level="1" data-deleted="35181" data-deleted-display="35,181" data-third-party-added="292154" data-third-party-deleted="99" data-commits="133" data-commits-display="133" data-commits-level="2" data-level="1" aria-label="Tue 01 Dec 2026: 78686 lines added, 35181 lines deleted, 133 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-12-02" data-date-label="Wed 02 Dec 2026" data-lines="25728" data-lines-display="25,728" data-lines-level="1" data-deleted="3212" data-deleted-display="3,212" data-third-party-added="62" data-third-party-deleted="12" data-commits="49" data-commits-display="49" data-commits-level="1" data-level="1" aria-label="Wed 02 Dec 2026: 25728 lines added, 3212 lines deleted, 49 commits" tabindex="0"></div>
+<div class="day-cell outside" data-date="2026-12-03" data-date-label="Thu 03 Dec 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Thu 03 Dec 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
+<div class="day-cell outside" data-date="2026-12-04" data-date-label="Fri 04 Dec 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Fri 04 Dec 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
+<div class="day-cell outside" data-date="2026-12-05" data-date-label="Sat 05 Dec 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sat 05 Dec 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
                     </div>
                 </div>
             </div>
         </div>
 <div class="activity-calendar-footer">
-<div class="pill">2025-12-01 to 2026-11-24</div>
+<div class="pill">2026-01-01 to 2026-12-02</div>
         <div class="legend"><span>Less</span><span class="day-cell" data-level="0"></span><span class="day-cell" data-level="1"></span><span class="day-cell" data-level="2"></span><span class="day-cell" data-level="3"></span><span class="day-cell" data-level="4"></span><span class="day-cell" data-level="5"></span><span>More</span></div>
 </div>
 <section class="panel go-panel" aria-label="Go code stats">
         <h2>Go code composition</h2>
-        <p>As committed on <span data-ze-history="day:date">2026-11-23</span>.</p>
-        <p>All Go files, third-party included, hold <strong><span data-ze-history="third-party-go+go-tests+go-production:lines">6,475,139</span></strong> lines.</p>
+        <p>As committed on <span data-ze-history="day:date">2026-12-02</span>.</p>
+        <p>All Go files, third-party included, hold <strong><span data-ze-history="third-party-go+go-tests+go-production:lines">6,842,249</span></strong> lines.</p>
         <p>No line is counted twice. In each group, total lines include its code, blank and comment lines, which add up to it. Go production and Go tests is the sum of the two groups after it, and with third-party Go it makes the figure above.</p>
         <div class="go-breakdown">
 <div class="go-bucket">
             <h3>Go production and Go tests</h3>
             <div class="go-stats">
-<div class="stat"><span>Files</span><strong><span data-ze-history="go-production+go-tests:files">20,521</span></strong></div>
-<div class="stat"><span>Total lines</span><strong><span data-ze-history="go-production+go-tests:lines">4,408,076</span></strong></div>
-<div class="stat"><span>of which code</span><strong><span data-ze-history="go-production+go-tests:code">3,238,659</span></strong></div>
-<div class="stat"><span>of which blank</span><strong><span data-ze-history="go-production+go-tests:blank">356,067</span></strong></div>
-<div class="stat"><span>of which comments</span><strong><span data-ze-history="go-production+go-tests:comment">813,350</span></strong></div>
+<div class="stat"><span>Files</span><strong><span data-ze-history="go-production+go-tests:files">21,255</span></strong></div>
+<div class="stat"><span>Total lines</span><strong><span data-ze-history="go-production+go-tests:lines">4,775,119</span></strong></div>
+<div class="stat"><span>of which code</span><strong><span data-ze-history="go-production+go-tests:code">3,541,965</span></strong></div>
+<div class="stat"><span>of which blank</span><strong><span data-ze-history="go-production+go-tests:blank">382,489</span></strong></div>
+<div class="stat"><span>of which comments</span><strong><span data-ze-history="go-production+go-tests:comment">850,665</span></strong></div>
             </div>
         </div>
 <div class="go-bucket">
             <h3>Go production</h3>
             <div class="go-stats">
-<div class="stat"><span>Files</span><strong><span data-ze-history="go-production:files">9,089</span></strong></div>
-<div class="stat"><span>Total lines</span><strong><span data-ze-history="go-production:lines">1,991,663</span></strong></div>
-<div class="stat"><span>of which code</span><strong><span data-ze-history="go-production:code">1,408,355</span></strong></div>
-<div class="stat"><span>of which blank</span><strong><span data-ze-history="go-production:blank">154,191</span></strong></div>
-<div class="stat"><span>of which comments</span><strong><span data-ze-history="go-production:comment">429,117</span></strong></div>
+<div class="stat"><span>Files</span><strong><span data-ze-history="go-production:files">9,255</span></strong></div>
+<div class="stat"><span>Total lines</span><strong><span data-ze-history="go-production:lines">2,173,138</span></strong></div>
+<div class="stat"><span>of which code</span><strong><span data-ze-history="go-production:code">1,560,038</span></strong></div>
+<div class="stat"><span>of which blank</span><strong><span data-ze-history="go-production:blank">165,020</span></strong></div>
+<div class="stat"><span>of which comments</span><strong><span data-ze-history="go-production:comment">448,080</span></strong></div>
             </div>
         </div>
 <div class="go-bucket">
             <h3>Go tests</h3>
             <div class="go-stats">
-<div class="stat"><span>Files</span><strong><span data-ze-history="go-tests:files">11,432</span></strong></div>
-<div class="stat"><span>Total lines</span><strong><span data-ze-history="go-tests:lines">2,416,413</span></strong></div>
-<div class="stat"><span>of which code</span><strong><span data-ze-history="go-tests:code">1,830,304</span></strong></div>
-<div class="stat"><span>of which blank</span><strong><span data-ze-history="go-tests:blank">201,876</span></strong></div>
-<div class="stat"><span>of which comments</span><strong><span data-ze-history="go-tests:comment">384,233</span></strong></div>
+<div class="stat"><span>Files</span><strong><span data-ze-history="go-tests:files">12,000</span></strong></div>
+<div class="stat"><span>Total lines</span><strong><span data-ze-history="go-tests:lines">2,601,981</span></strong></div>
+<div class="stat"><span>of which code</span><strong><span data-ze-history="go-tests:code">1,981,927</span></strong></div>
+<div class="stat"><span>of which blank</span><strong><span data-ze-history="go-tests:blank">217,469</span></strong></div>
+<div class="stat"><span>of which comments</span><strong><span data-ze-history="go-tests:comment">402,585</span></strong></div>
             </div>
         </div>
 <div class="go-bucket">
             <h3>Third-party Go</h3>
             <div class="go-stats">
 <div class="stat"><span>Files</span><strong><span data-ze-history="third-party-go:files">6,875</span></strong></div>
-<div class="stat"><span>Total lines</span><strong><span data-ze-history="third-party-go:lines">2,067,063</span></strong></div>
-<div class="stat"><span>of which code</span><strong><span data-ze-history="third-party-go:code">1,600,268</span></strong></div>
-<div class="stat"><span>of which blank</span><strong><span data-ze-history="third-party-go:blank">184,056</span></strong></div>
-<div class="stat"><span>of which comments</span><strong><span data-ze-history="third-party-go:comment">282,739</span></strong></div>
+<div class="stat"><span>Total lines</span><strong><span data-ze-history="third-party-go:lines">2,067,130</span></strong></div>
+<div class="stat"><span>of which code</span><strong><span data-ze-history="third-party-go:code">1,600,324</span></strong></div>
+<div class="stat"><span>of which blank</span><strong><span data-ze-history="third-party-go:blank">184,061</span></strong></div>
+<div class="stat"><span>of which comments</span><strong><span data-ze-history="third-party-go:comment">282,745</span></strong></div>
 <div class="stat"><span>Modules</span><strong><span data-ze-history="day:modules">302</span></strong></div>
             </div>
         </div>
@@ -1318,7 +1294,7 @@
     <span class="tooltip-value tooltip-secondary"></span>
 </div>
 <script>
-const metricSummaries = {"commits":{"totalLabel":"Total commits","totalValue":"18,904","activeLabel":"Days with commits","activeValue":"339","peakLabel":"Peak commit day","peakValue":"337","thresholdLabel":"Commit thresholds","thresholdValue":"68, 135, 203, 270"},"lines":{"totalLabel":"Lines added in this window","totalValue":"13,291,956","activeLabel":"Days with added lines","activeValue":"339","peakLabel":"Peak line day","peakValue":"465,290","thresholdLabel":"Line thresholds","thresholdValue":"93,058, 186,116, 279,174, 372,232"}};
+const metricSummaries = {"commits":{"totalLabel":"Total commits","totalValue":"19,803","activeLabel":"Days with commits","activeValue":"336","peakLabel":"Peak commit day","peakValue":"337","thresholdLabel":"Commit thresholds","thresholdValue":"68, 135, 203, 270"},"lines":{"totalLabel":"Lines added in this window","totalValue":"13,745,002","activeLabel":"Days with added lines","activeValue":"336","peakLabel":"Peak line day","peakValue":"465,290","thresholdLabel":"Line thresholds","thresholdValue":"93,058, 186,116, 279,174, 372,232"}};
 let currentMetric = "";
 const cells = Array.from(document.querySelectorAll(".activity-grid .day-cell"));
 const buttons = Array.from(document.querySelectorAll(".metric-switch button"));
@@ -1884,7 +1860,7 @@ function activityAxisLabel(value, ticks) {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 14:27 UTC</span>
                 </div>
             </div>
         </footer>

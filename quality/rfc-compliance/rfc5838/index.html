@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>1</strong><b>of 16 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 16 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 16 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>14</strong><b>14 of 20 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>17</strong><b>17 of 20 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>14</td>
+<td>17</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc5838.md</code></td>
@@ -279,8 +279,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> OSPFv3 multiple address families</p>
-<p><strong>Test verification:</strong> 4 of 16 MUST proven</p>
-<p><strong>Evidence:</strong> unit 4</p>
+<p><strong>Test verification:</strong> 7 of 16 MUST proven</p>
+<p><strong>Evidence:</strong> unit 7</p>
 <p><strong>Unmet:</strong> RFC5838-2.2-1, RFC5838-2.7-1, RFC5838-2.7-11, RFC5838-2.7-2, RFC5838-2.7-3, RFC5838-2.7-4, RFC5838-2.7-8, RFC5838-4-1</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc5838:must">Ze verified 4, Tests awaiting verification 3, Not built 8</div>
+<div data-ze-rfc-bar="rfc5838:must">Ze verified 7, Not built 8</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc5838:overview">Ze MUST verified 4, Not owed 1, Tests awaiting verification 3, Not assessed 11, Not built 8</div>
+<div data-ze-rfc-bar="rfc5838:overview">Ze MUST verified 7, Not owed 1, Not assessed 11, Not built 8</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,13 +349,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc5838:must.kept">15</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc5838:must.ze-proven">4</span></td>
+<td><span data-ze-rfc="rfc5838:must.ze-proven">7</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc5838:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc5838:must.proof-pending">3</span></td>
+<td><span data-ze-rfc="rfc5838:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc5838:must.os-gap">0</span></td>
@@ -773,7 +773,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L155" title="internal/plugins/ospf/rfc5838_multiaf_engine_test.go" target="_blank" rel="noopener"><code>TestAFBitGatesFullNonDefault</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L156" title="internal/plugins/ospf/rfc5838_multiaf_engine_test.go" target="_blank" rel="noopener"><code>TestAFBitGatesFullNonDefault</code></a></td>
@@ -793,7 +793,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_multiaf_engine_test.go#L181" title="internal/plugins/ospf/rfc5838_multiaf_engine_test.go" target="_blank" rel="noopener"><code>TestAFBitIgnoredDefaultAF</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -813,7 +813,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go#L34" title="internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go" target="_blank" rel="noopener"><code>TestRFC5838IPv4LinkLSACarriesTheLinkIPv4Address</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go#L117" title="internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go" target="_blank" rel="noopener"><code>TestRFC5838IPv4NextHopFromNeighborLinkLSA</code></a></td>
@@ -1144,7 +1144,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:15 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

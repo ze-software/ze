@@ -173,9 +173,12 @@ so <code>::</code> alone already accepts IPv4 collectors on its port; <code>::</
 <code>0.0.0.0</code> (or any IPv4 address) on one port is refused, because the IPv4
 bind could never succeed (see <code>docs/guide/configuration.md</code>, "Named Listeners").</p>
 <p>Receiver startup installs all requested listeners or returns a configuration
-error without leaving a partial set. An explicit external BMP process follows
-its <a href="../plugins/#when-a-plugin-fails">plugin failure policy</a>; its failure does
-not always stop the daemon. A reload keeps unchanged listener sockets and their sessions.
+error without leaving a partial set. If a configured BMP receiver cannot bind
+a requested listener at boot, Ze exits with status 1. This also applies when
+the configured BMP process runs separately. Once the process is running, its
+<a href="../plugins/#when-a-plugin-fails">plugin failure policy</a> determines what Ze
+does if it exits. A refused reload keeps the accepted configuration, listener
+sockets and sessions. A successful reload keeps unchanged sockets and their sessions.
 Closing a removed listener stops new connections; sessions it already accepted
 continue. If the kernel cannot bind a replacement while the old listener is
 active, such as an incompatible specific-address and wildcard pair on one
@@ -210,25 +213,21 @@ ze's own BGP peer state changes and route updates.</p>
     }
 }
 </code></pre>
-<p>Load the <code>bgp-bmp</code> internal plugin and attach it to each monitored peer. The
-sender configuration selects collectors; the attachment supplies the OPEN,
-session-state and UPDATE events from which the sender builds its feed:</p>
-<pre><code>plugin {
-    internal bgp-bmp {
-        use bgp-bmp;
-    }
-}
-bgp {
-    peer monitored-peer {
-        attach process bgp-bmp {
-            receive [ state update open notification keepalive refresh ]
+<p>Load the <code>bgp-bmp</code> internal plugin as a bus endpoint. It automatically receives
+the OPEN, session-state, and UPDATE events it registered for across BGP peers;
+add a <code>bus</code> block only if you want to restrict monitoring to specific peers:</p>
+<pre><code>bus {
+    endpoint bgp-bmp {
+        internal bgp-bmp;
+        receive {
+            from [ /bgp/peer/monitored-peer ];
         }
     }
 }
 </code></pre>
-<p>The peer still needs its normal connection and session configuration. Attach
+<p>The peer still needs its normal connection and session configuration. Enable
 BMP before establishing that BGP session, because replay depends on observing
-the OPEN exchange and subsequent updates. Adding the attachment to an already
+the OPEN exchange and subsequent updates. Widening BMP monitoring to an already
 established peer requires that BGP peer to reconnect before it can be monitored.</p>
 <table>
 <thead>
@@ -286,8 +285,8 @@ per RFC 7854 recommendations.</p>
 <p>Use the internal BMP plugin for <code>loc-rib true</code>. Runtime startup and reload
 require the live BGP RIB event bus and refuse this mode when that feed is
 unavailable, before starting BMP sessions. The current external process has
-no transport for this feed. Replace that external instance with
-<code>plugin { internal bmp { use bgp-bmp; } }</code>. Offline configuration parsing
+no transport for this feed. Replace that separate or external instance with an
+in-daemon endpoint: <code>bus { endpoint bmp { internal bgp-bmp; } }</code>. Offline configuration parsing
 checks syntax independently of this runtime capability.</p>
 <h2 id="cli-commands">CLI Commands</h2>
 <table>
@@ -381,14 +380,47 @@ its routes are withdrawn as at any session end, and the other routers'
 sessions continue. Ze logs it at ERROR with the router, the message type and
 the stack, counts it in <code>ze_task_panics_total{component="bmp",task="receive"}</code>,
 and writes a crash record that <code>ze show crashes</code> lists</li>
+<li>If reading a BMP message body fails on an active session, Ze logs a warning
+with the router address and cause, closes that session, and raises
+<code>doctor-bmp-receiver-session-error</code> under <code>doctor-recent-events</code> with
+<code>ze show bmp sessions</code> as the fix</li>
+<li>If injecting a Route Monitoring UPDATE into the BMP RIB fails, Ze increments
+<code>ze_bmp_route_inject_errors_total{peer}</code>. It logs a warning at most once per
+minute for each peer key and raises <code>doctor-bmp-rib-sync-failed</code> with
+<code>ze show bmp peers</code> as the fix. Failed RIB route withdrawals during peer down,
+termination, or session end also log a warning and raise
+<code>doctor-bmp-rib-sync-failed</code>. Clean plugin shutdown skips these warnings</li>
 </ul>
 <h3 id="sender-behavior">Sender Behavior</h3>
-<p>If a Loc-RIB update cannot be queued for a collector, Ze logs a warning with
-the collector and the original error, and continues sending to the other
-collectors. It also retains the failure as an error event under
+<p>If a Loc-RIB update cannot be queued for a connected collector, Ze logs a
+warning with the collector and the original error, and continues sending to the
+other collectors. It also retains the failure as an error event under
 <code>doctor-recent-events</code>. <code>show errors</code> and the daemon's <code>show doctor</code> expose
 that event even if the collector later reconnects. Run <code>ze show bmp collectors</code>
 to inspect the collector sessions.</p>
+<p>If writing or queuing a BMP sender message fails for a collector, Ze increments
+<code>ze_bmp_message_drops_total{collector,message,reason}</code>. This covers Peer Up,
+Peer Down, Route Monitoring, Route Mirroring, Loc-RIB Peer Up, Loc-RIB Route
+Monitoring, Loc-RIB End-of-RIB, Loc-RIB Peer Down, Statistics Report, and drain
+writes. Ze logs a warning at most once per minute for each collector and message
+kind, and raises <code>doctor-bmp-sender-delivery-failed</code> under
+<code>doctor-recent-events</code> with <code>ze show bmp collectors</code> as the fix. During a
+configuration bounce, a failed Peer Down write aborts the incomplete Adj-RIB
+replay for that collector instead of continuing to the next peer. Clean plugin
+shutdown skips these warnings.</p>
+<p>A message for a collector that is not connected is only counted, under the
+reason <code>disconnected</code>, with no warning and no doctor event. The failed
+connection attempt is logged on its own. Most of what the collector missed is
+sent when it connects: a Peer Up for every established peer with its current
+route snapshot, the Loc-RIB Peer Up, and a fresh Loc-RIB dump. A peer that went
+down meanwhile was never reported up on the new session, so no Peer Down is
+owed, and the next Statistics Report carries the current counters. Route
+Mirroring messages produced while the collector is disconnected are lost: they
+are not sent again, and only
+<code>ze_bmp_message_drops_total{message="route-mirroring",reason="disconnected"}</code>
+records them. With <code>loc-rib true</code>, the first Loc-RIB dump runs at start, before
+any collector has connected, so a normal start counts those messages and stays
+quiet.</p>
 <ul>
 <li>Sends Initiation with the system identity on each connection</li>
 <li>Sends Peer Up with the cached sent and received OPEN messages for every established BGP peer, followed by its current route snapshot and per-family End-of-RIB</li>
@@ -403,10 +435,11 @@ The O flag follows the direction, as it does for Route Monitoring</li>
 Statistics Report per established BGP peer, to every collector, at that
 interval. Each report carries RFC 7854 Section 4.8 Stat Type 13, "Number of
 duplicate update messages received", as a 4-byte counter. That is the one
-statistic ze measures: repeated received UPDATE bodies count as duplicates
-while the peer's route state is unchanged. An attribute change followed by a
-return to an earlier value is a new update. Sent bodies do not increment the
-counter. Peer Down and a configuration bounce reset it</li>
+statistic ze measures: a received UPDATE body that repeats the body received
+just before it counts as a duplicate, and is not streamed again. An attribute
+change followed by a return to an earlier value is a new update, streamed and
+not counted. Sent bodies do not increment the counter. Peer Down and a
+configuration bounce reset it</li>
 <li>Clears the O flag on a Statistics Report, which RFC 8671 Section 6.2 requires
 because the report belongs to neither RIB</li>
 <li>Route-monitoring-policy controls which direction(s) are streamed</li>
@@ -570,18 +603,24 @@ dump loop.</p>
 <p>Nothing that produces a BMP message writes to the collector socket. Each
 message is copied into that collector's transmit queue and written by the
 session's own goroutine, so an unresponsive collector costs the BGP RIB a
-memory copy rather than a blocking write.</p>
+memory copy rather than a blocking write. The sender writes Initiation
+directly before making a new connection available to producers.</p>
 <p>The queue is bounded in bytes (256 MiB per collector, sized to absorb a full
 Loc-RIB dump). The bound is not what catches a collector that stops reading
 outright: that one is caught in seconds by the drain's per-write deadline,
 long before 256 MiB accumulates. The bound bites for the other shape -- a
 collector that keeps reading, but steadily slower than ze produces -- where
-every individual write succeeds and it is the backlog that grows. In either
-case ze logs <code>bmp: collector connection stalled, resetting session</code> and resets
-the session with a plain TCP close -- no Termination message, because the
-session is being abandoned rather than shut down. The collector's next connection gets
-a complete fresh session as described above. Messages are never silently
-dropped: either they are delivered, or the session that owed them is reset.</p>
+every individual write succeeds and it is the backlog that grows. When the
+bound is reached ze logs <code>bmp: collector connection stalled, resetting session</code>
+at error level, with the queued bytes and the bound. Either way it resets the
+session with a plain TCP close -- no Termination message, because the session
+is being abandoned rather than shut down -- logs a warning under
+<code>doctor-bmp-sender-delivery-failed</code> and counts the failure in
+<code>ze_bmp_message_drops_total</code>, with reason <code>queue-overflow</code> for the bound and
+<code>write-error</code> for the deadline. The
+collector's next connection gets a complete fresh session as described above.
+Messages are never silently dropped: either they are delivered, or the session
+that owed them is reset.</p>
 <h4 id="shutdown">Shutdown</h4>
 <p>Stopping a collector session sends a Termination message with the required
 Reason TLV, code 0 (administrative closure), and then closes the TCP connection.
@@ -768,7 +807,7 @@ selected peer, next hop and metrics remain the same.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

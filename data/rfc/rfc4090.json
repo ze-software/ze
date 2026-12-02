@@ -8,10 +8,10 @@
   "must": {
     "total": 33,
     "kept": 33,
-    "ze-proven": 29,
+    "ze-proven": 32,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 3,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 1,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 29
+    "unit": 32
   },
   "unmet": [
     "RFC4090-4.4-5",

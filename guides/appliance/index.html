@@ -249,7 +249,7 @@ is not a substitute for that kernel's modules.</p>
 <tr>
 <td>IPsec and WireGuard</td>
 <td><code>XFRM_USER</code>, <code>XFRM_INTERFACE</code>, <code>XFRM_MIGRATE</code>, <code>INET_AH</code>, <code>INET6_AH</code>, <code>WIREGUARD</code>, <code>CRYPTO_CBC</code>, <code>CRYPTO_DES</code>, <code>CRYPTO_NULL</code>, <code>CRYPTO_GCM</code>, <code>CRYPTO_CHACHA20POLY1305</code>, <code>CRYPTO_SHA1</code>, <code>CRYPTO_SHA256</code>, <code>CRYPTO_SHA512</code></td>
-<td>Every SA install (XFRM netlink), route-based IPsec, MOBIKE, OSPFv3 authentication, WireGuard links, and one symbol for each ESP transform Ze can install, so every cipher Ze accepts in config is carried by the kernel</td>
+<td>Every SA install (XFRM netlink messages), route-based IPsec, MOBIKE, OSPFv3 authentication, WireGuard links, and one symbol for each ESP transform Ze can install, so every cipher Ze accepts in config is carried by the kernel</td>
 </tr>
 </tbody>
 </table>
@@ -771,8 +771,9 @@ of this guide. Rebuild it after changing the source:</p>
 <p>The running appliance's kernel host name comes from <code>system host</code> in its Ze
 config, which Ze applies at start and on every reload. <code>identity.hostname</code> in
 <code>appliance.json</code> names the image's CA certificate and listings, and the image
-boots as <code>ze</code> until Ze applies <code>system host</code>; with <code>system host</code> unset it stays
-<code>ze</code> (see <code>docs/guide/configuration.md</code>, "System Host Name").</p>
+boots as <code>ze</code> until Ze applies <code>system host</code>. Removing the setting on reload
+leaves the current kernel name in place (see <code>docs/guide/configuration.md</code>,
+"System Host Name").</p>
 <p>Write an appliance config file (arch, kernel profile, credentials, networking):</p>
 <pre><code class="language-json">{
     "credentials": { "username": "exa", "admin-enabled": true },
@@ -1271,7 +1272,7 @@ health-window rollback.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

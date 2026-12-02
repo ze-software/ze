@@ -55,6 +55,8 @@
 <li><a href="#flags">Flags</a></li>
 <li><a href="#chaos-tool">Chaos Tool</a>
 <ol>
+<li><a href="#swarm-fuzzing-and-wire-level-faults-vopr-style">Swarm Fuzzing and Wire-Level Faults (VOPR-style)</a></li>
+<li><a href="#interface-faults-linux-netns">Interface Faults (Linux netns)</a></li>
 <li><a href="#session-start">Session Start</a></li>
 <li><a href="#multi-daemon-testing-frr-bird">Multi-Daemon Testing (FRR, BIRD)</a>
 <ol>
@@ -103,7 +105,12 @@ prints its own option list.</p>
 </tbody>
 </table>
 <h2 id="chaos-tool">Chaos Tool</h2>
-<p>The chaos tool, <code>./le chaos run</code>, is a chaos simulator that runs multiple BGP peers against a ze route server, validates route propagation, and injects faults.</p>
+<p><code>./le chaos run</code> simulates BGP peers, checks route propagation, and injects faults.
+For Ze, the generated configuration assigns eBGP peers to the route server
+and iBGP peers to the route reflector. The route server relays routes between
+its eBGP clients. The reflector sends eligible routes to iBGP clients. The
+configuration explicitly accepts test routes on import and export and loads
+Adj-RIB-In to replay routes to peers that connect later.</p>
 <p><img src="img/chaos-dashboard.webp" alt="chaos dashboard"></p>
 <p>The web dashboard shows real-time peer status, per-family route propagation, convergence progress, and fault triggers. Color coding indicates propagation state: green = complete, orange = partial, red = zero.</p>
 <pre><code class="language-bash"># Fork mode (default): le chaos run starts ze as a child process
@@ -131,6 +138,95 @@ ze start chaos.conf
 # Multi-family
 ./le chaos run --families ipv4/unicast,ipv6/unicast --chaos-rate 0.2 --pipe | ./bin/ze -
 </code></pre>
+<h3 id="swarm-fuzzing-and-wire-level-faults-vopr-style">Swarm Fuzzing and Wire-Level Faults (VOPR-style)</h3>
+<p>In <code>--in-process</code> mode, <code>le chaos</code> supports deterministic wire-level TCP stream
+faults on mocknet connections and online reactor invariant checks inspired by
+TigerBeetle's VOPR simulator:</p>
+<ul>
+<li><strong>Wire-level stream faults (<code>mocknet.FaultConn</code>)</strong>: <code>--stream-fragment-rate</code>
+splits BGP reads and writes into chunks up to 19 bytes (splitting headers and
+UPDATE payloads mid-frame), <code>--stream-blackhole-rate</code> stalls one direction on
+the virtual clock to simulate half-open blackholes, and <code>--stream-reset-rate</code>
+writes truncated frames before abruptly resetting the connection.</li>
+<li><strong>Online <code>StateChecker</code></strong>: samples every live reactor peer on each virtual
+tick and at settle, checking all recorded <code>Peer.FSMHistory()</code> transitions
+against RFC 4271 Section 8.2.2, checking non-zero <code>RemoteRouterID</code> and legal
+negotiated <code>HoldTime</code>/<code>KeepaliveTime</code> bounds while Established (RFC 4271
+Section 4.2), asserting monotonic per-peer lifetime counters, querying
+<code>show bgp rib status</code> at settle, computing a deterministic FNV-64a checkpoint
+hash, and checking <code>reactor.ReadPoolInUse()</code> for buffer leaks after teardown.</li>
+<li><strong>Multi-seed swarm runner (<code>./le chaos fuzz</code>)</strong>: sweeps random seeds in fast
+in-process mode, randomizing peer topology, address families (unicast and
+multicast), Graceful Restart OPEN negotiation, BGP chaos actions (including
+RFC 7606 <code>malformed-update</code>), and stream fault rates per seed. Supports
+parallel <code>--workers &lt;N&gt;</code>, wall-clock <code>--time-budget &lt;dur&gt;</code>, <code>--check-determinism</code>,
+and <code>--shrink</code> to automatically minimize failing profiles and event traces.</li>
+</ul>
+<pre><code class="language-bash"># Sweep 20 random seeds across 4 concurrent workers with automatic failure shrinking
+./le chaos fuzz --seeds 20 --workers 4 --duration 15s --shrink
+
+# Run a 5-minute continuous campaign checking run-to-run state hash determinism
+./le chaos fuzz --time-budget 5m --workers 4 --check-determinism --out-dir tmp/fuzz-failures
+
+# Reproduce a single seed with wire-level fragmentation enabled
+./le chaos run --in-process --seed 1000 --duration 15s --stream-fragment-rate 0.5 --properties all
+</code></pre>
+<h3 id="interface-faults-linux-netns">Interface Faults (Linux netns)</h3>
+<p><code>iface-link-flap</code> and <code>iface-addr-remove</code> send netlink requests to bring a Linux interface
+down and back up or remove and restore an address. On a plain loopback run
+with no interface configured, both actions are no-ops. Inside a network
+namespace carrying a veth pair between Ze and the simulated peers, configure the
+target interface and peer source address on the command line:</p>
+<pre><code class="language-bash"># Inside a Linux network namespace with veth0 (10.242.0.1/24) &lt;-&gt; veth1 (10.242.0.2/24):
+./le chaos run \
+  --local-addr 10.242.0.1 \
+  --peer-local-addr 10.242.0.2 \
+  --chaos-actions iface-link-flap,iface-addr-remove \
+  --fault-iface veth1 \
+  --fault-addr 10.242.0.2/24 \
+  --fault-iface-cycles 1 \
+  --fault-iface-interval 500ms \
+  --duration 60s
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--fault-iface &lt;name&gt;</code></td>
+<td>Interface targeted by <code>iface-link-flap</code> and <code>iface-addr-remove</code></td>
+<td><em>(empty — no-op)</em></td>
+</tr>
+<tr>
+<td><code>--fault-addr &lt;cidr&gt;</code></td>
+<td>IP/prefix cycled on <code>--fault-iface</code> by <code>iface-addr-remove</code></td>
+<td><em>(empty — no-op)</em></td>
+</tr>
+<tr>
+<td><code>--fault-iface-cycles &lt;N&gt;</code></td>
+<td>Link down/up cycles per <code>iface-link-flap</code> (1–20)</td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>--fault-iface-interval &lt;dur&gt;</code></td>
+<td>Pause between interface fault state transitions</td>
+<td><code>500ms</code></td>
+</tr>
+<tr>
+<td><code>--peer-local-addr &lt;addr&gt;</code></td>
+<td>Optional source IP simulated peers bind when connecting to Ze</td>
+<td><em>(kernel default)</em></td>
+</tr>
+</tbody>
+</table>
+<p>Configured interface fault parameters apply to both automatic scheduled ticks
+and manual triggers (web dashboard or MCP <code>chaos_control</code>) when a trigger omits
+explicit <code>iface</code>/<code>addr</code> parameters; explicit trigger parameters take precedence.</p>
 <h3 id="session-start">Session Start</h3>
 <p>A simulated peer starts its session as a BGP speaker does. When the daemon
 refuses the connection, or closes it before sending any byte of its OPEN, the
@@ -224,17 +320,24 @@ docker run --rm -v ./bird.conf:/etc/bird.conf:ro \
 # Shrink to minimal reproduction
 ./le chaos run --shrink run.ndjson
 </code></pre>
+<p>New event logs record the peer roles, address families, property selection,
+and convergence deadline. Live and in-process runs check the observations
+before shutdown clears peer state. Replay uses the same cutoff and requires
+the checkpoint and a continuous record sequence in new-format logs.
+Timed runs (<code>--duration</code>) pause automatic fault and route-churn scheduling
+during a final settle window before the observation cutoff so disconnected
+peers can finish reconnecting and in-flight withdrawals can converge.
+Full-table heavy peers are opt-in (<code>--heavy-peers 10 --heavy-routes 1000000</code>;
+<code>--heavy-peers</code> defaults to <code>0</code>).</p>
 <h3 id="property-validation">Property Validation</h3>
 <pre><code class="language-bash">./le chaos run --pipe --properties all --convergence-deadline 5s | ./bin/ze -
 ./le chaos run --properties list    # Show available properties
 </code></pre>
-<p>Properties validated:</p>
-<ul>
-<li><strong>Convergence:</strong> All routes reach all peers despite faults</li>
-<li><strong>State consistency:</strong> RIB matches peer state after recovery</li>
-<li><strong>No data loss:</strong> Updates eventually delivered</li>
-<li><strong>Graceful degradation:</strong> Sessions restart on critical faults</li>
-</ul>
+<p>Route consistency checks the routes each peer can receive under the scenario's
+roles and address families. The same prefix in different families counts as
+separate routes. The convergence check counts deliveries that arrived late
+and routes that were already overdue when withdrawn or disconnected. The
+property list shows the additional checks.</p>
 <h3 id="simulated-network-topology">Simulated Network Topology</h3>
 <p>A chaos run announces routes generated from the seed: every peer sends its own
 prefixes, each with the peer's router id as next hop. That exercises
@@ -337,6 +440,10 @@ ze --chaos-seed 42 --chaos-rate 0.1 config.conf
 <td><code>./le chaos run &lt;options&gt;</code></td>
 <td>Run the chaos orchestrator</td>
 </tr>
+<tr>
+<td><code>./le chaos fuzz &lt;options&gt;</code></td>
+<td>Run VOPR-style multi-seed in-process swarm fuzzing</td>
+</tr>
 </tbody>
 </table>
 <h2 id="when-to-use">When to Use</h2>
@@ -395,7 +502,7 @@ ze --chaos-seed 42 --chaos-rate 0.1 config.conf
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

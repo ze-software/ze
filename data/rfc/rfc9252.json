@@ -8,13 +8,13 @@
   "must": {
     "total": 25,
     "kept": 25,
-    "ze-proven": 14,
+    "ze-proven": 20,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 5,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 6,
+    "not-built": 5,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -32,13 +32,13 @@
   },
   "proven-by-kind": {
     "functional": 4,
-    "unit": 10
+    "interop": 1,
+    "unit": 15
   },
   "unmet": [
     "RFC9252-3.2-6",
     "RFC9252-3.3-2",
     "RFC9252-4.1-1",
-    "RFC9252-5-2",
     "RFC9252-6.1-1",
     "RFC9252-6.2-1"
   ]

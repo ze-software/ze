@@ -8,7 +8,7 @@ Show members of a firewall address\/port group\.
 - Usage: `show firewall group`
 - Mode: Read\-only
 - Wire method: `ze-firewall:show-group`
-- Backends: `nft`
+- Backends: `kernel`
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared

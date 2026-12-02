@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 10 | of 27 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 27 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 27 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 10 | 10 of 23 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 19 | 19 of 23 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 23 |
 | Tests linked to requirements | 23 |
 | Recorded audit verdicts | 6 |
-| Fault test records | 10 |
+| Fault test records | 19 |
 | Summary | `rfc/short/rfc4552.md` |
 | Requirement table | `rfc/requirements/rfc4552.md` |
 | RFC text | `rfc/full/rfc4552.txt` |
@@ -93,9 +93,9 @@ Included in automatic checks: Authentication/Confidentiality for OSPFv3 (RFC 455
 
 **Area:** OSPFv3 IPsec authentication
 
-**Test verification:** 6 of 27 MUST proven
+**Test verification:** 15 of 27 MUST proven
 
-**Evidence:** unit 6
+**Evidence:** unit 15
 
 **Unmet:** RFC4552-11-4, RFC4552-6-7, RFC4552-9-1, RFC4552-9-2, RFC4552-9-3, RFC4552-9-4
 
@@ -119,8 +119,8 @@ Included in automatic checks: Authentication/Confidentiality for OSPFv3 (RFC 455
 
 ## Figures
 
-- **MUST bar**: Ze verified 6, Tests awaiting verification 9, OS testing gap 6, Not built 6
-- **Overview bar**: Ze MUST verified 6, Tests awaiting verification 9, OS testing gap 6, Not assessed 11, Not built 6
+- **MUST bar**: Ze verified 15, OS testing gap 6, Not built 6
+- **Overview bar**: Ze MUST verified 15, OS testing gap 6, Not assessed 11, Not built 6
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: Authentication/Confidentiality for OSPFv3 (RFC 455
 | Mandatory requirements complete | not complete |
 | MUST rows | 27 |
 | MUST rows kept (the MUST bar) | 27 |
-| Ze verified | 6 |
+| Ze verified | 15 |
 | OS verified | 0 |
-| Tests awaiting verification | 9 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 6 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -240,7 +240,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestIPsecESPRequiresIntegrity`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L105) | unit/verify | not verified |
-| positive | [`TestParseOSPFIPsecConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L49) | unit/verify | not verified |
+| positive | [`TestParseOSPFIPsecConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L49) | unit/verify | mutant, verified |
 
 ### [`RFC4552-3-2`](#rfc4552-3-2)
 
@@ -276,7 +276,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestIPsecAHWithEncryptionRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L88) | unit/verify | not verified |
+| negative | [`TestIPsecAHWithEncryptionRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L88) | unit/verify | mutant, verified |
 | positive | [`TestIPsecESPConfidentialityValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L200) | unit/verify | not verified |
 
 ### [`RFC4552-4-3`](#rfc4552-4-3)
@@ -303,7 +303,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L280) | unit/verify | not verified |
+| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L280) | unit/verify | mutant, verified |
 
 ### [`RFC4552-6-2`](#rfc4552-6-2)
 
@@ -313,7 +313,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L282) | unit/verify | not verified |
+| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L282) | unit/verify | mutant, verified |
 
 ### [`RFC4552-6-3`](#rfc4552-6-3)
 
@@ -323,7 +323,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L285) | unit/verify | not verified |
+| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L285) | unit/verify | mutant, verified |
 
 ### [`RFC4552-6-4`](#rfc4552-6-4)
 
@@ -333,7 +333,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L288) | unit/verify | not verified |
+| positive | [`TestIPsecPoliciesInterfaceScopedWildcard`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L288) | unit/verify | mutant, verified |
 
 ### [`RFC4552-6-5`](#rfc4552-6-5)
 
@@ -353,7 +353,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestIPsecStreamCipherRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L221) | unit/verify | not verified |
+| negative | [`TestIPsecStreamCipherRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L221) | unit/verify | mutant, verified |
 | positive | [`TestIPsecESPConfidentialityValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L202) | unit/verify | not verified |
 
 ### [`RFC4552-6-7`](#rfc4552-6-7)
@@ -443,7 +443,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIPsecDisabledInterfaceBypass`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L370) | unit/verify | not verified |
+| positive | [`TestIPsecDisabledInterfaceBypass`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L370) | unit/verify | mutant, verified |
 
 ### [`RFC4552-11-3`](#rfc4552-11-3)
 
@@ -473,7 +473,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestIPsecNonHexKeyRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L235) | unit/verify | not verified |
-| positive | [`TestParseOSPFIPsecConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L43) | unit/verify | not verified |
+| positive | [`TestParseOSPFIPsecConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L43) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

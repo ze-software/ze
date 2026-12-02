@@ -94,10 +94,10 @@ ze.gnmi.tls.key=/path/to/key.pem
 </code></pre>
 <h2 id="authentication">Authentication</h2>
 <p>When <code>ze.gnmi.token</code> is set, every gNMI request must include a <code>Bearer</code> token in the <code>authorization</code> gRPC metadata header. The token is compared using constant-time comparison (SHA-256 hash with <code>subtle.ConstantTimeCompare</code>) to prevent timing attacks.</p>
-<p>When no token is configured, gNMI may bind only to a literal loopback address (<code>127.0.0.1</code> or <code>::1</code>) and runs in read-only mode: <code>Capabilities</code>, <code>Get</code>, and <code>Subscribe</code> succeed, while <code>Set</code> is refused with <code>PermissionDenied</code> (matching REST and gRPC read-only loopback enforcement). Non-loopback listeners without a token are refused.</p>
+<p>When no token is configured, gNMI can bind only to a literal loopback address (<code>127.0.0.1</code> or <code>::1</code>) and runs in read-only mode. <code>Capabilities</code>, <code>Get</code>, and <code>Subscribe</code> succeed, while <code>Set</code> is refused with <code>PermissionDenied</code> (matching REST and gRPC read-only loopback enforcement). At <code>ze start</code>, a non-loopback listener without a token leaves gNMI unstarted and reported in the log and <code>ze doctor</code> under <code>doctor-service-not-started</code>, while the rest of Ze keeps running. <code>ze config validate</code> and offline <code>ze doctor</code> still report <code>config-gnmi-invalid</code>.</p>
 <p>Failed bearer token checks record <code>auth-fail</code> audit entries (without logging any rejected token bytes) and committed <code>Set</code> operations record <code>config-commit</code> audit entries under the <code>gnmi</code> audit surface.</p>
 <h2 id="tls">TLS</h2>
-<p>TLS is <strong>required</strong> on every non-loopback gNMI listener: both the boot-time management-listener guard and <code>Server.Serve</code> refuse to start a non-loopback listener without both a token and TLS credentials so credentials and configuration never cross the network in clear text. Loopback listeners (<code>127.0.0.1</code> or <code>::1</code>) may run without TLS.</p>
+<p>TLS is <strong>required</strong> on every non-loopback gNMI listener. Both the boot-time management-listener guard and <code>Server.Serve</code> refuse to start a non-loopback listener without both a token and TLS credentials, so credentials and configuration never cross the network in clear text. At <code>ze start</code>, gNMI is not started and the refusal is reported in the log and <code>ze doctor</code> under <code>doctor-service-not-started</code>, while the rest of Ze keeps running. <code>ze config validate</code> and offline <code>ze doctor</code> still report <code>config-gnmi-invalid</code>. Loopback listeners (<code>127.0.0.1</code> or <code>::1</code>) can run without TLS.</p>
 <p>To enable TLS on the gNMI gRPC transport:</p>
 <pre><code>ze.gnmi.tls.cert=/path/to/cert.pem
 ze.gnmi.tls.key=/path/to/key.pem
@@ -294,7 +294,7 @@ and <code>ze_gnmi_errors_total{code="Internal"}</code>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

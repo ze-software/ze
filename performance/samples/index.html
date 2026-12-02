@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Performance Samples - Ze</title>
+        <meta name="description" content="Hot-path Go micro-benchmarks tracked over time for execution time (ns/op), bytes allocated (B/op), and heap allocations (allocs/op)." />
+        <meta property="og:title" content="Performance Samples - Ze" />
+        <meta property="og:description" content="Hot-path Go micro-benchmarks tracked over time for execution time (ns/op), bytes allocated (B/op), and heap allocations (allocs/op)." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Performance Samples - Ze" />
+        <meta name="twitter:description" content="Hot-path Go micro-benchmarks tracked over time for execution time (ns/op), bytes allocated (B/op), and heap allocations (allocs/op)." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/performance/samples/" />
+        <meta property="og:url" content="https://ze-software.net/performance/samples/" />
+        <link rel="stylesheet" href="../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <style>
+.ps-panel { border-radius: 14px; padding: 1.25rem 1.4rem; margin: 1.5rem 0; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 2px 0 var(--shadow); }
+.ps-panel-head { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; justify-content: space-between; margin-bottom: 1rem; }
+.ps-panel-head h2 { margin: 0 0 .25rem; font-size: 1.2rem; }
+.ps-sub { margin: 0; color: var(--muted); font-size: .92rem; }
+.ps-note { margin: 0 0 .85rem; padding: .6rem .85rem; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
+.ps-controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+.ps-field { display: flex; flex-direction: column; gap: .25rem; font-size: .8rem; color: var(--dim); }
+.ps-field select { background: var(--panel-strong); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .6rem; font-size: .86rem; }
+.ps-metric-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel-strong); }
+.ps-metric-btn { background: transparent; color: var(--muted); border: 0; padding: .42rem .7rem; font-size: .84rem; cursor: pointer; font-family: inherit; }
+.ps-metric-btn.is-active { background: var(--blue); color: var(--ink-on-light); font-weight: 600; }
+.ps-chart-wrap { width: 100%; overflow-x: auto; }
+.ps-chart { width: 100%; max-width: 760px; height: auto; display: block; color: var(--blue); }
+.ps-readout { margin-top: .75rem; padding: .6rem .85rem; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); font-size: .86rem; color: var(--text); }
+.ps-table-wrap { width: 100%; overflow-x: auto; }
+.ps-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.ps-table th, .ps-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.ps-table th { color: var(--dim); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+.ps-row { cursor: pointer; transition: background .12s ease; }
+.ps-row:hover, .ps-row.is-selected { background: var(--panel-strong); }
+.ps-name code { font-size: .84rem; }
+.ps-pkg { font-size: .76rem; color: var(--dim); margin-top: .15rem; }
+.ps-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-range, .ps-cap { font-size: .76rem; color: var(--dim); }
+.ps-spark { display: block; color: var(--blue); }
+.ps-badge { display: inline-block; padding: .15rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+.ps-badge-ok { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+.ps-badge-warn { background: color-mix(in srgb, var(--danger-deep) 20%, transparent); color: var(--danger-deep); }
+.ps-badge-dim { background: var(--panel-strong); color: var(--dim); }
+        </style>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../#top">Ze</a>
+                    <a href="../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../project/roadmap/">Roadmap</a>
+                    <a href="../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+<section aria-labelledby="perf-samples-title">
+    <div class="section-head journey-hero reveal cat-observe">
+        <span class="journey-eyebrow">Performance</span>
+        <h1 id="perf-samples-title">Performance samples.</h1>
+        <p>Hot-path Go benchmarks tracked over time.</p>
+    </div>
+    <div class="status-panel reveal">
+        <div class="status-copy">
+            <span class="tag concept-evidence">Regression tracking</span>
+            <p>Ze tracks <strong>22</strong> steady-state Go benchmark loops across BGP wire parsing, forwarding, policy filters, plugin RPC streaming, attribute formatting, NLRI splitting, <code>textbuf</code>, BFD, and VRRP.</p>
+            <p>Heap allocations (<code>allocs/op</code>) and bytes per operation (<code>B/op</code>) are machine-independent and gated on every GitHub CI push by <code>./le verify deps alloc</code>. Wall-clock timing (<code>ns/op</code>) is recorded on fixed macOS hardware via <code>./le perf samples record</code> so runs remain comparable over time.</p>
+        </div>
+        <div class="status-table" aria-label="Latest recorded sample run">
+            <div class="status-row"><strong>Latest commit</strong><span><code>522c4b254d8e</code> (2026-11-29 00:19 UTC)</span></div>
+            <div class="status-row"><strong>Host</strong><span>Apple M4 Max (darwin/arm64)</span></div>
+            <div class="status-row"><strong>Toolchain &amp; run</strong><span>go1.27.4 × 6</span></div>
+            <div class="status-row"><strong>Runs recorded</strong><span>1</span></div>
+            <div class="status-row"><strong>Memory ceilings</strong><span>22 / 22 passing</span></div>
+            <div class="status-row"><strong>Raw data</strong><span><a href="../../data/perf-samples.json">data/perf-samples.json</a></span></div>
+        </div>
+    </div>
+    <div class="ps-panel reveal" id="ps-explorer" data-src="../../data/perf-samples.json">
+        <div class="ps-panel-head">
+            <div><h2>Trend explorer</h2><p class="ps-sub">Select a benchmark or click any row in the table below to inspect time and memory across commits.</p></div>
+            <div class="ps-controls" aria-label="Chart controls">
+                <label class="ps-field"><span>Package</span><select id="ps-pkg-filter"><option value="">All packages</option><option value="internal/component/bfd/packet">internal/component/bfd/packet</option><option value="internal/component/bgp/reactor">internal/component/bgp/reactor</option><option value="internal/component/bgp/wireu">internal/component/bgp/wireu</option><option value="internal/component/plugin">internal/component/plugin</option><option value="internal/core/bgp/attribute">internal/core/bgp/attribute</option><option value="internal/core/bgp/nlri/nlrisplit">internal/core/bgp/nlri/nlrisplit</option><option value="internal/core/textbuf">internal/core/textbuf</option><option value="internal/plugins/vrrp/packet">internal/plugins/vrrp/packet</option></select></label>
+                <label class="ps-field"><span>Benchmark</span><select id="ps-bench-select"><option value="BenchmarkAppendTextASPath">BenchmarkAppendTextASPath</option><option value="BenchmarkAppendTextAggregator">BenchmarkAppendTextAggregator</option><option value="BenchmarkAppendTextCommunity">BenchmarkAppendTextCommunity</option><option value="BenchmarkBufMuxGetReturn">BenchmarkBufMuxGetReturn</option><option value="BenchmarkBufferParseUpdLineBytes">BenchmarkBufferParseUpdLineBytes</option><option value="BenchmarkBufferParseUpdLineString">BenchmarkBufferParseUpdLineString</option><option value="BenchmarkCheckPrefixLimitsInstalled">BenchmarkCheckPrefixLimitsInstalled</option><option value="BenchmarkCheckPrefixLimitsInstalledChurn">BenchmarkCheckPrefixLimitsInstalledChurn</option><option value="BenchmarkCheckPrefixLimitsOffered">BenchmarkCheckPrefixLimitsOffered</option><option value="BenchmarkCollapseAS4FastPath">BenchmarkCollapseAS4FastPath</option><option value="BenchmarkDecode">BenchmarkDecode</option><option value="BenchmarkEncode">BenchmarkEncode</option><option value="BenchmarkFilterDispatch_ZeroAlloc">BenchmarkFilterDispatch_ZeroAlloc</option><option value="BenchmarkFilterModifyEgress">BenchmarkFilterModifyEgress</option><option value="BenchmarkForwardDirect">BenchmarkForwardDirect</option><option value="BenchmarkFwdPoolTryDispatch">BenchmarkFwdPoolTryDispatch</option><option value="BenchmarkNewWireUpdate">BenchmarkNewWireUpdate</option><option value="BenchmarkRecordAnswerRows">BenchmarkRecordAnswerRows</option><option value="BenchmarkRoundTrip">BenchmarkRoundTrip</option><option value="BenchmarkSplitCIDR/ipv4">BenchmarkSplitCIDR/ipv4</option><option value="BenchmarkSplitCIDR/ipv6">BenchmarkSplitCIDR/ipv6</option><option value="BenchmarkWireUpdateEnsureParsed">BenchmarkWireUpdateEnsureParsed</option></select></label>
+                <div class="ps-metric-tabs" role="group" aria-label="Metric">
+                    <button type="button" class="ps-metric-btn is-active" data-metric="ns">ns/op</button>
+                    <button type="button" class="ps-metric-btn" data-metric="bytes">B/op</button>
+                    <button type="button" class="ps-metric-btn" data-metric="allocs">allocs/op</button>
+                </div>
+            </div>
+        </div>
+        <p class="ps-note" id="ps-baseline-note">Only one baseline run is recorded so far. Each point plots below; trend lines connect automatically as future runs are recorded with <code>./le perf samples record</code>.</p>
+        <div class="ps-chart-wrap"><svg id="ps-chart" class="ps-chart" viewBox="0 0 760 260" role="img" aria-label="Performance sample trend over recorded commits"></svg></div>
+        <div class="ps-readout" id="ps-readout" aria-live="polite">Select a benchmark above to inspect its recorded runs.</div>
+    </div>
+    <div class="ps-panel reveal">
+        <div class="ps-panel-head"><div><h2>All registered samples</h2><p class="ps-sub">Click any row to plot it in the explorer above. Timing regressions trigger above +15% (with a 5 ns noise floor); any B/op or allocs/op increase is flagged.</p></div></div>
+        <div class="ps-table-wrap"><table class="ps-table"><thead><tr><th>Benchmark</th><th>ns/op (median)</th><th>Trend</th><th>Delta</th><th>B/op</th><th>allocs/op</th><th>Status</th></tr></thead><tbody>
+            <tr class="ps-row" data-bench="BenchmarkAppendTextASPath" data-pkg="internal/core/bgp/attribute" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkAppendTextASPath</code></div><div class="ps-pkg">internal/core/bgp/attribute</div></td>
+                <td class="ps-num"><strong>41.4</strong><div class="ps-range">40.5–43.0</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkAppendTextAggregator" data-pkg="internal/core/bgp/attribute" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkAppendTextAggregator</code></div><div class="ps-pkg">internal/core/bgp/attribute</div></td>
+                <td class="ps-num"><strong>15.6</strong><div class="ps-range">15.4–15.8</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkAppendTextCommunity" data-pkg="internal/core/bgp/attribute" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkAppendTextCommunity</code></div><div class="ps-pkg">internal/core/bgp/attribute</div></td>
+                <td class="ps-num"><strong>51.9</strong><div class="ps-range">48.9–61.7</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkBufMuxGetReturn" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkBufMuxGetReturn</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>22.8</strong><div class="ps-range">22.2–31.4</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">105 <span class="ps-cap">/ 2048</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkBufferParseUpdLineBytes" data-pkg="internal/core/textbuf" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkBufferParseUpdLineBytes</code></div><div class="ps-pkg">internal/core/textbuf</div></td>
+                <td class="ps-num"><strong>64.0</strong><div class="ps-range">59.1–72.9</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkBufferParseUpdLineString" data-pkg="internal/core/textbuf" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkBufferParseUpdLineString</code></div><div class="ps-pkg">internal/core/textbuf</div></td>
+                <td class="ps-num"><strong>67.4</strong><div class="ps-range">58.3–73.5</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkCheckPrefixLimitsInstalled" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkCheckPrefixLimitsInstalled</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>220.4</strong><div class="ps-range">217.8–223.2</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 16</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkCheckPrefixLimitsInstalledChurn" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkCheckPrefixLimitsInstalledChurn</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>344.6</strong><div class="ps-range">340.8–353.7</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">8 <span class="ps-cap">/ 64</span></td>
+                <td class="ps-num">2 <span class="ps-cap">/ 2</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkCheckPrefixLimitsOffered" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkCheckPrefixLimitsOffered</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>139.8</strong><div class="ps-range">136.9–141.8</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkCollapseAS4FastPath" data-pkg="internal/component/bgp/wireu" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkCollapseAS4FastPath</code></div><div class="ps-pkg">internal/component/bgp/wireu</div></td>
+                <td class="ps-num"><strong>28.6</strong><div class="ps-range">27.5–30.2</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkDecode" data-pkg="internal/plugins/vrrp/packet" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkDecode</code></div><div class="ps-pkg">internal/plugins/vrrp/packet</div></td>
+                <td class="ps-num"><strong>27.9</strong><div class="ps-range">25.9–29.1</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkEncode" data-pkg="internal/plugins/vrrp/packet" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkEncode</code></div><div class="ps-pkg">internal/plugins/vrrp/packet</div></td>
+                <td class="ps-num"><strong>16.6</strong><div class="ps-range">15.7–17.2</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkFilterDispatch_ZeroAlloc" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkFilterDispatch_ZeroAlloc</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>455.0</strong><div class="ps-range">451.7–467.1</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">1 <span class="ps-cap">/ 64</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkFilterModifyEgress" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkFilterModifyEgress</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>1241.5</strong><div class="ps-range">1224.0–1270.0</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">281 <span class="ps-cap">/ 2048</span></td>
+                <td class="ps-num">2 <span class="ps-cap">/ 6</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkForwardDirect" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkForwardDirect</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>2289.0</strong><div class="ps-range">2091.0–2468.0</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">2112 <span class="ps-cap">/ 3072</span></td>
+                <td class="ps-num">7 <span class="ps-cap">/ 8</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkFwdPoolTryDispatch" data-pkg="internal/component/bgp/reactor" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkFwdPoolTryDispatch</code></div><div class="ps-pkg">internal/component/bgp/reactor</div></td>
+                <td class="ps-num"><strong>139.4</strong><div class="ps-range">92.6–438.7</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">997 <span class="ps-cap">/ 1024</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkNewWireUpdate" data-pkg="internal/component/bgp/wireu" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkNewWireUpdate</code></div><div class="ps-pkg">internal/component/bgp/wireu</div></td>
+                <td class="ps-num"><strong>0.5</strong><div class="ps-range">0.4–0.5</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkRecordAnswerRows" data-pkg="internal/component/plugin" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkRecordAnswerRows</code></div><div class="ps-pkg">internal/component/plugin</div></td>
+                <td class="ps-num"><strong>49.3</strong><div class="ps-range">46.6–60.2</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">13 <span class="ps-cap">/ 384</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkRoundTrip" data-pkg="internal/component/bfd/packet" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkRoundTrip</code></div><div class="ps-pkg">internal/component/bfd/packet</div></td>
+                <td class="ps-num"><strong>29.8</strong><div class="ps-range">29.2–29.9</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 32</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkSplitCIDR/ipv4" data-pkg="internal/core/bgp/nlri/nlrisplit" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkSplitCIDR/ipv4</code></div><div class="ps-pkg">internal/core/bgp/nlri/nlrisplit</div></td>
+                <td class="ps-num"><strong>1773.5</strong><div class="ps-range">1758.0–2250.0</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkSplitCIDR/ipv6" data-pkg="internal/core/bgp/nlri/nlrisplit" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkSplitCIDR/ipv6</code></div><div class="ps-pkg">internal/core/bgp/nlri/nlrisplit</div></td>
+                <td class="ps-num"><strong>888.3</strong><div class="ps-range">883.8–1063.0</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td class="ps-num">0 <span class="ps-cap">/ 0</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+            <tr class="ps-row" data-bench="BenchmarkWireUpdateEnsureParsed" data-pkg="internal/component/bgp/wireu" tabindex="0">
+                <td><div class="ps-name"><code>BenchmarkWireUpdateEnsureParsed</code></div><div class="ps-pkg">internal/component/bgp/wireu</div></td>
+                <td class="ps-num"><strong>32.5</strong><div class="ps-range">30.8–51.3</div></td>
+                <td class="ps-spark-cell"><span class="ps-badge ps-badge-dim">baseline</span></td>
+                <td class="ps-num">—</td>
+                <td class="ps-num">208 <span class="ps-cap">/ 256</span></td>
+                <td class="ps-num">1 <span class="ps-cap">/ 1</span></td>
+                <td><span class="ps-badge ps-badge-ok">ok</span></td>
+            </tr>
+        </tbody></table></div>
+    </div>
+    <div class="ps-panel reveal">
+        <div class="ps-panel-head"><div><h2>Recorded runs</h2><p class="ps-sub">Newest first, read directly from <code>test/perf/history/samples.ndjson</code>.</p></div></div>
+        <div class="ps-table-wrap"><table class="ps-table"><thead><tr><th>Date (UTC)</th><th>Commit</th><th>Go</th><th>Host</th><th>Samples</th><th>Regressions</th></tr></thead><tbody>
+            <tr><td>2026-11-29 00:19 UTC</td><td><code>522c4b254d8e</code></td><td>go1.27.4</td><td>Apple M4 Max (darwin/arm64)</td><td class="ps-num">22</td><td><span class="ps-badge ps-badge-dim">baseline</span></td></tr>
+        </tbody></table></div>
+    </div>
+    <div class="terminal-panel reveal">
+        <div class="terminal" aria-label="Run performance sample commands">
+            <div class="terminal-dots"><span></span><span></span><span></span><span class="terminal-title">le perf samples</span></div>
+            <div class="terminal-body"><pre><span class="term-comment"># verify every registered sample package builds</span>
+<span class="term-prompt">$</span> <span class="term-cmd">./le</span> perf samples
+
+<span class="term-comment"># enforce allocs/op and B/op ceilings on any host (~0.25s)</span>
+<span class="term-prompt">$</span> <span class="term-cmd">./le</span> perf samples check
+
+<span class="term-comment"># record ns/op, B/op and allocs/op on macOS into history</span>
+<span class="term-prompt">$</span> <span class="term-cmd">./le</span> perf samples record
+
+<span class="term-comment"># compare latest run against previous baseline</span>
+<span class="term-prompt">$</span> <span class="term-cmd">./le</span> perf samples report</pre></div>
+        </div>
+        <div class="terminal-note">
+            <span class="tag">How it works</span>
+            <p>Each line appended to <code>test/perf/history/samples.ndjson</code> records the commit, UTC timestamp, Go version, CPU, and all registered samples. Rebuilding the site refreshes this page from that file without re-running benchmarks.</p>
+            <div class="link-list">
+                <a href="../">Performance overview<span>BGP convergence and throughput benchmarks</span></a>
+                <a href="../../guides/benchmarking/">Benchmarking guide<span>samples, filter harness, Docker DUT suite</span></a>
+            </div>
+        </div>
+    </div>
+</section>
+<script>
+(function () {
+  var root = document.getElementById("ps-explorer");
+  if (!root) return;
+  var src = root.getAttribute("data-src");
+  var pkgSel = document.getElementById("ps-pkg-filter");
+  var benchSel = document.getElementById("ps-bench-select");
+  var svg = document.getElementById("ps-chart");
+  var readout = document.getElementById("ps-readout");
+  var buttons = Array.prototype.slice.call(root.querySelectorAll(".ps-metric-btn"));
+  var rows = Array.prototype.slice.call(document.querySelectorAll(".ps-row"));
+  var state = { data: null, metric: "ns", bench: benchSel ? benchSel.value : "" };
+
+  function fmt(n, digits) {
+    if (typeof n !== "number" || !isFinite(n)) return "-";
+    return digits > 0 ? n.toFixed(digits) : String(Math.round(n));
+  }
+
+  function seriesFor(benchName) {
+    var out = [];
+    if (!state.data || !state.data.runs) return out;
+    state.data.runs.forEach(function (run) {
+      var list = run.benchmarks || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].name === benchName) {
+          out.push({ run: run, m: list[i] });
+          break;
+        }
+      }
+    });
+    return out;
+  }
+
+  function catalogFor(benchName) {
+    if (!state.data || !state.data.catalog) return null;
+    for (var i = 0; i < state.data.catalog.length; i++) {
+      if (state.data.catalog[i].name === benchName) return state.data.catalog[i];
+    }
+    return null;
+  }
+
+  function metricValue(entry) {
+    if (state.metric === "bytes") return entry.m["bytes-per-op"];
+    if (state.metric === "allocs") return entry.m["allocs-per-op"];
+    return entry.m["ns-per-op-median"];
+  }
+
+  function metricUnit() {
+    if (state.metric === "bytes") return "B/op";
+    if (state.metric === "allocs") return "allocs/op";
+    return "ns/op";
+  }
+
+  function ceilingFor(cat) {
+    if (!cat) return null;
+    if (state.metric === "bytes") return cat["max-bytes-per-op"];
+    if (state.metric === "allocs") return cat["max-allocs-per-op"];
+    return null;
+  }
+
+  function showReadout(pts, idx, cat) {
+    if (!pts.length) {
+      readout.textContent = "No recorded measurements for " + state.bench + " yet.";
+      return;
+    }
+    var cur = pts[idx];
+    var run = cur.run;
+    var m = cur.m;
+    var date = (run.timestamp || "").slice(0, 16).replace("T", " ") + " UTC";
+    var deltaText = "";
+    if (idx > 0) {
+      var prev = pts[idx - 1].m;
+      if (prev["ns-per-op-median"] > 0) {
+        var pct = ((m["ns-per-op-median"] - prev["ns-per-op-median"]) / prev["ns-per-op-median"]) * 100;
+        deltaText = " · ns/op delta: " + (pct >= 0 ? "+" : "") + pct.toFixed(1) + "% vs " + pts[idx - 1].run.commit;
+      }
+    }
+    var capBytes = cat ? " / " + cat["max-bytes-per-op"] : "";
+    var capAllocs = cat ? " / " + cat["max-allocs-per-op"] : "";
+    readout.textContent =
+      state.bench + " @ " + run.commit + " (" + date + ", " + run["go-version"] + (run.cpu ? ", " + run.cpu : "") + "): " +
+      fmt(m["ns-per-op-median"], 1) + " ns/op (min " + fmt(m["ns-per-op-min"], 1) + ", max " + fmt(m["ns-per-op-max"], 1) + ") · " +
+      m["bytes-per-op"] + capBytes + " B/op · " + m["allocs-per-op"] + capAllocs + " allocs/op" + deltaText;
+  }
+
+  function renderChart() {
+    if (!svg || !state.data) return;
+    var pts = seriesFor(state.bench);
+    var cat = catalogFor(state.bench);
+    rows.forEach(function (r) {
+      r.classList.toggle("is-selected", r.getAttribute("data-bench") === state.bench);
+    });
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var ns = "http://www.w3.org/2000/svg";
+    function el(tag, attrs, text) {
+      var node = document.createElementNS(ns, tag);
+      Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, String(attrs[k])); });
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    var W = 760, H = 260, L = 68, R = 24, T = 20, B = 42;
+    var pw = W - L - R, ph = H - T - B;
+    if (!pts.length) {
+      svg.appendChild(el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: "var(--dim)", "font-size": 14 }, "No recorded runs for this benchmark yet."));
+      showReadout(pts, 0, cat);
+      return;
+    }
+
+    var vals = pts.map(metricValue);
+    var cap = ceilingFor(cat);
+    var maxV = Math.max.apply(null, vals);
+    var minV = Math.min.apply(null, vals);
+    if (state.metric === "ns") {
+      pts.forEach(function (p) {
+        maxV = Math.max(maxV, p.m["ns-per-op-max"]);
+        minV = Math.min(minV, p.m["ns-per-op-min"]);
+      });
+    }
+    if (cap !== null) maxV = Math.max(maxV, cap);
+    if (minV > 0) minV = 0;
+    if (maxV === minV) maxV = minV + 1;
+    var padTop = maxV * 1.12;
+
+    function xAt(i) {
+      return pts.length === 1 ? L + pw / 2 : L + (pw * i) / (pts.length - 1);
+    }
+    function yAt(v) {
+      return T + ph - (v / padTop) * ph;
+    }
+
+    for (var g = 0; g <= 4; g++) {
+      var gv = (padTop * g) / 4;
+      var gy = yAt(gv);
+      svg.appendChild(el("line", { x1: L, y1: gy, x2: W - R, y2: gy, stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: L - 8, y: gy + 4, "text-anchor": "end", fill: "var(--dim)", "font-size": 11 }, fmt(gv, state.metric === "ns" ? 1 : 0)));
+    }
+    svg.appendChild(el("text", { x: L, y: 13, fill: "var(--dim)", "font-size": 11 }, metricUnit()));
+
+    if (cap !== null) {
+      var cy = yAt(cap);
+      svg.appendChild(el("line", { x1: L, y1: cy, x2: W - R, y2: cy, stroke: "var(--amber)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }));
+      svg.appendChild(el("text", { x: W - R, y: cy - 5, "text-anchor": "end", fill: "var(--amber)", "font-size": 11 }, "ceiling " + cap + " " + metricUnit()));
+    }
+
+    if (state.metric === "ns" && pts.length > 1) {
+      var upper = pts.map(function (p, i) { return xAt(i).toFixed(1) + "," + yAt(p.m["ns-per-op-max"]).toFixed(1); });
+      var lower = pts.map(function (p, i) { return xAt(i).toFixed(1) + "," + yAt(p.m["ns-per-op-min"]).toFixed(1); }).reverse();
+      svg.appendChild(el("polygon", { points: upper.concat(lower).join(" "), fill: "var(--blue)", opacity: "0.14" }));
+    }
+
+    if (pts.length > 1) {
+      var linePts = pts.map(function (p, i) { return xAt(i).toFixed(1) + "," + yAt(metricValue(p)).toFixed(1); }).join(" ");
+      svg.appendChild(el("polyline", { points: linePts, fill: "none", stroke: "var(--blue)", "stroke-width": 2.4, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+
+    pts.forEach(function (p, i) {
+      var cx = xAt(i), cy = yAt(metricValue(p));
+      if (state.metric === "ns") {
+        svg.appendChild(el("line", { x1: cx, y1: yAt(p.m["ns-per-op-max"]), x2: cx, y2: yAt(p.m["ns-per-op-min"]), stroke: "var(--blue)", "stroke-width": 1.5, opacity: "0.5" }));
+      }
+      var over = cap !== null && metricValue(p) > cap;
+      var dot = el("circle", { cx: cx, cy: cy, r: 5, fill: over ? "var(--danger-deep)" : "var(--green)", stroke: "var(--panel)", "stroke-width": 1.5, style: "cursor:pointer" });
+      dot.addEventListener("mouseenter", function () { showReadout(pts, i, cat); });
+      dot.addEventListener("click", function () { showReadout(pts, i, cat); });
+      svg.appendChild(dot);
+
+      if (pts.length <= 8 || i === 0 || i === pts.length - 1 || i % Math.ceil(pts.length / 6) === 0) {
+        var label = (p.run.timestamp || "").slice(5, 10) + " " + (p.run.commit || "").slice(0, 7);
+        svg.appendChild(el("text", { x: cx, y: H - 14, "text-anchor": "middle", fill: "var(--dim)", "font-size": 10 }, label));
+      }
+    });
+
+    showReadout(pts, pts.length - 1, cat);
+  }
+
+  function applyPkgFilter() {
+    var pkg = pkgSel ? pkgSel.value : "";
+    rows.forEach(function (r) {
+      var match = !pkg || r.getAttribute("data-pkg") === pkg;
+      r.hidden = !match;
+    });
+    if (!benchSel || !state.data) return;
+    var current = benchSel.value;
+    while (benchSel.firstChild) benchSel.removeChild(benchSel.firstChild);
+    var firstMatch = "";
+    state.data.catalog.forEach(function (c) {
+      if (pkg && c.package !== pkg) return;
+      if (!firstMatch) firstMatch = c.name;
+      var opt = document.createElement("option");
+      opt.value = c.name;
+      opt.textContent = c.name;
+      benchSel.appendChild(opt);
+    });
+    state.bench = Array.prototype.some.call(benchSel.options, function (o) { return o.value === current; }) ? current : firstMatch;
+    benchSel.value = state.bench;
+    renderChart();
+  }
+
+  if (pkgSel) pkgSel.addEventListener("change", applyPkgFilter);
+  if (benchSel) benchSel.addEventListener("change", function () { state.bench = benchSel.value; renderChart(); });
+  buttons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.metric = btn.getAttribute("data-metric") || "ns";
+      buttons.forEach(function (b) { b.classList.toggle("is-active", b === btn); });
+      renderChart();
+    });
+  });
+  rows.forEach(function (r) {
+    function pick() {
+      var name = r.getAttribute("data-bench");
+      if (!name) return;
+      if (pkgSel && pkgSel.value && r.getAttribute("data-pkg") !== pkgSel.value) {
+        pkgSel.value = "";
+        applyPkgFilter();
+      }
+      state.bench = name;
+      if (benchSel) benchSel.value = name;
+      renderChart();
+      root.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    r.addEventListener("click", pick);
+    r.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  });
+
+  fetch(src).then(function (r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function (data) {
+    state.data = data;
+    if (!state.bench && data.catalog && data.catalog.length) {
+      state.bench = data.catalog[0].name;
+      if (benchSel) benchSel.value = state.bench;
+    }
+    renderChart();
+  }).catch(function (err) {
+    readout.textContent = "Could not load " + src + ": " + err.message;
+  });
+})();
+</script>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow concept-evidence">Performance</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related evidence</h2>
+                    <a class="page-sidebar-link" href="../../performance/">
+                        <span class="page-sidebar-link-label">Performance overview</span>
+                        <small>100k-route BGP benchmark summary and labs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../performance/bgp/">
+                        <span class="page-sidebar-link-label">BGP benchmark report</span>
+                        <small>All DUTs, all runs, full methodology.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../guides/benchmarking/">
+                        <span class="page-sidebar-link-label concept-evidence">Benchmarking guide</span>
+                        <small>How to run le perf and read JSON output.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quality/health/">
+                        <span class="page-sidebar-link-label">Repository health</span>
+                        <small>Test, coverage, and verification status.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

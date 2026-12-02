@@ -133,7 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 7 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 7 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 7 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>0</strong><b>0 of 22 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>7</strong><b>7 of 23 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -246,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>22</td>
+<td>23</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>22</td>
+<td>23</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>1</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>0</td>
+<td>7</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>rfc/short/rfc5301.md</code></td>
@@ -275,8 +275,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> IS-IS dynamic hostname</p>
-<p><strong>Test verification:</strong> 0 of 7 MUST proven</p>
-<p><strong>Evidence:</strong> -</p>
+<p><strong>Test verification:</strong> 7 of 7 MUST proven</p>
+<p><strong>Evidence:</strong> interop 2, functional 3, unit 2</p>
 <p><strong>Unmet:</strong> -</p>
 
 </section>
@@ -321,9 +321,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc5301:must">Tests awaiting verification 7</div>
+<div data-ze-rfc-bar="rfc5301:must">Ze verified 7</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc5301:overview">Tests awaiting verification 7, Not assessed 8</div>
+<div data-ze-rfc-bar="rfc5301:overview">Ze MUST verified 7, Not assessed 8</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -335,7 +335,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc5301:not-walked">0</span></td>
 </tr>
 <tr><td>Mandatory requirements complete</td>
-<td><span data-ze-rfc="rfc5301:register">not complete</span></td>
+<td><span data-ze-rfc="rfc5301:register">complete</span></td>
 </tr>
 <tr><td>MUST rows</td>
 <td><span data-ze-rfc="rfc5301:must.total">7</span></td>
@@ -344,13 +344,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc5301:must.kept">7</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc5301:must.ze-proven">0</span></td>
+<td><span data-ze-rfc="rfc5301:must.ze-proven">7</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc5301:must.os-verified">0</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
-<td><span data-ze-rfc="rfc5301:must.proof-pending">7</span></td>
+<td><span data-ze-rfc="rfc5301:must.proof-pending">0</span></td>
 </tr>
 <tr><td>OS testing gap</td>
 <td><span data-ze-rfc="rfc5301:must.os-gap">0</span></td>
@@ -428,8 +428,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5301-3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L110" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L166" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L133" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L189" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L1218" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkISISDynamicHostname</code></a></span></div>
 </div></td>
 </tr>
@@ -438,8 +438,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5301-3-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L114" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L125" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L137" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L107" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameWireLength</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L148" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5301-3-6">RFC5301-3-6</code></td><td colspan="3"><span class="rfc-subject">Value - a string of 1 to 255 bytes (Section 3)</span></td></tr>
@@ -447,8 +448,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5301-3-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L118" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L162" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L141" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L185" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/isis/isis-hostname-ascii.ci#L100" title="test/isis/isis-hostname-ascii.ci" target="_blank" rel="noopener"><code>isis-hostname-ascii.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L1222" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkISISDynamicHostname</code></a></span></div>
 </div></td>
@@ -470,7 +471,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5301-3-8">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L121" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L144" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L80" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVIsPrintableASCII</code></a></span></div>
 </div></td>
 </tr>
@@ -583,7 +584,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L166" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L189" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -593,9 +594,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L110" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L133" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -608,14 +609,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L125" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L148" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L114" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L137" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L107" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameWireLength</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -628,9 +634,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L162" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L185" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameEmptyOmitsTLV</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L1222" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkISISDynamicHostname</code></a></td>
@@ -638,7 +644,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L118" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L141" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -670,7 +676,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc5301_validators_isis_test.go#L126" title="internal/component/config/rfc5301_validators_isis_test.go" target="_blank" rel="noopener"><code>TestISISHostnameValidatorCharset</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/isis/isis-hostname-ascii.ci#L55" title="test/isis/isis-hostname-ascii.ci" target="_blank" rel="noopener"><code>isis-hostname-ascii.ci</code></a></td>
@@ -698,9 +704,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L121" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc5301_encode_test.go#L144" title="internal/plugins/isis/lsdb/rfc5301_encode_test.go" target="_blank" rel="noopener"><code>TestISISHostnameTLVFraming</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -720,7 +726,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc5301_validators_isis_test.go#L173" title="internal/component/config/rfc5301_validators_isis_test.go" target="_blank" rel="noopener"><code>TestISISHostnameValidatorLabels</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/isis/isis-hostname-ascii.ci#L73" title="test/isis/isis-hostname-ascii.ci" target="_blank" rel="noopener"><code>isis-hostname-ascii.ci</code></a></td>
@@ -745,7 +751,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc5301_validators_isis_test.go#L237" title="internal/component/config/rfc5301_validators_isis_test.go" target="_blank" rel="noopener"><code>TestISISHostnameUnicodeRefusedNotConverted</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/isis/isis-hostname-ascii.ci#L56" title="test/isis/isis-hostname-ascii.ci" target="_blank" rel="noopener"><code>isis-hostname-ascii.ci</code></a></td>
@@ -925,7 +931,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

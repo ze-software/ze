@@ -65,7 +65,7 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Ze writes the accepted answer first, then runs the reboot. The answer message<br>is &#39;reboot initiated&#39;. A daemon with no reboot function configured fails with<br>&#39;reboot not available&#39;.</p>
+<h3>Description</h3><p>The daemon must have a reboot action installed, including on a<br>router running without BGP. When BGP graceful restart is enabled, Ze saves<br>the local restart marker before accepting the request. A storage error leaves<br>the daemon and its peers running. On success, Ze writes &#39;reboot initiated&#39;<br>before starting teardown for the host reboot.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -138,7 +138,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

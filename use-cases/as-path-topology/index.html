@@ -78,8 +78,8 @@
 <p>The graph reads routes through the command dispatcher, so load <code>bgp-rib</code> and
 enable the read-only Looking Glass. Save this configuration as
 <code>as-path-lab.conf</code>:</p>
-<pre><code class="language-text">plugin {
-    internal rib { use bgp-rib; }
+<pre><code class="language-text">bus {
+    endpoint rib { internal bgp-rib; }
 }
 
 environment {
@@ -193,7 +193,7 @@ graph engine or external topology service.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

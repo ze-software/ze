@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 1 | of 23 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 23 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 23 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 33 | 33 of 41 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 34 | 34 of 41 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 41 |
 | Tests linked to requirements | 41 |
 | Recorded audit verdicts | 11 |
-| Fault test records | 33 |
+| Fault test records | 34 |
 | Summary | `rfc/short/rfc4303.md` |
 | Requirement table | `rfc/requirements/rfc4303.md` |
 | RFC text | `rfc/full/rfc4303.txt` |
@@ -94,9 +94,9 @@ Included in automatic checks: IP Encapsulating Security Payload. Ze is the ESP s
 
 **Area:** ESP
 
-**Test verification:** 8 of 23 MUST proven
+**Test verification:** 9 of 23 MUST proven
 
-**Evidence:** unit 8
+**Evidence:** unit 9
 
 **Unmet:** RFC4303-2.2-1, RFC4303-2.2-2, RFC4303-2.2-3, RFC4303-2.4-1, RFC4303-2.6-1, RFC4303-2.6-2, RFC4303-3.3.3-1, RFC4303-3.3.4-1, RFC4303-3.3.4-2, RFC4303-3.4.2-1, RFC4303-3.4.2-2, RFC4303-3.4.3-3, RFC4303-3.4.4.1-1, RFC4303-3.4.4.1-2, RFC4303-3.4.4.2-1
 
@@ -120,8 +120,8 @@ Included in automatic checks: IP Encapsulating Security Payload. Ze is the ESP s
 
 ## Figures
 
-- **MUST bar**: Ze verified 8, Tests awaiting verification 1, Not built 14
-- **Overview bar**: Ze MUST verified 8, SHOULD verified 1, Tests awaiting verification 1, Not assessed 2, Not built 15
+- **MUST bar**: Ze verified 9, Not built 14
+- **Overview bar**: Ze MUST verified 9, SHOULD verified 1, Not assessed 2, Not built 15
 
 | Figure | Rows |
 |---|---|
@@ -130,9 +130,9 @@ Included in automatic checks: IP Encapsulating Security Payload. Ze is the ESP s
 | Mandatory requirements complete | not complete |
 | MUST rows | 23 |
 | MUST rows kept (the MUST bar) | 23 |
-| Ze verified | 8 |
+| Ze verified | 9 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -432,7 +432,7 @@ No test carries RFC4303-3.4.4.1-1, so there is no linked test.
 
 If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer. (§3.4.4.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-11-20 by an independent agent after 3977cef525 changed vppSAFlags and xfrmStateFromParams to install each Child SA with its kernel direction. RFC 4303 Section 3.4.4.1: "If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer." vppSAFlags now sets IS_INBOUND from the SA direction beside the tunnel, replay and UDP flags, and xfrmStateFromParams carries the direction and the state scope; neither requests any padding inspection, and neither boundary decrypts ESP. Nothing in the tree shows Linux XFRM or VPP inspecting the Padding bytes on the installed state, so the {gap} annotation is accurate and the requirement stays unmet.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded comments in xfrmStateFromParams (netlink to netlink library); vpp.go::InstallSA and vpp.go::vppSAFlags were untouched. RFC 4303 Section 3.4.4.1: "If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer." Neither xfrmStateFromParams nor vpp.go requests padding inspection or decrypts ESP, and nothing in the tree shows Linux XFRM or VPP inspecting the Padding bytes on the installed state, so the {gap} annotation is accurate and the requirement stays unmet.
 
 No test carries RFC4303-3.4.4.1-2, so there is no linked test.
 
@@ -453,7 +453,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEsnInitiatorRefusesAnESNValueItNeverOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L157) | unit/verify | not verified |
-| positive | [`TestEsnInitiatorRefusesAnESNValueItNeverOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L153) | unit/verify | not verified |
+| positive | [`TestEsnInitiatorRefusesAnESNValueItNeverOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L153) | unit/verify | mutant, verified |
 
 ### [`RFC4303-3.4.3-4`](#rfc4303-3.4.3-4)
 

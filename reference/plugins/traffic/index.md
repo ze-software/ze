@@ -1,6 +1,6 @@
 # `traffic` plugin
 
-Traffic control (tc) qdisc, class, and filter management
+Traffic control qdisc, class, and filter management
 
 ## At a glance
 

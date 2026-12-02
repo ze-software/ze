@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bfd.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 88, Tests awaiting verification 32, Not built 23
-- **Overview bar**: Ze MUST verified 88, SHOULD verified 12, Tests awaiting verification 32, Not assessed 57, Not built 23
+- **MUST bar**: Ze verified 120, Not built 23
+- **Overview bar**: Ze MUST verified 120, SHOULD verified 12, Not assessed 57, Not built 23
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/bfd.json](../../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 143 |
 | MUST rows kept (the MUST bar) | 143 |
-| Ze verified | 88 |
+| Ze verified | 120 |
 | OS verified | 0 |
-| Tests awaiting verification | 32 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -52,15 +52,15 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5880](../../rfc5880/) | Bidirectional Forwarding Detection (BFD) | Ze verified 72, Tests awaiting verification 27, Not built 12 | Ze MUST verified 72, SHOULD verified 6, Tests awaiting verification 27, Not assessed 20, Not built 12 |
+| [RFC 5880](../../rfc5880/) | Bidirectional Forwarding Detection (BFD) | Ze verified 99, Not built 12 | Ze MUST verified 99, SHOULD verified 6, Not assessed 20, Not built 12 |
 
 ### Level 7
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5881](../../rfc5881/) (cycle with rfc5882, rfc5883) | Bidirectional Forwarding Detection (BFD) for IPv4 and IPv6 (Single Hop) | Ze verified 13, Tests awaiting verification 2, Not built 8 | Ze MUST verified 13, Tests awaiting verification 2, Not assessed 10, Not built 8 |
+| [RFC 5881](../../rfc5881/) (cycle with rfc5882, rfc5883) | Bidirectional Forwarding Detection (BFD) for IPv4 and IPv6 (Single Hop) | Ze verified 15, Not built 8 | Ze MUST verified 15, Not assessed 10, Not built 8 |
 | [RFC 5882](../../rfc5882/) (cycle with rfc5881, rfc5883) | Generic Application of Bidirectional Forwarding Detection (BFD) | Not built 3 | SHOULD verified 5, Not assessed 24, Not built 3 |
-| [RFC 5883](../../rfc5883/) (cycle with rfc5881, rfc5882) | Bidirectional Forwarding Detection (BFD) for Multihop Paths | Ze verified 3, Tests awaiting verification 3 | Ze MUST verified 3, Tests awaiting verification 3, Not assessed 1 |
+| [RFC 5883](../../rfc5883/) (cycle with rfc5881, rfc5882) | Bidirectional Forwarding Detection (BFD) for Multihop Paths | Ze verified 6 | Ze MUST verified 6, Not assessed 1 |
 
 ### Level 9
 

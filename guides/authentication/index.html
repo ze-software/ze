@@ -69,9 +69,11 @@ connecting with the <code>ze</code> CLI.</p>
 <li><a href="#passwords-in-a-config-file">Passwords in a config file</a></li>
 <li><a href="#step-3-reload">Step 3: reload</a></li>
 </ol></li>
+<li><a href="#login-service-authorization">Login-service authorization</a></li>
 <li><a href="#logging-in-as-a-yang-user">Logging in as a YANG user</a>
 <ol>
 <li><a href="#the-stored-hash-is-a-credential-only-over-a-local-connection">The stored hash is a credential only over a local connection</a></li>
+<li><a href="#copy-or-compare-a-login-password-in-configuration-mode">Copy or compare a login password in configuration mode</a></li>
 <li><a href="#remote-management-listener-guard">Remote management listener guard</a>
 <ol>
 <li><a href="#upgrading-from-a-release-without-the-guard">Upgrading from a release without the guard</a></li>
@@ -405,6 +407,72 @@ deletes stops authenticating at once on every credential surface:</p>
 </ul>
 <p>The daemon does not restart. The 24h session TTL is a ceiling, never the
 only test. A connection already open outlives the removal until it closes.</p>
+<h2 id="login-service-authorization">Login-service authorization</h2>
+<p>A <code>login-service</code> set under <code>system authorization</code> limits which doors an account can authenticate through. Ze checks this set at authentication, before command authorization runs. When a set excludes the door, authentication fails with the same response as a wrong credential.</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Service name</th>
+<th>Applies to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH password and public key</td>
+<td><code>ssh</code></td>
+<td>Local users, TACACS+, and RADIUS</td>
+</tr>
+<tr>
+<td><code>ze cli</code></td>
+<td><code>ssh</code></td>
+<td>Loopback SSH login (<code>ze cli</code> is an SSH login, so excluding <code>ssh</code> closes <code>ze cli</code>)</td>
+</tr>
+<tr>
+<td>Web login form, HTTP Basic Auth, and session cookie</td>
+<td><code>web</code></td>
+<td>Local users, TACACS+, and RADIUS</td>
+</tr>
+<tr>
+<td>REST per-user credentials</td>
+<td><code>rest</code></td>
+<td>Local users (shared-token and loopback no-auth modes carry no account)</td>
+</tr>
+<tr>
+<td>gRPC per-user credentials</td>
+<td><code>grpc</code></td>
+<td>Local users (shared-token and loopback no-auth modes carry no account)</td>
+</tr>
+<tr>
+<td>MCP named principals (<code>bearer-list</code>, <code>oauth</code>)</td>
+<td><code>mcp</code></td>
+<td>Principals matching a <code>system authentication user</code> record (<code>none</code> and single <code>bearer</code> stay anonymous)</td>
+</tr>
+</tbody>
+</table>
+<p>Each surface registers its own name at startup. A build that compiles out a surface drops that name from config validation and editor completion.</p>
+<p>Omitting <code>login-service</code> on a user, <code>tacacs-profile</code>, or <code>radius</code> block admits that account on every door. Referencing a <code>login-service</code> set with no <code>service</code> entries denies every checked door.</p>
+<pre><code>system {
+    authorization {
+        login-service api-only {
+            service [ rest grpc ]
+        }
+        login-service disabled {
+        }
+    }
+    authentication {
+        user monitor {
+            password "$2a$10$..."
+            profile [ read-only ]
+            login-service api-only
+        }
+    }
+}
+</code></pre>
+<p>Remote accounts follow the same check without local shadow users. Set <code>login-service</code> on <code>system authentication tacacs-profile &lt;level&gt;</code> for TACACS+ or on <code>system authentication radius</code> for RADIUS. A refusal is terminal (<code>ErrAuthRejected</code>) and never falls through to the next backend or the web fallback.</p>
+<p>The stored recovery account stays exempt from <code>login-service</code> checks while no config user takes its name. If a config user uses the recovery username, Ze treats it as an ordinary account and enforces its <code>login-service</code> set. The appliance serial console reads no config and stays open for recovery.</p>
+<p>Editing a <code>login-service</code> set or changing an account's <code>login-service</code> reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes. A web <code>ze-session</code> cookie is refused on the next request, and the next MCP POST is refused at once.</p>
+<p><code>ze doctor</code> reports <code>doctor-aaa-all-accounts-excluded</code> when every configured account is excluded from every registered door. Each refused attempt logs the account, service, and reason and increments <code>ze_aaa_login_service_refused_total{service}</code>.</p>
 <h2 id="logging-in-as-a-yang-user">Logging in as a YANG user</h2>
 <p>Any <code>ze</code> CLI tool accepts a <code>--user</code>/<code>-u</code> flag to override the zefs
 super-admin username. The password is read from <code>ze.ssh.password</code> (env
@@ -432,12 +500,20 @@ bearer path) the hash is <strong>rejected</strong> as a credential, so a leaked 
 or zefs copy cannot be replayed as a password from another machine. Remote
 logins must supply the real plaintext password (via <code>ze.ssh.password</code> or an
 interactive prompt); plaintext works from anywhere.</p>
-<p>The stored bcrypt hash is also <strong>masked</strong> in every config display: <code>show config</code>,
-the web config views, <code>ze config dump</code>, and CLI search show <code>ze:bcrypt</code> leaves as
-<code>/* SECRET-DATA */</code>, never the hash and never <code>$9$</code>-encoded. The edit-authorized
-raw download (<code>GET /config/download</code>, gated behind edit permission) keeps the real
-hash so a download → edit → upload round-trip is byte-exact; a masked value pasted
-back into a commit or upload is rejected with a clear error.</p>
+<h3 id="copy-or-compare-a-login-password-in-configuration-mode">Copy or compare a login password in configuration mode</h3>
+<p>In a session with permission to commit the configuration, enter
+<code>configure</code> and run <code>show system authentication user lab</code>. The <code>password</code>
+line contains the full stored verifier, including its algorithm, cost and salt.
+Ze generates bcrypt for a new login password and preserves an imported
+SHA-crypt verifier verbatim.</p>
+<p>To restore the login, copy the entire <code>password</code> line into the user's
+configuration on the destination and commit it. The original password then
+works there. You can compare that line across the source and the restored
+configuration byte for byte. Independently setting the same plaintext password
+on two machines can produce different hashes because each uses a fresh salt.</p>
+<p>Read-only displays mask the verifier as <code>/* SECRET-DATA */</code>. Ze rejects this
+marker if pasted into a configuration. The edit-authorized raw configuration
+download is also available at <code>GET /config/download</code>.</p>
 <h3 id="remote-management-listener-guard">Remote management listener guard</h3>
 <p>Ze refuses to start an unauthenticated management service on a non-loopback
 listener, and refuses to start gNMI or MCP on one without TLS. The guard runs
@@ -488,13 +564,16 @@ the environment creates under <code>doctor-gnmi-tls-material</code>. Neither com
 read the daemon's own environment, only the one it runs in, so a listener
 published only in the daemon's environment is caught at startup.</p>
 <h4 id="upgrading-from-a-release-without-the-guard">Upgrading from a release without the guard</h4>
-<p>The guard is a boot refusal, so a config that started a daemon yesterday can
-stop one today. Four changes break an upgrade. Read them before you upgrade.</p>
-<p><strong>A remote unauthenticated management listener now refuses to boot.</strong> ze exits
-with status 1 and prints one block of three lines for each refusal: the
-problem with the service and the address, the reason, and the fix. Nothing
-binds, so the daemon does not half-start. A gNMI listener on the
-<code>0.0.0.0:9339</code> default with neither a token nor TLS gets two blocks:</p>
+<p>The guard leaves exposed management listeners down at start while ze keeps
+running, so a listener that served unauthenticated yesterday will not bind
+today. Four changes affect an upgrade. Read them before you upgrade.</p>
+<p><strong>A remote unauthenticated management listener is not started.</strong> ze starts
+normally so networking stays reachable, leaves only the exposed listener down,
+and logs and prints one block of three lines per breach under
+<code>doctor-service-not-started</code>: the problem with the service and the address, the
+reason, and the fix. Safe loopback listeners and other services keep running. A
+gNMI listener on the <code>0.0.0.0:9339</code> default with neither a token nor TLS gets
+two blocks:</p>
 <pre><code>refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
 a management listener reachable from the network requires authentication, or anyone who reaches it can use it; a listener on 127.0.0.1 or ::1 alone needs none
 fix: set environment gnmi token &lt;token&gt;
@@ -503,11 +582,11 @@ a management listener reachable from the network requires TLS, or its credential
 fix: set environment gnmi tls cert &lt;cert.pem&gt; and set environment gnmi tls key &lt;key.pem&gt;
 </code></pre>
 <p>Apply the fix, or bind the service to <code>127.0.0.1</code>.</p>
-<p><strong>A remote MCP listener without TLS now refuses to boot.</strong> A non-loopback MCP
-listener with a bearer token, a <code>bearer-list</code> or <code>oauth</code>, and no TLS used to
-start the daemon with MCP disabled and a warning. It now refuses like gNMI,
+<p><strong>A remote MCP listener without TLS is not started.</strong> A non-loopback MCP
+listener with a bearer token, a <code>bearer-list</code> or <code>oauth</code>, and no TLS stays down
+at start while ze keeps running, reported under <code>doctor-service-not-started</code>
 with the same block (<code>refusing to start MCP on non-loopback listener ... without TLS</code>) and the fix <code>set environment mcp tls cert &lt;cert.pem&gt; and set environment mcp tls key &lt;key.pem&gt;</code>. <code>ze config validate</code> and <code>ze doctor</code> print
-the same block for the same config.</p>
+the same block for the same config, and a live reload refuses the migration.</p>
 <p><strong>The looking glass serves TLS by default.</strong> A <code>looking-glass</code> server entry
 with no <code>tls</code> leaf now serves <code>https://</code>, so a plaintext client fails the
 handshake. Write <code>tls false</code> on each <code>server</code> entry that should keep
@@ -773,6 +852,14 @@ and continues.</p>
 <td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/auth.go</code></span></span></td>
 </tr>
 <tr>
+<td>Login-service registry</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/config/loginservice/registry.go</code></span></span></td>
+</tr>
+<tr>
+<td>Login-service gate and refusal counter</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/aaa/login_profiles.go</code></span></span></td>
+</tr>
+<tr>
 <td>Client credential resolver</td>
 <td><span class="ev-src"><span class="ev-ref"><code>internal/component/cli/sshclient/client.go</code></span></span></td>
 </tr>
@@ -831,7 +918,7 @@ and continues.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

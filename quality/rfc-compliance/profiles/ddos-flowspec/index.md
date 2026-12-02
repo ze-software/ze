@@ -10,29 +10,29 @@ Figures as of the last build, read from [data/rfc/profiles/ddos-flowspec.json](.
 
 ## Figures
 
-- **MUST bar**: Ze verified 281, Tests awaiting verification 1, OS testing gap 1, Not built 52
-- **Overview bar**: Ze MUST verified 281, SHOULD verified 17, Not owed 10, Tests awaiting verification 1, OS testing gap 1, Not assessed 107, Not built 52
+- **MUST bar**: Ze verified 262, Not built 43
+- **Overview bar**: Ze MUST verified 262, SHOULD verified 15, Not owed 10, Not assessed 98, Not built 43
 
 | Figure | Rows |
 |---|---|
-| RFCs | 14 |
+| RFCs | 13 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 345 |
-| MUST rows kept (the MUST bar) | 335 |
-| Ze verified | 281 |
+| MUST rows | 315 |
+| MUST rows kept (the MUST bar) | 305 |
+| Ze verified | 262 |
 | OS verified | 0 |
-| Tests awaiting verification | 1 |
-| OS testing gap | 1 |
+| Tests awaiting verification | 0 |
+| OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 52 |
+| Not built | 43 |
 | MUST rows not owed | 10 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 10 |
-| SHOULD / MAY rows | 124 |
-| SHOULD verified | 17 |
+| SHOULD / MAY rows | 113 |
+| SHOULD verified | 15 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -41,7 +41,7 @@ Figures as of the last build, read from [data/rfc/profiles/ddos-flowspec.json](.
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 107 |
+| SHOULD not assessed | 98 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -54,7 +54,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 3954](../../rfc3954/) | Cisco Systems NetFlow Services Export Version 9 | Ze verified 4, Not built 5 | Ze MUST verified 4, Not owed 5, Not assessed 12, Not built 5 | ddos-flowspec: required by rfc/short/rfc3954.md |
+| [RFC 3954](../../rfc3954/) | Cisco Systems NetFlow Services Export Version 9 | Ze verified 5, Not built 5 | Ze MUST verified 5, Not owed 5, Not assessed 12, Not built 5 | ddos-flowspec: required by rfc/short/rfc3954.md |
 
 ### Level 1
 
@@ -66,8 +66,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 4, Not assessed 30, Not built 2 | ddos-flowspec: required by rfc/short/rfc4271.md |
-| [SFLOW-V5](../../sflow-v5/) | sFlow: A Method for Monitoring Traffic in Switched and Routed Networks | Ze verified 21, OS testing gap 1, Not built 9 | Ze MUST verified 21, SHOULD verified 3, OS testing gap 1, Not assessed 8, Not built 9 | ddos-flowspec: required by rfc/short/sflow-v5.md |
+| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | ddos-flowspec: required by rfc/short/rfc4271.md |
 
 ### Level 4
 
@@ -81,7 +80,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|---|
 | [RFC 4360](../../rfc4360/) | BGP Extended Communities Attribute | Ze verified 3 | Ze MUST verified 3, Not owed 2, Not assessed 4 | ddos-flowspec: required by rfc/short/rfc4360.md |
 | [RFC 4760](../../rfc4760/) | Multiprotocol Extensions for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 10 | ddos-flowspec: required by rfc/short/rfc4760.md |
-| [RFC 7011](../../rfc7011/) (cycle with rfc7012) | Specification of the IP Flow Information Export (IPFIX) Protocol for the Exchange of Flow Information | Ze verified 17, Tests awaiting verification 1, Not built 32 | Ze MUST verified 17, Tests awaiting verification 1, Not assessed 7, Not built 32 | ddos-flowspec: required by rfc/short/rfc7011.md |
+| [RFC 7011](../../rfc7011/) (cycle with rfc7012) | Specification of the IP Flow Information Export (IPFIX) Protocol for the Exchange of Flow Information | Ze verified 18, Not built 32 | Ze MUST verified 18, Not assessed 7, Not built 32 | ddos-flowspec: required by rfc/short/rfc7011.md |
 | [RFC 7012](../../rfc7012/) (cycle with rfc7011) | Information Model for IP Flow Information Export (IPFIX) | Ze verified 1, Not built 4 | Ze MUST verified 1, Not owed 1, Not built 4 | ddos-flowspec: required by rfc/short/rfc7012.md |
 
 ### Level 7

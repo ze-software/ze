@@ -65,7 +65,7 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Ze writes &#39;restart initiated&#39; before it prepares an in-place daemon<br>restart and signals the daemon stop. A BGP daemon writes its graceful-restart<br>marker and closes sessions without a shutdown notification, through the same<br>action SSH restart uses. Starting the daemon again requires a supervisor<br>configured to restart it after this stop. This command does not reboot the<br>host and takes no arguments.</p>
+<h3>Description</h3><p>When BGP graceful restart is enabled, Ze saves the local restart<br>marker before accepting the request. If the write fails, Ze reports the error<br>and keeps serving. On success, Ze writes &#39;restart initiated&#39;, then closes BGP<br>sessions without a shutdown notification and stops the daemon. A supervisor or<br>foreground caller starts the next process. The host stays running. This<br>command takes no arguments.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +132,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

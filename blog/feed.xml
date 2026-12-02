@@ -5,7 +5,55 @@
         <link>https://ze-software.net/blog/</link>
         <description>Editorial articles on Ze.</description>
         <language>en</language>
-        <lastBuildDate>Sun, 22 Nov 2026 00:00:00 +0000</lastBuildDate>
+        <lastBuildDate>Fri, 27 Nov 2026 00:00:00 +0000</lastBuildDate>
+        <item>
+            <title>How better models and repository rules accelerated Ze</title>
+            <link>https://ze-software.net/blog/a-year-of-building-ze-with-ai/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/a-year-of-building-ze-with-ai/</guid>
+            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>Eleven months of Ze's Git history show two curves moving together: more capable AI models, and months spent building repository rules and the le tooling that now let agents handle high-level work unsupervised.</description>
+        </item>
+        <item>
+            <title>Debugging a live router at two in the morning</title>
+            <link>https://ze-software.net/blog/debugging-a-live-router/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/debugging-a-live-router/</guid>
+            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>How Ze gives operators three simple debugging commands and lets an AI assistant narrow down an outage over CLI or MCP without guessing through logs.</description>
+        </item>
+        <item>
+            <title>Deterministic simulation testing for BGP</title>
+            <link>https://ze-software.net/blog/deterministic-simulation-testing-bgp/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/deterministic-simulation-testing-bgp/</guid>
+            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>How Ze adapts TigerBeetle VOPR-style swarm fuzzing, wire-level stream faults, white-box reactor checks and automatic shrinking for BGP in Go, and where standard Go differs from a deterministic hypervisor like Antithesis.</description>
+        </item>
+        <item>
+            <title>Giving ExaBGP scripts the performance Python could not</title>
+            <link>https://ze-software.net/blog/exabgp-bridge-performance/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/exabgp-bridge-performance/</guid>
+            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>How Ze redesigned its ExaBGP bridge around a positional ASCII wire line, direct unicast rendering and a zero-allocation text buffer parser so ExaBGP scripts handle full routing tables.</description>
+        </item>
+        <item>
+            <title>How Ze isolates faults and keeps diagnostics alive</title>
+            <link>https://ze-software.net/blog/fault-isolation-and-live-diagnostics/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/fault-isolation-and-live-diagnostics/</guid>
+            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>How Ze pairs task-level panic containment, optional separate plugin processes, lock-free diagnostics and bounded memory rings so a local fault stays contained and observable.</description>
+        </item>
+        <item>
+            <title>Breaking BGP on purpose with Le Chaos</title>
+            <link>https://ze-software.net/blog/le-chaos/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/le-chaos/</guid>
+            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>How Le Chaos tests BGP routing under deterministic faults, from virtual-clock simulations and a live HTMX dashboard to Linux netlink interface flaps and synchronous MCP control.</description>
+        </item>
         <item>
             <title>One configuration engine, many protocols</title>
             <link>https://ze-software.net/blog/one-engine-any-plugin/</link>

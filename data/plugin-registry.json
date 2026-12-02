@@ -103,12 +103,16 @@
   {
     "name": "bgp-adj-rib-in",
     "description": "Adj-RIB-In storage (raw hex replay)",
-    "config_roots": [],
+    "config_roots": [
+      "bgp/pre-policy-rib"
+    ],
     "dependencies": [],
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/adj_rib_in",
-    "yang_files": []
+    "yang_files": [
+      "internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang"
+    ]
   },
   {
     "name": "bgp-aigp",
@@ -150,7 +154,7 @@
     "name": "bgp-epe",
     "description": "Native BGP Egress Peer Engineering segments",
     "config_roots": [
-      "bgp-epe"
+      "bgp/epe"
     ],
     "dependencies": [],
     "optional_dependencies": [],
@@ -408,7 +412,7 @@
     "name": "bgp-ls-export",
     "description": "Export native routing databases through BGP-LS",
     "config_roots": [
-      "bgp-ls-export"
+      "bgp/ls-export"
     ],
     "dependencies": [
       "bgp-nlri-ls"
@@ -532,7 +536,9 @@
       "bgp"
     ],
     "dependencies": [],
-    "optional_dependencies": [],
+    "optional_dependencies": [
+      "connected"
+    ],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/rib",
     "yang_files": [
@@ -679,7 +685,9 @@
     "dependencies": [
       "policy"
     ],
-    "optional_dependencies": [],
+    "optional_dependencies": [
+      "interface"
+    ],
     "start_after": [
       "redistribute-orchestrator"
     ],
@@ -804,7 +812,7 @@
   },
   {
     "name": "ddos-local",
-    "description": "DDoS local responder: on-host nft drop on attack detection",
+    "description": "DDoS local responder: on-host nftables drop on attack detection",
     "config_roots": [
       "ddos/local"
     ],
@@ -864,19 +872,19 @@
     ]
   },
   {
-    "name": "exabgp-bridge",
-    "description": "In-process ExaBGP compatibility bridge: runs an operator ExaBGP-format script as a subprocess and translates to/from ze events (RFC-agnostic transport shim)",
+    "name": "fib-dummy",
+    "description": "FIB dummy: holds selected system RIB routes in memory and programs no forwarding table",
     "config_roots": [
-      "exabgp"
+      "fib/dummy"
     ],
     "dependencies": [
-      "bgp"
+      "rib"
     ],
     "optional_dependencies": [],
     "start_after": [],
-    "source_dir": "internal/plugins/exabgp/bridgeplugin",
+    "source_dir": "internal/plugins/fib/dummy",
     "yang_files": [
-      "internal/plugins/exabgp/bridgeplugin/yang/ze-exabgp-bridge-conf.yang"
+      "internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang"
     ]
   },
   {
@@ -1455,7 +1463,7 @@
   },
   {
     "name": "traffic",
-    "description": "Traffic control (tc) qdisc, class, and filter management",
+    "description": "Traffic control qdisc, class, and filter management",
     "config_roots": [
       "traffic/control"
     ],

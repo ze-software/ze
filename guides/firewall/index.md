@@ -2,7 +2,7 @@
 
 Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG
 section. The abstract data model describes matches (from) and actions (then);
-the nft backend lowers them to nftables kernel expressions.
+the kernel firewall backend lowers them to nftables kernel expressions.
 
 <!-- source: internal/component/firewall/model.go -- Match and Action type definitions -->
 <!-- source: internal/component/firewall/config.go -- parseFromBlock, parseThenBlock -->
@@ -13,18 +13,18 @@ the nft backend lowers them to nftables kernel expressions.
 
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
-| `nft` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("nft") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `kernel` | Linux | yes | google/nftables netlink library |
+| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
 }
 ```
 
 `backend vpp` needs the VPP component, which only a build with the `ze_vpp`
 tag carries. Selecting it starts that component with the firewall and orders
-the firewall after it; `backend nft` does not start it, though the firewall
+the firewall after it; `backend kernel` does not start it, though the firewall
 still starts after VPP when a `vpp {}` block runs it. In a build without
 `ze_vpp`, `ze config validate`, a commit and daemon boot all refuse
 `firewall backend vpp` before anything is applied, naming the leaf and the
@@ -32,6 +32,35 @@ still starts after VPP when a `vpp {}` block runs it. In a build without
 
 <!-- source: internal/component/firewall/register.go -- vppPlugin, backendVPP, ConfigNeeds -->
 <!-- source: internal/component/config/optional_provider.go -- refuseAbsentOptionalProviders -->
+
+`firewall backend` must match `interface backend` whenever a `firewall` block is
+configured, `firewall backend` is set explicitly, or a firewall table producer
+(`control-plane-protection`, `ddos-local`, `anomaly-shape`, or
+`flowspec-firewall`, including via `--plugin`) is active:
+
+- Under `interface backend vpp`, leaving `firewall backend` at `kernel` is
+  refused at `ze config validate`, commit, reload, and daemon start, with
+  `set firewall backend vpp` as the fix (or deleting the `plugin` block /
+  dropping `--plugin` for `flowspec-firewall`).
+- Under `interface backend kernel`, setting `firewall backend vpp` is refused
+  with `set firewall backend kernel` or `set interface backend vpp` as the fix.
+- `ze doctor` reports these mismatches under `doctor-dataplane-mismatch`.
+
+A VPP firewall configuration pairs matching selectors:
+
+```
+interface {
+    backend vpp;
+}
+firewall {
+    backend vpp;
+}
+```
+
+See [Features by Data Plane](../dataplane-features/index.md) for the full generated
+matrix of selectors, features, and `ze:backend` gates.
+
+<!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
 ### Clean-shutdown teardown
 
@@ -49,7 +78,7 @@ down when `ze` quits.
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     flush-on-shutdown false;   # one-shot: program the rules, exit, leave them running
 }
 ```
@@ -77,7 +106,7 @@ the latency histogram's last finite bucket is also derived from.
 
 | Backend | Bounds | Environment variable | Default | Range |
 |---------|--------|----------------------|---------|-------|
-| `nft` | One nftables netlink round-trip | `ze.firewall.nft.netlink-timeout` | 10s | 1s to 60s |
+| `kernel` | One nftables netlink round-trip | `ze.firewall.nft.netlink-timeout` | 10s | 1s to 60s |
 | `vpp` | One VPP binary-API round-trip | `ze.firewall.vpp.reply-timeout` | 10s | 1s to 60s |
 
 The VPP backend previously ran with no bound at all. govpp's default reply timeout
@@ -126,7 +155,7 @@ more chains; a base chain has a type, hook, priority, and default policy.
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     table wan {
         family inet;
         chain input {
@@ -192,7 +221,7 @@ ranges are the same prefix.
 <!-- source: internal/component/gtsm/gtsm.go -- claimTerm, narrowestFirst -->
 <!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmRanges -->
 
-Every term carries a packet counter (the nft backend adds one to each rule),
+Every term carries a packet counter (the kernel firewall backend adds one to each rule),
 so `show firewall ruleset gtsm` shows how many below-floor SYNs each
 `dangerous-...-listen` term dropped.
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules -->
@@ -274,7 +303,7 @@ the router without capturing transit traffic to the same port:
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     table publish {
         family ip;
         chain prerouting {
@@ -297,7 +326,7 @@ firewall {
 }
 ```
 
-The nft backend lowers it to `fib daddr type local`. It is valid in a table of
+The kernel firewall backend lowers it to `fib daddr type local`. It is valid in a table of
 family `ip` or `ip6`, and verify refuses it in `inet`, `arp`, `bridge` and
 `netdev`. The kernel provides the lookup per family, and Ze's kernel is built
 with the `ip` and `ip6` ones, so a dual-stack port is published by one term in
@@ -392,6 +421,23 @@ Symbolic names for `icmpv6-type`: `destination-unreachable`, `packet-too-big`,
 `nd-neighbor-advert`, `nd-redirect`, `mld2-listener-report`.
 Numeric values (0-255) are also accepted.
 
+### TCP Flags
+
+`tcp-flags` accepts a comma-separated list of flag names from `fin`, `syn`,
+`rst`, `psh`, `ack`, and `urg`, for example `tcp-flags syn;` or
+`tcp-flags syn,ack;`. Ze builds the bitmask from the listed flags, so flags
+omitted from the leaf are not checked.
+
+On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before it checks
+TCP flags, so terms without `protocol tcp;` match TCP only. On the `vpp`
+backend, Ze lowers `tcp-flags` to TCP ACL flag masks. The
+leaf is valid in `ip`, `ip6`, and `inet` tables, and verify refuses it in
+`arp` tables.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- typedef tcp-flags, leaf tcp-flags -->
+<!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseFromBlock -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
+<!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
+
 ### Interface Wildcard
 
 A trailing `*` on an interface name produces a prefix match. For example,
@@ -468,7 +514,7 @@ IPv6:
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     table cpe {
         family inet;
         chain forward {
@@ -493,7 +539,7 @@ firewall {
 
 ### NAT rule placement in nftables
 
-`ze config validate` checks NAT placement before the nft backend installs the
+`ze config validate` checks NAT placement before the kernel firewall backend installs the
 rules. NAT base chains use family `ip`, `ip6` or `inet`, a priority greater
 than `-200` so connection tracking runs first, and one of the hooks below.
 
@@ -522,7 +568,7 @@ pattern.
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     table nat-rules {
         family ip;
         chain prerouting {
@@ -565,19 +611,36 @@ then {
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     table wan {
         family inet;
         set blocked {
             type ipv4;
-            element 10.0.0.1;
-            element 10.0.0.2 { timeout 3600; }
+            flags-timeout;
+            element 10.0.0.1 {}
+            element 10.0.0.2 {
+                timeout 3600;
+            }
+        }
+        set trusted-nets {
+            type ipv4;
+            flags-interval;
+            element 192.0.2.0/24 {}
+            element 198.51.100.1 {}
         }
         chain input {
             type filter;
             hook input;
             priority 0;
             policy drop;
+            term allow-trusted {
+                from {
+                    source-address @trusted-nets;
+                }
+                then {
+                    accept;
+                }
+            }
             term block-list {
                 from {
                     source-address @blocked;
@@ -590,6 +653,44 @@ firewall {
     }
 }
 ```
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- list set, flags-interval, flags-timeout -->
+
+`flags-interval` enables CIDR prefix ranges on `ipv4` and `ipv6` sets. A
+`flags-interval` set accepts canonical CIDR prefixes (for example
+`192.0.2.0/24` or `2001:db8::/32`), bare host addresses (for example
+`198.51.100.1`), and adjacent non-overlapping prefixes. The `kernel` backend
+expands each element into numerically sorted half-open intervals in nftables.
+When a set combines `flags-interval` and `flags-timeout`, Ze attaches each
+per-element timeout to the interval start element.
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements -->
+
+`ze config validate`, commit, and reload enforce set-flag and element rules
+before apply:
+
+- **Contradictory flags:** `flags-constant` cannot combine with `flags-dynamic`
+  or `flags-timeout`.
+- **Element timeout without `flags-timeout`:** Any element with a non-zero
+  `timeout` requires `flags-timeout;` on the enclosing set.
+- **CIDR prefix without `flags-interval`:** A CIDR prefix element on an `ipv4`
+  or `ipv6` set requires `flags-interval;`.
+- **Canonical prefixes:** A CIDR prefix with host bits set (for example
+  `192.0.2.5/24`) is refused with its canonical network (`192.0.2.0/24`).
+- **Address family and zones:** Every element in an `ipv4` or `ipv6` set must
+  match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6
+  address.
+- **Non-overlapping intervals:** Overlapping prefixes or host addresses inside
+  a `flags-interval` set are refused. Adjacent non-overlapping intervals (for
+  example `192.0.2.0/25` and `192.0.2.128/25`) are accepted.
+
+<!-- source: internal/component/firewall/model.go -- Set.Validate, validateFlags, validateElements, validateCIDRElement, validateNoOverlappingIntervals -->
+
+If a startup configuration file holds an invalid firewall set, `ze start`
+refuses to start and exits 1, naming the set, the element and the fix: the
+firewall is an essential service, and a router that came up without it would
+be unfiltered. `ze config validate` refuses the same file with the same fix,
+and `ze doctor` reports it under `config-plugin-verify`. A reload with an
+invalid set is refused as a whole so active rules stay in force.
+<!-- source: internal/component/firewall/engine.go -- configureAtStart, VerifyConfig -->
 
 ## Control-plane protection (CoPP)
 
@@ -646,7 +747,7 @@ global-options (three-layer priority: config > transient > default).
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     global-options {
         all-ping enable;
         syn-cookies enable;
@@ -692,7 +793,7 @@ without asking the IRR server again.
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     table wan {
         family inet;
         chain input {
@@ -877,7 +978,7 @@ of its own: it sets the EDNS0 DO bit and trusts an upstream validating resolver.
 
 ```
 firewall {
-    backend nft;
+    backend kernel;
     domain-group cdn {
         domain-names [ api.example.com cdn.example.com ];
         ttl-floor 300;
@@ -905,7 +1006,9 @@ firewall {
 Resolve the group first. The commit is refused while its names have never
 resolved, and the refusal names the group and the command that resolves it. A
 term reaches the kernel as two rules, one for the IPv4 addresses and one for the
-IPv6 addresses, so the table family must be `inet`.
+IPv6 addresses, so the table family must be `inet`. After every name and family
+has a saved empty answer, both rules and their empty sets stay installed, even
+when the DNS server later fails to answer.
 
 The sets belong to the `firewall-domain` plugin, not to the table that names
 them, so the same hold-back behavior the IRR section describes applies here.
@@ -929,10 +1032,9 @@ other. `ttl-floor` is the shortest Ze will wait whatever the answer says. A TTL
 of 0 means "do not cache" rather than "expired now", so it waits the floor too
 and does not spin.
 
-The set is reprogrammed only when the addresses actually CHANGED. A name that
-keeps answering the same addresses costs one query and one write of its stored
-expiry (Restart and Recovery, below), so a 60-second TTL does not rewrite the
-kernel's sets 1440 times a day.
+Ze programs the sets when addresses change or the last missing answer completes
+an empty group. A name that keeps answering the same addresses costs one query
+and one write of its stored expiry (Restart and Recovery, below).
 
 ### What a Failed Lookup Does
 
@@ -1026,6 +1128,34 @@ refresh changed the addresses, and `ze_firewall_domain_group_data_age_seconds`.
 <!-- source: internal/component/firewall/plugins/domain/changelog.go -- the bounded JSON-lines change log -->
 <!-- source: internal/component/firewall/plugins/domain/doctor.go -- checkDomainGroupData -->
 <!-- source: internal/component/firewall/plugins/domain/doctor.go -- unsavedAnswerFindings -->
+
+## VPP Backend: Compatibility and Limits
+
+VPP works, but it is not supported in the first release, which supports only
+the `kernel` backend. This section describes the VPP backend for those who try
+it.
+
+With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
+filter chains to VPP ACL rules and NAT chains to VPP NAT44-ED. Any rule or
+producer table that VPP cannot represent faithfully is refused at commit,
+`ze config validate`, reload, and daemon start, naming the table, chain, and
+term.
+
+| Feature | `kernel` | `vpp` | Limits on VPP |
+|---------|----------|-------|---------------|
+| `source-address`, `destination-address`, `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | |
+| `source-port`, `destination-port` | Yes | Yes | One port range per term. |
+| `connection-state` | Yes | `established`, `related` | Programmed as `PERMIT_REFLECT`; `new` and `invalid` are refused by `verifyConnState`. |
+| `mark-set` | Yes | Filter chains only | Within classify limits (IPv4 addresses, exact port, no `limit-rate` in the same term); refused in NAT chains. |
+| `limit-rate` | Yes | Yes | IPv4 addresses and exact ports only; cannot combine with `mark-set` in one term. |
+| `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
+| `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
+| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`) | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
+| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
+| `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
+
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints -->
+<!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
 
 ## CLI
 

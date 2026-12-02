@@ -63,7 +63,10 @@
 </ol></li>
 <li><a href="#rejecting-a-path-through-a-transit-provider">Rejecting a path through a transit provider</a></li>
 <li><a href="#irr-and-rpki">IRR and RPKI</a></li>
-<li><a href="#attribute-changes">Attribute changes</a></li>
+<li><a href="#attribute-changes">Attribute changes</a>
+<ol>
+<li><a href="#egress-and-ingress-next-hop-policy">Egress and ingress next-hop policy</a></li>
+</ol></li>
 <li><a href="#well-known-communities-rfc-1997">Well-known communities (RFC 1997)</a></li>
 <li><a href="#ingress-community-rules">Ingress community rules</a></li>
 <li><a href="#suppressing-communities-on-egress">Suppressing communities on egress</a></li>
@@ -108,19 +111,27 @@ bgp {
 <code>policy route</code> list lives in it too. A filter type is a list the YANG schema
 marks <code>ze:filter</code>; <code>route</code> carries no marker, so a filter chain cannot name a
 <code>policy route</code> entry.</p>
-<p>The effective references are cumulative: automatic safety filters run first,
-followed by global, group, and peer references. The most-specific configured
-direction supplies its final decision; references inherited from less-specific
-levels are not replaced. Each configured direction must state its own final,
-even if it has no references. Use <code>insert</code> in the editor when order matters.</p>
+<p>The effective references are cumulative: automatic import safety filters
+(<code>loop-detection</code> and plugin-declared insertions) run first, followed by global,
+group, and peer references, and on export Ze appends built-in <code>next-hop:auto</code> at
+the tail unless an unconditional <code>next-hop:self</code>, <code>next-hop:unchanged</code>, or
+<code>next-hop:auto</code> is already present. All auto-inserted chain members (built-in
+steps and plugin insertions alike) are exposed through <code>Policy.Implied</code> for
+<code>| implied</code> (<code>spec-bus-2</code>), and <code>show bgp peer</code> shows the effective
+<code>export-policy</code> list including <code>next-hop:auto</code>.
+The most-specific configured direction supplies its final decision; references
+inherited from less-specific levels are not replaced. Each configured direction
+must state its own final, even if it has no references. Use <code>insert</code> in the
+editor when order matters.</p>
 <p>For example, <code>filter { import { filters [ name ]; final accept; } export { final reject; } }</code> runs <code>name</code> on import and rejects every export that reaches
 the policy final. With no explicit policy at any level, EBGP rejects routes
 in that direction (RFC 8212 Section 3). On IBGP, ordinary selected output needs
 an export policy for a learned route. Explicit local announcements and routes
 sent through an attached route-server or reflector role keep their accepting
-default, including sessions using the migration AS. Automatic and inactive
-references do not count as an explicit policy. The engine records the output
-kind independently of source-peer facts or route metadata.</p>
+default, including sessions using the migration AS. Automatic references
+(including trailing <code>next-hop:auto</code>) and inactive references do not count as an
+explicit policy. The engine records the output kind independently of source-peer
+facts or route metadata.</p>
 <p>A non-required automatic reference you deactivate stays disabled after a plugin
 restart or an unrelated declaration rebuild. A reload uses its current
 deactivation settings, not the settings from boot. Required automatic
@@ -367,6 +378,48 @@ transit ASNs; Ze suggests them and never applies them on its own.</p>
 <h2 id="attribute-changes">Attribute changes</h2>
 <p>Attribute modification belongs in an explicit export or import chain. Keep each named modifier narrow, then compose it with other filters. Typical operations include setting local preference or MED, changing next hop, and adding or removing communities.</p>
 <p>Inspect the live plugin documentation before using increment or decrement operations. Attribute ranges and missing-attribute behaviour are validated by the owning plugin.</p>
+<h3 id="egress-and-ingress-next-hop-policy">Egress and ingress next-hop policy</h3>
+<p>All BGP egress next-hop rewriting lives in the export filter chain (<code>session { next-hop }</code> is removed so there is only one place that modifies outbound routes). Two authoring forms drive the same <code>policychain.NextHopIntent</code>:</p>
+<ol>
+<li><strong>Built-in peer-wide references</strong> (<code>next-hop:self</code>, <code>next-hop:unchanged</code>, <code>next-hop:auto</code>) written directly in an export <code>filters</code> list with no <code>modify</code> wrapper block and zero RPC overhead:</li>
+</ol>
+<pre><code class="language-text">bgp {
+    peer 198.51.100.2 {
+        session { asn { local 65000; remote 65000; } }
+        filter {
+            export { filters [ next-hop:self ]; final accept; }
+        }
+    }
+    peer 203.0.113.2 {
+        session { asn { local 65000; remote 65002; } }
+        filter {
+            export { filters [ next-hop:unchanged ]; final accept; }
+        }
+    }
+}
+</code></pre>
+<ol start="2">
+<li><strong>Conditional or explicit <code>policy { modify }</code> rules</strong>, accepting <code>self</code>, <code>unchanged</code>, <code>auto</code>, an IPv4 address, or a global IPv6 address (validated via <code>attribute.ValidateGlobalNextHop</code>):</li>
+</ol>
+<pre><code class="language-text">policy {
+    modify rtbh-v4 {
+        match { community [ 65000:666 ]; }
+        set { next-hop 192.0.2.66; }
+    }
+    modify rtbh-v6 {
+        match { community [ 65000:666 ]; }
+        set { next-hop 2001:db8::66; }
+    }
+}
+</code></pre>
+<p>Key rules:</p>
+<ul>
+<li><strong>Auto-appended <code>next-hop:auto</code>:</strong> When an export chain does not already contain an unconditional <code>next-hop:self</code>, <code>next-hop:unchanged</code>, or <code>next-hop:auto</code>, Ze appends <code>next-hop:auto</code> at the tail (<code>appendDefaultExportFilters</code>). On ordinary eBGP it rewrites to this speaker's session address (RFC 4271 Section 5.1.3); on iBGP and route-server clients it preserves the received next hop. Use <code>next-hop:unchanged</code> to keep third-party next hops on eBGP; <code>inactive:next-hop:auto</code> is refused at config load.</li>
+<li><strong>Precedence:</strong> Explicit next-hop actions use last-write-wins folding. The auto-appended trailing <code>next-hop:auto</code> fills only when no earlier member set a next hop, so a conditional <code>modify</code> (such as <code>rtbh-v4</code> above) wins for matching routes while unmatched routes on the same eBGP peer still rewrite to self.</li>
+<li><strong>Raw override provenance:</strong> When a raw full-UPDATE export filter returns replacement bytes, trailing <code>next-hop:auto</code> compares each emitted next-hop field (<code>NEXT_HOP</code> and <code>MP_REACH_NLRI</code>) against the received UPDATE (matching MED provenance). Trailing <code>auto</code> skips only fields whose next-hop bytes the raw override changed (or when an earlier member already selected <code>unchanged</code>, <code>self</code>, or an explicit address).</li>
+<li><strong>Originated vs. forwarded routes:</strong> Auto-appended trailing <code>next-hop:auto</code> applies only to forwarded routes, preserving explicit next hops on locally originated routes (static config routes, ExaBGP <code>announce</code>, API announcements). Explicit export-chain next-hop actions (<code>next-hop:self</code>, <code>modify { set { next-hop ... } }</code>) apply uniformly to both forwarded and originated routes.</li>
+<li><strong>Import-chain rules:</strong> Explicit IPv4 and global IPv6 addresses in <code>policy { modify { set { next-hop &lt;ip&gt;; } } }</code> work on both import and export chains. Egress-only modes (<code>self</code>, <code>unchanged</code>, <code>auto</code>) — whether written as built-in <code>next-hop:*</code> refs or inside <code>policy { modify }</code> — are refused on import chains at config load.</li>
+</ul>
 <h2 id="well-known-communities-rfc-1997">Well-known communities (RFC 1997)</h2>
 <p>Ze honors three community values on egress with no configuration, for every peer and every deployment:</p>
 <table>
@@ -723,8 +776,11 @@ invocation. The overall <code>action</code> describes the external-policy stage 
 final only, not whether that unevaluated guard would pass on a live session.
 A single-filter override selecting an in-process check is refused with an
 explanation; exercise it with an UPDATE on the peer session instead. Inactive
-references do not execute and have no trace entry.
-When the remote AS is unresolved, the overall action is <code>undetermined</code> and
+references do not execute and have no trace entry.</p>
+<p>If a path attribute cannot be displayed, <code>reason</code> names it and explains why.
+For example, a malformed AS4_PATH leaves the encoded AS_PATH visible in the
+route text. The <code>action</code> field still gives the policy decision.</p>
+<p>When the remote AS is unresolved, the overall action is <code>undetermined</code> and
 <code>reason</code> tells you to wait for establishment and repeat <code>show policy test</code>.
 No filter executes, including a single-filter override. Trace and text are empty.
 <code>policy</code> reports the simulated class's final, with <code>undetermined</code> for an absent
@@ -801,7 +857,7 @@ ze cli -c "show bgp peer transit-b rib"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 05:43 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

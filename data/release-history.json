@@ -1,0 +1,4165 @@
+{
+ "quarter": "2026-10-01",
+ "days": [
+  {
+   "date": "2026-10-01",
+   "open": 200,
+   "closed": 0,
+   "added": 1
+  },
+  {
+   "date": "2026-10-02",
+   "open": 204,
+   "closed": 0,
+   "added": 5
+  },
+  {
+   "date": "2026-10-03",
+   "open": 214,
+   "closed": 0,
+   "added": 15
+  },
+  {
+   "date": "2026-10-04",
+   "open": 213,
+   "closed": 2,
+   "added": 16
+  },
+  {
+   "date": "2026-10-05",
+   "open": 213,
+   "closed": 2,
+   "added": 16
+  },
+  {
+   "date": "2026-10-06",
+   "open": 213,
+   "closed": 2,
+   "added": 16
+  },
+  {
+   "date": "2026-10-07",
+   "open": 213,
+   "closed": 3,
+   "added": 17
+  },
+  {
+   "date": "2026-10-08",
+   "open": 205,
+   "closed": 14,
+   "added": 20
+  },
+  {
+   "date": "2026-10-09",
+   "open": 201,
+   "closed": 23,
+   "added": 25
+  },
+  {
+   "date": "2026-10-10",
+   "open": 200,
+   "closed": 27,
+   "added": 28
+  },
+  {
+   "date": "2026-10-11",
+   "open": 202,
+   "closed": 27,
+   "added": 30
+  },
+  {
+   "date": "2026-10-12",
+   "open": 201,
+   "closed": 29,
+   "added": 31
+  },
+  {
+   "date": "2026-10-13",
+   "open": 202,
+   "closed": 30,
+   "added": 33
+  },
+  {
+   "date": "2026-10-14",
+   "open": 206,
+   "closed": 30,
+   "added": 37
+  },
+  {
+   "date": "2026-10-15",
+   "open": 206,
+   "closed": 31,
+   "added": 38
+  },
+  {
+   "date": "2026-10-16",
+   "open": 206,
+   "closed": 31,
+   "added": 38
+  },
+  {
+   "date": "2026-10-17",
+   "open": 207,
+   "closed": 31,
+   "added": 39
+  },
+  {
+   "date": "2026-10-18",
+   "open": 207,
+   "closed": 32,
+   "added": 40
+  },
+  {
+   "date": "2026-10-19",
+   "open": 204,
+   "closed": 36,
+   "added": 41
+  },
+  {
+   "date": "2026-10-20",
+   "open": 200,
+   "closed": 40,
+   "added": 41
+  },
+  {
+   "date": "2026-10-21",
+   "open": 197,
+   "closed": 43,
+   "added": 41
+  },
+  {
+   "date": "2026-10-22",
+   "open": 226,
+   "closed": 43,
+   "added": 95
+  },
+  {
+   "date": "2026-10-23",
+   "open": 239,
+   "closed": 48,
+   "added": 113
+  },
+  {
+   "date": "2026-10-24",
+   "open": 238,
+   "closed": 51,
+   "added": 115
+  },
+  {
+   "date": "2026-10-25",
+   "open": 240,
+   "closed": 51,
+   "added": 117
+  },
+  {
+   "date": "2026-10-26",
+   "open": 245,
+   "closed": 55,
+   "added": 127
+  },
+  {
+   "date": "2026-10-27",
+   "open": 240,
+   "closed": 62,
+   "added": 129
+  },
+  {
+   "date": "2026-10-28",
+   "open": 242,
+   "closed": 68,
+   "added": 137
+  },
+  {
+   "date": "2026-10-29",
+   "open": 249,
+   "closed": 68,
+   "added": 144
+  },
+  {
+   "date": "2026-10-30",
+   "open": 251,
+   "closed": 70,
+   "added": 148
+  },
+  {
+   "date": "2026-10-31",
+   "open": 249,
+   "closed": 75,
+   "added": 152
+  },
+  {
+   "date": "2026-11-01",
+   "open": 254,
+   "closed": 75,
+   "added": 157
+  },
+  {
+   "date": "2026-11-02",
+   "open": 298,
+   "closed": 79,
+   "added": 205
+  },
+  {
+   "date": "2026-11-03",
+   "open": 298,
+   "closed": 79,
+   "added": 205
+  },
+  {
+   "date": "2026-11-04",
+   "open": 307,
+   "closed": 80,
+   "added": 215
+  },
+  {
+   "date": "2026-11-05",
+   "open": 299,
+   "closed": 88,
+   "added": 215
+  },
+  {
+   "date": "2026-11-06",
+   "open": 300,
+   "closed": 91,
+   "added": 219
+  },
+  {
+   "date": "2026-11-07",
+   "open": 301,
+   "closed": 91,
+   "added": 220
+  },
+  {
+   "date": "2026-11-08",
+   "open": 308,
+   "closed": 104,
+   "added": 240
+  },
+  {
+   "date": "2026-11-09",
+   "open": 296,
+   "closed": 118,
+   "added": 242
+  },
+  {
+   "date": "2026-11-10",
+   "open": 302,
+   "closed": 129,
+   "added": 259
+  },
+  {
+   "date": "2026-11-11",
+   "open": 312,
+   "closed": 133,
+   "added": 273
+  },
+  {
+   "date": "2026-11-12",
+   "open": 320,
+   "closed": 138,
+   "added": 286
+  },
+  {
+   "date": "2026-11-13",
+   "open": 321,
+   "closed": 140,
+   "added": 289
+  },
+  {
+   "date": "2026-11-14",
+   "open": 317,
+   "closed": 153,
+   "added": 299
+  },
+  {
+   "date": "2026-11-15",
+   "open": 312,
+   "closed": 161,
+   "added": 302
+  },
+  {
+   "date": "2026-11-16",
+   "open": 309,
+   "closed": 166,
+   "added": 304
+  },
+  {
+   "date": "2026-11-17",
+   "open": 309,
+   "closed": 167,
+   "added": 305
+  },
+  {
+   "date": "2026-11-18",
+   "open": 310,
+   "closed": 168,
+   "added": 307
+  },
+  {
+   "date": "2026-11-19",
+   "open": 306,
+   "closed": 173,
+   "added": 308
+  },
+  {
+   "date": "2026-11-20",
+   "open": 307,
+   "closed": 178,
+   "added": 314
+  },
+  {
+   "date": "2026-11-21",
+   "open": 307,
+   "closed": 178,
+   "added": 314
+  },
+  {
+   "date": "2026-11-22",
+   "open": 307,
+   "closed": 179,
+   "added": 315
+  },
+  {
+   "date": "2026-11-23",
+   "open": 308,
+   "closed": 189,
+   "added": 327
+  },
+  {
+   "date": "2026-11-24",
+   "open": 308,
+   "closed": 192,
+   "added": 330
+  },
+  {
+   "date": "2026-11-25",
+   "open": 304,
+   "closed": 198,
+   "added": 332
+  },
+  {
+   "date": "2026-11-26",
+   "open": 294,
+   "closed": 213,
+   "added": 337
+  },
+  {
+   "date": "2026-11-27",
+   "open": 274,
+   "closed": 233,
+   "added": 337
+  },
+  {
+   "date": "2026-11-28",
+   "open": 198,
+   "closed": 241,
+   "added": 351
+  },
+  {
+   "date": "2026-11-29",
+   "open": 199,
+   "closed": 241,
+   "added": 352
+  },
+  {
+   "date": "2026-11-30",
+   "open": 195,
+   "closed": 245,
+   "added": 353
+  },
+  {
+   "date": "2026-12-01",
+   "open": 195,
+   "closed": 247,
+   "added": 355
+  },
+  {
+   "date": "2026-12-02",
+   "open": 195,
+   "closed": 247,
+   "added": 355
+  }
+ ],
+ "closed": [
+  {
+   "date": "2026-12-01",
+   "name": "bgp-profile-followups",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-12-01",
+   "name": "doctor-coverage-6-bgp-engine",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-30",
+   "name": "daemon-runtime-one-off-defects-7-mock-help-flush",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-30",
+   "name": "exabgp-compat-allowance-checks-every-frame",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-30",
+   "name": "lifecycle-invariants",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-30",
+   "name": "requires-selector-needs-a-selector-leaf",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "bgp-import-prepend-guards",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "bgp-mup-segment-discovery-originator-checks",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "bgp-prefix-count-mode-metric",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "bgp-rpki-ov-community-ebgp-boundary",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "config-yang-loader-structural-checks",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "ipsec-lifetime-volume",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "sflow-export-rfc-defects",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-28",
+   "name": "srv6-bestpath-resolvability",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "anomaly-shape-limit-drops-nothing",
+   "component": "services"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "bgp-ls-receiver-fault-management",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "doctor-daemon-route",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-0-umbrella",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-1-bgp-engine",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-2-bgp-plugins",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-3-access-security",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-4-system-plugins",
+   "component": "services"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-5-forwarding",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-7-plugin-infra",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-8-core-hub-appliance",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "dropped-error-9-api-cli-config",
+   "component": "api-web"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "eap-tls-identity-authorization",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "firewall-dynamic-set-config-fidelity",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "fleet-10-drift-hash-chain",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "fleet-8-metric-history",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "fleet-ui-5-alarm-list",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "fleet-ui-8-alarm-causes",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "login-service-authorisation",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-27",
+   "name": "pki-show-private-key",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "api-sr-policy-attributes",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "bgp-llgr-reconnect-timers",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "bus-2-implied-display-and-grant-refusals",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "bus-3-external-command-gating",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "bus-observer-delivery-decoupling",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "config-yang-definition-order",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "exabgp-raw-text-event-transport",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "fleet-4-inventory-health",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "ipsec-vti-bind-installs-if-id-zero",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "mcp-protected-resource-metadata-path",
+   "component": "api-web"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "plugin-alias-reaches-the-client",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "plugin-restart-bounded-and-configuration-true",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "reload-starts-declared-external-programs",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "rfc2545-next-hop-truncated-to-sixteen-bytes",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-26",
+   "name": "show-bgp-decode-encode-answer-structured-data",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-25",
+   "name": "bgp-next-hop-auto-rewrites-for-ebgp",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-25",
+   "name": "dataplane-compatibility-guard",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-25",
+   "name": "explicit-plugin-and-attach-config",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-25",
+   "name": "fib-depth",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-25",
+   "name": "fib-dummy",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-25",
+   "name": "fleet-1-device-registry",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "ppp-l2tp-aaa-one-off-defects",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "rfc-proof-debt-outside-filter-wire",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-24",
+   "name": "web-cli-config-one-off-defects",
+   "component": "api-web"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "bgp-llgr-per-family-config",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "finish-l2tp",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "fleet-ui-5-tasks-alarms-notifications",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "ike-peer-info-reads-child-after-unlock",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "lint-backlog-0-umbrella",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "lint-backlog-3-test-tooling",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "pppoe-refuse-vpp-backend",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "rfc4271-med-ibgp-readvertisement",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "rfc4301-architecture-gaps",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-23",
+   "name": "rfc7947-adj-rib-in-accepts-filtered-updates",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-22",
+   "name": "bgp-next-hop-reachability-admission",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-20",
+   "name": "design-needs-owner-approval",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-20",
+   "name": "managed-server-hardening",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-20",
+   "name": "pipe-chain-honored-on-every-command-surface",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-20",
+   "name": "ppp-ncp-independent-lifetime",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-20",
+   "name": "thanks-third-party-credits",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-19",
+   "name": "bgp-best-route-advertised-to-peers",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-19",
+   "name": "fleet-6-config-freeze",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-19",
+   "name": "l2tp-session-identity-and-publish-stall",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-19",
+   "name": "radius-acct-start-after-stop",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-19",
+   "name": "ssh-editor-authorization",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-18",
+   "name": "lg-search-matches-what-the-pages-promise",
+   "component": "api-web"
+  },
+  {
+   "date": "2026-11-17",
+   "name": "ipsec-dual-form-receive-spd-bypass",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "approval-lookup-request-cache",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "bgp-atomic-aggregate-export-rewrite",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "fetched-data-survives-restart",
+   "component": "services"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "iface-mirror-target-reference",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-16",
+   "name": "l2tp-pool-reload-applies",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "bmp-receiver-bind-all-or-none",
+   "component": "bmp"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "dropped-error-6-routing-protocols",
+   "component": "ospf"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "firewall-prefix-normalize",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "lcp-restart-counters",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "ospfv3-views-every-address-family",
+   "component": "ospf"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "plugin-fork-environment",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "runtime-peer-plugin-capabilities",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-15",
+   "name": "watchdog-withdraw-read-by-presence",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "bgp-session-write-wedge",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "bgp-unowned-rfc-rows",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "data-store-maintenance-through-the-daemon",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "deployment-user-journeys",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "docker-hosts-run-the-ze-kernel",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "eor-treats-route-processes-as-peers",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "rfc-figures-built-and-proven",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "rfc-verdict-fix-ospf",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "rfc-verdict-fix-services",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "rfc-verdict-test-fix-pass",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "route-policy-1-gate-proof-and-forked-sysrib",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "single-owner-lifecycle-2-bgp-session",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-14",
+   "name": "single-owner-lifecycle-5-session-end-locals",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-13",
+   "name": "bmp-route-action-redistribute-acts-as-monitor",
+   "component": "bmp"
+  },
+  {
+   "date": "2026-11-13",
+   "name": "config-enum-refusal-proposes-valid-values",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-12",
+   "name": "doctor-coverage-12-plugin-infra",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-12",
+   "name": "plugin-dispatch-pipe-chain-reaches-the-handler",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-12",
+   "name": "refuse-instead-of-defaulting",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-12",
+   "name": "rfc-verdict-fix-access",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-12",
+   "name": "single-owner-lifecycle-4-ike-unauthenticated-input",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "plugin-reload-applies-or-refuses",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "rfc-verdict-fix-ike-eap",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "stress-children-die-with-harness",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-11",
+   "name": "test-children-die-with-runner",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "ddos-blind-detector-diagnostic",
+   "component": "services"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "doctor-coverage-1-audit-and-gate",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "firewall-existing-family-and-owner-correctness",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "ike-certificate-revocation-and-purpose",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "ike-responder-eap-preserves-state-on-unauthenticated-input",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "ipsec-esp-offer-requires-esn",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "lint-backlog-1-bgp-engine",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "lint-backlog-5-hub-and-policy",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "lint-backlog-6-access-and-appliance",
+   "component": "appliance"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "lint-backlog-7-system-and-routing-plugins",
+   "component": "services"
+  },
+  {
+   "date": "2026-11-10",
+   "name": "operator-errors-name-the-fix",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-0-umbrella",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-12-pppoe-client-lcp-renegotiation",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-14-lac-realm-relay",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-20-xfrm-cross-family-tunnel-state",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-21-mss-clamp-not-raise",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-22-ike-responder-reauth",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-23-dns-source-fall-through",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-23b-dns-source-consumers",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-4-ike-dynamic-wan",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-7-system-small-defects",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "home-cpe-8-ipv6-cpe-chain",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "ipsec-esp-selection-refusal",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "lint-backlog-2-bgp-plugins",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-11-09",
+   "name": "lint-backlog-9-config-and-forwarding",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-1-logical-interface-name",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-10-vyos-mapping-guide",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-11-lab",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-13-pppoe-client-ipcp-dns",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-15-lns-lcp-renegotiation",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-17-pppoe-client-keepalive-config",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-18-interoplab-multi-link-topology",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-19-access-chain-scenario",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-2-dhcp-shared-interface-subnets",
+   "component": "services"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-3-conntrack-helpers",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-5-ike-eddsa",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-6-ipsec-ipv6-in-ipv4-vti",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-08",
+   "name": "home-cpe-9-mss-clamp-to-pmtu",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-11-06",
+   "name": "home-cpe-16-mru-enforcement-and-review-fixes",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-06",
+   "name": "home-cpe-16e-live-mru-nak",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-06",
+   "name": "home-cpe-16f-negotiated-mru-output-proof",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "cli-history-blocks-ui",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "home-cpe-16a-omitted-mru-transmit-cap",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "home-cpe-16b-proxy-mru-transmit-cap",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "home-cpe-16c-auth-policy-repair-commands",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "home-cpe-16d-mru-protocol-floors",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "home-cpe-16g-auth-refusal-order-proof",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "home-cpe-16h-subscriber-radius-pppd",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-05",
+   "name": "observer-peer-wait-backlog",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-11-04",
+   "name": "home-cpe-16-lns-mru-and-auth-allow-list",
+   "component": "mgmt-security"
+  },
+  {
+   "date": "2026-11-02",
+   "name": "command-surface-parity",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-02",
+   "name": "config-validate-every-repo-config",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-11-02",
+   "name": "lint-backlog-4-plugin-infra-and-core",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-11-02",
+   "name": "lint-backlog-8-api-and-commands",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-31",
+   "name": "bgp-rfc8212-ebgp-default-reject",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-31",
+   "name": "fixit-redistribution-chain-drops-silently",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-31",
+   "name": "ike-legacy-signature-auth",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-31",
+   "name": "rfc-figures-sectioned-presentation",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-31",
+   "name": "rfc-support-derived-proof",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-30",
+   "name": "privileged-tests-run-in-a-user-namespace",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-10-30",
+   "name": "site-values-from-one-file",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-28",
+   "name": "appliance-kernel-vpn-modules",
+   "component": "appliance"
+  },
+  {
+   "date": "2026-10-28",
+   "name": "appliance-ships-ze-kernel",
+   "component": "appliance"
+  },
+  {
+   "date": "2026-10-28",
+   "name": "config-fmt-preserves-operator-information",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-28",
+   "name": "config-list-entries-operator-order",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-28",
+   "name": "radius-blastradius-message-authenticator",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-10-28",
+   "name": "rfc-linux-limit-annotation",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "add-path-limit-send-receive",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "bcp194-1-communities",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "bcp194-3-session",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "ike-transport-rekey-nat-state",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "ike-unbound-peer-inner-address",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "improve-5-panic-boundaries",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-10-27",
+   "name": "rpki-cache-preference-and-source-marking",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "bgp-rs-replacement-on-withdrawal",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "ike-virtual-ip-assignment",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "rfc-priority-tree",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-26",
+   "name": "rfc-profile-declared-membership",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-24",
+   "name": "exabgp-6-api-compatibility",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-24",
+   "name": "plugin-optional-dependency-refusal",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-10-24",
+   "name": "rfc-verdict-fix-bgp",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-23",
+   "name": "bgp-explicit-final-policy",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-23",
+   "name": "bgp-update-propagation-rfc-defects",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-23",
+   "name": "ike-eap-rfc-defects",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-23",
+   "name": "lab-docker-cleanup-on-macos",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-23",
+   "name": "plan-release-organization",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-21",
+   "name": "bgp-open-session-rfc-defects",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-21",
+   "name": "bgp-sr-policy-rfc-defects",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-21",
+   "name": "plugin-ownership-imports",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "bfd-link-local-peer-zone",
+   "component": "bfd-vrrp"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "bgp-prefix-sid-rfc-defects",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "ldp-keepalive-expiry-notification",
+   "component": "mpls"
+  },
+  {
+   "date": "2026-10-20",
+   "name": "radius-rfc-defects",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "dhcpv4-client-drops-lease-every-period",
+   "component": "services"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "dhcpv6-client-1-gap-annotations",
+   "component": "services"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "dhcpv6-client-lease-maintenance",
+   "component": "services"
+  },
+  {
+   "date": "2026-10-19",
+   "name": "dhcpv6-client-never-requests-a-delegated-prefix",
+   "component": "services"
+  },
+  {
+   "date": "2026-10-18",
+   "name": "cli-question-mark-cannot-be-typed",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-15",
+   "name": "traffic-vpp-deferred-reply-timeout",
+   "component": "forwarding"
+  },
+  {
+   "date": "2026-10-13",
+   "name": "bgp-live-receive-binding-and-bfd-keep-session",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-12",
+   "name": "rfc-verdict-fix-bfd",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-12",
+   "name": "rfc-verdict-fix-routing",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-10",
+   "name": "announce-build-key-is-the-builder-argument-set",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-10",
+   "name": "ike-create-child-sa-on-established-ike-sa",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-10",
+   "name": "session-editor-file-mode-parity",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-10",
+   "name": "yang-rpc-declarations-with-no-handler",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "announce-grammar-stated-and-enforced",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "bgp-as-migration",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "bgp-local-as-options",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "bmp-statistics-timeout-sends-no-report",
+   "component": "bmp"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "ppp-pap-reanswer-after-auth",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "pppoe-client-pap-retry",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "pppoe-lcp-option-reject",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "pppoe-padt-ends-session",
+   "component": "subscriber"
+  },
+  {
+   "date": "2026-10-09",
+   "name": "rsvpte-frr-backup-path-signaling",
+   "component": "mpls"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "config-set-never-echoes-a-secret",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "connected-static-reach-the-locrib",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "eap-tls-certificate-revocation",
+   "component": "ipsec"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "generated-command-usage",
+   "component": "config-cli"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "ospf-accept-lifetime-receive-window",
+   "component": "ospf"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "ospf-rfc3101-nssa-defaults",
+   "component": "ospf"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "rpc-published-name-does-not-reach-its-handler",
+   "component": "daemon"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "rsvp-resv-error-tear",
+   "component": "mpls"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "rsvpte-ero-strict-loose-hops",
+   "component": "mpls"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "site-renderers-in-go",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-08",
+   "name": "static-route-tag-reaches-no-consumer",
+   "component": "services"
+  },
+  {
+   "date": "2026-10-07",
+   "name": "remove-takes-the-working-tree-copy",
+   "component": "evidence"
+  },
+  {
+   "date": "2026-10-04",
+   "name": "bgp-addpath-best-path-per-prefix",
+   "component": "bgp"
+  },
+  {
+   "date": "2026-10-04",
+   "name": "bgp-reactor-startup-race",
+   "component": "bgp"
+  }
+ ],
+ "start": 199,
+ "added": 355,
+ "moved_out": 112,
+ "components": {
+  "api-web": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   2,
+   2,
+   3,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "appliance": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3
+  ],
+  "bfd-vrrp": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "bgp": [
+   0,
+   0,
+   0,
+   2,
+   2,
+   2,
+   2,
+   2,
+   4,
+   5,
+   5,
+   5,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   7,
+   9,
+   9,
+   11,
+   12,
+   12,
+   13,
+   15,
+   15,
+   15,
+   15,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   18,
+   19,
+   19,
+   19,
+   19,
+   21,
+   21,
+   22,
+   22,
+   22,
+   23,
+   23,
+   23,
+   24,
+   25,
+   25,
+   26,
+   31,
+   34,
+   38,
+   38,
+   39,
+   39,
+   39
+  ],
+  "bmp": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   2,
+   2,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3
+  ],
+  "config-cli": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2,
+   2,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   6,
+   6,
+   6,
+   6,
+   6,
+   9,
+   9,
+   9,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   11,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   13,
+   13,
+   14,
+   14,
+   14,
+   14,
+   14
+  ],
+  "daemon": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   2,
+   2,
+   2,
+   3,
+   3,
+   3,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   5,
+   5,
+   5,
+   5,
+   6,
+   6,
+   6,
+   7,
+   9,
+   11,
+   14,
+   14,
+   16,
+   18,
+   18,
+   18,
+   18,
+   19,
+   20,
+   20,
+   20,
+   21,
+   21,
+   22,
+   29,
+   36,
+   36,
+   36,
+   38,
+   39,
+   39
+  ],
+  "evidence": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   3,
+   4,
+   5,
+   5,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   9,
+   10,
+   10,
+   12,
+   14,
+   15,
+   15,
+   16,
+   18,
+   18,
+   18,
+   18,
+   18,
+   22,
+   24,
+   24,
+   28,
+   31,
+   32,
+   34,
+   36,
+   36,
+   43,
+   44,
+   45,
+   45,
+   45,
+   45,
+   48,
+   48,
+   48,
+   54,
+   55,
+   57,
+   57,
+   58,
+   59,
+   59,
+   59,
+   60,
+   60
+  ],
+  "forwarding": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   7,
+   10,
+   11,
+   11,
+   11,
+   11,
+   12,
+   13,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   16,
+   16,
+   18,
+   19,
+   19,
+   19,
+   19,
+   19
+  ],
+  "ipsec": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   3,
+   3,
+   3,
+   4,
+   6,
+   6,
+   6,
+   6,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   7,
+   8,
+   11,
+   11,
+   11,
+   11,
+   11,
+   11,
+   11,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   13,
+   13,
+   13,
+   14,
+   15,
+   16,
+   16,
+   16,
+   16,
+   16
+  ],
+  "isis": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "mgmt-security": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   4,
+   4,
+   4,
+   7,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   13,
+   13,
+   13,
+   13,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   14,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17
+  ],
+  "mpls": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "ospf": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "services": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   6,
+   6,
+   8,
+   8,
+   8,
+   8,
+   8,
+   8,
+   9,
+   9,
+   9,
+   9,
+   9,
+   9,
+   9,
+   9,
+   9,
+   9,
+   9,
+   11,
+   11,
+   11,
+   11,
+   11,
+   11
+  ],
+  "subscriber": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   5,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   6,
+   7,
+   7,
+   7,
+   9,
+   10,
+   10,
+   10,
+   11,
+   12,
+   12,
+   12,
+   12,
+   12,
+   12,
+   13,
+   13,
+   13
+  ]
+ },
+ "view": {
+  "countdown": {
+   "left": "195",
+   "quarter-day": "1 October",
+   "start": "199",
+   "added": "355",
+   "closed": "247",
+   "moved-out": "112",
+   "closed-count": "247",
+   "last-closed-day": "1 December",
+   "last-closed-name": "bgp-profile-followups"
+  },
+  "cells": [
+   {
+    "name": "Subscribers",
+    "title": "Subscriber access (L2TP, PPPoE, RADIUS): 13 closed since 1 October, 0 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
+    "percent": "100",
+    "unit": "%",
+    "post": "",
+    "left": "0",
+    "closed": "13",
+    "delayed": "24 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,21.4 L14.5,21.4 L16.1,21.4 L17.7,21.4 L19.4,21.4 L21.0,21.4 L22.6,21.4 L24.2,21.4 L25.8,21.4 L27.4,21.4 L29.0,21.4 L30.6,19.2 L32.3,19.2 L33.9,19.2 L35.5,19.2 L37.1,19.2 L38.7,19.2 L40.3,19.2 L41.9,19.2 L43.5,17.1 L45.2,17.1 L46.8,17.1 L48.4,17.1 L50.0,17.1 L51.6,17.1 L53.2,17.1 L54.8,17.1 L56.5,17.1 L58.1,17.1 L59.7,17.1 L61.3,17.1 L62.9,17.1 L64.5,17.1 L66.1,17.1 L67.7,17.1 L69.4,17.1 L71.0,17.1 L72.6,17.1 L74.2,14.9 L75.8,14.9 L77.4,14.9 L79.0,10.6 L80.6,8.5 L82.3,8.5 L83.9,8.5 L85.5,6.3 L87.1,4.2 L88.7,4.2 L90.3,4.2 L91.9,4.2 L93.5,4.2 L95.2,4.2 L96.8,2.0 L98.4,2.0 L100.0,2.0 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,21.4 L14.5,21.4 L16.1,21.4 L17.7,21.4 L19.4,21.4 L21.0,21.4 L22.6,21.4 L24.2,21.4 L25.8,21.4 L27.4,21.4 L29.0,21.4 L30.6,19.2 L32.3,19.2 L33.9,19.2 L35.5,19.2 L37.1,19.2 L38.7,19.2 L40.3,19.2 L41.9,19.2 L43.5,17.1 L45.2,17.1 L46.8,17.1 L48.4,17.1 L50.0,17.1 L51.6,17.1 L53.2,17.1 L54.8,17.1 L56.5,17.1 L58.1,17.1 L59.7,17.1 L61.3,17.1 L62.9,17.1 L64.5,17.1 L66.1,17.1 L67.7,17.1 L69.4,17.1 L71.0,17.1 L72.6,17.1 L74.2,14.9 L75.8,14.9 L77.4,14.9 L79.0,10.6 L80.6,8.5 L82.3,8.5 L83.9,8.5 L85.5,6.3 L87.1,4.2 L88.7,4.2 L90.3,4.2 L91.9,4.2 L93.5,4.2 L95.2,4.2 L96.8,2.0 L98.4,2.0 L100.0,2.0"
+   },
+   {
+    "name": "OSPF",
+    "title": "OSPF (v2 and v3): 4 closed since 1 October, 0 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
+    "percent": "100",
+    "unit": "%",
+    "post": "",
+    "left": "0",
+    "closed": "4",
+    "delayed": "9 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,16.0 L12.9,16.0 L14.5,16.0 L16.1,16.0 L17.7,16.0 L19.4,16.0 L21.0,16.0 L22.6,16.0 L24.2,16.0 L25.8,16.0 L27.4,16.0 L29.0,16.0 L30.6,16.0 L32.3,16.0 L33.9,16.0 L35.5,16.0 L37.1,16.0 L38.7,16.0 L40.3,16.0 L41.9,16.0 L43.5,16.0 L45.2,16.0 L46.8,16.0 L48.4,16.0 L50.0,16.0 L51.6,16.0 L53.2,16.0 L54.8,16.0 L56.5,16.0 L58.1,16.0 L59.7,16.0 L61.3,16.0 L62.9,16.0 L64.5,16.0 L66.1,16.0 L67.7,16.0 L69.4,16.0 L71.0,16.0 L72.6,2.0 L74.2,2.0 L75.8,2.0 L77.4,2.0 L79.0,2.0 L80.6,2.0 L82.3,2.0 L83.9,2.0 L85.5,2.0 L87.1,2.0 L88.7,2.0 L90.3,2.0 L91.9,2.0 L93.5,2.0 L95.2,2.0 L96.8,2.0 L98.4,2.0 L100.0,2.0 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,16.0 L12.9,16.0 L14.5,16.0 L16.1,16.0 L17.7,16.0 L19.4,16.0 L21.0,16.0 L22.6,16.0 L24.2,16.0 L25.8,16.0 L27.4,16.0 L29.0,16.0 L30.6,16.0 L32.3,16.0 L33.9,16.0 L35.5,16.0 L37.1,16.0 L38.7,16.0 L40.3,16.0 L41.9,16.0 L43.5,16.0 L45.2,16.0 L46.8,16.0 L48.4,16.0 L50.0,16.0 L51.6,16.0 L53.2,16.0 L54.8,16.0 L56.5,16.0 L58.1,16.0 L59.7,16.0 L61.3,16.0 L62.9,16.0 L64.5,16.0 L66.1,16.0 L67.7,16.0 L69.4,16.0 L71.0,16.0 L72.6,2.0 L74.2,2.0 L75.8,2.0 L77.4,2.0 L79.0,2.0 L80.6,2.0 L82.3,2.0 L83.9,2.0 L85.5,2.0 L87.1,2.0 L88.7,2.0 L90.3,2.0 L91.9,2.0 L93.5,2.0 L95.2,2.0 L96.8,2.0 L98.4,2.0 L100.0,2.0"
+   },
+   {
+    "name": "MPLS",
+    "title": "MPLS (LDP and RSVP-TE): 4 closed since 1 October, 0 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
+    "percent": "100",
+    "unit": "%",
+    "post": "",
+    "left": "0",
+    "closed": "4",
+    "delayed": "35 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,16.0 L12.9,9.0 L14.5,9.0 L16.1,9.0 L17.7,9.0 L19.4,9.0 L21.0,9.0 L22.6,9.0 L24.2,9.0 L25.8,9.0 L27.4,9.0 L29.0,9.0 L30.6,2.0 L32.3,2.0 L33.9,2.0 L35.5,2.0 L37.1,2.0 L38.7,2.0 L40.3,2.0 L41.9,2.0 L43.5,2.0 L45.2,2.0 L46.8,2.0 L48.4,2.0 L50.0,2.0 L51.6,2.0 L53.2,2.0 L54.8,2.0 L56.5,2.0 L58.1,2.0 L59.7,2.0 L61.3,2.0 L62.9,2.0 L64.5,2.0 L66.1,2.0 L67.7,2.0 L69.4,2.0 L71.0,2.0 L72.6,2.0 L74.2,2.0 L75.8,2.0 L77.4,2.0 L79.0,2.0 L80.6,2.0 L82.3,2.0 L83.9,2.0 L85.5,2.0 L87.1,2.0 L88.7,2.0 L90.3,2.0 L91.9,2.0 L93.5,2.0 L95.2,2.0 L96.8,2.0 L98.4,2.0 L100.0,2.0 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,16.0 L12.9,9.0 L14.5,9.0 L16.1,9.0 L17.7,9.0 L19.4,9.0 L21.0,9.0 L22.6,9.0 L24.2,9.0 L25.8,9.0 L27.4,9.0 L29.0,9.0 L30.6,2.0 L32.3,2.0 L33.9,2.0 L35.5,2.0 L37.1,2.0 L38.7,2.0 L40.3,2.0 L41.9,2.0 L43.5,2.0 L45.2,2.0 L46.8,2.0 L48.4,2.0 L50.0,2.0 L51.6,2.0 L53.2,2.0 L54.8,2.0 L56.5,2.0 L58.1,2.0 L59.7,2.0 L61.3,2.0 L62.9,2.0 L64.5,2.0 L66.1,2.0 L67.7,2.0 L69.4,2.0 L71.0,2.0 L72.6,2.0 L74.2,2.0 L75.8,2.0 L77.4,2.0 L79.0,2.0 L80.6,2.0 L82.3,2.0 L83.9,2.0 L85.5,2.0 L87.1,2.0 L88.7,2.0 L90.3,2.0 L91.9,2.0 L93.5,2.0 L95.2,2.0 L96.8,2.0 L98.4,2.0 L100.0,2.0"
+   },
+   {
+    "name": "BFD \u0026 VRRP",
+    "title": "BFD and VRRP: 1 closed since 1 October, 0 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
+    "percent": "100",
+    "unit": "%",
+    "post": "",
+    "left": "0",
+    "closed": "1",
+    "delayed": "5 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,2.0 L32.3,2.0 L33.9,2.0 L35.5,2.0 L37.1,2.0 L38.7,2.0 L40.3,2.0 L41.9,2.0 L43.5,2.0 L45.2,2.0 L46.8,2.0 L48.4,2.0 L50.0,2.0 L51.6,2.0 L53.2,2.0 L54.8,2.0 L56.5,2.0 L58.1,2.0 L59.7,2.0 L61.3,2.0 L62.9,2.0 L64.5,2.0 L66.1,2.0 L67.7,2.0 L69.4,2.0 L71.0,2.0 L72.6,2.0 L74.2,2.0 L75.8,2.0 L77.4,2.0 L79.0,2.0 L80.6,2.0 L82.3,2.0 L83.9,2.0 L85.5,2.0 L87.1,2.0 L88.7,2.0 L90.3,2.0 L91.9,2.0 L93.5,2.0 L95.2,2.0 L96.8,2.0 L98.4,2.0 L100.0,2.0 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,2.0 L32.3,2.0 L33.9,2.0 L35.5,2.0 L37.1,2.0 L38.7,2.0 L40.3,2.0 L41.9,2.0 L43.5,2.0 L45.2,2.0 L46.8,2.0 L48.4,2.0 L50.0,2.0 L51.6,2.0 L53.2,2.0 L54.8,2.0 L56.5,2.0 L58.1,2.0 L59.7,2.0 L61.3,2.0 L62.9,2.0 L64.5,2.0 L66.1,2.0 L67.7,2.0 L69.4,2.0 L71.0,2.0 L72.6,2.0 L74.2,2.0 L75.8,2.0 L77.4,2.0 L79.0,2.0 L80.6,2.0 L82.3,2.0 L83.9,2.0 L85.5,2.0 L87.1,2.0 L88.7,2.0 L90.3,2.0 L91.9,2.0 L93.5,2.0 L95.2,2.0 L96.8,2.0 L98.4,2.0 L100.0,2.0"
+   },
+   {
+    "name": "IS-IS",
+    "title": "IS-IS: 0 closed since 1 October, 0 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
+    "percent": "100",
+    "unit": "%",
+    "post": "",
+    "left": "0",
+    "closed": "0",
+    "delayed": "3 post-release",
+    "area": "",
+    "line": ""
+   },
+   {
+    "name": "IPsec \u0026 IKE",
+    "title": "IPsec and IKE: 16 closed since 1 October, 1 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 70%, var(--release-blue))",
+    "percent": "94",
+    "unit": "%",
+    "post": "",
+    "left": "1",
+    "closed": "16",
+    "delayed": "47 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,28.4 L12.9,28.4 L14.5,26.7 L16.1,26.7 L17.7,26.7 L19.4,26.7 L21.0,26.7 L22.6,26.7 L24.2,26.7 L25.8,26.7 L27.4,26.7 L29.0,26.7 L30.6,26.7 L32.3,26.7 L33.9,26.7 L35.5,25.1 L37.1,25.1 L38.7,25.1 L40.3,23.4 L41.9,20.1 L43.5,20.1 L45.2,20.1 L46.8,20.1 L48.4,18.5 L50.0,18.5 L51.6,18.5 L53.2,18.5 L54.8,18.5 L56.5,18.5 L58.1,18.5 L59.7,18.5 L61.3,18.5 L62.9,16.8 L64.5,11.9 L66.1,11.9 L67.7,11.9 L69.4,11.9 L71.0,11.9 L72.6,11.9 L74.2,11.9 L75.8,10.2 L77.4,10.2 L79.0,10.2 L80.6,10.2 L82.3,10.2 L83.9,10.2 L85.5,8.6 L87.1,8.6 L88.7,8.6 L90.3,6.9 L91.9,5.3 L93.5,3.6 L95.2,3.6 L96.8,3.6 L98.4,3.6 L100.0,3.6 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,28.4 L12.9,28.4 L14.5,26.7 L16.1,26.7 L17.7,26.7 L19.4,26.7 L21.0,26.7 L22.6,26.7 L24.2,26.7 L25.8,26.7 L27.4,26.7 L29.0,26.7 L30.6,26.7 L32.3,26.7 L33.9,26.7 L35.5,25.1 L37.1,25.1 L38.7,25.1 L40.3,23.4 L41.9,20.1 L43.5,20.1 L45.2,20.1 L46.8,20.1 L48.4,18.5 L50.0,18.5 L51.6,18.5 L53.2,18.5 L54.8,18.5 L56.5,18.5 L58.1,18.5 L59.7,18.5 L61.3,18.5 L62.9,16.8 L64.5,11.9 L66.1,11.9 L67.7,11.9 L69.4,11.9 L71.0,11.9 L72.6,11.9 L74.2,11.9 L75.8,10.2 L77.4,10.2 L79.0,10.2 L80.6,10.2 L82.3,10.2 L83.9,10.2 L85.5,8.6 L87.1,8.6 L88.7,8.6 L90.3,6.9 L91.9,5.3 L93.5,3.6 L95.2,3.6 L96.8,3.6 L98.4,3.6 L100.0,3.6"
+   },
+   {
+    "name": "System services",
+    "title": "System services (DHCP, DNS, NTP, DDoS): 11 closed since 1 October, 1 left",
+    "style": "--c: color-mix(in oklab, var(--release-near) 55%, var(--release-blue))",
+    "percent": "91",
+    "unit": "%",
+    "post": "",
+    "left": "1",
+    "closed": "11",
+    "delayed": "27 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,27.7 L12.9,27.7 L14.5,27.7 L16.1,27.7 L17.7,27.7 L19.4,27.7 L21.0,27.7 L22.6,27.7 L24.2,27.7 L25.8,27.7 L27.4,27.7 L29.0,18.3 L30.6,18.3 L32.3,18.3 L33.9,18.3 L35.5,18.3 L37.1,18.3 L38.7,18.3 L40.3,18.3 L41.9,18.3 L43.5,18.3 L45.2,18.3 L46.8,18.3 L48.4,18.3 L50.0,18.3 L51.6,18.3 L53.2,18.3 L54.8,18.3 L56.5,18.3 L58.1,18.3 L59.7,18.3 L61.3,16.0 L62.9,16.0 L64.5,11.3 L66.1,11.3 L67.7,11.3 L69.4,11.3 L71.0,11.3 L72.6,11.3 L74.2,9.0 L75.8,9.0 L77.4,9.0 L79.0,9.0 L80.6,9.0 L82.3,9.0 L83.9,9.0 L85.5,9.0 L87.1,9.0 L88.7,9.0 L90.3,9.0 L91.9,4.3 L93.5,4.3 L95.2,4.3 L96.8,4.3 L98.4,4.3 L100.0,4.3 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,27.7 L12.9,27.7 L14.5,27.7 L16.1,27.7 L17.7,27.7 L19.4,27.7 L21.0,27.7 L22.6,27.7 L24.2,27.7 L25.8,27.7 L27.4,27.7 L29.0,18.3 L30.6,18.3 L32.3,18.3 L33.9,18.3 L35.5,18.3 L37.1,18.3 L38.7,18.3 L40.3,18.3 L41.9,18.3 L43.5,18.3 L45.2,18.3 L46.8,18.3 L48.4,18.3 L50.0,18.3 L51.6,18.3 L53.2,18.3 L54.8,18.3 L56.5,18.3 L58.1,18.3 L59.7,18.3 L61.3,16.0 L62.9,16.0 L64.5,11.3 L66.1,11.3 L67.7,11.3 L69.4,11.3 L71.0,11.3 L72.6,11.3 L74.2,9.0 L75.8,9.0 L77.4,9.0 L79.0,9.0 L80.6,9.0 L82.3,9.0 L83.9,9.0 L85.5,9.0 L87.1,9.0 L88.7,9.0 L90.3,9.0 L91.9,4.3 L93.5,4.3 L95.2,4.3 L96.8,4.3 L98.4,4.3 L100.0,4.3"
+   },
+   {
+    "name": "APIs \u0026 web",
+    "title": "APIs, web and looking glass: 4 closed since 1 October, 2 left",
+    "style": "--c: color-mix(in oklab, var(--release-blue) 30%, var(--release-violet))",
+    "percent": "66",
+    "unit": "%",
+    "post": "",
+    "left": "2",
+    "closed": "4",
+    "delayed": "6 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,30.0 L32.3,30.0 L33.9,30.0 L35.5,30.0 L37.1,30.0 L38.7,30.0 L40.3,30.0 L41.9,30.0 L43.5,30.0 L45.2,30.0 L46.8,30.0 L48.4,30.0 L50.0,30.0 L51.6,30.0 L53.2,30.0 L54.8,30.0 L56.5,30.0 L58.1,30.0 L59.7,30.0 L61.3,30.0 L62.9,30.0 L64.5,30.0 L66.1,30.0 L67.7,30.0 L69.4,30.0 L71.0,30.0 L72.6,30.0 L74.2,30.0 L75.8,30.0 L77.4,25.3 L79.0,25.3 L80.6,25.3 L82.3,25.3 L83.9,25.3 L85.5,25.3 L87.1,20.7 L88.7,20.7 L90.3,16.0 L91.9,11.3 L93.5,11.3 L95.2,11.3 L96.8,11.3 L98.4,11.3 L100.0,11.3 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,30.0 L32.3,30.0 L33.9,30.0 L35.5,30.0 L37.1,30.0 L38.7,30.0 L40.3,30.0 L41.9,30.0 L43.5,30.0 L45.2,30.0 L46.8,30.0 L48.4,30.0 L50.0,30.0 L51.6,30.0 L53.2,30.0 L54.8,30.0 L56.5,30.0 L58.1,30.0 L59.7,30.0 L61.3,30.0 L62.9,30.0 L64.5,30.0 L66.1,30.0 L67.7,30.0 L69.4,30.0 L71.0,30.0 L72.6,30.0 L74.2,30.0 L75.8,30.0 L77.4,25.3 L79.0,25.3 L80.6,25.3 L82.3,25.3 L83.9,25.3 L85.5,25.3 L87.1,20.7 L88.7,20.7 L90.3,16.0 L91.9,11.3 L93.5,11.3 L95.2,11.3 L96.8,11.3 L98.4,11.3 L100.0,11.3"
+   },
+   {
+    "name": "BMP",
+    "title": "BGP Monitoring Protocol (BMP): 3 closed since 1 October, 3 left",
+    "style": "--c: color-mix(in oklab, var(--release-violet) 60%, var(--release-pink))",
+    "percent": "50",
+    "unit": "%",
+    "post": "",
+    "left": "3",
+    "closed": "3",
+    "delayed": "",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,25.3 L14.5,25.3 L16.1,25.3 L17.7,25.3 L19.4,25.3 L21.0,25.3 L22.6,25.3 L24.2,25.3 L25.8,25.3 L27.4,25.3 L29.0,25.3 L30.6,25.3 L32.3,25.3 L33.9,25.3 L35.5,25.3 L37.1,25.3 L38.7,25.3 L40.3,25.3 L41.9,25.3 L43.5,25.3 L45.2,25.3 L46.8,25.3 L48.4,25.3 L50.0,25.3 L51.6,25.3 L53.2,25.3 L54.8,25.3 L56.5,25.3 L58.1,25.3 L59.7,25.3 L61.3,25.3 L62.9,25.3 L64.5,25.3 L66.1,25.3 L67.7,25.3 L69.4,20.7 L71.0,20.7 L72.6,16.0 L74.2,16.0 L75.8,16.0 L77.4,16.0 L79.0,16.0 L80.6,16.0 L82.3,16.0 L83.9,16.0 L85.5,16.0 L87.1,16.0 L88.7,16.0 L90.3,16.0 L91.9,16.0 L93.5,16.0 L95.2,16.0 L96.8,16.0 L98.4,16.0 L100.0,16.0 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,25.3 L14.5,25.3 L16.1,25.3 L17.7,25.3 L19.4,25.3 L21.0,25.3 L22.6,25.3 L24.2,25.3 L25.8,25.3 L27.4,25.3 L29.0,25.3 L30.6,25.3 L32.3,25.3 L33.9,25.3 L35.5,25.3 L37.1,25.3 L38.7,25.3 L40.3,25.3 L41.9,25.3 L43.5,25.3 L45.2,25.3 L46.8,25.3 L48.4,25.3 L50.0,25.3 L51.6,25.3 L53.2,25.3 L54.8,25.3 L56.5,25.3 L58.1,25.3 L59.7,25.3 L61.3,25.3 L62.9,25.3 L64.5,25.3 L66.1,25.3 L67.7,25.3 L69.4,20.7 L71.0,20.7 L72.6,16.0 L74.2,16.0 L75.8,16.0 L77.4,16.0 L79.0,16.0 L80.6,16.0 L82.3,16.0 L83.9,16.0 L85.5,16.0 L87.1,16.0 L88.7,16.0 L90.3,16.0 L91.9,16.0 L93.5,16.0 L95.2,16.0 L96.8,16.0 L98.4,16.0 L100.0,16.0"
+   },
+   {
+    "name": "Access \u0026 security",
+    "title": "Management access and security: 17 closed since 1 October, 4 left",
+    "style": "--c: color-mix(in oklab, var(--release-blue) 100%, var(--release-violet))",
+    "percent": "80",
+    "unit": "%",
+    "post": "",
+    "left": "4",
+    "closed": "17",
+    "delayed": "16 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,30.0 L32.3,30.0 L33.9,30.0 L35.5,30.0 L37.1,30.0 L38.7,30.0 L40.3,30.0 L41.9,30.0 L43.5,30.0 L45.2,30.0 L46.8,30.0 L48.4,30.0 L50.0,30.0 L51.6,30.0 L53.2,30.0 L54.8,28.7 L56.5,24.7 L58.1,24.7 L59.7,24.7 L61.3,20.7 L62.9,14.0 L64.5,14.0 L66.1,14.0 L67.7,14.0 L69.4,14.0 L71.0,14.0 L72.6,12.7 L74.2,12.7 L75.8,12.7 L77.4,12.7 L79.0,11.3 L80.6,11.3 L82.3,11.3 L83.9,11.3 L85.5,11.3 L87.1,11.3 L88.7,11.3 L90.3,11.3 L91.9,7.3 L93.5,7.3 L95.2,7.3 L96.8,7.3 L98.4,7.3 L100.0,7.3 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,30.0 L32.3,30.0 L33.9,30.0 L35.5,30.0 L37.1,30.0 L38.7,30.0 L40.3,30.0 L41.9,30.0 L43.5,30.0 L45.2,30.0 L46.8,30.0 L48.4,30.0 L50.0,30.0 L51.6,30.0 L53.2,30.0 L54.8,28.7 L56.5,24.7 L58.1,24.7 L59.7,24.7 L61.3,20.7 L62.9,14.0 L64.5,14.0 L66.1,14.0 L67.7,14.0 L69.4,14.0 L71.0,14.0 L72.6,12.7 L74.2,12.7 L75.8,12.7 L77.4,12.7 L79.0,11.3 L80.6,11.3 L82.3,11.3 L83.9,11.3 L85.5,11.3 L87.1,11.3 L88.7,11.3 L90.3,11.3 L91.9,7.3 L93.5,7.3 L95.2,7.3 L96.8,7.3 L98.4,7.3 L100.0,7.3"
+   },
+   {
+    "name": "Appliance",
+    "title": "Appliance and release delivery: 3 closed since 1 October, 12 left",
+    "style": "--c: color-mix(in oklab, var(--release-pink) 57%, var(--release-far))",
+    "percent": "20",
+    "unit": "%",
+    "post": "",
+    "left": "12",
+    "closed": "3",
+    "delayed": "20 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,30.0 L32.3,30.0 L33.9,30.0 L35.5,30.0 L37.1,30.0 L38.7,30.0 L40.3,30.0 L41.9,30.0 L43.5,26.3 L45.2,26.3 L46.8,26.3 L48.4,26.3 L50.0,26.3 L51.6,26.3 L53.2,26.3 L54.8,26.3 L56.5,26.3 L58.1,26.3 L59.7,26.3 L61.3,26.3 L62.9,26.3 L64.5,24.4 L66.1,24.4 L67.7,24.4 L69.4,24.4 L71.0,24.4 L72.6,24.4 L74.2,24.4 L75.8,24.4 L77.4,24.4 L79.0,24.4 L80.6,24.4 L82.3,24.4 L83.9,24.4 L85.5,24.4 L87.1,24.4 L88.7,24.4 L90.3,24.4 L91.9,24.4 L93.5,24.4 L95.2,24.4 L96.8,24.4 L98.4,24.4 L100.0,24.4 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,30.0 L24.2,30.0 L25.8,30.0 L27.4,30.0 L29.0,30.0 L30.6,30.0 L32.3,30.0 L33.9,30.0 L35.5,30.0 L37.1,30.0 L38.7,30.0 L40.3,30.0 L41.9,30.0 L43.5,26.3 L45.2,26.3 L46.8,26.3 L48.4,26.3 L50.0,26.3 L51.6,26.3 L53.2,26.3 L54.8,26.3 L56.5,26.3 L58.1,26.3 L59.7,26.3 L61.3,26.3 L62.9,26.3 L64.5,24.4 L66.1,24.4 L67.7,24.4 L69.4,24.4 L71.0,24.4 L72.6,24.4 L74.2,24.4 L75.8,24.4 L77.4,24.4 L79.0,24.4 L80.6,24.4 L82.3,24.4 L83.9,24.4 L85.5,24.4 L87.1,24.4 L88.7,24.4 L90.3,24.4 L91.9,24.4 L93.5,24.4 L95.2,24.4 L96.8,24.4 L98.4,24.4 L100.0,24.4"
+   },
+   {
+    "name": "Kernel forwarding",
+    "title": "Interfaces and forwarding (kernel): 19 closed since 1 October, 20 left",
+    "style": "--c: color-mix(in oklab, var(--release-violet) 52%, var(--release-pink))",
+    "percent": "48",
+    "unit": "%",
+    "post": "",
+    "left": "20",
+    "closed": "19",
+    "delayed": "51 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,29.3 L24.2,29.3 L25.8,29.3 L27.4,29.3 L29.0,29.3 L30.6,29.3 L32.3,29.3 L33.9,29.3 L35.5,29.3 L37.1,29.3 L38.7,29.3 L40.3,29.3 L41.9,29.3 L43.5,29.3 L45.2,29.3 L46.8,28.6 L48.4,28.6 L50.0,28.6 L51.6,28.6 L53.2,28.6 L54.8,28.6 L56.5,28.6 L58.1,28.6 L59.7,28.6 L61.3,25.0 L62.9,22.8 L64.5,22.1 L66.1,22.1 L67.7,22.1 L69.4,22.1 L71.0,21.4 L72.6,20.7 L74.2,19.9 L75.8,19.9 L77.4,19.9 L79.0,19.9 L80.6,19.9 L82.3,19.9 L83.9,19.9 L85.5,19.9 L87.1,19.9 L88.7,18.5 L90.3,18.5 L91.9,17.1 L93.5,16.4 L95.2,16.4 L96.8,16.4 L98.4,16.4 L100.0,16.4 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,30.0 L12.9,30.0 L14.5,30.0 L16.1,30.0 L17.7,30.0 L19.4,30.0 L21.0,30.0 L22.6,29.3 L24.2,29.3 L25.8,29.3 L27.4,29.3 L29.0,29.3 L30.6,29.3 L32.3,29.3 L33.9,29.3 L35.5,29.3 L37.1,29.3 L38.7,29.3 L40.3,29.3 L41.9,29.3 L43.5,29.3 L45.2,29.3 L46.8,28.6 L48.4,28.6 L50.0,28.6 L51.6,28.6 L53.2,28.6 L54.8,28.6 L56.5,28.6 L58.1,28.6 L59.7,28.6 L61.3,25.0 L62.9,22.8 L64.5,22.1 L66.1,22.1 L67.7,22.1 L69.4,22.1 L71.0,21.4 L72.6,20.7 L74.2,19.9 L75.8,19.9 L77.4,19.9 L79.0,19.9 L80.6,19.9 L82.3,19.9 L83.9,19.9 L85.5,19.9 L87.1,19.9 L88.7,18.5 L90.3,18.5 L91.9,17.1 L93.5,16.4 L95.2,16.4 L96.8,16.4 L98.4,16.4 L100.0,16.4"
+   },
+   {
+    "name": "Config \u0026 CLI",
+    "title": "Configuration and CLI: 14 closed since 1 October, 25 left",
+    "style": "--c: color-mix(in oklab, var(--release-pink) 100%, var(--release-far))",
+    "percent": "35",
+    "unit": "%",
+    "post": "",
+    "left": "25",
+    "closed": "14",
+    "delayed": "25 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,28.6 L12.9,28.6 L14.5,27.8 L16.1,27.8 L17.7,27.8 L19.4,27.8 L21.0,27.8 L22.6,27.8 L24.2,27.8 L25.8,27.8 L27.4,27.1 L29.0,27.1 L30.6,27.1 L32.3,27.1 L33.9,27.1 L35.5,27.1 L37.1,27.1 L38.7,27.1 L40.3,27.1 L41.9,27.1 L43.5,25.7 L45.2,25.7 L46.8,25.7 L48.4,25.7 L50.0,25.7 L51.6,23.5 L53.2,23.5 L54.8,23.5 L56.5,22.8 L58.1,22.8 L59.7,22.8 L61.3,22.8 L62.9,22.8 L64.5,22.8 L66.1,22.8 L67.7,22.8 L69.4,22.1 L71.0,21.4 L72.6,21.4 L74.2,21.4 L75.8,21.4 L77.4,21.4 L79.0,21.4 L80.6,21.4 L82.3,21.4 L83.9,21.4 L85.5,21.4 L87.1,21.4 L88.7,21.4 L90.3,20.7 L91.9,20.7 L93.5,19.9 L95.2,19.9 L96.8,19.9 L98.4,19.9 L100.0,19.9 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,28.6 L12.9,28.6 L14.5,27.8 L16.1,27.8 L17.7,27.8 L19.4,27.8 L21.0,27.8 L22.6,27.8 L24.2,27.8 L25.8,27.8 L27.4,27.1 L29.0,27.1 L30.6,27.1 L32.3,27.1 L33.9,27.1 L35.5,27.1 L37.1,27.1 L38.7,27.1 L40.3,27.1 L41.9,27.1 L43.5,25.7 L45.2,25.7 L46.8,25.7 L48.4,25.7 L50.0,25.7 L51.6,23.5 L53.2,23.5 L54.8,23.5 L56.5,22.8 L58.1,22.8 L59.7,22.8 L61.3,22.8 L62.9,22.8 L64.5,22.8 L66.1,22.8 L67.7,22.8 L69.4,22.1 L71.0,21.4 L72.6,21.4 L74.2,21.4 L75.8,21.4 L77.4,21.4 L79.0,21.4 L80.6,21.4 L82.3,21.4 L83.9,21.4 L85.5,21.4 L87.1,21.4 L88.7,21.4 L90.3,20.7 L91.9,20.7 L93.5,19.9 L95.2,19.9 L96.8,19.9 L98.4,19.9 L100.0,19.9"
+   },
+   {
+    "name": "Daemon \u0026 plugins",
+    "title": "Daemon, plugins and diagnostics: 39 closed since 1 October, 41 left",
+    "style": "--c: color-mix(in oklab, var(--release-violet) 52%, var(--release-pink))",
+    "percent": "48",
+    "unit": "%",
+    "post": "",
+    "left": "41",
+    "closed": "39",
+    "delayed": "23 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,29.6 L12.9,29.6 L14.5,29.6 L16.1,29.6 L17.7,29.6 L19.4,29.6 L21.0,29.6 L22.6,29.6 L24.2,29.6 L25.8,29.6 L27.4,29.6 L29.0,29.6 L30.6,29.6 L32.3,29.3 L33.9,29.3 L35.5,29.3 L37.1,28.9 L38.7,28.9 L40.3,28.9 L41.9,28.6 L43.5,28.6 L45.2,28.6 L46.8,28.6 L48.4,28.6 L50.0,28.6 L51.6,28.2 L53.2,28.2 L54.8,28.2 L56.5,28.2 L58.1,27.9 L59.7,27.9 L61.3,27.9 L62.9,27.6 L64.5,26.9 L66.1,26.1 L67.7,25.1 L69.4,25.1 L71.0,24.4 L72.6,23.7 L74.2,23.7 L75.8,23.7 L77.4,23.7 L79.0,23.4 L80.6,23.0 L82.3,23.0 L83.9,23.0 L85.5,22.6 L87.1,22.6 L88.7,22.3 L90.3,19.9 L91.9,17.4 L93.5,17.4 L95.2,17.4 L96.8,16.7 L98.4,16.4 L100.0,16.4 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,30.0 L11.3,29.6 L12.9,29.6 L14.5,29.6 L16.1,29.6 L17.7,29.6 L19.4,29.6 L21.0,29.6 L22.6,29.6 L24.2,29.6 L25.8,29.6 L27.4,29.6 L29.0,29.6 L30.6,29.6 L32.3,29.3 L33.9,29.3 L35.5,29.3 L37.1,28.9 L38.7,28.9 L40.3,28.9 L41.9,28.6 L43.5,28.6 L45.2,28.6 L46.8,28.6 L48.4,28.6 L50.0,28.6 L51.6,28.2 L53.2,28.2 L54.8,28.2 L56.5,28.2 L58.1,27.9 L59.7,27.9 L61.3,27.9 L62.9,27.6 L64.5,26.9 L66.1,26.1 L67.7,25.1 L69.4,25.1 L71.0,24.4 L72.6,23.7 L74.2,23.7 L75.8,23.7 L77.4,23.7 L79.0,23.4 L80.6,23.0 L82.3,23.0 L83.9,23.0 L85.5,22.6 L87.1,22.6 L88.7,22.3 L90.3,19.9 L91.9,17.4 L93.5,17.4 L95.2,17.4 L96.8,16.7 L98.4,16.4 L100.0,16.4"
+   },
+   {
+    "name": "Release evidence",
+    "title": "Release evidence (RFC conformance, audits, test tooling): 60 closed since 1 October, 43 left",
+    "style": "--c: color-mix(in oklab, var(--release-violet) 92%, var(--release-pink))",
+    "percent": "58",
+    "unit": "%",
+    "post": "",
+    "left": "43",
+    "closed": "60",
+    "delayed": "93 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,29.7 L11.3,29.2 L12.9,28.9 L14.5,28.6 L16.1,28.6 L17.7,28.1 L19.4,28.1 L21.0,28.1 L22.6,28.1 L24.2,28.1 L25.8,28.1 L27.4,28.1 L29.0,28.1 L30.6,28.1 L32.3,28.1 L33.9,28.1 L35.5,27.6 L37.1,27.3 L38.7,27.3 L40.3,26.7 L41.9,26.2 L43.5,25.9 L45.2,25.9 L46.8,25.7 L48.4,25.1 L50.0,25.1 L51.6,25.1 L53.2,25.1 L54.8,25.1 L56.5,24.0 L58.1,23.5 L59.7,23.5 L61.3,22.4 L62.9,21.6 L64.5,21.3 L66.1,20.8 L67.7,20.2 L69.4,20.2 L71.0,18.3 L72.6,18.0 L74.2,17.8 L75.8,17.8 L77.4,17.8 L79.0,17.8 L80.6,17.0 L82.3,17.0 L83.9,17.0 L85.5,15.3 L87.1,15.0 L88.7,14.5 L90.3,14.5 L91.9,14.2 L93.5,14.0 L95.2,14.0 L96.8,14.0 L98.4,13.7 L100.0,13.7 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,30.0 L6.5,30.0 L8.1,30.0 L9.7,29.7 L11.3,29.2 L12.9,28.9 L14.5,28.6 L16.1,28.6 L17.7,28.1 L19.4,28.1 L21.0,28.1 L22.6,28.1 L24.2,28.1 L25.8,28.1 L27.4,28.1 L29.0,28.1 L30.6,28.1 L32.3,28.1 L33.9,28.1 L35.5,27.6 L37.1,27.3 L38.7,27.3 L40.3,26.7 L41.9,26.2 L43.5,25.9 L45.2,25.9 L46.8,25.7 L48.4,25.1 L50.0,25.1 L51.6,25.1 L53.2,25.1 L54.8,25.1 L56.5,24.0 L58.1,23.5 L59.7,23.5 L61.3,22.4 L62.9,21.6 L64.5,21.3 L66.1,20.8 L67.7,20.2 L69.4,20.2 L71.0,18.3 L72.6,18.0 L74.2,17.8 L75.8,17.8 L77.4,17.8 L79.0,17.8 L80.6,17.0 L82.3,17.0 L83.9,17.0 L85.5,15.3 L87.1,15.0 L88.7,14.5 L90.3,14.5 L91.9,14.2 L93.5,14.0 L95.2,14.0 L96.8,14.0 L98.4,13.7 L100.0,13.7"
+   },
+   {
+    "name": "BGP",
+    "title": "BGP: 39 closed since 1 October, 43 left",
+    "style": "--c: color-mix(in oklab, var(--release-violet) 48%, var(--release-pink))",
+    "percent": "47",
+    "unit": "%",
+    "post": "",
+    "left": "43",
+    "closed": "39",
+    "delayed": "41 post-release",
+    "area": "M0,30 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,29.3 L6.5,29.3 L8.1,29.3 L9.7,29.3 L11.3,29.3 L12.9,28.6 L14.5,28.3 L16.1,28.3 L17.7,28.3 L19.4,28.0 L21.0,28.0 L22.6,28.0 L24.2,28.0 L25.8,28.0 L27.4,28.0 L29.0,28.0 L30.6,27.6 L32.3,26.9 L33.9,26.9 L35.5,26.2 L37.1,25.9 L38.7,25.9 L40.3,25.6 L41.9,24.9 L43.5,24.9 L45.2,24.9 L46.8,24.9 L48.4,24.2 L50.0,24.2 L51.6,24.2 L53.2,24.2 L54.8,24.2 L56.5,24.2 L58.1,24.2 L59.7,24.2 L61.3,24.2 L62.9,23.9 L64.5,23.5 L66.1,23.5 L67.7,23.5 L69.4,23.5 L71.0,22.8 L72.6,22.8 L74.2,22.5 L75.8,22.5 L77.4,22.5 L79.0,22.1 L80.6,22.1 L82.3,22.1 L83.9,21.8 L85.5,21.5 L87.1,21.5 L88.7,21.1 L90.3,19.4 L91.9,18.4 L93.5,17.0 L95.2,17.0 L96.8,16.7 L98.4,16.7 L100.0,16.7 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.6,30.0 L3.2,30.0 L4.8,29.3 L6.5,29.3 L8.1,29.3 L9.7,29.3 L11.3,29.3 L12.9,28.6 L14.5,28.3 L16.1,28.3 L17.7,28.3 L19.4,28.0 L21.0,28.0 L22.6,28.0 L24.2,28.0 L25.8,28.0 L27.4,28.0 L29.0,28.0 L30.6,27.6 L32.3,26.9 L33.9,26.9 L35.5,26.2 L37.1,25.9 L38.7,25.9 L40.3,25.6 L41.9,24.9 L43.5,24.9 L45.2,24.9 L46.8,24.9 L48.4,24.2 L50.0,24.2 L51.6,24.2 L53.2,24.2 L54.8,24.2 L56.5,24.2 L58.1,24.2 L59.7,24.2 L61.3,24.2 L62.9,23.9 L64.5,23.5 L66.1,23.5 L67.7,23.5 L69.4,23.5 L71.0,22.8 L72.6,22.8 L74.2,22.5 L75.8,22.5 L77.4,22.5 L79.0,22.1 L80.6,22.1 L82.3,22.1 L83.9,21.8 L85.5,21.5 L87.1,21.5 L88.7,21.1 L90.3,19.4 L91.9,18.4 L93.5,17.0 L95.2,17.0 L96.8,16.7 L98.4,16.7 L100.0,16.7"
+   }
+  ],
+  "log": [
+   {
+    "day": "1 December",
+    "count": "2",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "bgp-profile-followups"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "doctor-coverage-6-bgp-engine"
+     }
+    ]
+   },
+   {
+    "day": "30 November",
+    "count": "4",
+    "specs": [
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "daemon-runtime-one-off-defects-7-mock-help-flush"
+     },
+     {
+      "component": "BGP",
+      "name": "exabgp-compat-allowance-checks-every-frame"
+     },
+     {
+      "component": "Subscribers",
+      "name": "lifecycle-invariants"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "requires-selector-needs-a-selector-leaf"
+     }
+    ]
+   },
+   {
+    "day": "28 November",
+    "count": "8",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-import-prepend-guards"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-mup-segment-discovery-originator-checks"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-prefix-count-mode-metric"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-rpki-ov-community-ebgp-boundary"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-yang-loader-structural-checks"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ipsec-lifetime-volume"
+     },
+     {
+      "component": "Release evidence",
+      "name": "sflow-export-rfc-defects"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "srv6-bestpath-resolvability"
+     }
+    ]
+   },
+   {
+    "day": "27 November",
+    "count": "20",
+    "specs": [
+     {
+      "component": "System services",
+      "name": "anomaly-shape-limit-drops-nothing"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-ls-receiver-fault-management"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "doctor-daemon-route"
+     },
+     {
+      "component": "Release evidence",
+      "name": "dropped-error-0-umbrella"
+     },
+     {
+      "component": "BGP",
+      "name": "dropped-error-1-bgp-engine"
+     },
+     {
+      "component": "BGP",
+      "name": "dropped-error-2-bgp-plugins"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "dropped-error-3-access-security"
+     },
+     {
+      "component": "System services",
+      "name": "dropped-error-4-system-plugins"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "dropped-error-5-forwarding"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "dropped-error-7-plugin-infra"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "dropped-error-8-core-hub-appliance"
+     },
+     {
+      "component": "APIs \u0026 web",
+      "name": "dropped-error-9-api-cli-config"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "eap-tls-identity-authorization"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "firewall-dynamic-set-config-fidelity"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-10-drift-hash-chain"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-8-metric-history"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-ui-5-alarm-list"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-ui-8-alarm-causes"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "login-service-authorisation"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "pki-show-private-key"
+     }
+    ]
+   },
+   {
+    "day": "26 November",
+    "count": "15",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "api-sr-policy-attributes"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-llgr-reconnect-timers"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "bus-2-implied-display-and-grant-refusals"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "bus-3-external-command-gating"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "bus-observer-delivery-decoupling"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-yang-definition-order"
+     },
+     {
+      "component": "BGP",
+      "name": "exabgp-raw-text-event-transport"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-4-inventory-health"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ipsec-vti-bind-installs-if-id-zero"
+     },
+     {
+      "component": "APIs \u0026 web",
+      "name": "mcp-protected-resource-metadata-path"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-alias-reaches-the-client"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-restart-bounded-and-configuration-true"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "reload-starts-declared-external-programs"
+     },
+     {
+      "component": "BGP",
+      "name": "rfc2545-next-hop-truncated-to-sixteen-bytes"
+     },
+     {
+      "component": "BGP",
+      "name": "show-bgp-decode-encode-answer-structured-data"
+     }
+    ]
+   },
+   {
+    "day": "25 November",
+    "count": "6",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-next-hop-auto-rewrites-for-ebgp"
+     },
+     {
+      "component": "Release evidence",
+      "name": "dataplane-compatibility-guard"
+     },
+     {
+      "component": "Release evidence",
+      "name": "explicit-plugin-and-attach-config"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "fib-depth"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "fib-dummy"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-1-device-registry"
+     }
+    ]
+   },
+   {
+    "day": "24 November",
+    "count": "3",
+    "specs": [
+     {
+      "component": "Subscribers",
+      "name": "ppp-l2tp-aaa-one-off-defects"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-proof-debt-outside-filter-wire"
+     },
+     {
+      "component": "APIs \u0026 web",
+      "name": "web-cli-config-one-off-defects"
+     }
+    ]
+   },
+   {
+    "day": "23 November",
+    "count": "10",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-llgr-per-family-config"
+     },
+     {
+      "component": "Release evidence",
+      "name": "finish-l2tp"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-ui-5-tasks-alarms-notifications"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-peer-info-reads-child-after-unlock"
+     },
+     {
+      "component": "Release evidence",
+      "name": "lint-backlog-0-umbrella"
+     },
+     {
+      "component": "Release evidence",
+      "name": "lint-backlog-3-test-tooling"
+     },
+     {
+      "component": "Subscribers",
+      "name": "pppoe-refuse-vpp-backend"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc4271-med-ibgp-readvertisement"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc4301-architecture-gaps"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc7947-adj-rib-in-accepts-filtered-updates"
+     }
+    ]
+   },
+   {
+    "day": "22 November",
+    "count": "1",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-next-hop-reachability-admission"
+     }
+    ]
+   },
+   {
+    "day": "20 November",
+    "count": "5",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "design-needs-owner-approval"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "managed-server-hardening"
+     },
+     {
+      "component": "Release evidence",
+      "name": "pipe-chain-honored-on-every-command-surface"
+     },
+     {
+      "component": "Subscribers",
+      "name": "ppp-ncp-independent-lifetime"
+     },
+     {
+      "component": "Release evidence",
+      "name": "thanks-third-party-credits"
+     }
+    ]
+   },
+   {
+    "day": "19 November",
+    "count": "5",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-best-route-advertised-to-peers"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "fleet-6-config-freeze"
+     },
+     {
+      "component": "Subscribers",
+      "name": "l2tp-session-identity-and-publish-stall"
+     },
+     {
+      "component": "Subscribers",
+      "name": "radius-acct-start-after-stop"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "ssh-editor-authorization"
+     }
+    ]
+   },
+   {
+    "day": "18 November",
+    "count": "1",
+    "specs": [
+     {
+      "component": "APIs \u0026 web",
+      "name": "lg-search-matches-what-the-pages-promise"
+     }
+    ]
+   },
+   {
+    "day": "17 November",
+    "count": "1",
+    "specs": [
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ipsec-dual-form-receive-spd-bypass"
+     }
+    ]
+   },
+   {
+    "day": "16 November",
+    "count": "5",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "approval-lookup-request-cache"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-atomic-aggregate-export-rewrite"
+     },
+     {
+      "component": "System services",
+      "name": "fetched-data-survives-restart"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "iface-mirror-target-reference"
+     },
+     {
+      "component": "Subscribers",
+      "name": "l2tp-pool-reload-applies"
+     }
+    ]
+   },
+   {
+    "day": "15 November",
+    "count": "8",
+    "specs": [
+     {
+      "component": "BMP",
+      "name": "bmp-receiver-bind-all-or-none"
+     },
+     {
+      "component": "OSPF",
+      "name": "dropped-error-6-routing-protocols"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "firewall-prefix-normalize"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "lcp-restart-counters"
+     },
+     {
+      "component": "OSPF",
+      "name": "ospfv3-views-every-address-family"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-fork-environment"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "runtime-peer-plugin-capabilities"
+     },
+     {
+      "component": "Release evidence",
+      "name": "watchdog-withdraw-read-by-presence"
+     }
+    ]
+   },
+   {
+    "day": "14 November",
+    "count": "13",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-session-write-wedge"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-unowned-rfc-rows"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "data-store-maintenance-through-the-daemon"
+     },
+     {
+      "component": "Release evidence",
+      "name": "deployment-user-journeys"
+     },
+     {
+      "component": "Release evidence",
+      "name": "docker-hosts-run-the-ze-kernel"
+     },
+     {
+      "component": "Release evidence",
+      "name": "eor-treats-route-processes-as-peers"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-figures-built-and-proven"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-ospf"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-services"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-test-fix-pass"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "route-policy-1-gate-proof-and-forked-sysrib"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "single-owner-lifecycle-2-bgp-session"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "single-owner-lifecycle-5-session-end-locals"
+     }
+    ]
+   },
+   {
+    "day": "13 November",
+    "count": "2",
+    "specs": [
+     {
+      "component": "BMP",
+      "name": "bmp-route-action-redistribute-acts-as-monitor"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-enum-refusal-proposes-valid-values"
+     }
+    ]
+   },
+   {
+    "day": "12 November",
+    "count": "5",
+    "specs": [
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "doctor-coverage-12-plugin-infra"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-dispatch-pipe-chain-reaches-the-handler"
+     },
+     {
+      "component": "Release evidence",
+      "name": "refuse-instead-of-defaulting"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-access"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "single-owner-lifecycle-4-ike-unauthenticated-input"
+     }
+    ]
+   },
+   {
+    "day": "11 November",
+    "count": "4",
+    "specs": [
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-reload-applies-or-refuses"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-ike-eap"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "stress-children-die-with-harness"
+     },
+     {
+      "component": "Release evidence",
+      "name": "test-children-die-with-runner"
+     }
+    ]
+   },
+   {
+    "day": "10 November",
+    "count": "11",
+    "specs": [
+     {
+      "component": "System services",
+      "name": "ddos-blind-detector-diagnostic"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "doctor-coverage-1-audit-and-gate"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "firewall-existing-family-and-owner-correctness"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-certificate-revocation-and-purpose"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-responder-eap-preserves-state-on-unauthenticated-input"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ipsec-esp-offer-requires-esn"
+     },
+     {
+      "component": "BGP",
+      "name": "lint-backlog-1-bgp-engine"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "lint-backlog-5-hub-and-policy"
+     },
+     {
+      "component": "Appliance",
+      "name": "lint-backlog-6-access-and-appliance"
+     },
+     {
+      "component": "System services",
+      "name": "lint-backlog-7-system-and-routing-plugins"
+     },
+     {
+      "component": "Release evidence",
+      "name": "operator-errors-name-the-fix"
+     }
+    ]
+   },
+   {
+    "day": "9 November",
+    "count": "14",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-0-umbrella"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-12-pppoe-client-lcp-renegotiation"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-14-lac-realm-relay"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-20-xfrm-cross-family-tunnel-state"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-21-mss-clamp-not-raise"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-22-ike-responder-reauth"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-23-dns-source-fall-through"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-23b-dns-source-consumers"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-4-ike-dynamic-wan"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "home-cpe-7-system-small-defects"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-8-ipv6-cpe-chain"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ipsec-esp-selection-refusal"
+     },
+     {
+      "component": "BGP",
+      "name": "lint-backlog-2-bgp-plugins"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "lint-backlog-9-config-and-forwarding"
+     }
+    ]
+   },
+   {
+    "day": "8 November",
+    "count": "13",
+    "specs": [
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-1-logical-interface-name"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-10-vyos-mapping-guide"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-11-lab"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-13-pppoe-client-ipcp-dns"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-15-lns-lcp-renegotiation"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-17-pppoe-client-keepalive-config"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-18-interoplab-multi-link-topology"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-19-access-chain-scenario"
+     },
+     {
+      "component": "System services",
+      "name": "home-cpe-2-dhcp-shared-interface-subnets"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-3-conntrack-helpers"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-5-ike-eddsa"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-6-ipsec-ipv6-in-ipv4-vti"
+     },
+     {
+      "component": "Kernel forwarding",
+      "name": "home-cpe-9-mss-clamp-to-pmtu"
+     }
+    ]
+   },
+   {
+    "day": "6 November",
+    "count": "3",
+    "specs": [
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "home-cpe-16-mru-enforcement-and-review-fixes"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-16e-live-mru-nak"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-16f-negotiated-mru-output-proof"
+     }
+    ]
+   },
+   {
+    "day": "5 November",
+    "count": "8",
+    "specs": [
+     {
+      "component": "Config \u0026 CLI",
+      "name": "cli-history-blocks-ui"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-16a-omitted-mru-transmit-cap"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-16b-proxy-mru-transmit-cap"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-16c-auth-policy-repair-commands"
+     },
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-16d-mru-protocol-floors"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-16g-auth-refusal-order-proof"
+     },
+     {
+      "component": "Release evidence",
+      "name": "home-cpe-16h-subscriber-radius-pppd"
+     },
+     {
+      "component": "Release evidence",
+      "name": "observer-peer-wait-backlog"
+     }
+    ]
+   },
+   {
+    "day": "4 November",
+    "count": "1",
+    "specs": [
+     {
+      "component": "Access \u0026 security",
+      "name": "home-cpe-16-lns-mru-and-auth-allow-list"
+     }
+    ]
+   },
+   {
+    "day": "2 November",
+    "count": "4",
+    "specs": [
+     {
+      "component": "Config \u0026 CLI",
+      "name": "command-surface-parity"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-validate-every-repo-config"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "lint-backlog-4-plugin-infra-and-core"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "lint-backlog-8-api-and-commands"
+     }
+    ]
+   },
+   {
+    "day": "31 October",
+    "count": "5",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-rfc8212-ebgp-default-reject"
+     },
+     {
+      "component": "BGP",
+      "name": "fixit-redistribution-chain-drops-silently"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-legacy-signature-auth"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-figures-sectioned-presentation"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-support-derived-proof"
+     }
+    ]
+   },
+   {
+    "day": "30 October",
+    "count": "2",
+    "specs": [
+     {
+      "component": "Kernel forwarding",
+      "name": "privileged-tests-run-in-a-user-namespace"
+     },
+     {
+      "component": "Release evidence",
+      "name": "site-values-from-one-file"
+     }
+    ]
+   },
+   {
+    "day": "28 October",
+    "count": "6",
+    "specs": [
+     {
+      "component": "Appliance",
+      "name": "appliance-kernel-vpn-modules"
+     },
+     {
+      "component": "Appliance",
+      "name": "appliance-ships-ze-kernel"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-fmt-preserves-operator-information"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-list-entries-operator-order"
+     },
+     {
+      "component": "Subscribers",
+      "name": "radius-blastradius-message-authenticator"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-linux-limit-annotation"
+     }
+    ]
+   },
+   {
+    "day": "27 October",
+    "count": "7",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "add-path-limit-send-receive"
+     },
+     {
+      "component": "Release evidence",
+      "name": "bcp194-1-communities"
+     },
+     {
+      "component": "Release evidence",
+      "name": "bcp194-3-session"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-transport-rekey-nat-state"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-unbound-peer-inner-address"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "improve-5-panic-boundaries"
+     },
+     {
+      "component": "BGP",
+      "name": "rpki-cache-preference-and-source-marking"
+     }
+    ]
+   },
+   {
+    "day": "26 October",
+    "count": "4",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-rs-replacement-on-withdrawal"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-virtual-ip-assignment"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-priority-tree"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-profile-declared-membership"
+     }
+    ]
+   },
+   {
+    "day": "24 October",
+    "count": "3",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "exabgp-6-api-compatibility"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-optional-dependency-refusal"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-bgp"
+     }
+    ]
+   },
+   {
+    "day": "23 October",
+    "count": "5",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-explicit-final-policy"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-update-propagation-rfc-defects"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-eap-rfc-defects"
+     },
+     {
+      "component": "Release evidence",
+      "name": "lab-docker-cleanup-on-macos"
+     },
+     {
+      "component": "Release evidence",
+      "name": "plan-release-organization"
+     }
+    ]
+   },
+   {
+    "day": "21 October",
+    "count": "3",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-open-session-rfc-defects"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-sr-policy-rfc-defects"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "plugin-ownership-imports"
+     }
+    ]
+   },
+   {
+    "day": "20 October",
+    "count": "4",
+    "specs": [
+     {
+      "component": "BFD \u0026 VRRP",
+      "name": "bfd-link-local-peer-zone"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-prefix-sid-rfc-defects"
+     },
+     {
+      "component": "MPLS",
+      "name": "ldp-keepalive-expiry-notification"
+     },
+     {
+      "component": "Subscribers",
+      "name": "radius-rfc-defects"
+     }
+    ]
+   },
+   {
+    "day": "19 October",
+    "count": "4",
+    "specs": [
+     {
+      "component": "System services",
+      "name": "dhcpv4-client-drops-lease-every-period"
+     },
+     {
+      "component": "System services",
+      "name": "dhcpv6-client-1-gap-annotations"
+     },
+     {
+      "component": "System services",
+      "name": "dhcpv6-client-lease-maintenance"
+     },
+     {
+      "component": "System services",
+      "name": "dhcpv6-client-never-requests-a-delegated-prefix"
+     }
+    ]
+   },
+   {
+    "day": "18 October",
+    "count": "1",
+    "specs": [
+     {
+      "component": "Config \u0026 CLI",
+      "name": "cli-question-mark-cannot-be-typed"
+     }
+    ]
+   },
+   {
+    "day": "15 October",
+    "count": "1",
+    "specs": [
+     {
+      "component": "Kernel forwarding",
+      "name": "traffic-vpp-deferred-reply-timeout"
+     }
+    ]
+   },
+   {
+    "day": "13 October",
+    "count": "1",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-live-receive-binding-and-bfd-keep-session"
+     }
+    ]
+   },
+   {
+    "day": "12 October",
+    "count": "2",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-bfd"
+     },
+     {
+      "component": "Release evidence",
+      "name": "rfc-verdict-fix-routing"
+     }
+    ]
+   },
+   {
+    "day": "10 October",
+    "count": "4",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "announce-build-key-is-the-builder-argument-set"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "ike-create-child-sa-on-established-ike-sa"
+     },
+     {
+      "component": "Release evidence",
+      "name": "session-editor-file-mode-parity"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "yang-rpc-declarations-with-no-handler"
+     }
+    ]
+   },
+   {
+    "day": "9 October",
+    "count": "9",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "announce-grammar-stated-and-enforced"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-as-migration"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-local-as-options"
+     },
+     {
+      "component": "BMP",
+      "name": "bmp-statistics-timeout-sends-no-report"
+     },
+     {
+      "component": "Subscribers",
+      "name": "ppp-pap-reanswer-after-auth"
+     },
+     {
+      "component": "Subscribers",
+      "name": "pppoe-client-pap-retry"
+     },
+     {
+      "component": "Subscribers",
+      "name": "pppoe-lcp-option-reject"
+     },
+     {
+      "component": "Subscribers",
+      "name": "pppoe-padt-ends-session"
+     },
+     {
+      "component": "MPLS",
+      "name": "rsvpte-frr-backup-path-signaling"
+     }
+    ]
+   },
+   {
+    "day": "8 October",
+    "count": "11",
+    "specs": [
+     {
+      "component": "Config \u0026 CLI",
+      "name": "config-set-never-echoes-a-secret"
+     },
+     {
+      "component": "Release evidence",
+      "name": "connected-static-reach-the-locrib"
+     },
+     {
+      "component": "IPsec \u0026 IKE",
+      "name": "eap-tls-certificate-revocation"
+     },
+     {
+      "component": "Config \u0026 CLI",
+      "name": "generated-command-usage"
+     },
+     {
+      "component": "OSPF",
+      "name": "ospf-accept-lifetime-receive-window"
+     },
+     {
+      "component": "OSPF",
+      "name": "ospf-rfc3101-nssa-defaults"
+     },
+     {
+      "component": "Daemon \u0026 plugins",
+      "name": "rpc-published-name-does-not-reach-its-handler"
+     },
+     {
+      "component": "MPLS",
+      "name": "rsvp-resv-error-tear"
+     },
+     {
+      "component": "MPLS",
+      "name": "rsvpte-ero-strict-loose-hops"
+     },
+     {
+      "component": "Release evidence",
+      "name": "site-renderers-in-go"
+     },
+     {
+      "component": "System services",
+      "name": "static-route-tag-reaches-no-consumer"
+     }
+    ]
+   },
+   {
+    "day": "7 October",
+    "count": "1",
+    "specs": [
+     {
+      "component": "Release evidence",
+      "name": "remove-takes-the-working-tree-copy"
+     }
+    ]
+   },
+   {
+    "day": "4 October",
+    "count": "2",
+    "specs": [
+     {
+      "component": "BGP",
+      "name": "bgp-addpath-best-path-per-prefix"
+     },
+     {
+      "component": "BGP",
+      "name": "bgp-reactor-startup-race"
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "count": "27 specs"
+   },
+   {
+    "count": "8 specs"
+   },
+   {
+    "count": "10 specs"
+   },
+   {
+    "count": "1 spec"
+   },
+   {
+    "count": "1 spec"
+   }
+  ]
+ }
+}

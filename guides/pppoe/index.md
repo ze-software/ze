@@ -116,9 +116,11 @@ Discovery runs only when `enabled` is true and the block lists at least one
 `interface`. A `pppoe` block with no `interface` entry answers no PADI.
 
 Named access interfaces use the session provider registered for `interface
-backend`. The default `netlink` provider uses kernel PPP sessions. A build
+backend`. The default `kernel` provider uses kernel PPP sessions. A build
 without the selected provider refuses the access-interface paths before apply;
-the VPP provider requires the `ze_vpp` build tag. With that provider installed,
+the VPP provider requires the `ze_vpp` build tag. VPP works, but it is not
+supported in the first release, which supports only the kernel provider. With
+the VPP provider installed,
 VPP access also requires `vpp enabled true` and `vpp lcp enabled true` so the
 control frames have a Linux device paired with the VPP interface.
 A `pppoe` block with no access interface remains valid under VPP. This check
@@ -139,7 +141,7 @@ each session to the subscriber shaper, whose upload policer the VPP traffic
 backend refuses, and the shaper only logs the failure, so neither the default
 nor the RADIUS rate is enforced. A CoA rate change for such a session is
 answered with a CoA-NAK, because the shaper holds no confirmed state for it.
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- handleSubscriberSessionUp, applyTC -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, applyTC -->
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate -->
 

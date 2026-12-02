@@ -70,7 +70,7 @@ requires <code>CAP_NET_RAW</code>.</p>
 </ol></details></nav><div class="doc-body">
 <blockquote>
 <p><strong>Status: experimental.</strong> The engine emits push/swap/pop entries on the
-<code>mpls-fib</code> event bus. Under <code>interface { backend netlink; }</code> <code>fib-kernel</code>
+<code>mpls-fib</code> event bus. Under <code>interface { backend kernel; }</code> <code>fib-kernel</code>
 installs IP routes with labels for push and AF_MPLS routes for swap/pop; under
 <code>backend vpp</code> <code>fib-vpp</code> installs them in VPP, which has no form for a
 facility-backup push. The native Linux carrier exercises these paths
@@ -388,7 +388,7 @@ path handles these messages and programs the kernel label through <code>fib-kern
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>

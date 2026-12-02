@@ -173,7 +173,7 @@ same time:</p>
 </tr>
 <tr>
 <td class="cell-no">✕</td>
-<td>HTTPS needs a named <code>certificate</code> or the live store, where Ze keeps its self-signed certificate. With neither, an entry that left <code>tls</code> unset serves plain HTTP, and Ze prints a warning that names the entry: run <code>ze init</code> and restart for HTTPS, or write <code>tls false</code> to serve HTTP on purpose. An entry that says <code>tls true</code> cannot be served: the looking glass does not start, and a reload is refused, with the same message. An explicit-file start creates a live store.</td>
+<td>HTTPS needs a named <code>certificate</code> or the live store, where Ze keeps its self-signed certificate. With neither, an entry that left <code>tls</code> unset serves plain HTTP, and Ze prints a warning that names the entry: run <code>ze init</code> and restart for HTTPS, or write <code>tls false</code> to serve HTTP on purpose. An entry that says <code>tls true</code> cannot be served: Ze starts, leaves that entry down, and serves the other entries. The log names the entry at error level with the fix, under <code>doctor-lg-tls-unservable</code>. A reload of such a config is refused, with the same message, and the running entries keep what they serve. A <code>certificate</code> that cannot be presented is treated the same way: Ze starts, every entry that asks for TLS stays down, and the <code>tls false</code> entries serve. Ze never stops over the looking glass, so that you can still reach it and correct the configuration. <code>ze doctor</code> reports each case before you start, as <code>doctor-lg-plain-http</code>, <code>doctor-lg-tls-unservable</code> and <code>doctor-tls-reference</code>. An explicit-file start creates a live store.</td>
 </tr>
 <tr>
 <td>Reload</td>
@@ -181,7 +181,7 @@ same time:</p>
 </tr>
 <tr>
 <td><code>ze.looking-glass.listen</code></td>
-<td>An address from this variable has no entry, so it serves HTTPS. Write the <code>server</code> entry to serve HTTP on it.</td>
+<td>An address from this variable has no entry, so it serves HTTPS. Write the <code>server</code> entry to serve HTTP on it. If <code>ze.looking-glass.listen</code> does not parse, Ze starts without the looking glass. The log and <code>ze doctor</code> report the problem and fix under <code>doctor-lg-listen-unreadable</code>.</td>
 </tr>
 <tr>
 <td>RFC 8522 API</td>
@@ -215,7 +215,7 @@ and every intermediate the entry holds, on every endpoint that serves HTTPS:</p>
 </tr>
 <tr>
 <td>Fail closed</td>
-<td>A name the store does not hold, or an entry with no <code>private { key }</code>, refuses the start: Ze exits and names the missing certificate. A reload that names one is rejected as a whole, and the running looking glass keeps the chain it is serving. Ze never falls back to a self-signed certificate for a name you configured.</td>
+<td>At start, Ze keeps running and never falls back to a self-signed certificate. When <code>environment looking-glass certificate</code> is not defined in <code>pki</code>, <code>ze start</code> drops the <code>looking-glass</code> block in memory without rewriting the stored file. The log and <code>ze doctor</code> report the problem and fix under <code>doctor-service-not-started</code>. When an entry has no <code>private { key }</code>, or <code>ze.looking-glass.certificate</code> does not resolve, endpoints that ask for TLS stay down while <code>tls false</code> endpoints serve. The log reports each down endpoint under <code>doctor-lg-tls-unservable</code>, and <code>ze doctor</code> reports the name under <code>doctor-tls-reference</code>. A reload that names an unusable certificate is still refused as a whole, and the running looking glass keeps its chain.</td>
 </tr>
 <tr>
 <td>Rotation</td>
@@ -395,6 +395,10 @@ looking glass shows the name beside each next hop inside them:</p>
 <tr>
 <td><code>enabled</code></td>
 <td>The list is read whether or not the block says <code>enabled true</code>, so a looking glass started by <code>ze.looking-glass.enabled</code> or <code>ze.looking-glass.listen</code> shows the names too. The list has no environment variable</td>
+</tr>
+<tr>
+<td>Startup</td>
+<td>When <code>next-hop-range</code> cannot be used as written, Ze starts and the looking glass serves without range names. The log and <code>ze doctor</code> report the problem and fix under <code>doctor-service-not-started</code>, while <code>ze config validate</code>, commit, and reload still refuse the list</td>
 </tr>
 </tbody>
 </table>
@@ -882,7 +886,7 @@ serves a self-signed certificate when that leaf is unset.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 November 2026 00:05 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
                 </div>
             </div>
         </footer>
