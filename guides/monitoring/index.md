@@ -736,7 +736,7 @@ The `mode` label carries the closed per-family counting mode (`offered` or `inst
 
 ### Managed Fleet Metrics
 
-A hub serving managed clients exports fleet session, fetch, and registry
+A hub serving managed clients exports fleet session, fetch, hash-chain, and registry
 persistence metrics:
 
 | Metric | Type | Labels | Description |
@@ -748,7 +748,41 @@ persistence metrics:
 | `ze_managed_config_changed_pushed_total` | counter | | `config-changed` notifications pushed to connected clients |
 | `ze_managed_device_records_written_total` | counter | `result` | Persisted device history writes (`ok` or `failed`) |
 | `ze_managed_config_held_total` | counter | `result` | Held config uploads recorded on the hub |
+| `ze_managed_chain_mismatches_total` | counter | | Managed configuration SHA-1 hash chain mismatches observed by the hub on client messages and replies |
+| `ze_managed_chain_resyncs_total` | counter | `method`, `result` | Hub hash chain resync outcomes (`method`: `diff`, `full`, `reanchor`, `result`: `ok`, `failed`) |
 <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer -->
+
+A managed client exports its local hash-chain counters on its own Prometheus endpoint:
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_managed_client_chain_mismatches_total` | counter | | Configuration hash chain mismatches detected by the managed client |
+| `ze_managed_client_resyncs_total` | counter | `method`, `result` | Configuration resync attempts performed by the managed client (`method`: `diff`, `full`, `result`: `applied`, `fallback`, `failed`) |
+<!-- source: internal/component/managed/chain.go -- newClientChainMetrics -->
+
+### Traffic Control Qdisc and Class Metrics
+
+Whenever `telemetry { prometheus { enabled true; } }` is active on Linux, a 1-second push collector exports live kernel queueing discipline and class statistics. This collector runs independently of `netdata.enabled` and requires no `traffic { control { } }` block.
+
+Cumulative kernel counters use the `_total` suffix as gauges because Linux traffic control counters reset on qdisc replacement and wrap at 32 bits. Stale label tuples are removed automatically when interfaces, qdiscs, or classes disappear. Read failures raise `doctor-traffic-qdisc-metrics-read-failed`. Under the VPP data plane, Ze omits these series instead of publishing fake zeros.
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_traffic_qdisc_bytes_total` | gauge | `interface`, `qdisc`, `handle` | Qdisc transmitted bytes (raw kernel counter) |
+| `ze_traffic_qdisc_packets_total` | gauge | `interface`, `qdisc`, `handle` | Qdisc transmitted packets (raw kernel counter) |
+| `ze_traffic_qdisc_qlen` | gauge | `interface`, `qdisc`, `handle` | Qdisc instantaneous queued packets |
+| `ze_traffic_qdisc_backlog_bytes` | gauge | `interface`, `qdisc`, `handle` | Qdisc instantaneous queued bytes |
+| `ze_traffic_qdisc_drops_total` | gauge | `interface`, `qdisc`, `handle` | Qdisc dropped packets (raw kernel counter) |
+| `ze_traffic_qdisc_overlimits_total` | gauge | `interface`, `qdisc`, `handle` | Qdisc rate-limit overlimit events (raw kernel counter) |
+| `ze_traffic_qdisc_requeues_total` | gauge | `interface`, `qdisc`, `handle` | Qdisc requeued packets (raw kernel counter) |
+| `ze_traffic_class_bytes_total` | gauge | `interface`, `qdisc`, `class`, `handle` | Class transmitted bytes (raw kernel counter) |
+| `ze_traffic_class_packets_total` | gauge | `interface`, `qdisc`, `class`, `handle` | Class transmitted packets (raw kernel counter) |
+| `ze_traffic_class_qlen` | gauge | `interface`, `qdisc`, `class`, `handle` | Class instantaneous queued packets |
+| `ze_traffic_class_backlog_bytes` | gauge | `interface`, `qdisc`, `class`, `handle` | Class instantaneous queued bytes |
+| `ze_traffic_class_drops_total` | gauge | `interface`, `qdisc`, `class`, `handle` | Class dropped packets (raw kernel counter) |
+| `ze_traffic_class_overlimits_total` | gauge | `interface`, `qdisc`, `class`, `handle` | Class rate-limit overlimit events (raw kernel counter) |
+| `ze_traffic_class_requeues_total` | gauge | `interface`, `qdisc`, `class`, `handle` | Class requeued packets (raw kernel counter) |
+<!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet, qdiscMetricsPoller -->
 
 ### Access and Security Protocol Metrics
 

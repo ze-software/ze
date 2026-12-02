@@ -99538,6 +99538,7 @@
           "unit": 14
         },
         "unmet": [
+          "RFC4035-2.2-1",
           "RFC4035-3-1",
           "RFC4035-3-2",
           "RFC4035-3-5",
@@ -111807,7 +111808,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go` `TestRFC4271SelectedRouteReplacesTheLocRIBRoute` (unit/verify), `internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go` `TestLocRIBMirror` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go` `TestRFC4271LocRIBHoldsOnlyTheReplacingRoute` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -111848,7 +111849,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror",
               "file": "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go",
-              "line": 1632,
+              "line": 1633,
               "carrier": "unit/verify",
               "claim": "-- the selected best route is installed in the Loc-RIB (internal/component/bgp/plugins/rib/rib_bestchange.go:797-830).",
               "tags": 1
@@ -111858,7 +111859,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "RFC 4271 Section 9.1.2 requires installing the selected route in Loc-RIB, replacing any route to the same destination currently held there. TestRFC4271SelectedRouteReplacesTheLocRIBRoute drives handleReceivedStructured with peer A then better peer B and asserts Loc-RIB best moves to peer B; TestRFC4271LocRIBHoldsOnlyTheReplacingRoute inspects Loc-RIB paths and asserts strictly one BGP path survives; TestLocRIBMirror confirms checkBestPathChange mirroring into Loc-RIB.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror"
+            ]
           }
         },
         {
@@ -111893,7 +111897,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror",
               "file": "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go",
-              "line": 1634,
+              "line": 1635,
               "carrier": "unit/verify",
               "claim": "-- the immediate next-hop address installed with the route is the one carried in the NEXT_HOP attribute (internal/component/bgp/plugins/rib/rib_bestchange.go:1060-1090).",
               "tags": 1
@@ -113610,7 +113614,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go` `TestLocRIBMirror` (unit/verify)",
           "negative-test": "`internal/component/bgp/reactor/rfc4271_rs_replacement_test.go` `TestRFC4271RouteServerStillFeasibleRouteIsNotWithdrawn` (unit/verify), `internal/component/bgp/reactor/rfc4271_rs_replacement_test.go` `TestRFC4271RouteServerStillFeasibleRouteStaysInLocRIB` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -113651,7 +113655,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror",
               "file": "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go",
-              "line": 1637,
+              "line": 1638,
               "carrier": "unit/verify",
               "claim": "-- once the route is no longer feasible it is removed from the Loc-RIB (internal/component/bgp/plugins/rib/rib_bestchange.go:766-782).",
               "tags": 1
@@ -113661,7 +113665,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "RFC 4271 Section 9.2 requires removing routes in Loc-RIB marked as unfeasible. TestLocRIBMirror installs a BGP route into Loc-RIB via checkBestPathChange, removes its sole Adj-RIB-In entry, re-runs checkBestPathChange, and asserts the prefix is absent from Loc-RIB. Both live route-server negative tests (TestRFC4271RouteServerStillFeasibleRouteIsNotWithdrawn and TestRFC4271RouteServerStillFeasibleRouteStaysInLocRIB) prove that announcing and withdrawing a worse route from peer B leaves peer A's still-feasible best route in Loc-RIB and sends no withdrawal or re-announcement on the client wire.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror"
+            ]
           }
         },
         {
@@ -379897,6 +379904,7 @@
           "unit": 14
         },
         "unmet": [
+          "RFC4035-2.2-1",
           "RFC4035-3-1",
           "RFC4035-3-2",
           "RFC4035-3-5",
@@ -397505,6 +397513,7 @@
               "unit": 14
             },
             "unmet": [
+              "RFC4035-2.2-1",
               "RFC4035-3-1",
               "RFC4035-3-2",
               "RFC4035-3-5",
@@ -415039,6 +415048,7 @@
             "unit": 14
           },
           "unmet": [
+            "RFC4035-2.2-1",
             "RFC4035-3-1",
             "RFC4035-3-2",
             "RFC4035-3-5",

@@ -90,6 +90,7 @@
 <li><a href="#prefix-limits-rfc-4486">Prefix Limits (RFC 4486)</a></li>
 </ol></li>
 <li><a href="#managed-fleet-metrics">Managed Fleet Metrics</a></li>
+<li><a href="#traffic-control-qdisc-and-class-metrics">Traffic Control Qdisc and Class Metrics</a></li>
 <li><a href="#access-and-security-protocol-metrics">Access and Security Protocol Metrics</a></li>
 </ol></li>
 <li><a href="#single-command">Single Command</a></li>
@@ -1553,7 +1554,7 @@ through AAA and bypasses the plugin send filter.</p>
 <p>The <code>mode</code> label carries the closed per-family counting mode (<code>offered</code> or <code>installed</code>) configured via <code>session { family { &lt;afi/safi&gt; { prefix { count offered|installed; } } } }</code>. Static limit gauges (<code>ze_bgp_prefix_maximum</code>, <code>ze_bgp_prefix_warning</code>) and peer-level metrics (<code>ze_bgp_prefix_teardown_total</code>, <code>ze_bgp_prefix_stale</code>) omit <code>mode</code>. When a peer is removed or reloaded with a different <code>count</code> mode, obsolete <code>(peer, family, mode)</code> series are deleted so scrapes reflect only the active mode.</p>
 <p><strong>PromQL migration:</strong> Existing selectors matching <code>{peer, family}</code> continue to match unchanged after the <code>mode</code> label is added. Aggregations grouped with <code>by (peer, family)</code> should include <code>mode</code> (<code>by (peer, family, mode)</code>) when separating or surfacing which counting mode produced a peer's series.</p>
 <h3 id="managed-fleet-metrics">Managed Fleet Metrics</h3>
-<p>A hub serving managed clients exports fleet session, fetch, and registry
+<p>A hub serving managed clients exports fleet session, fetch, hash-chain, and registry
 persistence metrics:</p>
 <table>
 <thead>
@@ -1606,6 +1607,142 @@ persistence metrics:</p>
 <td>counter</td>
 <td><code>result</code></td>
 <td>Held config uploads recorded on the hub</td>
+</tr>
+<tr>
+<td><code>ze_managed_chain_mismatches_total</code></td>
+<td>counter</td>
+<td></td>
+<td>Managed configuration SHA-1 hash chain mismatches observed by the hub on client messages and replies</td>
+</tr>
+<tr>
+<td><code>ze_managed_chain_resyncs_total</code></td>
+<td>counter</td>
+<td><code>method</code>, <code>result</code></td>
+<td>Hub hash chain resync outcomes (<code>method</code>: <code>diff</code>, <code>full</code>, <code>reanchor</code>, <code>result</code>: <code>ok</code>, <code>failed</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>A managed client exports its local hash-chain counters on its own Prometheus endpoint:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_managed_client_chain_mismatches_total</code></td>
+<td>counter</td>
+<td></td>
+<td>Configuration hash chain mismatches detected by the managed client</td>
+</tr>
+<tr>
+<td><code>ze_managed_client_resyncs_total</code></td>
+<td>counter</td>
+<td><code>method</code>, <code>result</code></td>
+<td>Configuration resync attempts performed by the managed client (<code>method</code>: <code>diff</code>, <code>full</code>, <code>result</code>: <code>applied</code>, <code>fallback</code>, <code>failed</code>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="traffic-control-qdisc-and-class-metrics">Traffic Control Qdisc and Class Metrics</h3>
+<p>Whenever <code>telemetry { prometheus { enabled true; } }</code> is active on Linux, a 1-second push collector exports live kernel queueing discipline and class statistics. This collector runs independently of <code>netdata.enabled</code> and requires no <code>traffic { control { } }</code> block.</p>
+<p>Cumulative kernel counters use the <code>_total</code> suffix as gauges because Linux traffic control counters reset on qdisc replacement and wrap at 32 bits. Stale label tuples are removed automatically when interfaces, qdiscs, or classes disappear. Read failures raise <code>doctor-traffic-qdisc-metrics-read-failed</code>. Under the VPP data plane, Ze omits these series instead of publishing fake zeros.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_traffic_qdisc_bytes_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc transmitted bytes (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_packets_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc transmitted packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_qlen</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc instantaneous queued packets</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_backlog_bytes</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc instantaneous queued bytes</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_drops_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc dropped packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_overlimits_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc rate-limit overlimit events (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_qdisc_requeues_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>handle</code></td>
+<td>Qdisc requeued packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_bytes_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class transmitted bytes (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_packets_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class transmitted packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_qlen</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class instantaneous queued packets</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_backlog_bytes</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class instantaneous queued bytes</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_drops_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class dropped packets (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_overlimits_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class rate-limit overlimit events (raw kernel counter)</td>
+</tr>
+<tr>
+<td><code>ze_traffic_class_requeues_total</code></td>
+<td>gauge</td>
+<td><code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code></td>
+<td>Class requeued packets (raw kernel counter)</td>
 </tr>
 </tbody>
 </table>
@@ -1709,7 +1846,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:45 UTC</span>
                 </div>
             </div>
         </footer>

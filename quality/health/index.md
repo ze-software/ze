@@ -11,7 +11,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 | Metric | Question | Value | What to do |
 |---|---|---|---|
 | Enrolled RFCs with zero test-proven requirements | Q2 | **25 / 204** (attention) | Pick the largest and complete a pair, or accept it is a single-polarity claim. |
-| Tests with no reachable failure call | Q1 | **109 / 55875 (floor 108)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
+| Tests with no reachable failure call | Q1 | **109 / 55876 (floor 108)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
 | time.sleep() calls in .ci tests | Q1 | **1 (floor 0)** (attention) | Replace a sleep with a payload-predicate wait (wait_until, dispatch_until), then lower the floor in the same change. |
 | Logged known-failing tests | Q3 | **1** (attention) | Fix or delete the oldest entry; a permanently logged failure is a deleted test with extra steps. |
 
@@ -23,7 +23,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 
 ### Tests with no reachable failure call
 
-**109 / 55875 (floor 108)** (attention)
+**109 / 55876 (floor 108)** (attention)
 
 These execute code and pass unconditionally. Breaking the code under test would not turn them red.
 
@@ -85,7 +85,7 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 ### In-repo test inventory
 
-**55921 test functions** (ok)
+**55922 test functions** (ok)
 
 11977 Go test files, 124 fuzz targets, 167 benchmarks, 3453 .ci scenarios, 212 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and gokrazy/modcache/ are third-party module trees and are excluded.
 
