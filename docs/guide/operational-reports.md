@@ -27,9 +27,13 @@ typically read errors chronologically from the top.
 ## Quick start
 
 ```sh
-ze show warnings                  # JSON of active warnings (newest-updated first)
-ze show errors                    # JSON of recent error events (newest first)
+ze show warnings                      # JSON of active warnings (newest-updated first)
+ze show errors                        # JSON of recent error events (newest first)
+ze show errors | operation <id>       # Filter recent errors to one operation ID
 ```
+
+`show errors` accepts optional `source <name>`, `count <N>`, and the `| operation <id>` pipe filter to correlate error events with one reload or command operation.
+<!-- source: internal/component/cmd/show/show.go -- handleShowErrors, filterIssuesByOpID -->
 
 Both commands work against a running daemon and return JSON. Example:
 
@@ -97,7 +101,7 @@ in the architecture reference.
 | `doctor-bgp-session-stuck` | peer address | `state` (the FSM state the session waits in) | The peer has not reached Established for 5 minutes | The peer reaches Established, stops, or is held down |
 | `doctor-bgp-session-flap` | peer address | `transitions` | The session left Established 3 times within 5 minutes | A later transition finds the last 3 older than 5 minutes, or the peer stops |
 | `doctor-bgp-eor-timeout` | peer address | `restart_time`, `pending`, `expected` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established | The last End-of-RIB arrives, the session leaves Established, or the peer stops |
-| `doctor-bgp-op-queue-full` | peer address | `operation`, `queue-size`, `queue-max` | The peer's queue filled and Ze dropped the named announcement, withdrawal, teardown or route-refresh marker. | No clear path exists in the reactor today |
+| `doctor-bgp-op-queue-full` | peer address | `operation`, `queue-size`, `queue-max` | The peer's queue filled and Ze dropped the named announcement, withdrawal, teardown, or route-refresh marker. The fix names live-reloadable `behavior { op-queue-size }`. | No clear path exists in the reactor today |
 
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixThreshold, clearPrefixThreshold, raisePrefixStale, clearPrefixStale -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- raisePrefixStale call at AddPeer, clearPrefixStale call at RemovePeer -->
@@ -134,6 +138,26 @@ to one per minute. Output requested with a policy dry run or a status signal
 is logged at Info.
 <!-- source: internal/component/bgp/reactor/engine_problem.go -- reportEngineDefect, reportPluginRequestRefusal -->
 <!-- test: internal/component/bgp/reactor/doctor_engine_events_test.go TestBGPBufferDefectRaisesOnce, TestBGPPluginRequestRefusalRaisesOnce -->
+
+## Cross-subsystem runtime faults
+
+In addition to protocol-specific events, core runtime guards raise structured issues on the report bus:
+
+| Code | Source | Severity | Trigger |
+|------|--------|----------|---------|
+| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic. The affected unit ends while Ze keeps running. The fix names `ze show crashes name <record>` (or `ze show log recent level err` if Ze failed to write a crash file). |
+| `doctor-daemon-stall-detected` | watchdog | error | The liveness watchdog detected scheduler wake-up drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` held past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
+| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: `ze show system goroutines mode blocked`. |
+<!-- source: internal/core/taskguard/guard.go -- Guard.record -->
+<!-- source: internal/core/watchdog/watchdog.go -- recordStall -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- invokeHandlerBounded -->
+
+Two warning behaviors are shared across `show warnings` and `show doctor`:
+
+- **Stopped plugins owing cleanup.** When a stopped plugin owes runtime cleanup from its predecessor, `show warnings` and `show doctor` print the same `doctor-plugin-stopped` cleanup-owed text. The text includes the daemon-restart last resort, and the `fix` field stays `ze request plugin restart <name>`.
+- **PPPoE and L2TP counter-read failures.** When a PPPoE or L2TP accounting record omits traffic counters after a counter read fails, `show warnings` raises a session warning (`pppoe:<iface>-<sid> <acct-id>` or `l2tp:<tunnel>-<session> <acct-id>`). The warning clears when a later accounting record carries counters again.
+<!-- source: internal/component/plugin/process/stopped.go -- StoppedFix, DaemonRestartLastResort, RecordStopped -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct_health.go -- recordCountersOmitted, clearCountersOmitted -->
 
 ## Common operator workflows
 

@@ -190,12 +190,15 @@ both `kernel` and `vpp`. See [Features by Data Plane](dataplane-features.md).
 |-------|---------|-------------|
 | `enabled` | false | Export per-flow records from the conntrack table |
 | `active-timeout` | 60 | Seconds between conntrack table dumps (1-3600) |
+| `recent-flow-ring` | 4096 | Capacity of the recent-flow ring in flow records (64-65536). Allocated only when `enabled` is true. Feeds `show flow recent` and on-box DDoS characterization |
+<!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- conntrack -->
 
 ```
 flow-export {
     conntrack {
         enabled true;
         active-timeout 60;
+        recent-flow-ring 4096;
     }
 }
 ```
@@ -294,6 +297,26 @@ batch until a subsequent template attempt succeeds. Counter and flow exporters
 share the sequence; a configuration reload creates a new transport session.
 <!-- source: internal/plugins/flowexport/exporter.go -- collectorState.recordSent, notifySnapshot, exportFlows, status -->
 
+### Recent Flows
+
+`show flow recent [dst <prefix>]` returns recent conntrack flow records from
+the bounded recent-flow ring, ordered oldest to newest up to the configured
+`recent-flow-ring` capacity. Without arguments it lists all records currently in
+the ring. With `dst <prefix>` it filters to flows whose destination falls inside
+that CIDR prefix or bare IP address (treated as `/32` or `/128`).
+
+```
+ze cli -c 'show flow recent'
+ze cli -c 'show flow recent dst 203.0.113.0/24 | json'
+```
+
+When no `flow-export` section is configured, the command returns
+`{"status": "not-configured"}`. The ring is populated only while
+`flow-export conntrack enabled true` is active. Each record contains `src-addr`,
+`dst-addr`, `src-port`, `dst-port`, `protocol`, `bytes`, `packets`, `tcp-state`,
+`first-ms`, and `last-ms`, plus `src-as` and `dst-as` when non-zero.
+<!-- source: internal/plugins/flowexport/cmd_show.go -- handleShowFlowRecent, renderFlow -->
+
 ## Prometheus Metrics
 
 The component registers the following metrics:
@@ -306,6 +329,8 @@ The component registers the following metrics:
 | `ze_flowexport_samples_total` | counter | interface | Packet samples received and exported |
 | `ze_flowexport_flows_total` | counter | collector | Per-flow records exported |
 | `ze_flowexport_flows_active` | gauge | - | Conntrack flows currently tracked for export |
+| `ze_flowexport_recent_ring_drops` | gauge | - | Recent-flow ring entries overwritten before a reader reads them (cumulative) |
+<!-- source: internal/plugins/flowexport/metrics.go -- BindMetrics -->
 
 ## Limitations
 

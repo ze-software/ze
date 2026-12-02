@@ -468,8 +468,11 @@ The transports are functionally equivalent. Pick based on client needs:
 | Feature | REST | gRPC |
 |---------|------|------|
 | Discovery | OpenAPI 3.1 + Swagger UI | gRPC reflection + grpcurl |
-| Streaming | Internal SSE hook, production hub returns `streaming not supported` | Internal server-stream RPC, production hub returns `streaming not supported` |
+| Streaming | Server-Sent Events at `/api/v1/execute/stream` with per-event pipe chains | Server-stream `Stream` RPC with per-event pipe chains |
 | Browser support | Yes (with CORS) | Needs grpc-web proxy |
 | Tooling | curl, any HTTP client | grpcurl, any gRPC client |
 | Overhead | JSON | Protobuf (smaller wire format) |
 | TLS | via reverse proxy today | built-in |
+<!-- source: internal/component/api/rest/server.go -- RESTServer.handleStream -->
+<!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Stream -->
+<!-- source: internal/component/api/engine.go -- APIEngine.Stream -->

@@ -609,7 +609,7 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `connection { ttl { set; } }` | TTL for outgoing packets | No |
 | `group-updates` | Enable/disable UPDATE grouping | No (default: enable) |
 | `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after Ze's own table, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
-| `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must attach that plugin: the source grants `receive [ update-received ]`, and the destination grants `send [ update ]` ([Route Reflection, Plugin Bindings](route-reflection.md#plugin-bindings)) | No (default: `false`) |
+| `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update-received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](route-reflection.md#plugin-bindings)) | No (default: `false`) |
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
 | `srv6-sid-resolvability { ignore; family <name> { ignore; } }` | Local policy for RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability before BGP best-path selection. When omitted everywhere, Ze enforces strict resolvability and excludes any path whose reconstructed Service SID has no covering route in the Loc-RIB (retaining it in Adj-RIB-In for automatic recovery when locator reachability changes). Setting `ignore true` (or `family <name> { ignore true; }` for a registered address family such as `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, `ipv4/unicast`, `ipv6/unicast`, or `l2vpn/evpn`) bypasses the BGP pre-selection reachability check at that scope so paths can win best-path and be propagated (for example on a route reflector or when an alternate steering mechanism reaches the egress PE); `sysrib` keeps its single-SID FIB guard as defense-in-depth, and neither RFC 9252 Section 7 SID validity nor RFC 4271 `NEXT_HOP` resolvability is bypassed. Settable at `bgp`, `group`, `peer`, and `group/peer` scopes; most-specific wins (`peer family` > `peer` > `group family` > `group` > `bgp family` > `bgp` > strict default `false`). Reload and rollback re-evaluate retained routes immediately | No (default: strict resolvability enforced) |
@@ -1684,6 +1684,26 @@ produces, peer by peer.
 <!-- source: internal/core/bgp/events/events.go -- EventUpdateFiltered -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- grouping participant-bus -->
 <!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph -->
+
+### Opt-in Pre-Policy Adj-RIB-In (`pre-policy-rib`)
+
+Configure `bgp { pre-policy-rib { ... } }` to keep an independent read-only copy of received routes before inbound import filters change or reject them. The pool shares `maximum-paths` (`1..262144`, default `32768`) and `maximum-wire-bytes` (`1024..268435456`, default `33554432`) across the listed peers and families.
+
+```
+bgp {
+    pre-policy-rib {
+        maximum-paths 32768;
+        maximum-wire-bytes 33554432;
+        peer transit-a {
+            family [ ipv4/unicast ipv6/unicast ];
+        }
+    }
+}
+```
+
+Inspect retained routes with `show bgp adj-rib-in pre-policy` (`| peer`, `| family`, `| exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- container pre-policy-rib -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
 ## Route Filters
 

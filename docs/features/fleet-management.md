@@ -1,5 +1,8 @@
 # Fleet Management
 
+> **Level: experimental** (post-release). The first release supports BGP and
+> BMP. Fleet Management ships as an Experimental capability.
+
 Ze supports centralized configuration for multi-node deployments. A central hub
 serves configuration to remote ze instances over TLS.
 
@@ -16,6 +19,7 @@ serves configuration to remote ze instances over TLS.
 - Device metric sampling and hub-side history: managed clients push a fixed set of 15 operational figures (`sample-report`) at the hub-configured `bus hub history interval` (default 60s). The hub retains a bounded dual-resolution store (1-minute buckets for 1 day, 15-minute buckets for up to 7 days with aligned per-minute peaks; default 1 MiB/device and 2 GiB/hub) persisted across restarts and serves caller-scoped `show fleet sample latest`, `show fleet sample series`, and `show fleet sample storage` on every command surface.
 - Hub-derived fleet alarms, same-device cause hiding, and episode history: the hub derives open alarm occurrences across eight built-in kinds (`device-offline`, `component-down`, `component-degraded`, `config-diverged`, `config-rejected`, `resource-high`, `software-behind`, `history-full`) plus `config-resync-failed` (`Configuration resync failed`, Warning, caused by `device-offline`, registered from `internal/component/managed/alarm_resync.go`) and an open kind registration seam, tuned under `bus { hub { alarms { ... } } }` and persisted in bounded ZeFS shards (`meta/fleet/alarm/device/{name}`, `meta/fleet/alarm/hub`). Kinds declare same-device causes and settling on their own registration (`component-down`, `component-degraded`, `config-resync-failed`, and `resource-high` declare `device-offline`), validated at hub startup. Caller-scoped `show fleet alarm` (with `hidden-behind` and `| hidden true|false`) and `show fleet alarm history device <name>` (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers) answer identically on every command surface with snapshot-bound continuation pagination and full authorized counts.
 - SHA-1 hash-chain drift detection and deterministic diff-based resync: clients and their hub fold each applied configuration change into a persistent 40-hex SHA-1 hash chain (`meta/managed/chain-state`, `meta/managed/client/{name}/chain`) and compare chain heads on every managed reply, including 30-second heartbeats (`ping`). Updates and mismatch resyncs transmit deterministic line diffs (`mode: "diff"`) computed from hub version history, reconstructing byte-exact target configs for full YANG validation and guarded reload while preserving local-edit holds and automatically falling back once to full configuration replay (`mode: "full"`) on first boot, revert, missing history, oversized diffs, or diff failure. Operators inspect chain status in `show fleet status` (`chain-hash`, `chain-state`, `last-resync`), failures in `ze doctor` (`doctor-managed-chain-drift`, `doctor-managed-chain-unreadable`) and `show fleet alarm` (`config-resync-failed`), and counts in Prometheus metrics.
+- Centralized fleet audit log: the hub persists an append-only, bounded fleet audit log under `meta/fleet/audit`, tuned with `bus { hub { audit { max-entries } } }` (100..100000, default 10000). It records twelve built-in event types (`device.connect`, `device.disconnect`, `config.fetch`, `config.push`, `config.ack`, `config.reject`, `config.held`, `divergence.adopt`, `divergence.revert`, `fleet.disable`, `fleet.enable`, `fleet.receipt.gap`). Managed clients record offline `request fleet disable` and `request fleet enable` transitions in a bounded local receipt outbox (`meta/managed/audit-receipts`, 1,024-entry cap) and drain batches to the hub on reconnect. Caller-scoped `show fleet audit` queries the log on every command surface with `| device`, `| type`, `| since`, and `| until` filters. Health checks surface write failures, queue drops, corrupt audit keys, and device receipt gaps under `doctor-managed-audit-write-failed`, `doctor-managed-audit-dropped`, `doctor-managed-audit-corrupt`, and `doctor-managed-audit-receipt-gap`.
 - Config fetch with version hashing: clients only download when config changes
 - Two-phase config change: hub notifies, client fetches when ready
 - Partition resilience: clients cache config locally and start from cache when hub is unreachable
@@ -39,6 +43,12 @@ serves configuration to remote ze instances over TLS.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
+<!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
+<!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedAuditReceiptGap -->
+<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry -->
+<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history, container alarms, container audit -->
 <!-- source: internal/component/managed/sample.go -- sessionSampler, FleetSampleMetrics -->
 <!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
 <!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->

@@ -63,70 +63,43 @@ do it per-section, not globally.
 
 ## Naming convention
 
-Ze commands are **domain-first, verb-second**. The domain (subsystem,
-protocol, object) names itself; the verb says what to do with it. This
-matches how operators think: "what am I working on, then what am I
-doing to it."
+Ze commands are **verb-first, domain-second**. Every user-facing operational command starts with a canonical verb from `command.Verbs`, followed by the subsystem or object, and then any typed selector and action.
 
-| Form | Example | When to use |
-|------|---------|-------------|
-| `<domain> <verb>` | `request bgp rib inject`, `request commit start`, `request log level`, `show bgp rpki status` | State that belongs to a specific subsystem |
-| `<domain> <selector> <verb>` | `peer <sel> teardown`, `peer <sel> pause` | Operations targeting one or more instances within a subsystem |
-| `<domain> <verb> <object>` | `config rollback <n>` | Domain operations that produce or consume a named object |
-| `show <what>` | `show bgp`, `show bgp peer list`, `show warnings`, `show errors`, `show interface`, `show version`, `show system memory` | Cross-domain read-only introspection |
-| `request <what>` | `request wireguard keypair`, `request support archive` | Produce a new artifact from local state (keys, certs, bundles) |
-| `<bare verb>` | `ping`, `traceroute`, `help` | Universal diagnostics / reserved verbs |
+| Role | Verbs | Example |
+|------|-------|---------|
+| Read | `show`, `monitor`, `resolve` | `show bgp`, `show bgp peer list`, `monitor bgp`, `resolve rir 64500` |
+| Config mutation | `set`, `delete` | `set bgp router-id 192.0.2.1`, `delete bgp peer transit-a` |
+| Operational action | `clear`, `request`, `commit`, `update`, `send`, `create`, `debug`, `cache` | `clear interface name eth0 counters`, `request peer 198.51.100.1 teardown`, `request plugin restart bgp-rs`, `update resolve rir` |
+<!-- source: internal/component/command/verbs.go -- Verbs, VerbList -->
+<!-- source: docs/architecture/cli/root-namespace-grammar.md -- The command shape -->
 
-**Why this shape.** Domain-first keeps the completion tree shallow:
-once you type `bgp`, the valid next tokens are exactly the verbs BGP
-offers. Two verbs stay reserved at the root because every vendor uses
-them and operators reach for them by muscle memory:
+**Command shape:**
 
-- `show` — universal read-only introspection. Groups by topic at the
-  second position (`show system`, `show interface`, `show bgp`), which
-  gives back the domain-first grouping one level down.
-- `request` — universal "produce a new artifact" verb. Covers
-  keypairs, certificate signing requests, tech-support archives,
-  anything where the output is a new file or blob. Same as `show`,
-  the second position is a topic (`request wireguard keypair`,
-  `request support archive`).
-
-Every other verb (`clear`, `reset`, `restart`, `flush`, `inject`,
-`withdraw`, `archive`, `rollback`, `teardown`, `pause`, `resume`,
-`commit`, `validate`, `fmt`) is second-position, after the domain.
+```
+<verb> <noun> <action> [<args>]
+<verb> <noun> <selector-kind> <selector-value> <action> [<args>]
+```
 
 **Rules:**
 
-- The domain name is a subsystem (`bgp`, `peer`, `rib`, `commit`,
-  `rpki`, `bmp`, `log`, `cache`, `healthcheck`, `metrics`,
-  `wireguard`, `firewall`, `config`, ...). It is NOT a generic verb,
-  EXCEPT for the two reserved root verbs (`show`, `request`).
-- Verbs are lowercase, single-word when possible (`list`, `show`,
-  `start`, `stop`, `inject`, `withdraw`, `teardown`, `pause`,
-  `resume`, `flush`, `reset`, `archive`, `rollback`,
-  `fmt`, `validate`).
-- Selectors come between domain and verb when they target a single
-  instance (`peer <addr> teardown`), not after the verb. This reads as
-  "this peer, teardown."
-- Reserved-verb forms (`show X`, `generate X`) are the only verb-first
-  shapes. Everything else goes domain-first.
-- Universal diagnostics (`ping`, `traceroute`, `help`, `command-list`)
-  stay bare. They are not subsystem operations.
+- Every operational command starts with one of the thirteen canonical verbs: `show`, `monitor`, `resolve`, `set`, `delete`, `clear`, `request`, `commit`, `update`, `send`, `create`, `debug`, or `cache`.
+- Tokens are lowercase. Use a hyphen inside one name and a space for a namespace boundary.
+- Put keywords and selector kinds before values (`show interface name eth0 counters`, `request plugin restart name bgp-rs`).
+- Never use `--flag` options on operational commands.
+- Universal diagnostics (`ping`, `traceroute`, `help`) stay bare at the CLI root.
 
 **Examples of conversion from vendor forms:**
 
 | VyOS / Junos / Nokia | Ze form |
 |----------------------|---------|
 | `generate wireguard keypair` | `request wireguard keypair` |
-| `reset ip bgp <addr>` | `peer <addr> teardown` |
-| `clear ip bgp <addr> soft in` | `route-refresh <family>` (today) |
-| `clear interfaces counters eth0` | `clear interface eth0 counters` (shipped; `clear` verb added 2026-04-18) |
-| `show configuration` | `config dump` |
-| `request security pki ...` | `pki <verb> ...` (planned) |
+| `reset ip bgp <addr>` | `request peer <addr> teardown` |
+| `clear ip bgp <addr> soft in` | `request peer <addr> refresh <family>` |
+| `clear interfaces counters eth0` | `clear interface name eth0 counters` |
+| `show configuration` | `show config dump` |
+| `request security pki ...` | `request pki ...` |
 
-When adding a row to the catalogue, the Ze-command cell must follow
-this shape. If a vendor command does not fit (rare), state the reason
-in the Notes column.
+When adding a row to the catalogue, the Ze-command cell must follow this shape. If a vendor command does not fit, state the reason in the Notes column.
 
 ---
 
