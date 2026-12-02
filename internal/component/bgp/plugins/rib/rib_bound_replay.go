@@ -113,6 +113,12 @@ func (r *RIBManager) boundOrdinaryTargetLocked(target replayDestination, fam fam
 	for _, route := range r.ribOut[target.owner][fam] {
 		if route.configuredForSession(target.session) {
 			result.configuredFamilies = []family.Family{fam}
+			return result
+		}
+	}
+	for _, pendingFam := range r.configuredPendingFamiliesLocked(target.owner, target.session) {
+		if pendingFam == fam {
+			result.configuredFamilies = []family.Family{fam}
 			break
 		}
 	}

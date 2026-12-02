@@ -943,6 +943,11 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 					}
 				}
 			}
+			for _, fam := range r.configuredPendingFamiliesLocked(owner, meta.refreshSession) {
+				if !slices.Contains(configured, fam) {
+					configured = append(configured, fam)
+				}
+			}
 			ordinaryTargets = append(ordinaryTargets, localOrdinaryRefreshTarget{
 				peer:               meta.Address,
 				owner:              owner,

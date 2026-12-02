@@ -90,6 +90,8 @@ func sentReceivedOwner(fam family.Family, key ribOutKey, entry *ribOutEntry) (re
 // Caller MUST hold peerMu and MUST dispatch returned writes after unlocking.
 func (r *RIBManager) withdrawRemovedSentLocked(source uint64, removed removedReceivedOwners) []sentLifecycleWrite {
 	r.fenceSentLifecycleLocked(source)
+	r.retirePendingRemovedLocked(source, removed)
+	r.markRetiredStagesForRemovedLocked(source, removed)
 	var writes []sentLifecycleWrite
 	for destination, destinations := range r.ribOut {
 		for fam, owners := range removed {
@@ -125,6 +127,8 @@ func (r *RIBManager) withdrawRemovedSentLocked(source uint64, removed removedRec
 // Caller MUST hold peerMu and MUST dispatch returned writes after unlocking.
 func (r *RIBManager) pruneSentSourceLocked(source uint64, keep []family.Family) []sentLifecycleWrite {
 	r.fenceSentLifecycleLocked(source)
+	r.retirePendingSourceFamiliesLocked(source, keep)
+	r.markRetiredStagesForSourceFamiliesLocked(source, keep)
 	var writes []sentLifecycleWrite
 	for destination, destinations := range r.ribOut {
 		for fam, routes := range destinations {

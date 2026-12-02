@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -254,6 +255,7 @@ func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *fa
 		return fam == *selected
 	}, includeEntry)
 	writes := r.withdrawPhysicalRemovedSentLocked(source, result.removed)
+	retiredStages := r.markRetiredStagesForPhysicalRemovedLocked(source, result.removed)
 	state := r.grState[source.owner]
 	if source.ownsState(state) {
 		if complete {
@@ -275,6 +277,11 @@ func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *fa
 		}
 	}
 	r.peerMu.Unlock()
+	if len(retiredStages) > 0 {
+		cancelCtx, cancelDone := context.WithTimeout(context.Background(), 10*time.Second)
+		r.cancelAndJoinRetiredStages(cancelCtx, retiredStages, nil)
+		cancelDone()
+	}
 	output := r.sourceLeases.holdPhysicalSentOutput(source, receipts, writes)
 	refused := r.joinPhysicalSourceOutput(output)
 	// Election/publication happens while original output holds still exist.
@@ -292,6 +299,7 @@ func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *fa
 // inventory is added. Caller MUST hold peerMu and later dispatch unlocked.
 func (r *RIBManager) withdrawPhysicalRemovedSentLocked(source ribPhysicalSource, removed removedReceivedOwners) []sentLifecycleWrite {
 	r.fenceSentLifecycleLocked(source.owner)
+	r.retirePendingPhysicalRemovedLocked(source, removed)
 	var writes []sentLifecycleWrite
 	for destination, destinations := range r.ribOut {
 		for fam, owners := range removed {

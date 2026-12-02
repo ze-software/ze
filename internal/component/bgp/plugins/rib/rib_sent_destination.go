@@ -40,6 +40,7 @@ func (r *RIBManager) retireSentDestinationLocked(owner uint64) {
 	}
 	delete(r.ribOut, owner)
 	delete(r.ribOutMultipleIDs, owner)
+	r.retireReplayDestinationExceptSessionLocked(owner, 0)
 	for _, transaction := range r.sourcePolicy {
 		transaction.retireSentDestinationLocked(owner)
 	}

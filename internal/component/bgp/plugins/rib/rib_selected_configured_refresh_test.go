@@ -177,6 +177,68 @@ func TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput(t *testing.T) {
 			require.ErrorIs(t, r.replayConfiguredSent(ctx, input, &unconfirmed, uncertainSend), unsettled)
 			require.ErrorIs(t, r.replayConfiguredSent(ctx, input, &unconfirmed, uncertainSend), unsettled)
 			require.Equal(t, 1, calls)
+
+			// Separate request-level counts (Announced=1, Withdrawn=0) from
+			// actual policy withdrawal: a clean bound announce acknowledgment
+			// completes the configured key even when the writer emitted a
+			// policy-withdrawn SENT notice that removed S from ribOut, and
+			// under negotiated replay-result-version 1 a subsequent refresh
+			// restores S2 from the pending desired entry before End.
+			r.peerMu.Lock()
+			r.handleReplayTransitionSentLocked(owner, session, receipt+50, receipt, bgptypes.ReplayTransitionPolicyWithdrawn, v4,
+				ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}, false)
+			_, stillHeld := r.ribOut[owner][v4][ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}]
+			pendingCfg, hasPendingCfg := r.lookupPendingDesiredLocked(replayPendingKey{
+				dest: replayDestSession{owner: owner, session: session}, family: v4,
+				entry: replayPendingEntryKey{key: ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}},
+			})
+			if hasPendingCfg {
+				pendingCfg.denialReceipt = "v1:cfg:cert"
+				pendingCfg.denialCut = 12
+			}
+			r.peerMu.Unlock()
+			require.False(t, stillHeld, "policy-withdrawn SENT must remove S from ribOut")
+			require.True(t, hasPendingCfg, "configured static route must retain pending desired entry")
+
+			// With replay-result-version 1 negotiated, replayConfiguredSent restores S2 from pending desired entry.
+			setReplayTxSupport(r, true)
+			var restoreState selectedConfiguredRefresh
+			restoredBody := buildTestIPv4UpdateBody(nil, prePolicySentAttrs, []byte{24, 198, 51, 100})
+			var txActions []string
+			err = r.replayConfiguredSent(ctx, input, &restoreState, func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+				act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+				txActions = append(txActions, act)
+				switch act {
+				case replayControlActionOffer:
+					return &rpc.UpdateRouteOutput{ReplayResult: &rpc.ReplayResult{
+						Phase: rpc.ReplayPhasePrepared, TxID: 1, Destination: peer.String(),
+						DestinationSession: session, Cut: 12, Digest: "cf01", Candidate: restoredBody, Restored: true,
+					}}, nil
+				case replayControlActionCommit:
+					return &rpc.UpdateRouteOutput{
+						Announced: 1,
+						ReplayResult: &rpc.ReplayResult{
+							Phase: rpc.ReplayPhaseCommitted, TxID: 1, Destination: peer.String(),
+							DestinationSession: session, Cut: 13, Digest: "cf01", FinalMessageID: receipt + 60, Restored: true,
+						},
+					}, nil
+				case replayControlActionAck:
+					return &rpc.UpdateRouteOutput{ReplayResult: &rpc.ReplayResult{
+						Phase: rpc.ReplayPhaseCancelled, TxID: 1, Destination: peer.String(),
+						DestinationSession: session, Cut: 13, Digest: "cf01", StatusOnly: true,
+					}}, nil
+				default:
+					return nil, fmt.Errorf("unexpected configured replay control %q", act)
+				}
+			})
+			require.NoError(t, err)
+			require.Equal(t, []string{replayControlActionOffer, replayControlActionCommit, replayControlActionAck}, txActions)
+			r.peerMu.RLock()
+			restoredCfg, hasRestoredCfg := r.ribOut[owner][v4][ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}]
+			r.peerMu.RUnlock()
+			require.True(t, hasRestoredCfg, "joined configured restore must install S2 into ribOut")
+			require.Equal(t, receipt+60, restoredCfg.MsgID)
+			setReplayTxSupport(r, false)
 		})
 	}
 }

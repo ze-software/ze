@@ -309,36 +309,53 @@ awaits Begin, captures that family's current desired keys and possible output,
 then requests an explicit replay for those keys, including when enhanced markers
 were not negotiated. If a key changes during its successful replay, the worker
 settles its replacement as ordinary output before End. It also joins replay
-of current configured announcements from the requested family and the original
-destination's SENT inventory. A replay requires the original writer's local
-origin receipt as well as the configured marker. The engine checks the original
-write receipt against that session's live output before admitting the replay.
-A configured replay carries no source policy epoch, so the writer refuses a
-learned receipt even if it receives one. The worker releases source and
-recipient locks before calling the engine, so other recipients continue independently.
+of current configured announcements (and still-desired formerly configured
+entries held in the pending desired store) from the requested family and the
+original destination's SENT inventory. A replay of a held configured key uses
+its original write receipt S, its local origin receipt, and its captured recipe;
+reoffering a previously policy-withdrawn key requires the same live recipe, an
+exact empty slot, and the authenticated W denial proof and output cut. A cut
+mismatch refuses that attempt, and only a new offer from the current recipe at
+a fresh cut may proceed (via `renew`, capped at eight fresh admission attempts
+per captured operation). A joined S2 starts a fresh held revision. Configured
+replays still carry zero source policy epoch, so the writer refuses a learned
+receipt even if it receives one, and still check the final one-key
+`Announced=1, Withdrawn=0` clean acknowledgment before End (including when
+policy sends a withdrawal); a `prepared` or uncertain result cannot complete
+the bracket. The worker releases source and recipient locks before calling the
+engine, so other recipients continue independently.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go -- replayConfiguredSent, sendConfiguredRefreshRoute -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- executeReplayTransition, commitStagedTransition, reconcileInFlightStage -->
 <!-- test: internal/component/bgp/plugins/rib/rib_selected_configured_refresh_test.go TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_prepolicy_test.go TestRefreshPolicyDenialAndRestorationFeedback -->
 <!-- test: test/plugin/refresh-config-static.ci -->
 
-A bound replay the engine refuses with `failure-cause` 1 settles as a definite
-non-delivery to an ended Session. The worker recognizes it only from a result
-that validated, carries that cause and answers
-`errors.Is(err, rpc.ErrTargetSessionRetired)`, on the typed and the framed
-transport alike; it never reads the failure's text. It then sends that Session
-nothing more, neither a retry nor End: it drops the active refresh run with its
-captured cut and pending configured keys, and every queued refresh. A join
-reports the destination refused at once instead of waiting, a later refresh
-request for that Session is refused, and a successor Session starts from its
-own initial sync with nothing carried over. The Session's held output still
-leaves through DOWN, which the settlement neither replaces nor waits for,
-because the engine can retire a Session before the plugin sees its DOWN. Cause
-zero or absent, a transport failure and a result that fails validation stay an
-unknown outcome: the worker keeps the run and retries it. The replay's peer
-selector and its destination owner and Session come from the one stored
-capture of that destination, because the engine answers the same cause for a
-selector that does not match the captured owner's peer, even while that
-Session is still established.
+A bound replay the engine refuses with `failure-cause` 1 — across any of the
+seven replay controls (`renew`, `offer`, `commit`, `status`, `cancel`, `ack`,
+and the positive held reoffer) — settles as a definite non-delivery to an ended
+Session. The worker recognizes it only from a result that validated, carries
+that cause and answers `errors.Is(err, rpc.ErrTargetSessionRetired)`, on the
+typed and the framed transport alike; it never reads the failure's text. It
+then sends that Session nothing more — neither a retry, nor `status(T)`, nor
+End: it drops the active refresh run with its captured cut and pending
+configured keys, every queued refresh, and any in-flight transaction `T`,
+staged effective bytes, pending desired entries, W certificates, and
+unconfirmed `commit(T)` retirement obligation for that Session, releasing pool
+references back to baseline. No S2 or receipt is installed and no withdrawal is
+sent. A join reports the destination refused at once instead of waiting, a
+later refresh request for that Session is refused, and a successor Session
+starts from its own initial sync with nothing carried over. The Session's held
+output still leaves through DOWN, which the settlement neither replaces nor
+waits for, because the engine can retire a Session before the plugin sees its
+DOWN. Cause zero or absent, a transport failure and a result that fails
+validation stay an unknown outcome: the worker keeps the run and in-flight `T`
+and reconciles via `status(T)` or retries. Every replay request's peer selector
+and its destination owner and Session come from the one stored capture of that
+destination, because the engine answers the same cause for a selector that does
+not match the captured owner's peer, even while that Session is still
+established.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_retired.go -- classifyRetiredSession, settleRetiredLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- settleReplaySessionRetired, buildReplayBaseInput -->
 <!-- test: internal/component/bgp/plugins/rib/rib_selected_retired_test.go TestReplayRetiredSessionCauseSettlesAsNonDelivery -->
 
 The initial cut bounds keys and source receipt identities. Replacement writes
@@ -572,10 +589,35 @@ cannot erase another's origin. `SourceMessageID` records the received revision;
 the sent ADD-PATH identifier is not an ingress identifier. The existing sent
 receipt also retains explicit local origin or the stable source-Peer incarnation
 and received ADD-PATH presence/identifier. Address equality or an absent source
-field is not proof of origin. The final writer emits those receipts from its
-actual surviving announcements, without retaining forwarded attributes.
-Replay feedback does not write ownership or attributes; a new advertisement
-replaces them.
+field is not proof of origin. The final writer keeps no forwarded attributes
+after a physical call. Ordinary positive replay and lifecycle feedback remain
+observational: they do not write ownership or attributes, and a new
+advertisement replaces them. Two writer-owned replay transition notices
+(`policy-withdrawn` and `policy-restored`, carrying `ReplayPriorReceipt`)
+mutate the inventory when corroborated against the RIB's transaction stage and
+expected predecessor: a joined `S -> W` removes precisely the matching SENT
+receipt `S`, and a joined `W -> S2` installs the owner and effective bytes
+already staged at the RIB, matching path, revision, destination/session, and
+transaction `T`. The native session settlement register answers a lost reply
+via `status(T)` without storing or replaying route bytes; buffered SENT is not
+a successful flush, and a failed flush invalidates that Session.
+
+For a policy-withdrawn route whose source remains independently live and
+eligible (not a consumed one-shot operation), the RIB transfers its proven
+source revision, original pre-policy export input, authenticated W denial
+certificate, and signed output cut into a bounded pending desired store
+(`replayPendingStore`), indexed by destination session and by source. A pending
+W entry holds no SENT blob and is excluded from actual SENT projections, `show`
+output, route counts, held maintenance, and abort snapshots. It lives only
+until restoration (`W -> S2`), source withdrawal or replacement (including a
+remove/re-add with identical bytes), GR expiry, purge, or destination session
+retirement; any of those cancels an in-flight `T`, joins any concurrent commit
+(retiring a winning `S2` by exact owner), drops matching pending entries, and
+releases all pool references back to baseline. Physical GR cleanup retains its
+captured owner, destination session, and original sent receipt for its held
+withdrawals.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, replayPendingStore, storePendingDesiredLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- replayInFlightStage, handleReplayTransitionSentLocked, cancelAndJoinRetiredStages -->
 
 The sent callback borrows the writer's typed `wireu.SentOrigin` view. The event
 producer copies its scalar source/local fields into the existing `RawMessage`
@@ -4189,12 +4231,23 @@ configured destination owner, including when another owner shares its address.
 It captures each remaining live owner's current UP receipt before output.
 Ordinary destinations use their existing selected refresh worker, including
 its configured-announcement replay and final End receipt. Omitting the family
-also includes families carrying only configured announcements. Auxiliary destinations
-replay immutable SENT attributes through bound markers and route requests; a
-replaced destination cannot lend its successor to the rest of that bracket.
-No same-session replay emits an initial readiness report. The command reports
-refreshed and refused destination counts and returns an error when any captured
-operation is unresolved; another destination's success does not clear it. An
-ordinary destination whose worker settled an engine refusal with `failure-cause`
-1 counts as refused at once, never as refreshed.
-<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, selected, resend, resendExcludedSent -->
+also includes families carrying only configured announcements or eligible
+pending desired configured entries. Auxiliary destinations keep every group
+bound to its captured owner and session through bound Begin, route, and End
+requests; a replaced destination cannot lend its successor to the rest of that
+bracket. A full current-policy run consumes the original export input, while an
+opted-only stale run consumes the sent attributes; a policy denial is scoped to
+the held sent receipt. A previously policy-withdrawn auxiliary route has no
+SENT bytes and is included in the captured family only while its source lease
+and authenticated denial token W remain current (still excluding the named
+source owner). Full policy can restore it on that same session; continued
+denial sends no further withdrawal, and source or destination retirement
+removes it. An unchanged authenticated output cut permits a conditional
+restore; a cut gap refuses the old proof and requires a fresh current-owner
+offer (`renew`). Continued churn beyond the admission cap or an unknown outcome
+cannot complete End. No same-session replay emits an initial readiness report.
+The command reports refreshed and refused destination counts and returns an
+error when any captured operation is unresolved; another destination's success
+does not clear it. A destination whose replay settles an engine refusal with
+`failure-cause` 1 counts as refused at once, never as refreshed.
+<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent -->

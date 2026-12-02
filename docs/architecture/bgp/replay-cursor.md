@@ -59,18 +59,47 @@ Config-static advertisements are retained in Adj-RIB-Out with their origin
 flag. A ROUTE-REFRESH includes them, subject to the current outbound policy,
 just like other routes of the requested family (RFC 2918 Section 4).
 Peer-up replay excludes them because the reactor sends the current configured
-routes itself. Replay feedback does not modify the inventory, so it cannot
-resurrect a purged route, overwrite locally updated attributes, or change its
-origin. A later non-replay advertisement replaces the entry. Lifecycle
+routes itself. Positive replay maintenance remains observational: it does not
+resurrect a purged route, overwrite locally updated attributes, or change a
+slot's origin. Only two writer-owned replay transitions mutate the inventory
+when corroborated against the RIB's transaction stage and expected predecessor:
+a successful policy withdrawal (`policy-withdrawn`, carrying
+`ReplayPriorReceipt`) retires its exact sent receipt `S`, and a new successful
+advertisement (`policy-restored`) conditionally consumes its same-source denial
+token `W` and installs a fresh receipt `S2` from the effective bytes staged at
+the RIB. A later non-replay advertisement replaces the entry. Lifecycle
 withdrawals remove the owned entry before dispatch; their feedback is likewise
 not a second mutation.
 
 Same-session refresh and automatic lifecycle cleanup carry the captured sent
 message-ID receipt through lossless `sent-owner-message` metadata. The final
 writer matches that receipt against its current native slot before accepting
-the command. Refresh preserves the slot's original source/path owner and its
-revision, because replay feedback intentionally does not rewrite this projection.
-A stale command cannot overwrite a later advertisement.
+the command. Positive maintenance of a route still permitted by policy
+preserves the slot's original source/path owner and its revision. When policy
+denies a held route, the RIB stages the transition in its per-destination
+transaction stage (`replayInFlightStage`), commits under an opaque monotonic
+transaction ID `T`, reconciles any lost reply through `status(T)` against the
+native scalar settlement register (which stores no route bytes and cannot
+supply bytes), sends `ack(T)`, and — if the source remains independently live
+and eligible — records a bounded pending-desire entry (`replayPendingStore`)
+holding only the source's original input and an expirable session-bound denial
+token `W` and output cut. Actual SENT output stays separate from the pending
+desire index (`show`, counts, and held maintenance exclude pending entries). An
+unchanged authenticated output cut permits a conditional restore (`W -> S2`); a
+cut gap refuses the old proof and requires a fresh current-owner offer
+(`renew`, bounded at eight fresh admission attempts per captured operation). A
+real withdrawal, source replacement, GR expiry, purge, or destination session
+retirement cancels any in-flight `T` (`cancel(T)`), joins any concurrent commit
+(retiring a winning `S2` by exact owner), and drops the pending token.
+Continued churn or an unknown outcome cannot complete End. Any replay control
+refused with `failure-cause` 1 (`rpc.ErrTargetSessionRetired`) settles the
+session as a definite non-delivery with zero `status(T)` probes and releases
+all staged and pending state back to pool baseline. A stale command cannot
+overwrite a later advertisement.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, replayPendingStore -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- executeReplayTransition, reconcileInFlightStage, settleReplaySessionRetired -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_prepolicy_test.go TestRefreshPolicyDenialAndRestorationFeedback -->
+<!-- test: internal/component/bgp/plugins/rib/rib_selected_retired_test.go TestReplayRetiredSessionCauseSettlesAsNonDelivery -->
 
 Peer-up replay is a different authority, not an absent-owner exception to that
 maintenance check. The peer-UP event carries the new Session's lossless
@@ -87,7 +116,8 @@ received path identifier and presence, independently of the destination's
 ADD-PATH encoding. The existing sent event carries typed body-common source
 identity and a local-origin bit, plus family/announcement ordinals only for
 received ADD-PATH paths. No generic metadata map is created or cloned for an
-ordinary forward, and no second route inventory is created.
+ordinary forward; actual SENT output stays separate from the bounded
+pending-desire index used only for formerly sent policy-withdrawn routes.
 
 A held advertisement also keeps the export input its policy judged, so a
 refresh can run the current policy once over the original rather than over its

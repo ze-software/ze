@@ -21,6 +21,7 @@
 package rib
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -401,6 +402,20 @@ type RIBManager struct {
 	// Per owner and family, record whether a nonzero advertised path ID was
 	// ever stored. Missing entries require the same walk as ADD-PATH.
 	ribOutMultipleIDs map[uint64]map[family.Family]bool
+
+	// replayPending holds policy-withdrawn routes whose source still desires
+	// export, excluded from ribOut/show/counts/held maintenance. Guarded by peerMu.
+	replayPending replayPendingStore
+	// replaySessions holds per-(destinationOwner, destinationSession)
+	// transactional replay workers and in-flight stages. Guarded by peerMu.
+	replaySessions map[replayDestSession]*replaySessionTracker
+	// Atomic fast-path counters so received UPDATEs pay zero lock overhead
+	// when no pending desired entry or in-flight replay stage exists.
+	replayPendingCount  atomic.Int64
+	replayInFlightCount atomic.Int64
+	// Test-only hooks for transactional replay unit tests. Production leaves both nil.
+	replayTxSupportOverride *bool
+	replaySendHook          replaySendFunc
 
 	// peerUp tracks which peers are currently up
 	peerUp map[uint64]bool
@@ -800,6 +815,7 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 		},
 		bgpPeers:         make(map[uint64]*storage.PeerRIB),
 		ribOut:           make(map[uint64]map[family.Family]map[ribOutKey]ribOutEntry),
+		replaySessions:   make(map[replayDestSession]*replaySessionTracker),
 		peerUp:           make(map[uint64]bool),
 		peerNames:        make(map[uint64]string),
 		peerMeta:         make(map[uint64]*peerMetadata),
@@ -1112,11 +1128,16 @@ func (r *RIBManager) dispatch(event *Event) {
 // handleSent processes sent UPDATE events.
 // Stores routes in ribOut for replay on reconnect.
 func (r *RIBManager) handleSent(event *Event) {
-	if _, replay := event.RouteMeta[metaKeyReplay]; replay {
-		return
-	}
 	if _, lifecycle := event.RouteMeta["rib-lifecycle"]; lifecycle {
 		return
+	}
+	transition := event.ReplayTransition
+	isTransition := transition == bgptypes.ReplayTransitionPolicyWithdrawn ||
+		transition == bgptypes.ReplayTransitionPolicyRestored
+	if _, replay := event.RouteMeta[metaKeyReplay]; replay {
+		if !isTransition {
+			return
+		}
 	}
 	msgID := event.GetMsgID()
 	logger().Debug("handleSent", "peer", event.GetPeerAddress(), "msgID", msgID, "familyOps", len(event.FamilyOps))
@@ -1132,6 +1153,10 @@ func (r *RIBManager) handleSent(event *Event) {
 	}
 	destinationOwner := event.PeerOwner
 	if destinationOwner == 0 {
+		return
+	}
+	if isTransition {
+		r.handleSentReplayTransition(event, destinationOwner, msgID, transition)
 		return
 	}
 	sourcePaths, sourceErr := sentPathSources(event.RouteMeta)
@@ -1174,7 +1199,7 @@ func (r *RIBManager) handleSent(event *Event) {
 	if event.RouteMeta != nil {
 		sourcePeer, _ = event.RouteMeta["source-peer"].(string)
 	}
-	sourceMessageID, _ := event.RouteMeta["source-message-id"].(float64)
+	sourceMessageID := parseLosslessSourceMessageID(event)
 	_, configStatic := event.RouteMeta["config-static"]
 	_, replay := event.RouteMeta[metaKeyReplay]
 	_, recovery := event.RouteMeta[bgptypes.RecoveryWriteMeta]
@@ -1200,7 +1225,7 @@ func (r *RIBManager) handleSent(event *Event) {
 			warnSentRawUndecodable(address, fam, err)
 			continue
 		}
-		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: uint64(sourceMessageID),
+		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: sourceMessageID,
 			SourcePolicyEpoch: event.SourcePolicyEpoch,
 			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
 			LocalOrigin: localOrigin}
@@ -1209,7 +1234,7 @@ func (r *RIBManager) handleSent(event *Event) {
 			template, sourcePeer, replay, recovery, sourcePaths, 0)
 	}
 
-	followed := !recovery && r.lifecycleFollowedLocked(sourceOwner, uint64(sourceMessageID))
+	followed := !recovery && r.lifecycleFollowedLocked(sourceOwner, sourceMessageID)
 	for fam, ops := range event.FamilyOps {
 		var ordinal uint32
 		sourceIndex := 0
@@ -1246,7 +1271,7 @@ func (r *RIBManager) handleSent(event *Event) {
 						AddPath:            event.AddPath[fam] || sentNLRIHasPathID(nlriVal),
 						NextHop:            op.NextHop,
 						SourcePeer:         sourcePeer,
-						SourceMessageID:    uint64(sourceMessageID),
+						SourceMessageID:    sourceMessageID,
 						SourcePolicyEpoch:  event.SourcePolicyEpoch,
 						SourceID:           sourceID,
 						SourceOwner:        sourceOwner,
@@ -1261,6 +1286,7 @@ func (r *RIBManager) handleSent(event *Event) {
 					}
 					stored.addRefs()
 					r.ribOut[destinationOwner][fam][key] = stored
+					r.supersedePendingForSentLocked(destinationOwner, event.DestinationSession, fam, key, stored.AddPath)
 					r.noteSentPathIDLocked(destinationOwner, fam, key.PathID)
 					if recovery {
 						r.projectRecoveryWriteLocked(destinationOwner, fam, key)
@@ -1287,10 +1313,13 @@ func (r *RIBManager) handleSent(event *Event) {
 						continue
 					}
 					key := ribOutKey{Prefix: pfx.Masked(), PathID: pathID}
+					addPath := event.AddPath[fam] || sentNLRIHasPathID(nlriVal)
 					if old, exists := familyRoutes[key]; exists {
+						addPath = old.AddPath
 						old.release()
 						delete(familyRoutes, key)
 					}
+					r.supersedePendingForSentLocked(destinationOwner, event.DestinationSession, fam, key, addPath)
 				}
 				if len(familyRoutes) == 0 {
 					delete(r.ribOut[destinationOwner], fam)
@@ -1307,6 +1336,76 @@ func (r *RIBManager) handleSent(event *Event) {
 	}
 	if attrHandle.IsValid() {
 		_ = pool.RibOut.Release(attrHandle)
+	}
+}
+
+// handleSentReplayTransition applies writer-owned policy-withdrawn or
+// policy-restored feedback from a format=full JSON sent event.
+func (r *RIBManager) handleSentReplayTransition(event *Event, destinationOwner, msgID uint64, transition string) {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	if transition == bgptypes.ReplayTransitionPolicyWithdrawn {
+		for _, fam := range event.RawWithdrawnFamilies() {
+			withdrawn, err := event.GetRawWithdrawnBytes(fam)
+			if err != nil {
+				continue
+			}
+			addPath := event.AddPath[fam]
+			for _, key := range sentTransitionNLRIKeys(fam, withdrawn, addPath, true) {
+				r.handleReplayTransitionSentLocked(destinationOwner, event.DestinationSession, msgID, event.ReplayPriorReceipt, transition, fam, key, addPath)
+			}
+		}
+		for fam, ops := range event.FamilyOps {
+			if rawStored(event.GetRawWithdrawnBytes, fam) {
+				continue
+			}
+			for _, op := range ops {
+				if op.Action != routeaction.Del {
+					continue
+				}
+				for _, nlriVal := range op.NLRIs {
+					prefix, pathID := parseNLRIValue(nlriVal)
+					pfx, err := netip.ParsePrefix(prefix)
+					if err != nil {
+						continue
+					}
+					key := ribOutKey{Prefix: pfx.Masked(), PathID: pathID}
+					addPath := event.AddPath[fam] || sentNLRIHasPathID(nlriVal)
+					r.handleReplayTransitionSentLocked(destinationOwner, event.DestinationSession, msgID, event.ReplayPriorReceipt, transition, fam, key, addPath)
+				}
+			}
+		}
+		return
+	}
+	for _, fam := range event.RawNLRIFamilies() {
+		nlriBytes, err := event.GetRawNLRIBytes(fam)
+		if err != nil {
+			continue
+		}
+		addPath := event.AddPath[fam]
+		for _, key := range sentTransitionNLRIKeys(fam, nlriBytes, addPath, false) {
+			r.handleReplayTransitionSentLocked(destinationOwner, event.DestinationSession, msgID, event.ReplayPriorReceipt, transition, fam, key, addPath)
+		}
+	}
+	for fam, ops := range event.FamilyOps {
+		if rawStored(event.GetRawNLRIBytes, fam) {
+			continue
+		}
+		for _, op := range ops {
+			if op.Action != routeaction.Add {
+				continue
+			}
+			for _, nlriVal := range op.NLRIs {
+				prefix, pathID := parseNLRIValue(nlriVal)
+				pfx, err := netip.ParsePrefix(prefix)
+				if err != nil {
+					continue
+				}
+				key := ribOutKey{Prefix: pfx.Masked(), PathID: pathID}
+				addPath := event.AddPath[fam] || sentNLRIHasPathID(nlriVal)
+				r.handleReplayTransitionSentLocked(destinationOwner, event.DestinationSession, msgID, event.ReplayPriorReceipt, transition, fam, key, addPath)
+			}
+		}
 	}
 }
 
@@ -1400,8 +1499,14 @@ func (r *RIBManager) handleReceived(event *Event) {
 		r.peerMu.Unlock()
 		return
 	}
+	var retiredStages []retiredStageHandle
 	defer func() {
 		r.peerMu.Unlock()
+		if len(retiredStages) > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
+		}
 		r.reconcileReceived(event)
 		if storeApplied {
 			committed = true
@@ -1414,6 +1519,52 @@ func (r *RIBManager) handleReceived(event *Event) {
 
 	storeApplied = r.handleReceivedPool(event, peerAddr, source)
 	r.noteReceivedLocked(event.PeerOwner, event.GetMsgID())
+	if r.replayPendingCount.Load() > 0 || r.replayInFlightCount.Load() > 0 {
+		affected := r.collectEventAffectedPrefixes(event)
+		if len(affected) > 0 {
+			r.retirePendingSourceAffectedLocked(event.PeerOwner, affected)
+			retiredStages = r.markRetiredStagesForAffectedLocked(event.PeerOwner, affected)
+		}
+	}
+}
+
+// collectEventAffectedPrefixes extracts affected prefixes from a JSON received
+// UPDATE event when pending desired entries or in-flight replay stages exist.
+func (r *RIBManager) collectEventAffectedPrefixes(event *Event) []affectedPrefix {
+	var affected []affectedPrefix
+	for _, fam := range event.RawWithdrawnFamilies() {
+		wdBytes, err := event.GetRawWithdrawnBytes(fam)
+		if err != nil {
+			continue
+		}
+		if len(wdBytes) == 0 {
+			continue
+		}
+		addPath := event.AddPath[fam]
+		if split := nlrisplit.GetWithdraw(fam); split != nil {
+			_, _ = split(wdBytes, addPath, func(raw []byte) bool {
+				affected = append(affected, affectedPrefix{fam: fam, nlriBytes: bytes.Clone(raw), addPath: addPath, withdraw: true})
+				return true
+			})
+		}
+	}
+	for _, fam := range event.RawNLRIFamilies() {
+		nlriBytes, err := event.GetRawNLRIBytes(fam)
+		if err != nil {
+			continue
+		}
+		if len(nlriBytes) == 0 {
+			continue
+		}
+		addPath := event.AddPath[fam]
+		if split := nlrisplit.Get(fam); split != nil {
+			_, _ = split(nlriBytes, addPath, func(raw []byte) bool {
+				affected = append(affected, affectedPrefix{fam: fam, nlriBytes: bytes.Clone(raw), addPath: addPath})
+				return true
+			})
+		}
+	}
+	return affected
 }
 
 // handleReceivedPool stores routes in pool storage.
@@ -1638,6 +1789,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	var replayGroups []replayGroup
 	purgePeer := false
 	var sourceKeys []affectedPrefix
+	var retiredStages []retiredStageHandle
 	departed := !isUp
 	if !wasUp {
 		departed = se.Reason == rpc.ReasonPeerRemoved
@@ -1648,6 +1800,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 
 	if peerBecameUp {
 		delete(r.retainedPeers, peerOwner)
+		r.retireReplayDestinationExceptSessionLocked(peerOwner, se.DestinationSession)
 		// Ordinary destinations replay current selection through their captured
 		// worker, including on attach. Legacy attached observers have no replay
 		// receipt or send authority. Both are still recorded up for source state.
@@ -1657,11 +1810,14 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		}
 	} else if departed {
 		r.cancelPeerReplayLocked(peerOwner)
+		r.retireReplaySessionLocked(peerOwner, se.DestinationSession)
 		delete(r.borrActive, peerOwner)
 		r.dropSourcePolicyLocked(peerOwner)
 		if r.retainedPeers[peerOwner] {
 			logger().Debug("retaining Adj-RIB-In for GR", "peer", peerAddr)
 		} else {
+			r.retirePendingSourceLocked(peerOwner)
+			retiredStages = r.markRetiredStagesForSourceLocked(peerOwner)
 			if peerRIB := r.bgpPeers[peerOwner]; peerRIB != nil {
 				sourceKeys = r.captureScopedSourceKeysLocked(peerRIB)
 				peerRIB.Release()
@@ -1678,6 +1834,12 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		r.forgetPeerSourceLocked(peerOwner)
 	}
 	r.peerMu.Unlock()
+
+	if len(retiredStages) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
+	}
 
 	if purgePeer {
 		if se.Reason == rpc.ReasonPeerRemoved {
@@ -1750,6 +1912,7 @@ func (r *RIBManager) handleState(event *Event) {
 	var replayGroups []replayGroup
 	purgePeer := false
 	var sourceKeys []affectedPrefix
+	var retiredStages []retiredStageHandle
 	departed := !isUp
 	if !wasUp {
 		departed = event.Reason == rpc.ReasonPeerRemoved
@@ -1763,18 +1926,22 @@ func (r *RIBManager) handleState(event *Event) {
 		// Ordinary output and legacy attached observers use neither this
 		// SENT-history replay nor its readiness (see handleStructuredState).
 		delete(r.retainedPeers, peerOwner)
+		r.retireReplayDestinationExceptSessionLocked(peerOwner, event.DestinationSession)
 		if !ordinaryDestination && event.Reason != rpc.ReasonAttached {
 			cameUp = true
 			replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
 		}
 	} else if departed {
 		r.cancelPeerReplayLocked(peerOwner)
+		r.retireReplaySessionLocked(peerOwner, event.DestinationSession)
 		delete(r.borrActive, peerOwner)
 		r.dropSourcePolicyLocked(peerOwner)
 		// Peer went down - clear Adj-RIB-In unless retained for GR.
 		if r.retainedPeers[peerOwner] {
 			logger().Debug("retaining Adj-RIB-In for GR", "peer", peerAddr)
 		} else {
+			r.retirePendingSourceLocked(peerOwner)
+			retiredStages = r.markRetiredStagesForSourceLocked(peerOwner)
 			if peerRIB := r.bgpPeers[peerOwner]; peerRIB != nil {
 				sourceKeys = r.captureScopedSourceKeysLocked(peerRIB)
 				peerRIB.Release()
@@ -1790,6 +1957,12 @@ func (r *RIBManager) handleState(event *Event) {
 		r.forgetPeerSourceLocked(peerOwner)
 	}
 	r.peerMu.Unlock()
+
+	if len(retiredStages) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
+	}
 
 	if purgePeer {
 		if event.Reason == rpc.ReasonPeerRemoved {

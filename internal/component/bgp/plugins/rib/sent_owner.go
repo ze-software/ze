@@ -141,7 +141,8 @@ func (r *RIBManager) sentSourceState(fam family.Family, key ribOutKey, sent ribO
 		path := &paths[i]
 		if addPath == sent.SourceAddPath && path.PathID == sent.SourcePath {
 			receivedLLGRStale = receivedLLGRStale || path.Entry.ReceivedLLGRStale
-			current = current || (revisioned && path.Entry.MsgID == sent.SourceMessageID &&
+			connMatch := sent.SourceConnectionID == 0 || path.Entry.SourceConnectionID() == 0 || path.Entry.SourceConnectionID() == sent.SourceConnectionID
+			current = current || (revisioned && connMatch && path.Entry.MsgID == sent.SourceMessageID &&
 				path.Entry.SourcePolicyEpoch == sent.SourcePolicyEpoch)
 		}
 		path.Release()

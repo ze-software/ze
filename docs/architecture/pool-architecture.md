@@ -1050,6 +1050,29 @@ delivered JSON next hop. Plain CIDR routes still use allocation-free value keys.
 Wire attribute bytes are deduplicated in `pool.RibOut`: the same UPDATE
 sent to N peers stores one pool copy and N 4-byte handles.
 
+Each `ribOutEntry` also retains the original export input export policy judged
+before it ran (`InputKind`, `InputHandle`, `InputMPNextHop`, `InputMeta`):
+- **Equal non-MP input (`ribOutInputSharesSent`)**: reuses the single sent
+  `AttrHandle` reference with no second pool reference or copy.
+- **Distinct nonempty non-MP input (`ribOutInputDistinct`)**: holds one
+  additional `pool.RibOut` reference per stored entry (`InputHandle`). An
+  intern hit reuses the existing pooled slot; an intern miss stores the
+  distinct packed attribute bytes in `pool.RibOut`.
+- **MP-only change or empty input (`ribOutInputEmpty`)**: needs no second
+  packed `pool.RibOut` handle; original MP next-hop octets live on the entry
+  (`InputMPNextHop`) and empty inputs carry no handle.
+- **Pending desired entries and in-flight replay stages**: transferring a
+  policy-withdrawn route's input into `replayPendingStore` or
+  `replayInFlightStage` holds one `pool.RibOut` reference for its distinct
+  nonempty input (adding a ref when detaching from a `SharesSent` sent entry
+  before the sent entry is released). Restoration, cancellation, source
+  withdrawal or replacement, retired-session settlement, and teardown release
+  every pending and staged handle back to baseline.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- newSentInput, ribOutEntry.replaceSentHandle -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry.release, pendingDesiredFromRibOut -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- replayInFlightStage.release, settleReplaySessionRetired -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_prepolicy_test.go BenchmarkRefreshInputStorage -->
+
 Full `*Route` is reconstructed on demand (cold paths only: replay, show,
 refresh) by parsing wire bytes from the pool via `reconstructRoute()`.
 

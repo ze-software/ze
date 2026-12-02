@@ -15,11 +15,16 @@ import (
 
 type selectedConfiguredReplay func(context.Context, rpc.SelectRefreshInput, *selectedConfiguredRefresh) error
 
+type configuredRefreshItem struct {
+	key     ribOutKey
+	addPath bool
+}
+
 // selectedConfiguredRefresh owns only one captured set of configured keys.
-// Success consumes each key once. A retry reads the current SENT entry again.
-// Only the destination worker reads or changes this state.
+// Success consumes each key once. A retry reads the current SENT or pending
+// desired entry again. Only the destination worker reads or changes this state.
 type selectedConfiguredRefresh struct {
-	pending   []ribOutKey
+	pending   []configuredRefreshItem
 	unsettled error
 }
 
@@ -35,8 +40,9 @@ func (r *RIBManager) replayConfiguredRefresh(ctx context.Context, input rpc.Sele
 
 // replayConfiguredSent runs after selected route receipts and before EoRR.
 // Configured routes are initially sent by the session itself, so the selected
-// table cannot replay them. Their original SENT receipts authorize only the
-// same recipient, session and family. RFC 2918 Section 4.
+// table cannot replay them. Their original SENT receipts (or authenticated W
+// denial proofs when policy-withdrawn) authorize only the same recipient,
+// session and family. RFC 2918 Section 4.
 func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectRefreshInput, state *selectedConfiguredRefresh,
 	send func(context.Context, rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error),
 ) error {
@@ -51,15 +57,28 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 	if !known {
 		return errors.New("configured refresh has an unknown address family")
 	}
+	target := replayDestination{peer: peer, owner: input.PeerOwner, session: input.DestinationSession}
 	if state.pending == nil {
 		r.peerMu.RLock()
 		rows, live := r.configuredRefreshFamilyLocked(peer, input, fam)
 		if live {
-			state.pending = make([]ribOutKey, 0)
+			state.pending = make([]configuredRefreshItem, 0)
+			seen := make(map[configuredRefreshItem]struct{})
 			for key, entry := range rows {
 				if entry.configuredForSession(input.DestinationSession) {
-					state.pending = append(state.pending, key)
+					item := configuredRefreshItem{key: key, addPath: entry.AddPath}
+					seen[item] = struct{}{}
+					state.pending = append(state.pending, item)
 				}
+			}
+			pendingRows := r.collectPendingDesiredLocked(input.PeerOwner, input.DestinationSession, fam, true)
+			for _, p := range pendingRows {
+				item := configuredRefreshItem{key: p.key, addPath: p.addPath}
+				if _, dup := seen[item]; !dup {
+					seen[item] = struct{}{}
+					state.pending = append(state.pending, item)
+				}
+				p.release()
 			}
 		}
 		r.peerMu.RUnlock()
@@ -71,35 +90,98 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		key := state.pending[0]
+		item := state.pending[0]
 		r.peerMu.RLock()
 		rows, live := r.configuredRefreshFamilyLocked(peer, input, fam)
-		entry := rows[key]
+		entry, hasHeld := rows[item.key]
+		if hasHeld && !entry.configuredForSession(input.DestinationSession) {
+			hasHeld = false
+		}
 		var route *Route
+		var heldCopy *ribOutEntry
+		var pendingCopy *pendingDesiredEntry
 		inputReadable := true
-		if entry.configuredForSession(input.DestinationSession) {
-			route = reconstructRoute(entry, fam, key)
+		if hasHeld {
+			route = reconstructRoute(entry, fam, item.key)
 			inputReadable = entry.stampReplayInput(route)
+			if inputReadable && r.supportsReplayTransactions() {
+				cp := entry
+				cp.addRefs()
+				heldCopy = &cp
+			}
+		} else {
+			pk := replayPendingKey{
+				dest:   replayDestSession{owner: input.PeerOwner, session: input.DestinationSession},
+				family: fam,
+				entry:  replayPendingEntryKey(item),
+			}
+			if p, found := r.lookupPendingDesiredLocked(pk); found && p.configStatic && p.localOrigin {
+				pendingCopy = p.clone()
+			}
 		}
 		r.peerMu.RUnlock()
+
+		releaseCopies := func() {
+			if heldCopy != nil {
+				heldCopy.release()
+			}
+			if pendingCopy != nil {
+				pendingCopy.release()
+			}
+		}
+
 		if !live {
+			releaseCopies()
 			return errors.New("configured refresh's captured destination has ended")
 		}
 		// An unrecorded or unreadable export input keeps the refresh open, as a
 		// route with no complete SENT receipt does: its sent view is not what
 		// export policy is owed.
 		if !inputReadable {
+			releaseCopies()
 			return fmt.Errorf("configured refresh route %s has no readable export input", route.Prefix)
 		}
-		if route != nil {
-			if err := sendConfiguredRefreshRoute(ctx, input, route, send); err != nil {
-				if _, unsettled := errors.AsType[*rpc.CancellationUnsettledError](err); unsettled {
-					// The original writer may still complete. Keep this cut
-					// unresolved until the original destination ends.
-					state.unsettled = err
-				}
-				return err
+		var stepErr error
+		switch {
+		case heldCopy != nil:
+			stepErr = r.executeReplayTransition(ctx, &replayTransitionRequest{
+				target:        target,
+				family:        fam,
+				key:           item.key,
+				addPath:       heldCopy.AddPath,
+				configuredKey: true,
+				route:         route,
+				held:          heldCopy,
+			}, send)
+		case route != nil:
+			stepErr = sendConfiguredRefreshRoute(ctx, input, route, send)
+			if _, retired := errors.AsType[*sessionRetiredRefusal](stepErr); retired {
+				r.settleReplaySessionRetired(input.PeerOwner, input.DestinationSession, stepErr)
 			}
+		case pendingCopy != nil:
+			pendingRoute := pendingCopy.toRoute(0)
+			if pendingRoute == nil {
+				releaseCopies()
+				return errors.New("configured pending desired route has no readable export input")
+			}
+			stepErr = r.executeReplayTransition(ctx, &replayTransitionRequest{
+				target:        target,
+				family:        fam,
+				key:           item.key,
+				addPath:       pendingCopy.addPath,
+				configuredKey: true,
+				route:         pendingRoute,
+				pending:       pendingCopy,
+			}, send)
+		}
+		releaseCopies()
+		if stepErr != nil {
+			if _, unsettled := errors.AsType[*rpc.CancellationUnsettledError](stepErr); unsettled {
+				// The original writer may still complete. Keep this cut
+				// unresolved until the original destination ends.
+				state.unsettled = stepErr
+			}
+			return stepErr
 		}
 		state.pending = state.pending[1:]
 	}

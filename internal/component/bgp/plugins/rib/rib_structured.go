@@ -426,6 +426,11 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 		}
 	}
 
+	// Fast-path atomic check: invalidate any policy-withdrawn pending desired
+	// entries or in-flight replay stages whose source route was withdrawn or
+	// replaced (even identical bytes carry a newer message ID).
+	r.invalidateSourceAffected(se.PeerOwner, affected)
+
 	// Phase 3: best-path change detection. Runs with no r.peerMu held --
 	// gatherPrefixCandidates, gatherKeyCandidates and bestCandidateNextHopAddr acquire peerMu.RLock
 	// internally for their brief map reads. The sharded bestPrev and the
@@ -566,11 +571,6 @@ func (r *RIBManager) admitReceivedPeer(se *rpc.StructuredEvent, peerAddr netip.A
 // Interns wire attribute bytes into pool.RibOut for deduplication.
 func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	msgID := se.MessageID
-	// Replay and RIB-owned lifecycle writes are feedback, not new ownership.
-	// Delayed feedback MUST NOT restore purged routes or their old attributes.
-	if _, replay := se.Meta[metaKeyReplay]; replay {
-		return
-	}
 	if _, lifecycle := se.Meta["rib-lifecycle"]; lifecycle {
 		return
 	}
@@ -588,6 +588,32 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 		return
 	}
 
+	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
+	if !ok || msg == nil || msg.WireUpdate == nil {
+		return
+	}
+	transition := msg.ReplayTransition
+	isTransition := transition == bgptypes.ReplayTransitionPolicyWithdrawn ||
+		transition == bgptypes.ReplayTransitionPolicyRestored
+	// Ordinary positive replay writes are feedback, not new ownership.
+	// Writer-owned policy-withdrawn / policy-restored transitions update the
+	// RIB's SENT/pending state against the expected predecessor and stage.
+	if _, replay := se.Meta[metaKeyReplay]; replay {
+		if !isTransition {
+			return
+		}
+	}
+
+	wu := msg.WireUpdate
+
+	// Get encoding context for add-path flags.
+	ctx := bgpctx.Registry.Get(wu.SourceCtxID())
+
+	if isTransition {
+		r.handleSentStructuredReplayTransition(se, msg, wu, ctx, destinationOwner, msgID, transition)
+		return
+	}
+
 	// RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to
 	// that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message,
 	// based on its outbound route filtering policy."
@@ -595,19 +621,9 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	_, configStatic := se.Meta["config-static"]
 	_, replay := se.Meta[metaKeyReplay]
 	_, recovery := se.Meta[bgptypes.RecoveryWriteMeta]
-
-	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
-	if !ok || msg == nil || msg.WireUpdate == nil {
-		return
-	}
 	sourcePaths := msg.SentPathSources
 	sourceOwner := msg.SourceOwner
 	localOrigin := msg.SourceLocal
-
-	wu := msg.WireUpdate
-
-	// Get encoding context for add-path flags.
-	ctx := bgpctx.Registry.Get(wu.SourceCtxID())
 
 	// Intern wire attribute bytes once for the entire UPDATE.
 	var attrHandle attrpool.Handle
@@ -746,6 +762,7 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		}
 		stored.addRefs()
 		r.ribOut[destinationOwner][fam][key] = stored
+		r.supersedePendingForSentLocked(destinationOwner, stored.DestinationSession, fam, key, addPath)
 		r.noteSentPathIDLocked(destinationOwner, fam, key.PathID)
 		if recovery {
 			r.projectRecoveryWriteLocked(destinationOwner, fam, key)
@@ -765,7 +782,7 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 // Caller must hold write lock.
 func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family, wdData []byte, addPath bool) {
 	familyRoutes := r.ribOut[destinationOwner][fam]
-	if familyRoutes == nil {
+	if familyRoutes == nil && r.replayPending.count == 0 {
 		return
 	}
 
@@ -780,21 +797,65 @@ func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family,
 			logger().Warn("sent withdrawal: invalid NLRI key", "family", fam)
 			return true
 		}
-		if old, exists := familyRoutes[key]; exists {
-			old.release()
-			delete(familyRoutes, key)
+		if familyRoutes != nil {
+			if old, exists := familyRoutes[key]; exists {
+				old.release()
+				delete(familyRoutes, key)
+			}
 		}
+		r.supersedePendingForSentLocked(destinationOwner, 0, fam, key, addPath)
 		return true
 	})
 	if err != nil {
 		logger().Warn("sent withdrawal: invalid NLRI framing", "family", fam, "error", err)
 	}
 
-	if len(familyRoutes) == 0 {
+	if familyRoutes != nil && len(familyRoutes) == 0 {
 		delete(r.ribOut[destinationOwner], fam)
 	}
 	if len(r.ribOut[destinationOwner]) == 0 {
 		delete(r.ribOut, destinationOwner)
+	}
+}
+
+// handleSentStructuredReplayTransition applies writer-owned policy-withdrawn
+// or policy-restored feedback from a DirectBridge structured sent event.
+func (r *RIBManager) handleSentStructuredReplayTransition(se *rpc.StructuredEvent, msg *bgptypes.RawMessage, wu *wireu.WireUpdate, ctx *bgpctx.EncodingContext, destinationOwner, msgID uint64, transition string) {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	ipv4Family := family.IPv4Unicast
+	if transition == bgptypes.ReplayTransitionPolicyWithdrawn {
+		if wdData, err := wu.Withdrawn(); err == nil && len(wdData) > 0 {
+			addPath := ctx != nil && ctx.AddPath(ipv4Family)
+			for _, key := range sentTransitionNLRIKeys(ipv4Family, wdData, addPath, true) {
+				r.handleReplayTransitionSentLocked(destinationOwner, se.DestinationSession, msgID, msg.ReplayPriorReceipt, transition, ipv4Family, key, addPath)
+			}
+		}
+		if mpUnreach, err := wu.MPUnreach(); err == nil && mpUnreach != nil {
+			fam := mpUnreach.Family()
+			if wdBytes := mpUnreach.WithdrawnBytes(); len(wdBytes) > 0 {
+				addPath := ctx != nil && ctx.AddPath(fam)
+				for _, key := range sentTransitionNLRIKeys(fam, wdBytes, addPath, true) {
+					r.handleReplayTransitionSentLocked(destinationOwner, se.DestinationSession, msgID, msg.ReplayPriorReceipt, transition, fam, key, addPath)
+				}
+			}
+		}
+		return
+	}
+	if nlriData, err := wu.NLRI(); err == nil && len(nlriData) > 0 {
+		addPath := ctx != nil && ctx.AddPath(ipv4Family)
+		for _, key := range sentTransitionNLRIKeys(ipv4Family, nlriData, addPath, false) {
+			r.handleReplayTransitionSentLocked(destinationOwner, se.DestinationSession, msgID, msg.ReplayPriorReceipt, transition, ipv4Family, key, addPath)
+		}
+	}
+	if mpReach, err := wu.MPReach(); err == nil && mpReach != nil {
+		fam := mpReach.Family()
+		if nlriBytes := mpReach.NLRIBytes(); len(nlriBytes) > 0 {
+			addPath := ctx != nil && ctx.AddPath(fam)
+			for _, key := range sentTransitionNLRIKeys(fam, nlriBytes, addPath, false) {
+				r.handleReplayTransitionSentLocked(destinationOwner, se.DestinationSession, msgID, msg.ReplayPriorReceipt, transition, fam, key, addPath)
+			}
+		}
 	}
 }
 

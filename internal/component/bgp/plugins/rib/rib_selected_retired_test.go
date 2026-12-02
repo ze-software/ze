@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -202,4 +203,332 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 	}
 	settled := &rpc.UpdateRouteOutput{Failure: "refused", FailureCause: rpc.UpdateRouteFailureTargetRetired}
 	require.NoError(t, classifyRetiredSession(0, settled, settled.Err()), "an unbound request was classified")
+
+	// Full AC-13 coverage across all 7 replay controls (renew, offer, commit,
+	// status, cancel, ack, positive held reoffer) on both typed and framed
+	// JSON transports, including an unconfirmed commit(T), zero status(T)
+	// probes after cause 1, pool ref return to baseline, and contrast rows
+	// (cause 0, absent cause, transport failure, validation failures including
+	// cause 1 beside ReplayResult).
+	t.Run("all-seven-controls-and-contrasts", func(t *testing.T) {
+		const (
+			refusalText        = "native announcement refused: outbound work belongs to a retired session"
+			destOwner   uint64 = 1352
+			destSession uint64 = 2352
+			receiptS    uint64 = 3352
+		)
+		peer := netip.MustParseAddr("192.0.2.253")
+		prefix := netip.MustParsePrefix("198.51.100.0/24")
+		key := ribOutKey{Prefix: prefix}
+		target := replayDestination{peer: peer, owner: destOwner, session: destSession}
+		candidateBody := buildTestIPv4UpdateBody(nil, prePolicySentAttrs, []byte{24, 198, 51, 100})
+
+		makeAnswer := func(out *rpc.UpdateRouteOutput, transportErr error, framed bool) (*rpc.UpdateRouteOutput, error) {
+			if out == nil {
+				return nil, transportErr
+			}
+			if !framed {
+				cp := *out
+				return &cp, cp.Err()
+			}
+			raw, err := json.Marshal(out)
+			require.NoError(t, err)
+			var decoded *rpc.UpdateRouteOutput
+			require.NoError(t, json.Unmarshal(raw, &decoded))
+			decErr := decoded.Err()
+			return decoded, decErr
+		}
+
+		setupPendingAndStage := func(t *testing.T) (*RIBManager, *pendingDesiredEntry, int32) {
+			t.Helper()
+			r := newTestRIBManager(t)
+			t.Cleanup(r.shutdownReceivedSources)
+			setReplayTxSupport(r, true)
+			baseline := pool.RibOut.Metrics().LiveSlots
+
+			r.peerMu.Lock()
+			r.peerUp[destOwner] = true
+			r.peerMeta[destOwner] = &peerMetadata{
+				Address: peer, Session: destSession,
+				refreshOwner: destOwner, refreshSession: destSession, refreshOrdinary: true,
+			}
+			r.peerMu.Unlock()
+
+			handle, err := pool.RibOut.Intern(prePolicyInputAttrs)
+			require.NoError(t, err)
+			pending := &pendingDesiredEntry{
+				destinationOwner: destOwner, destinationSession: destSession,
+				family: family.IPv4Unicast, key: key, nextHop: "192.0.2.1",
+				configStatic: true, localOrigin: true,
+				inputKind: ribOutInputDistinct, inputRail: wireu.PrePolicyRailAnnounce,
+				inputASN4: true, inputHandle: handle,
+				priorReceipt: receiptS, denialReceipt: "v1:w:cert", denialCut: 40,
+			}
+			r.peerMu.Lock()
+			r.storePendingDesiredLocked(pending)
+			r.peerMu.Unlock()
+			return r, pending, baseline
+		}
+
+		controls := []string{
+			replayControlActionRenew,
+			replayControlActionOffer,
+			replayControlActionCommit,
+			replayControlActionStatus,
+			replayControlActionCancel,
+			replayControlActionAck,
+			"positive-held-reoffer",
+		}
+		for _, ctrl := range controls {
+			for _, framed := range []bool{false, true} {
+				transport := "typed"
+				if framed {
+					transport = "framed"
+				}
+				t.Run(ctrl+"/"+transport, func(t *testing.T) {
+					r, pending, baseline := setupPendingAndStage(t)
+					retiredOut, retiredErr := makeAnswer(&rpc.UpdateRouteOutput{
+						Failure: refusalText, FailureCause: rpc.UpdateRouteFailureTargetRetired,
+					}, nil, framed)
+
+					route := pending.toRoute(0)
+					require.NotNil(t, route)
+					var statusProbes int
+					var withdrawals int
+					var req *replayTransitionRequest
+					var send replaySendFunc
+
+					switch ctrl {
+					case replayControlActionRenew:
+						pending.denialReceipt = "" // forces renew path
+						req = &replayTransitionRequest{target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending}
+						send = func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+							if act == replayControlActionStatus {
+								statusProbes++
+							}
+							if act == replayControlActionRenew {
+								return retiredOut, retiredErr
+							}
+							t.Fatalf("unexpected control %q", act)
+							return nil, fmt.Errorf("unexpected control %q", act)
+						}
+					case replayControlActionOffer:
+						req = &replayTransitionRequest{target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending}
+						send = func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+							if act == replayControlActionStatus {
+								statusProbes++
+							}
+							if act == replayControlActionOffer {
+								return retiredOut, retiredErr
+							}
+							t.Fatalf("unexpected control %q", act)
+							return nil, fmt.Errorf("unexpected control %q", act)
+						}
+					case replayControlActionCommit:
+						req = &replayTransitionRequest{target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending}
+						send = func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+							switch act {
+							case replayControlActionOffer:
+								return &rpc.UpdateRouteOutput{ReplayResult: &rpc.ReplayResult{
+									Phase: rpc.ReplayPhasePrepared, TxID: 1, Destination: peer.String(),
+									DestinationSession: destSession, Cut: 40, Digest: "aa11", Candidate: candidateBody, Restored: true,
+								}}, nil
+							case replayControlActionCommit:
+								return retiredOut, retiredErr
+							case replayControlActionStatus:
+								statusProbes++
+								return nil, errors.New("must not probe status after cause 1")
+							default:
+								t.Fatalf("unexpected control %q", act)
+								return nil, fmt.Errorf("unexpected control %q", act)
+							}
+						}
+					case replayControlActionStatus:
+						// Unconfirmed commit(T) (transport drop) followed by status(T) answering cause 1!
+						req = &replayTransitionRequest{target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending}
+						statusCalls := 0
+						send = func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+							switch act {
+							case replayControlActionOffer:
+								return &rpc.UpdateRouteOutput{ReplayResult: &rpc.ReplayResult{
+									Phase: rpc.ReplayPhasePrepared, TxID: 1, Destination: peer.String(),
+									DestinationSession: destSession, Cut: 40, Digest: "aa22", Candidate: candidateBody, Restored: true,
+								}}, nil
+							case replayControlActionCommit:
+								return nil, errors.New("unconfirmed commit transport error")
+							case replayControlActionStatus:
+								statusCalls++
+								if statusCalls > 1 {
+									statusProbes++
+								}
+								return retiredOut, retiredErr
+							default:
+								if _, isLifecycle := in.Meta["rib-lifecycle"]; isLifecycle {
+									withdrawals++
+								}
+								t.Fatalf("unexpected control %q", act)
+								return nil, fmt.Errorf("unexpected control %q", act)
+							}
+						}
+					case replayControlActionCancel:
+						// Lost prepare triggers cancel(T) which answers cause 1!
+						req = &replayTransitionRequest{target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending}
+						send = func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+							switch act {
+							case replayControlActionOffer:
+								return nil, errors.New("lost offer reply")
+							case replayControlActionCancel:
+								return retiredOut, retiredErr
+							case replayControlActionStatus:
+								statusProbes++
+								return nil, errors.New("must not probe status after cause 1")
+							default:
+								t.Fatalf("unexpected control %q", act)
+								return nil, fmt.Errorf("unexpected control %q", act)
+							}
+						}
+					case replayControlActionAck:
+						// Offer returns continued denial Committed, then ack(T) answers cause 1!
+						req = &replayTransitionRequest{target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending}
+						send = func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+							switch act {
+							case replayControlActionOffer:
+								return &rpc.UpdateRouteOutput{ReplayResult: &rpc.ReplayResult{
+									Phase: rpc.ReplayPhaseCommitted, TxID: 1, Destination: peer.String(),
+									DestinationSession: destSession, Cut: 40, Digest: "aa33", Denied: true, DenialReceipt: "v1:w:new",
+								}}, nil
+							case replayControlActionAck:
+								return retiredOut, retiredErr
+							case replayControlActionStatus:
+								statusProbes++
+								return nil, errors.New("must not probe status after cause 1")
+							default:
+								t.Fatalf("unexpected control %q", act)
+								return nil, fmt.Errorf("unexpected control %q", act)
+							}
+						}
+					case "positive-held-reoffer":
+						// Positive held reoffer on ordinary non-transactional rail receives cause 1.
+						setReplayTxSupport(r, false)
+						in := rpc.SelectRefreshInput{
+							Destination: peer.String(), PeerOwner: destOwner,
+							DestinationSession: destSession, Family: family.IPv4Unicast.String(),
+						}
+						heldErr := sendConfiguredRefreshRoute(context.Background(), in, route, func(_ context.Context, reqIn rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+							if act, _ := reqIn.Meta[bgptypes.ReplayActionMeta].(string); act == replayControlActionStatus {
+								statusProbes++
+							}
+							return retiredOut, retiredErr
+						})
+						require.ErrorIs(t, heldErr, rpc.ErrTargetSessionRetired)
+						r.settleReplaySessionRetired(destOwner, destSession, heldErr)
+						require.Zero(t, statusProbes)
+						require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "pool refs must return to baseline")
+						return
+					}
+
+					err := r.executeReplayTransition(context.Background(), req, send)
+					require.ErrorIs(t, err, rpc.ErrTargetSessionRetired)
+					_, isRetired := errors.AsType[*sessionRetiredRefusal](err)
+					require.True(t, isRetired)
+					require.Zero(t, statusProbes, "cause 1 must issue zero status(T) probes")
+					require.Zero(t, withdrawals, "cause 1 must issue zero withdrawals")
+
+					// Verify in-flight T, staged bytes, pending desired entry, W cert, and unconfirmed commit obligation are gone.
+					r.peerMu.RLock()
+					tracker := r.replaySessions[replayDestSession{owner: destOwner, session: destSession}]
+					require.NotNil(t, tracker)
+					require.ErrorIs(t, tracker.retired, rpc.ErrTargetSessionRetired)
+					require.Nil(t, tracker.stage, "in-flight stage and candidate must be released")
+					require.Zero(t, tracker.pendingAckTxID)
+					require.Zero(t, r.replayPending.count, "pending desired entry and W certificate must be dropped")
+					_, hasS2 := r.ribOut[destOwner][family.IPv4Unicast][key]
+					r.peerMu.RUnlock()
+					require.False(t, hasS2, "no S2 or receipt may be installed on retired-session refusal")
+					require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "pool references must return to exact baseline")
+
+					// Successor session starts with completely empty state.
+					r.peerMu.RLock()
+					succTracker := r.replaySessions[replayDestSession{owner: destOwner, session: destSession + 1}]
+					r.peerMu.RUnlock()
+					require.Nil(t, succTracker, "nothing transfers to successor session")
+				})
+			}
+		}
+
+		// Contrast rows on commit(T): cause 0, absent cause, transport failure,
+		// and validation failures (cause 1 with no failure, cause 1 beside
+		// ReplayResult, unknown cause 2) MUST stay unknown, keep T/stage, and
+		// issue status(T)!
+		contrasts := []struct {
+			name string
+			out  *rpc.UpdateRouteOutput
+			err  error
+		}{
+			{"cause-zero", &rpc.UpdateRouteOutput{Failure: refusalText, FailureCause: rpc.UpdateRouteFailureUnspecified}, nil},
+			{"absent-cause", &rpc.UpdateRouteOutput{Failure: refusalText}, nil},
+			{"transport-failure", nil, fmt.Errorf("transport lost: %w", rpc.ErrTargetSessionRetired)},
+			{"validation-cause-no-failure", &rpc.UpdateRouteOutput{FailureCause: rpc.UpdateRouteFailureTargetRetired}, nil},
+			{"validation-cause-1-beside-replay-result", &rpc.UpdateRouteOutput{
+				Failure: refusalText, FailureCause: rpc.UpdateRouteFailureTargetRetired,
+				ReplayResult: &rpc.ReplayResult{
+					Phase: rpc.ReplayPhaseCancelled, TxID: 1, Destination: peer.String(),
+					DestinationSession: destSession, Cut: 40, Digest: "aa99", StatusOnly: true,
+				},
+			}, nil},
+			{"validation-unknown-cause", &rpc.UpdateRouteOutput{Failure: refusalText, FailureCause: rpc.UpdateRouteFailureTargetRetired + 1}, nil},
+		}
+		for _, tc := range contrasts {
+			for _, framed := range []bool{false, true} {
+				transport := "typed"
+				if framed {
+					transport = "framed"
+				}
+				t.Run("contrast/"+tc.name+"/"+transport, func(t *testing.T) {
+					r, pending, _ := setupPendingAndStage(t)
+					route := pending.toRoute(0)
+					require.NotNil(t, route)
+					ansOut, ansErr := makeAnswer(tc.out, tc.err, framed)
+					statusProbes := 0
+					err := r.executeReplayTransition(context.Background(), &replayTransitionRequest{
+						target: target, family: family.IPv4Unicast, key: key, configuredKey: true, route: route, pending: pending,
+					}, func(_ context.Context, in rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+						act, _ := in.Meta[bgptypes.ReplayActionMeta].(string)
+						switch act {
+						case replayControlActionOffer:
+							return &rpc.UpdateRouteOutput{ReplayResult: &rpc.ReplayResult{
+								Phase: rpc.ReplayPhasePrepared, TxID: 1, Destination: peer.String(),
+								DestinationSession: destSession, Cut: 40, Digest: "bb11", Candidate: candidateBody, Restored: true,
+							}}, nil
+						case replayControlActionCommit:
+							return ansOut, ansErr
+						case replayControlActionStatus:
+							statusProbes++
+							return nil, errors.New("status still unreachable")
+						default:
+							t.Fatalf("unexpected action %q", act)
+							return nil, fmt.Errorf("unexpected action %q", act)
+						}
+					})
+					require.Error(t, err)
+					_, isRetired := errors.AsType[*sessionRetiredRefusal](err)
+					require.False(t, isRetired, "contrast case must NOT settle as retired")
+					require.Equal(t, 1, statusProbes, "contrast case must keep T and issue status(T)")
+					r.peerMu.RLock()
+					tracker := r.replaySessions[replayDestSession{owner: destOwner, session: destSession}]
+					require.NotNil(t, tracker)
+					require.NoError(t, tracker.retired)
+					require.NotNil(t, tracker.stage, "unknown outcome must retain in-flight T and retirement obligation")
+					require.Equal(t, uint64(1), tracker.stage.txID)
+					r.peerMu.RUnlock()
+				})
+			}
+		}
+	})
 }

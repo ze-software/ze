@@ -199,6 +199,7 @@ func (r *RIBManager) shutdownReceivedSources() {
 				}
 			}
 		}
+		r.retireAllReplayStateLocked()
 		clear(r.bgpPeers)
 		clear(r.ribInPool)
 		clear(r.ribOut)

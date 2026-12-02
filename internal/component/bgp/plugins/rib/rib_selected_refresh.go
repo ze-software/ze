@@ -188,16 +188,16 @@ func (d *selectedDispatch) requestLocalRefresh(targets []localOrdinaryRefreshTar
 			}
 		}
 		var families []family.Family
-		if famFilter != (family.Family{}) {
-			if _, hasRoutes := haveFamilies[famFilter]; hasRoutes {
-				if _, ok := destination.refreshFamilies[famFilter]; ok {
-					families = []family.Family{famFilter}
-				}
-			}
-		} else {
+		if famFilter == (family.Family{}) {
 			for fam := range haveFamilies {
 				if _, ok := destination.refreshFamilies[fam]; ok {
 					families = append(families, fam)
+				}
+			}
+		} else {
+			if _, hasRoutes := haveFamilies[famFilter]; hasRoutes {
+				if _, ok := destination.refreshFamilies[famFilter]; ok {
+					families = []family.Family{famFilter}
 				}
 			}
 		}
@@ -410,8 +410,8 @@ func (d *selectedDispatch) admitBatchLocked(destination *selectedDestination, it
 	destination.batchContext, destination.cancelBatch = context.WithCancel(destination.ctx)
 	// Only local-origin batches need the separate receipt-removal join.
 	// Learned-only throughput retains the existing worker completion path.
-	for _, item := range items {
-		if item.route.Kind == rpc.SelectedRouteOrigin {
+	for i := range items {
+		if items[i].route.Kind == rpc.SelectedRouteOrigin {
 			destination.batchDone = make(chan struct{})
 			break
 		}
@@ -456,7 +456,8 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 		return destination.ctx.Err()
 	}
 	if active := destination.refreshActive; active != nil {
-		for i, item := range items {
+		for i := range items {
+			item := &items[i]
 			if _, captured := active.sources[item.source]; captured {
 				continue
 			}
@@ -548,21 +549,117 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 		return
 	}
 	routes := r.collectRibOutRoutes(owner, fam)
+	var pending []*pendingDesiredEntry
+	if target.session != 0 {
+		pending = r.collectPendingDesiredLocked(owner, target.session, fam, false)
+	}
 	r.peerMu.RUnlock()
+	defer func() {
+		for _, p := range pending {
+			p.release()
+		}
+	}()
 
 	// RFC 7313 Section 4: marker ordering brackets the existing SENT replay.
 	if err := r.sendRefreshMarker(target, peerMarkerBoRR, fam); isReplaySessionEnded(err) {
+		if errors.Is(err, rpc.ErrTargetSessionRetired) {
+			r.settleReplaySessionRetired(target.owner, target.session, err)
+		}
 		logger().Warn("refresh replay stopped before BoRR: its destination session ended", "peer", target.peer,
 			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
 		return
 	}
-	if !r.sendRoutes(target, routes) {
-		return
+
+	sendTx := r.defaultReplaySend()
+	if r.supportsReplayTransactions() && target.session != 0 && sendTx != nil {
+		if err := r.sendRoutesTransactional(context.Background(), target, fam, routes, pending, sendTx); err != nil {
+			return
+		}
+	} else {
+		if !r.sendRoutes(target, routes) {
+			return
+		}
+		if len(pending) > 0 {
+			logger().Warn("refresh replay withheld EoRR: policy-withdrawn pending routes require replay-result-version 1",
+				"peer", target.peer, "session", target.session, "family", fam, "pending", len(pending),
+				"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			return
+		}
 	}
+
 	if err := r.sendRefreshMarker(target, peerMarkerEoRR, fam); isReplaySessionEnded(err) {
+		if errors.Is(err, rpc.ErrTargetSessionRetired) {
+			r.settleReplaySessionRetired(target.owner, target.session, err)
+		}
 		logger().Warn("refresh replay stopped before EoRR: its destination session ended", "peer", target.peer,
 			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
 	}
+}
+
+// sendRoutesTransactional replays held routes and eligible policy-withdrawn
+// pending desired routes on target through the transactional replay worker.
+// Returns an error when the destination session retired or any transition
+// failed to settle so the caller withholds EoRR.
+func (r *RIBManager) sendRoutesTransactional(ctx context.Context, target replayDestination, fam family.Family, routes []*Route, pending []*pendingDesiredEntry, send replaySendFunc) error {
+	for _, route := range routes {
+		key, ok := ribOutKeyForFamilyRoute(route)
+		if !ok {
+			continue
+		}
+		r.peerMu.RLock()
+		entry, exists := r.ribOut[target.owner][fam][key]
+		if !exists {
+			r.peerMu.RUnlock()
+			continue
+		}
+		heldCopy := entry
+		heldCopy.addRefs()
+		r.peerMu.RUnlock()
+
+		err := r.executeReplayTransition(ctx, &replayTransitionRequest{
+			target:        target,
+			family:        fam,
+			key:           key,
+			addPath:       heldCopy.AddPath,
+			configuredKey: heldCopy.ConfigStatic && heldCopy.LocalOrigin,
+			staleLevel:    route.StaleLevel,
+			route:         route,
+			held:          &heldCopy,
+		}, send)
+		heldCopy.release()
+		if err != nil {
+			logger().Warn("transactional refresh replay did not settle held route; withholding EoRR",
+				"peer", target.peer, "session", target.session, "family", fam, "prefix", route.Prefix,
+				"error", err, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			return err
+		}
+	}
+	for _, p := range pending {
+		r.peerMu.RLock()
+		staleLevel := r.pendingStaleLevelLocked(p)
+		r.peerMu.RUnlock()
+		route := p.toRoute(staleLevel)
+		if route == nil {
+			continue
+		}
+		err := r.executeReplayTransition(ctx, &replayTransitionRequest{
+			target:        target,
+			family:        fam,
+			key:           p.key,
+			addPath:       p.addPath,
+			configuredKey: p.configStatic && p.localOrigin,
+			staleLevel:    staleLevel,
+			route:         route,
+			pending:       p,
+		}, send)
+		if err != nil {
+			logger().Warn("transactional refresh replay did not settle pending route; withholding EoRR",
+				"peer", target.peer, "session", target.session, "family", fam, "prefix", route.Prefix,
+				"error", err, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			return err
+		}
+	}
+	return nil
 }
 
 // rememberRefreshSession stores only the latest live state observation in the

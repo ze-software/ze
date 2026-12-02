@@ -588,11 +588,20 @@ out` command keeps its selector grammar, including peers literally named
 
 The replay captures every remaining destination's current UP receipt. Ordinary
 destinations use the selected-route worker and its final End receipt; auxiliary
-destinations replay immutable SENT attributes with bound Begin, route and End
-requests. Replacing a destination refuses its remaining old-session output.
-The command reports refreshed and refused destination counts and returns an
-error if any captured operation remains unresolved. It sends no initial
-readiness report for this same-session replay.
+destinations keep the captured-session bracket with bound Begin, route, and End
+requests. On an auxiliary target, a fresh or whole-chain policy pass consumes
+the original export input, while an opted-only stale pass consumes the sent
+view; source exclusion still matches the exact owner. A previously
+policy-withdrawn auxiliary route has no SENT bytes and is included in the
+captured family only while its source lease and denial token W remain current.
+Full policy can restore it on that same session; continued denial sends no
+further withdrawal, and source or destination retirement removes it. An
+unchanged authenticated output cut permits a conditional restore; a cut gap
+refuses the old proof and requires a fresh current-owner offer. Continued churn
+or an unknown outcome cannot complete End. Replacing a destination refuses its
+remaining old-session output. The command reports refreshed and refused
+destination counts and returns an error if any captured operation remains
+unresolved. It sends no initial readiness report for this same-session replay.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- capture, resend, resendExcludedSent -->
 
 A neighbor that sends ROUTE-REFRESH while a restarting peer's routes are
