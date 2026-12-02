@@ -110,7 +110,7 @@ var lintIgnores = []string{
 	"backups/",
 	"docs/",
 	"plan/",
-	"rfc/",
+	"standards/",
 	"website/",
 }
 

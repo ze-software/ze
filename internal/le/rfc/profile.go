@@ -2,7 +2,7 @@
 // Related: meta.go -- the summary's `Support` and `Aggregate` cells, which name an aggregate declared here
 // Related: profilecoverage.go -- the mandatory and optional figures a profile rolls up
 //
-// profile.go reads rfc/profiles/<name>.md. A profile is one of two kinds:
+// profile.go reads standards/rfc/profiles/<name>.md. A profile is one of two kinds:
 //
 //   - a use-case profile is a deployment role: its title and whether it is a
 //     release profile. Its members are the summaries whose `Use cases` or
@@ -27,7 +27,7 @@ import (
 )
 
 // profileRel is the directory every profile file lives in.
-const profileRel = "rfc/profiles"
+const profileRel = ProfileRel
 
 // The fields of a profile's `| Field | Value |` table.
 const (
@@ -94,7 +94,7 @@ type Profiles struct {
 // profileNameRE is the file name shape, which is also the name a summary writes.
 var profileNameRE = regexp.MustCompile(`\A[a-z0-9]+(-[a-z0-9]+)*\z`)
 
-// LoadProfiles reads every rfc/profiles/*.md.
+// LoadProfiles reads every standards/rfc/profiles/*.md.
 //
 // A profile that does not parse is COLLECTED as a problem rather than
 // returned, the same way a summary is: one file midway through an edit must

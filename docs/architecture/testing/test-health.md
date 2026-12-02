@@ -108,7 +108,7 @@ The ratchet scans the WORKING TREE, so an inert test is caught by the
 ratchet asks whether one test fails for the reason its tag CLAIMS. A test that
 asserts something real, and something narrower than its `RFC requirement:` tag
 advertises, passes every detector on this page. `./le rfc check` refuses it once
-a record exists for that tag under `rfc/discrimination/`, by replaying the
+a record exists for that tag under `standards/rfc/discrimination/`, by replaying the
 recorded break. The record and its refusals are in
 `docs/contributing/rfc-conformance-gates.md`, "The discrimination record".
 

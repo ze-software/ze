@@ -12,7 +12,7 @@ import (
 // their text.
 // PREVENTS: the refusal "plan/release/roadmap.md is derived, and another
 // session is rebuilding it now" of `wc -c plan/templates/TEMPLATE.md`, and the
-// rebuild every command naming any file under ai/, plan/, docs/ or rfc/ paid.
+// rebuild every command naming any file under ai/, plan/, docs/ or standards/rfc/ paid.
 func TestCommandNamesArtifactByWordsNotText(t *testing.T) {
 	root := t.TempDir()
 	for _, row := range []struct {
@@ -30,8 +30,8 @@ func TestCommandNamesArtifactByWordsNotText(t *testing.T) {
 		{"plan/release/roadmap.md", "cat <<EOF\n$(grep -rn x plan/)\nEOF", true},
 		{"plan/release/roadmap.md", "grep -rn x plan/ 'unterminated", true},
 		{"ai/PACKAGE-MAP.md", "grep -rn x ai/", true},
-		{"rfc/requirements", "cat rfc/requirements/rfc4271.md", true},
-		{"rfc/requirements", "grep -rn x rfc/", true},
+		{"standards/rfc/requirements", "cat standards/rfc/requirements/rfc4271.md", true},
+		{"standards/rfc/requirements", "grep -rn x standards/rfc/", true},
 		{"plan/release/roadmap.md", "grep -rn x plan/release", true},
 		{"plan/release/roadmap.md", "grep -rn x ./plan", true},
 		{"plan/release/roadmap.md", "grep -rn x plan/rel*", true},
@@ -47,7 +47,7 @@ func TestCommandNamesArtifactByWordsNotText(t *testing.T) {
 		{"plan/release/roadmap.md", "cat >> tmp/session/notes.md <<'EOF'\nsee plan/ and ai/\nEOF", false},
 		{"ai/PACKAGE-MAP.md", "sed -n 1,5p ai/rules/CORE.md", false},
 		{"ai/PACKAGE-MAP.md", "grep -n x ai/doors/system.md docs/architecture/core-design.md", false},
-		{"rfc/requirements", "cat rfc/short/rfc4271.md", false},
+		{"standards/rfc/requirements", "cat standards/rfc/short/rfc4271.md", false},
 		{"plan/release/roadmap.md", "grep -rn x pl*", false},
 		{"plan/release/roadmap.md", "cat > tmp/session/x.sh <<'EOF'\ngrep -rn x plan/\nEOF", false},
 	} {

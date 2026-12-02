@@ -3,10 +3,10 @@
 // Related: check_reference.go -- the sibling stage for reference/ and shared citesTree helper
 // Related: inventory.go -- SourcePath, the one lookup of an RFC's own text
 //
-// check_declined.go keeps RFCs and Internet-Drafts filed under rfc/declined/
+// check_declined.go keeps RFCs and Internet-Drafts filed under standards/rfc/declined/
 // out of the implementation corpus. A document there will never be implemented
-// (rfc/declined/README.md), so it must not also sit under rfc/full/,
-// rfc/drafts/, rfc/short/, or rfc/extraction/, and no active summary may cite
+// (standards/rfc/declined/README.md), so it must not also sit under standards/rfc/full/,
+// standards/rfc/drafts/, standards/rfc/short/, or standards/rfc/extraction/, and no active summary may cite
 // it as a requirement source.
 package rfc
 
@@ -21,9 +21,9 @@ import (
 )
 
 // checkDeclinedSources refuses every active corpus artifact keyed by a stem
-// filed under rfc/declined/ (a source text in rfc/full/ or rfc/drafts/, a
-// summary in rfc/short/, or an extraction sign-off in rfc/extraction/), and
-// refuses any rfc/short/ summary that cites an rfc/declined/ path.
+// filed under standards/rfc/declined/ (a source text in standards/rfc/full/ or standards/rfc/drafts/, a
+// summary in standards/rfc/short/, or an extraction sign-off in standards/rfc/extraction/), and
+// refuses any standards/rfc/short/ summary that cites an standards/rfc/declined/ path.
 func checkDeclinedSources(tree string, summaries map[string]bool) ([]string, error) {
 	declined, err := declinedStems(tree)
 	if err != nil {
@@ -77,8 +77,8 @@ func checkDeclinedSources(tree string, summaries map[string]bool) ([]string, err
 }
 
 // declinedStems answers the tree-relative path of every `<stem>.txt` or
-// `<stem>.md` (other than README.md) under rfc/declined/, keyed by stem. A
-// tree without rfc/declined/ holds none, which is an answer; any other read
+// `<stem>.md` (other than README.md) under standards/rfc/declined/, keyed by stem. A
+// tree without standards/rfc/declined/ holds none, which is an answer; any other read
 // failure is an error, because an unread tree would pass every artifact.
 func declinedStems(tree string) (map[string]string, error) {
 	out := map[string]string{}

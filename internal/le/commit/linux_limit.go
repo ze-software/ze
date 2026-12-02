@@ -12,8 +12,12 @@ import (
 )
 
 // linuxLimitSummaryDir is the tracked directory whose summaries carry the
-// Linux-limit annotations this debt bills.
-const linuxLimitSummaryDir = "rfc/short"
+// Linux-limit annotations this debt bills, derived from internal/le/rfc.
+const (
+	linuxLimitStandardsDir = rfc.StandardsDir
+	linuxLimitRootDir      = rfc.RootDir
+	linuxLimitSummaryDir   = rfc.SummaryRel
+)
 
 // linuxLimitErrorf names the approval debt in front of every refusal it
 // raises, so the operator reads which commit gate refused. The prefix opens
@@ -83,8 +87,9 @@ func linuxLimitTrailers(root, head string, entries, removed []string) ([]string,
 
 // linuxLimitSummaryModes overlays selected entries and explicit removals on
 // recorded HEAD. Selected descendants establish tree ancestors, never links.
-// Checking leaves alone misses a linked rfc or rfc/short whose target changes
-// elsewhere. No checkout or shared-index read can establish prospective modes.
+// Checking leaves alone misses a linked standards, standards/rfc or
+// standards/rfc/short whose target changes elsewhere. No checkout or
+// shared-index read can establish prospective modes.
 func linuxLimitSummaryModes(root, head string, entries, removed []string) error {
 	replaced := make(map[string]bool, len(entries)+len(removed))
 	for _, entry := range entries {
@@ -96,8 +101,11 @@ func linuxLimitSummaryModes(root, head string, entries, removed []string) error 
 			return err
 		}
 		replaced[name] = true
-		if strings.HasPrefix(name, "rfc/") {
-			replaced["rfc"] = true
+		if strings.HasPrefix(name, linuxLimitStandardsDir+"/") {
+			replaced[linuxLimitStandardsDir] = true
+		}
+		if strings.HasPrefix(name, linuxLimitRootDir+"/") {
+			replaced[linuxLimitRootDir] = true
 		}
 		if strings.HasPrefix(name, linuxLimitSummaryDir+"/") {
 			replaced[linuxLimitSummaryDir] = true
@@ -108,7 +116,7 @@ func linuxLimitSummaryModes(root, head string, entries, removed []string) error 
 	}
 	// Query ancestors separately: Git does not descend into a symlink, unlike
 	// the filesystem readers that discover and parse the summary corpus.
-	for _, scope := range []string{"rfc", linuxLimitSummaryDir, linuxLimitSummaryDir + "/"} {
+	for _, scope := range []string{linuxLimitStandardsDir, linuxLimitRootDir, linuxLimitSummaryDir, linuxLimitSummaryDir + "/"} {
 		listed, err := gitOutput(root, "ls-tree", "-z", head, "--", scope)
 		if err != nil {
 			return linuxLimitErrorf("read %s modes at %s: %w", scope, head, err)
@@ -135,7 +143,7 @@ func linuxLimitSummaryModes(root, head string, entries, removed []string) error 
 // linuxLimitSummaryMode refuses links both at summaries and their ancestors.
 // Metadata is the prefix of either ls-tree or ls-files -s, both mode-first.
 func linuxLimitSummaryMode(name, metadata string) error {
-	directory := name == "rfc" || name == linuxLimitSummaryDir
+	directory := name == linuxLimitStandardsDir || name == linuxLimitRootDir || name == linuxLimitSummaryDir
 	if !directory {
 		if path.Dir(name) != linuxLimitSummaryDir {
 			return nil

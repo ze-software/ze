@@ -46,7 +46,7 @@ func checkExtractionRatchetAgainst(current map[string]Extraction,
 	}
 	for _, stem := range sortedMissing(baselineSet, currentSet) {
 		var tb textbuf.Buffer
-		errs = append(errs, tb.Str(stem).Str(" had an extraction sign-off at HEAD^ and has none now. Extraction sign-off is monotonic: an RFC whose source walk bounded its summary cannot stop being bounded. Restore rfc/extraction/").Str(stem).Str(".json").String())
+		errs = append(errs, tb.Str(stem).Str(" had an extraction sign-off at HEAD^ and has none now. Extraction sign-off is monotonic: an RFC whose source walk bounded its summary cannot stop being bounded. Restore standards/rfc/extraction/").Str(stem).Str(".json").String())
 	}
 	for _, stem := range sortedShared(baseline, current) {
 		was := baseline[stem]
@@ -73,7 +73,7 @@ func checkExtractionRatchetAgainst(current map[string]Extraction,
 }
 
 func parseDrainBudget(tree string) (drainBudget, error) {
-	const rel = "rfc/drain-budget.txt"
+	const rel = "standards/rfc/drain-budget.txt"
 	raw, err := os.ReadFile(treePath(tree, rel)) // #nosec G304 -- the policy under the checkout
 	if err != nil {
 		var tb textbuf.Buffer
@@ -163,12 +163,12 @@ func checkDrainFloor(tree string, enrolled map[string]bool, signed map[string]Ex
 	backlog := len(enrolled) - total
 	if budget.rate > float64(len(enrolled)) {
 		var tb textbuf.Buffer
-		return []string{tb.Str("rfc/drain-budget.txt: rate ").Str(formatRate(budget.rate)).Str(" exceeds the whole enrolled set (").Int(int64(len(enrolled))).Str("); no schedule can be met").String()}
+		return []string{tb.Str("standards/rfc/drain-budget.txt: rate ").Str(formatRate(budget.rate)).Str(" exceeds the whole enrolled set (").Int(int64(len(enrolled))).Str("); no schedule can be met").String()}
 	}
 	floor := requiredFloor(budget.start, budget.rate, len(enrolled), today)
 	if total >= floor {
 		return nil
 	}
 	var tb textbuf.Buffer
-	return []string{tb.Str("rfc/drain-budget.txt: the drain schedule requires ").Int(int64(floor)).Str(" extraction sign-off(s) by now (rate ").Str(formatRate(budget.rate)).Str("/calendar month since ").Str(budget.start.Format("2006-01-02")).Str(", capped at the ").Int(int64(len(enrolled))).Str(" enrolled RFC(s)), and there are ").Int(int64(total)).Str(" (").Str(registerPhrase(counts)).Str("; every register counts, umbrella D6), leaving ").Int(int64(backlog)).Str(" unsigned. Walk another RFC: ./le rfc extraction create stem <stem>, then classify every site").String()}
+	return []string{tb.Str("standards/rfc/drain-budget.txt: the drain schedule requires ").Int(int64(floor)).Str(" extraction sign-off(s) by now (rate ").Str(formatRate(budget.rate)).Str("/calendar month since ").Str(budget.start.Format("2006-01-02")).Str(", capped at the ").Int(int64(len(enrolled))).Str(" enrolled RFC(s)), and there are ").Int(int64(total)).Str(" (").Str(registerPhrase(counts)).Str("; every register counts, umbrella D6), leaving ").Int(int64(backlog)).Str(" unsigned. Walk another RFC: ./le rfc extraction create stem <stem>, then classify every site").String()}
 }

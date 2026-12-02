@@ -119,7 +119,7 @@ func (set *rfcFigureSet) members(subject string) ([]string, error) {
 	if profile == nil {
 		var tb textbuf.Buffer
 		return nil, errors.New(tb.Str("data/rfc/index.json lists no profile named ").Str(name).
-			Str(", so a page marking ").Str(subject).Str(" has no figure; add rfc/profiles/").Str(name).
+			Str(", so a page marking ").Str(subject).Str(" has no figure; add standards/rfc/profiles/").Str(name).
 			Str(".md or fix the marker, then ").Str(rfcPublishMissing).String())
 	}
 	switch tier {
@@ -156,7 +156,7 @@ func (set *rfcFigureSet) sum(subject string) (map[string]any, error) {
 		if data == nil {
 			var tb textbuf.Buffer
 			return nil, errors.New(tb.Str("data/rfc/index.json lists no RFC named ").Str(stem).
-				Str(", which ").Str(subject).Str(" counts, so its figure would leave it out; add its rfc/short/ summary, then ").
+				Str(", which ").Str(subject).Str(" counts, so its figure would leave it out; add its standards/rfc/short/ summary, then ").
 				Str(rfcPublishMissing).String())
 		}
 		count, counted := data["requirements"].(float64)

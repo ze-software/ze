@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- the RFC conformance gate, as one command
-// Detail: summary.go -- the registry of obligations, read off rfc/short
+// Detail: summary.go -- the registry of obligations, read off standards/rfc/short
 // Detail: tags.go -- the tests that prove them, read off the three test roots
 // Detail: carriers.go -- whether anything executes a test, and what that is worth
 // Detail: pytokens.go -- where a scenario check's comments are, without Python
@@ -10,7 +10,7 @@
 // Detail: audit.go -- the recorded verdicts, and the schema they satisfy
 // Detail: discriminate.go -- the recorded break one tag's unit was seen to fail under
 // Detail: freshness.go -- which of those verdicts is still current
-// Detail: reseal.go -- the one writer of rfc/audit/
+// Detail: reseal.go -- the one writer of standards/rfc/audit/
 // Detail: status.go -- the envelope the drain quota consumes
 // Detail: ledger.go -- the three authored pages the generated ones quote back
 // Detail: coverage.go -- the counting half, with no markup in it at all
@@ -43,25 +43,47 @@ const area = "rfc"
 
 // The tree-relative locations this gate reads. Slash-separated, joined through
 // filepath.FromSlash at each use, so one spelling serves the reader and the
-// message that names the file.
+// message that names the file. Every other package in le derives its RFC store
+// paths from these exported constants rather than keeping a second copy.
 const (
-	summaryRel  = "rfc/short"
-	enrolledRel = "rfc/enrolled.txt"
-	// graphRel is the dependency graph, one row per in-corpus edge, rendered
+	StandardsDir = "standards"
+	RootDir      = StandardsDir + "/rfc"
+
+	SummaryRel     = RootDir + "/short"
+	EnrolledRel    = RootDir + "/enrolled.txt"
+	NotEnrolledRel = RootDir + "/not-enrolled.txt"
+	// GraphRel is the dependency graph, one row per in-corpus edge, rendered
 	// by graph.Graph.TSV from the RFC texts.
-	graphRel          = "rfc/graph.tsv"
-	extractionRel     = "rfc/extraction"
-	discriminationRel = "rfc/discrimination"
-	fullRel           = "rfc/full"
-	draftsRel         = "rfc/drafts"
+	GraphRel           = RootDir + "/graph.tsv"
+	ExtractionRel      = RootDir + "/extraction"
+	DiscriminationRel  = RootDir + "/discrimination"
+	AuditRel           = RootDir + "/audit"
+	FullRel            = RootDir + "/full"
+	DraftsRel          = RootDir + "/drafts"
+	CorrectionRel      = RootDir + "/corrections"
+	ErrataRel          = RootDir + "/errata"
+	ProfileRel         = RootDir + "/profiles"
+	ShardRelDir        = RootDir + "/requirements"
+	DrainBudgetRel     = RootDir + "/drain-budget.txt"
+	EvidenceBacklogRel = RootDir + "/exclusion-evidence-backlog.txt"
+	// DeclinedRel holds RFCs and Internet-Drafts that Ze will never implement,
+	// along with their summaries; DeclinedReadmeRel states that rule.
+	DeclinedRel       = RootDir + "/declined"
+	DeclinedReadmeRel = DeclinedRel + "/README.md"
+
+	summaryRel        = SummaryRel
+	enrolledRel       = EnrolledRel
+	graphRel          = GraphRel
+	extractionRel     = ExtractionRel
+	discriminationRel = DiscriminationRel
+	fullRel           = FullRel
+	draftsRel         = DraftsRel
 	// referenceRel holds non-normative IETF documents that are never a
 	// requirement source; referenceReadmeRel states that rule.
 	referenceRel       = "reference"
 	referenceReadmeRel = "reference/README.md"
-	// declinedRel holds RFCs and Internet-Drafts that Ze will never implement,
-	// along with their summaries; declinedReadmeRel states that rule.
-	declinedRel       = "rfc/declined"
-	declinedReadmeRel = "rfc/declined/README.md"
+	declinedRel        = DeclinedRel
+	declinedReadmeRel  = DeclinedReadmeRel
 )
 
 // specDirNames lists current spec buckets for derived-feed invalidation.
@@ -283,7 +305,7 @@ func escapeReasonNames() []string { return sortedKeys(escapeReasons) }
 // What stops it becoming the next {not-applicable} is the same discipline
 // {lower-layer} carries: its reason claims two FACTS the gate checks. The
 // QUOTED sentence that makes the feature optional is held against the RFC's own
-// text in rfc/full/, and the producer that does the narrower thing Ze chose is
+// text in standards/rfc/full/, and the producer that does the narrower thing Ze chose is
 // held against this checkout (checkFeatureDeclined, check_core.go).
 //
 // AnnotationRollup says the row ASSERTS nothing of its own: it is true exactly
@@ -566,7 +588,7 @@ type Annotation struct {
 	// Quote is the RFC's own sentence that removes the row from Ze's count, and
 	// two kinds carry one. On {feature-declined} it makes the feature optional;
 	// on {not-applicable} it scopes the obligation to a role. Both are held
-	// against the section the row cites in rfc/full/<stem>.txt, or for
+	// against the section the row cites in standards/rfc/full/<stem>.txt, or for
 	// {feature-declined} the section QuoteSection names
 	// ((*evidenceReader).gap): the kind rests on the DOCUMENT saying so, which
 	// is a fact rather than a judgement. Empty on a {not-applicable} row
@@ -768,7 +790,7 @@ func (s RollupState) String() string {
 	}
 }
 
-// correctionKind says which change a paragraph of rfc/corrections/<stem>.md
+// correctionKind says which change a paragraph of standards/rfc/corrections/<stem>.md
 // authorizes. The zero value authorizes nothing, so a paragraph whose opener
 // was not recognized can never pass as either kind.
 type correctionKind uint8
@@ -784,7 +806,7 @@ const (
 	correctionRetirement
 )
 
-// correction is one dated paragraph of rfc/corrections/<stem>.md: the recorded
+// correction is one dated paragraph of standards/rfc/corrections/<stem>.md: the recorded
 // authorisation for a change to the rows it names. Quotes holds every
 // double-quoted span in the paragraph and Sections every § reference, both
 // unverified: the check that consumes the paragraph judges them.

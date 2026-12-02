@@ -121,7 +121,7 @@ func TestTreeActionRendersLevelsAndFigures(t *testing.T) {
 	if !slices.Equal(one.UpdatedBy, []string{"rfc4"}) || !slices.Equal(four.BuildsOn, []string{"rfc1"}) {
 		t.Errorf("rfc1 updated-by %v, rfc4 builds-on %v", one.UpdatedBy, four.BuildsOn)
 	}
-	if want := "edge: required by rfc/short/rfc4.md"; four.Path != want {
+	if want := "edge: required by standards/rfc/short/rfc4.md"; four.Path != want {
 		t.Errorf("rfc4 path %q, want %q", four.Path, want)
 	}
 	if !slices.Equal(five.Component, []string{"rfc6"}) {
@@ -145,7 +145,7 @@ func TestTreeActionRendersLevelsAndFigures(t *testing.T) {
 	for _, want := range []string{"L0 rfc1", "L2 rfc5 (cycle with rfc6)  not walked",
 		"L0 rfc1  MUST 2 kept: Ze proven 1, OS verified 0, proof pending 0, OS testing gap 0, exclusion unchecked 0, not assessed 1, not built 0",
 		"edge (release): MUST 6 kept: Ze proven 2",
-		"via edge: required by rfc/short/rfc1.md"} {
+		"via edge: required by standards/rfc/short/rfc1.md"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
@@ -197,7 +197,7 @@ func TestTreeProfileMembersAreDeclared(t *testing.T) {
 	if got := rowStems(report.Rows); !slices.Equal(got, []string{"rfc2"}) {
 		t.Fatalf("core rows %v, want [rfc2]: rfc1 and rfc7 are only cited or updating", got)
 	}
-	if want := "core: required by rfc/short/rfc2.md"; report.Rows[0].Path != want {
+	if want := "core: required by standards/rfc/short/rfc2.md"; report.Rows[0].Path != want {
 		t.Errorf("rfc2 path %q, want %q", report.Rows[0].Path, want)
 	}
 	if report.Rollup.RFCs != 1 || len(report.Optional.Rows) != 0 || report.Optional.Rollup.RFCs != 0 {
@@ -216,7 +216,7 @@ func TestTreeProfileMembersAreDeclared(t *testing.T) {
 	if got := rowStems(edge.Optional.Rows); !slices.Equal(got, []string{"rfc9"}) {
 		t.Fatalf("edge optional rows %v, want [rfc9]", got)
 	}
-	if want := "edge: optional in rfc/short/rfc9.md"; edge.Optional.Rows[0].Path != want {
+	if want := "edge: optional in standards/rfc/short/rfc9.md"; edge.Optional.Rows[0].Path != want {
 		t.Errorf("rfc9 optional path %q, want %q", edge.Optional.Rows[0].Path, want)
 	}
 
@@ -271,7 +271,7 @@ func TestTreeOptionalTierNotCounted(t *testing.T) {
 	text := withReport.Text()
 	for _, want := range []string{"; mandatory complete",
 		"optional members, not counted: MUST 1 kept: Ze proven 0, OS verified 0, proof pending 0, OS testing gap 0, exclusion unchecked 0, not assessed 1, not built 0",
-		"edge: optional in rfc/short/rfc9.md"} {
+		"edge: optional in standards/rfc/short/rfc9.md"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
@@ -302,7 +302,7 @@ func TestAggregateOptionalTier(t *testing.T) {
 	if got := rowStems(after.Optional.Rows); !slices.Equal(got, []string{"rfc9"}) {
 		t.Fatalf("optional rows %v, want [rfc9]", got)
 	}
-	if want := "base: optional in rfc/short/rfc9.md"; after.Optional.Rows[0].Path != want {
+	if want := "base: optional in standards/rfc/short/rfc9.md"; after.Optional.Rows[0].Path != want {
 		t.Errorf("rfc9 optional path %q, want %q", after.Optional.Rows[0].Path, want)
 	}
 	if after.Rollup.RFCs != before.Rollup.RFCs-1 ||

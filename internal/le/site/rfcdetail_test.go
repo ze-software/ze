@@ -30,8 +30,8 @@ func disclosureLedger() rfcLedger {
 		Stem: "rfc9999", Display: "RFC 9999", Title: "The Widget Protocol",
 		Enrolled: true, EnrolmentReason: "every MUST carries both polarities",
 		PublicArea:  "Widgets",
-		SummaryPath: "rfc/short/rfc9999.md", ShardPath: "rfc/requirements/rfc9999.md",
-		SourcePath: "rfc/full/rfc9999.txt",
+		SummaryPath: "standards/rfc/short/rfc9999.md", ShardPath: "standards/rfc/requirements/rfc9999.md",
+		SourcePath: "standards/rfc/full/rfc9999.txt",
 		Figures: &rfc.TreeRow{Stem: "rfc9999", Summary: true, StemFigures: rfc.StemFigures{Stem: "rfc9999",
 			Walked: true, Mandatory: rfc.Figure{Proven: 3, Total: 7, Attainable: 7},
 			MandatoryByKind: map[string]int{"unit": 3}, Unmet: []string{"RFC9999-5-1"}}},
@@ -129,9 +129,9 @@ func disclosureLedger() rfcLedger {
 		},
 		Successor: "rfc9998",
 		Extraction: &rfcLedgerExtraction{
-			Path: "rfc/extraction/rfc9999.json", Reviewer: "a reader",
+			Path: "standards/rfc/extraction/rfc9999.json", Reviewer: "a reader",
 			SignedOff: "2026-09-01", Register: "protocol",
-			SourcePath: "rfc/full/rfc9999.txt", SourceSHA: "0123456789abcdef",
+			SourcePath: "standards/rfc/full/rfc9999.txt", SourceSHA: "0123456789abcdef",
 			Mapped: 7, Excluded: 2, Relocated: 1, Unclassified: 0,
 			Sections: []rfcLedgerSection{
 				{ID: "1", Sites: 3, Disposition: "walked"},
@@ -263,7 +263,7 @@ func TestASlugIsTheStemItself(t *testing.T) {
 // directory rather than through the ledger, so this test does not depend on the
 // producer it is about.
 func rfcSummaryStems(root string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(root, "rfc", "short"))
+	entries, err := os.ReadDir(filepath.Join(root, "standards", "rfc", "short"))
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +340,7 @@ func TestABuildPublishesTheRequirementLedger(t *testing.T) {
 }
 
 // VALIDATES: AC-2, A-2 and R-6 -- the ledger's requirement cells ARE the cells
-// rfc/requirements/<stem>.md carries, over this checkout's own corpus.
+// standards/rfc/requirements/<stem>.md carries, over this checkout's own corpus.
 //
 // The site and the repository must not be able to state different things about
 // one requirement. rfc.RequirementRows is the ONE producer of those cells since
@@ -421,9 +421,9 @@ func TestAStemPageStatesItsEnrolmentAndItsPublicStatus(t *testing.T) {
 	for _, fact := range []string{
 		"Widgets",
 		"Included in automatic checks: every MUST carries both polarities",
-		"rfc/short/rfc9999.md",
-		"rfc/requirements/rfc9999.md",
-		"rfc/full/rfc9999.txt",
+		"standards/rfc/short/rfc9999.md",
+		"standards/rfc/requirements/rfc9999.md",
+		"standards/rfc/full/rfc9999.txt",
 	} {
 		if !strings.Contains(text, fact) {
 			t.Errorf("the page does not state %q", fact)
@@ -617,8 +617,8 @@ func TestANoBreakRecordIsCountedApartFromAProof(t *testing.T) {
 func TestTheExtractionSignoffNamesEveryExcludedSiteAndItsKind(t *testing.T) {
 	_, text, mirror := disclosurePage(t)
 	for _, want := range []string{
-		"a reader", "2026-09-01", "rfc/full/rfc9999.txt", "0123456789abcdef",
-		"rfc/extraction/rfc9999.json",
+		"a reader", "2026-09-01", "standards/rfc/full/rfc9999.txt", "0123456789abcdef",
+		"standards/rfc/extraction/rfc9999.json",
 		"skipped (references)", "the reference list states no obligation",
 		"S3.1", "feature-out-of-scope",
 		"widgets over TLS are OPTIONAL and Ze does not offer them",
@@ -759,7 +759,7 @@ func TestAnRFCPageReadsAsThePublishedPage(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-10 and R-7 -- a summary dropped from rfc/short loses its
+// VALIDATES: AC-10 and R-7 -- a summary dropped from standards/rfc/short loses its
 // published directory on the next build.
 //
 // A page that survives on the incremental seed alone is frozen content with a
@@ -2586,7 +2586,7 @@ func TestPartialProofPublicationsAgree(t *testing.T) {
 		strings.Replace(marker, `"ignored on receipt."`, `"not in the parent"`, 1),
 		strings.Replace(strings.Replace(marker, "{partial", "{ partial", 1), "native sending", "missing {native} sending", 1),
 	} {
-		writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", strings.Replace(summary, marker, malformed, 1))
+		writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.Replace(summary, marker, malformed, 1))
 		if err := publishRFCLedger(paths); err == nil {
 			t.Fatal("malformed scope was published as an ordinary or missing row")
 		}
@@ -2610,12 +2610,12 @@ func partialPublicationTree(t *testing.T) (root, summary, marker string) {
 		"| Support | bgp-core |\n| Support area | Widgets |\n\n" +
 		"## Compliance Checklist\n\n- [ ] [RFC9999-2-1] [MUST] A widget MUST be zero when sent and ignored on receipt. (§2) " + marker + "\n"
 	for path, body := range map[string]string{
-		"rfc/short/rfc9999.md":        summary,
-		rfc.FixtureAggregateRel:       rfc.FixtureAggregateProfile,
-		"rfc/full/rfc9999.txt":        "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent and ignored on receipt.\n",
-		"internal/sample/widget.go":   "package sample\n\nfunc SendWidget(count int) int { return count }\n",
-		"test/plugin/widget.ci":       "# RFC requirement: RFC9999-2-1 positive -- receipt accepts zero\n# RFC requirement: RFC9999-2-1 negative -- receipt ignores nonzero\nexpect=stdout:contains=OK\n",
-		".github/workflows/check.yml": "on:\n  push:\njobs:\n  check:\n    steps:\n      - run: ./le test functional plugin\n",
+		"standards/rfc/short/rfc9999.md": summary,
+		rfc.FixtureAggregateRel:          rfc.FixtureAggregateProfile,
+		"standards/rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent and ignored on receipt.\n",
+		"internal/sample/widget.go":      "package sample\n\nfunc SendWidget(count int) int { return count }\n",
+		"test/plugin/widget.ci":          "# RFC requirement: RFC9999-2-1 positive -- receipt accepts zero\n# RFC requirement: RFC9999-2-1 negative -- receipt ignores nonzero\nexpect=stdout:contains=OK\n",
+		".github/workflows/check.yml":    "on:\n  push:\njobs:\n  check:\n    steps:\n      - run: ./le test functional plugin\n",
 	} {
 		writePartialPublicationFile(t, root, path, body)
 	}
@@ -2637,7 +2637,7 @@ func writePartialPublicationFile(t *testing.T, root, rel, body string) {
 // a positive/negative cover or any whole-proof credit in the publication chain.
 func TestCollectedGapDemonstrationStaysOutsideWholeProof(t *testing.T) {
 	root, summary, marker := partialPublicationTree(t)
-	writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", strings.Replace(summary, marker, "{gap: native sending absent}", 1))
+	writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.Replace(summary, marker, "{gap: native sending absent}", 1))
 	writePartialPublicationFile(t, root, "test/plugin/widget.ci", "# no conformance assertion\n")
 	writePartialPublicationFile(t, root, "internal/sample/widget_test.go", `package sample
 
@@ -2697,7 +2697,7 @@ func TestMissingSend(t *testing.T) {
 
 // VALIDATES: an authoring note in a summary never reaches the reader.
 //
-// rfc/short carries HTML comments that speak to the next author: why a typo is
+// standards/rfc/short carries HTML comments that speak to the next author: why a typo is
 // kept verbatim, which file a sentence was checked against. Markdown hides
 // them, and the page and the mirror published them as text on rfc1035, rfc2661
 // and rfc5176 (content review of a real build, 2026-10-08). The method feeds

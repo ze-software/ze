@@ -202,7 +202,7 @@ wire side effects, RFC deviations, tests):
 
 ## RFC References
 
-- **RFC 4271** Section 8: BGP FSM specification. See [rfc/short/rfc4271.md](../rfc/short/rfc4271.md).
+- **RFC 4271** Section 8: BGP FSM specification. See [standards/rfc/short/rfc4271.md](../rfc/short/rfc4271.md).
 - **RFC 9687**: Send Hold Timer. Ze implements this as `max(8min, 2x hold-time)` unless `send-hold-time` names a value, and stops it when the negotiated hold time is zero.
 - **RFC 5082**: TTL Security / GTSM for session protection.
 - **RFC 2385**: TCP MD5 authentication.

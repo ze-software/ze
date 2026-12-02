@@ -12,7 +12,7 @@ import (
 )
 
 // TestRoadmapProfilesOverRealCorpus holds AC-16 over the committed tree: the
-// roadmap of HEAD reads HEAD's own rfc/ corpus, and every spec that declares
+// roadmap of HEAD reads HEAD's own standards/rfc/ corpus, and every spec that declares
 // an `RFC gaps` item is placed in at least one profile with no unjudged or
 // unknown-gap diagnostic. Method: Collect over this checkout's HEAD; the time
 // the corpus read adds is logged, because it is paid on every roadmap run.
@@ -26,7 +26,7 @@ func TestRoadmapProfilesOverRealCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("roadmap of HEAD with its rfc/ corpus: %v", time.Since(start))
+	t.Logf("roadmap of HEAD with its standards/rfc/ corpus: %v", time.Since(start))
 	for _, item := range snapshot.Items {
 		if len(item.RFCGaps) == 0 {
 			continue

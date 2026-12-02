@@ -344,7 +344,7 @@ claimed. It refuses `partial` and `refresh`, which are whole-site steps.
   writes the aggregate page at `/quality/rfc-compliance/` plus one detail page
   per summary stem at `/quality/rfc-compliance/<stem>/`. Every cell of a
   requirement row is `rfc.RequirementRows`, which is also what
-  `rfc/requirements/<stem>.md` is rendered from, so the site and the repository
+  `standards/rfc/requirements/<stem>.md` is rendered from, so the site and the repository
   cannot state different things about one requirement. A `{gap}` row that a
   test demonstrates through `rfcgap.Demonstrate` carries that test's unit
   (`demonstrated-by`, from `rfc.RenderInput.Demonstrated`), the gaps table names

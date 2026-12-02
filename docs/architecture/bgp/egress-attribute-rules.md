@@ -127,7 +127,7 @@ That optional facility would require an explicit relationship between raw
 output routes and their received sources. A raw UPDATE supplies none.
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runLibraryChain -->
 <!-- source: internal/component/bgp/reactor/filter_atomic_aggregate.go -- atomicAggregatePolicyAllowed -->
-<!-- source: rfc/full/rfc4271.txt -- Section 5.1.6 -->
+<!-- source: standards/rfc/full/rfc4271.txt -- Section 5.1.6 -->
 
 The restriction preserves the received condition in existing cache/store/replay
 bytes, so no extra source envelope or parallel route store is needed. An
@@ -135,7 +135,7 @@ originally unmarked chain input retains its rewrite behavior, including when
 the result adds ATOMIC_AGGREGATE.
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runLibraryChain -->
 <!-- source: internal/component/bgp/reactor/filter_atomic_aggregate.go -- atomicAggregatePolicyAllowed -->
-<!-- source: rfc/full/rfc4271.txt -- Section 5.1.6 -->
+<!-- source: standards/rfc/full/rfc4271.txt -- Section 5.1.6 -->
 
 `runLibraryChain` checks every accepting modified result, raw and typed alike.
 Final-judge and stale passes use `intent.chainInput` as the original input.

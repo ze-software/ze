@@ -609,7 +609,7 @@ and this row was not checked against their source.
 <!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- receiveNak, applyIPv6CP -->
 <!-- source: internal/component/iface/delegated_prefix.go -- deriveDelegatedAddress -->
 <!-- source: internal/plugins/iface/ra/advertiser.go -- build, routerLifetime, urgent -->
-<!-- source: rfc/short/rfc7084.md -- RFC7084-4.3-10, RFC7084-4.3-11, RFC7084-4.3-12, RFC7084-4.3-2, RFC7084-4.3-3, RFC7084-4.2-15, RFC7084-4.2-22, RFC7084-4.3-14 -->
+<!-- source: standards/rfc/short/rfc7084.md -- RFC7084-4.3-10, RFC7084-4.3-11, RFC7084-4.3-12, RFC7084-4.3-2, RFC7084-4.3-3, RFC7084-4.2-15, RFC7084-4.2-22, RFC7084-4.3-14 -->
 
 **Administrative distance:** `rib { distance { } }` sets one distance per
 protocol, and every leaf decides which route the kernel forwards on. Connected

@@ -134,8 +134,8 @@ func (e *LockError) Operator() *opererr.Error {
 //
 // One lock per checkout, not one per artifact, because the RFC generator
 // publishes six artifacts from one render: a lock per artifact would let a
-// removal of rfc/requirements run while a rebuild that holds the lock of
-// rfc/enrolled.txt writes the shards.
+// removal of standards/rfc/requirements run while a rebuild that holds the lock of
+// standards/rfc/enrolled.txt writes the shards.
 //
 // The hooks pass a deadline inside their own harness timeout: a hook the
 // harness kills while it waits says nothing, and a removal that never ran
@@ -256,7 +256,7 @@ func (a Artifact) Ensure(root string, deadline time.Time) error {
 // a bound).
 //
 // The lock is what keeps the removal out of a rebuild in flight. Without it, a
-// removal of rfc/requirements between a batch's first temporary and its last
+// removal of standards/rfc/requirements between a batch's first temporary and its last
 // rename failed that whole batch, and the reader that asked for the build was
 // refused for a tree nothing was wrong with. A removal that waits for the
 // build removes what the build wrote, which is correct: the write that asked
@@ -268,7 +268,7 @@ func (a Artifact) Ensure(root string, deadline time.Time) error {
 // stale build in place. An uncontended lock costs one open and one flock.
 //
 // A generator that writes a DIRECTORY of files registers the directory, because
-// the set of files inside it is derived as well: rfc/requirements holds one
+// the set of files inside it is derived as well: standards/rfc/requirements holds one
 // shard per summary, and a summary that stops declaring requirements leaves a
 // file the generator no longer owns. os.Remove refuses a directory that holds
 // anything, so such an artifact would be reported unremovable on every edit and

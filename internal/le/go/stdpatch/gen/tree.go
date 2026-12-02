@@ -1,6 +1,6 @@
 // Design: docs/contributing/patching-the-standard-library.md -- the layout of a patched GOROOT
 // Overview: stdpatch.go -- the generator and the activation
-// RFC: rfc/short/rfc5216.md
+// RFC: standards/rfc/short/rfc5216.md
 
 package gen
 

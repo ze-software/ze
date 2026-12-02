@@ -16,7 +16,7 @@ func TestFeatureDeclinedQuoteAcrossPageBreak(t *testing.T) {
 		t.Fatal("the fixture sentence is in the raw collapse, so this test cannot prove the page strip")
 	}
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource})
 
 	req := Requirement{RFC: selftestStem, RID: "RFC9999-2-1", Source: selftestSummaryRel, Line: 1,
 		Annotation: &Annotation{Kind: AnnotationFeatureDeclined, Quote: sentence}}
@@ -64,7 +64,7 @@ func TestUpdatedByMarkerRequiresUpdaterListed(t *testing.T) {
 			if len(refusals) != 1 {
 				t.Fatalf("want one refusal, got %q", refusals)
 			}
-			for _, want := range []string{"rfc/short/rfc1.md", "RFC1-2-1", "RFC4-1-1", "rfc/short/rfc4.md", one.want} {
+			for _, want := range []string{"standards/rfc/short/rfc1.md", "RFC1-2-1", "RFC4-1-1", "standards/rfc/short/rfc4.md", one.want} {
 				if !strings.Contains(refusals[0], want) {
 					t.Errorf("refusal %q does not name %q", refusals[0], want)
 				}
@@ -116,7 +116,7 @@ func TestIntentMarkerRefusedOnMust(t *testing.T) {
 	for _, level := range []string{levelMust, "MUST NOT"} {
 		for _, marker := range markers {
 			line := "- [ ] [RFC9999-2-1] [" + level + "] A speaker " + level + " log every widget it discards (§2) " + marker
-			_, err := ParseSummaryText(line, "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+			_, err := ParseSummaryText(line, "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 			if err == nil {
 				t.Errorf("%s on a %s row was accepted", marker, level)
 				continue
@@ -127,14 +127,14 @@ func TestIntentMarkerRefusedOnMust(t *testing.T) {
 		}
 	}
 	if _, err := ParseSummaryText("- [ ] [RFC9999-2-1] [MUST] A speaker MUST log every widget it discards (§2)",
-		"rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999")); err != nil {
+		"rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999")); err != nil {
 		t.Errorf("a MUST row with no intent marker was refused: %v", err)
 	}
 }
 
 func TestNotApplicableNeedsSectionRoleQuote(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource,
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource,
 		evidenceBacklogRel: "lower-layer 0\nnot-applicable 1\n"})
 	const inTwo = "A speaker MUST send the widget before it sends any frame that depends on it."
 	const inThree = "A receiver MUST NOT reorder the frames of one widget."
@@ -235,7 +235,7 @@ func TestFeatureDeclinedQuoteIsSectionScoped(t *testing.T) {
 		t.Errorf("checkFeatureDeclined refused a quote the RFC carries, which is the ratchet's to judge: %v", errs)
 	}
 	absent := evidenceRow(t, "RFC9999-2-2", "2", `feature-declined: "no section of this RFC says this sentence"; internal/x/frame.go::sendFrame sends one frame`)
-	if errs := checkFeatureDeclined(tree, reader, []Requirement{absent}); len(errs) != 1 || !strings.Contains(errs[0], "is not in rfc/full/rfc9999.txt") {
+	if errs := checkFeatureDeclined(tree, reader, []Requirement{absent}); len(errs) != 1 || !strings.Contains(errs[0], "is not in standards/rfc/full/rfc9999.txt") {
 		t.Errorf("a quote the RFC does not carry was not refused: %v", errs)
 	}
 }

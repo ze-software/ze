@@ -3,8 +3,8 @@
 // misc_fixture_runner_rfcledger.go drives the REAL `le` binary over a scratch
 // checkout and judges the RFC gate's own answer.
 //
-// The five generated files (ai/RFC-REQUIREMENTS.md, rfc/requirements/,
-// rfc/enrolled.txt, rfc/not-enrolled.txt, docs/features/rfc-status.md) are
+// The five generated files (ai/RFC-REQUIREMENTS.md, standards/rfc/requirements/,
+// standards/rfc/enrolled.txt, standards/rfc/not-enrolled.txt, docs/features/rfc-status.md) are
 // derived and untracked. This scenario is the loop a session actually runs: add
 // a tagged test, then run the gate, and never regenerate anything. Until
 // 2026-09-11 that reported four files stale and the session charged a debt row
@@ -38,7 +38,7 @@ import (
 // extraction walk reads, and the two manifests the tag scanner needs.
 const (
 	rfcLedgerIndexRel = "ai/RFC-REQUIREMENTS.md"
-	rfcLedgerShardRel = "rfc/requirements/" + rfc.FixtureStem + ".md"
+	rfcLedgerShardRel = "standards/rfc/requirements/" + rfc.FixtureStem + ".md"
 	rfcLedgerTestRel  = "test/runner/widget-is-sent.ci"
 
 	// The one MUST the summary declares. Every step of the loop names it: the
@@ -215,6 +215,6 @@ func leRFCLedgerIsDerivedDriver(ctx context.Context, args []string) error {
 // rfcLedgerGeneratedPaths is the family, in the order a reader meets it: the
 // index, one shard, the shard directory, and the three ledger files.
 func rfcLedgerGeneratedPaths() []string {
-	return []string{rfcLedgerIndexRel, rfcLedgerShardRel, "rfc/requirements",
-		"rfc/enrolled.txt", "rfc/not-enrolled.txt", "docs/features/rfc-status.md"}
+	return []string{rfcLedgerIndexRel, rfcLedgerShardRel, "standards/rfc/requirements",
+		"standards/rfc/enrolled.txt", "standards/rfc/not-enrolled.txt", "docs/features/rfc-status.md"}
 }

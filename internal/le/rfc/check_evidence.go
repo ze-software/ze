@@ -24,7 +24,7 @@ import (
 // evidenceBacklogRel is the committed count of rows, per counted kind, that
 // still lack the evidence their exclusion kind owes. The count may only fall,
 // and a kind whose count is zero is refused row by row.
-const evidenceBacklogRel = "rfc/exclusion-evidence-backlog.txt"
+const evidenceBacklogRel = EvidenceBacklogRel
 
 // evidenceKinds are the exclusion kinds whose rows lacking evidence the
 // backlog may count, in the order a refusal lists them. {feature-declined} is
@@ -1151,8 +1151,8 @@ func checkZeRolesInText(tree string, metas map[string]Meta, requirements []Requi
 			continue
 		}
 		if source == nil {
-			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaZeRoles).Str("` row cannot be checked, because rfc/full/").
-				Str(req.RFC).Str(".txt is absent; fetch it with `curl -o rfc/full/").Str(req.RFC).
+			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaZeRoles).Str("` row cannot be checked, because standards/rfc/full/").
+				Str(req.RFC).Str(".txt is absent; fetch it with `curl -o standards/rfc/full/").Str(req.RFC).
 				Str(".txt https://www.rfc-editor.org/rfc/").Str(req.RFC).Str(".txt`").String())
 			continue
 		}
@@ -1162,7 +1162,7 @@ func checkZeRolesInText(tree string, metas map[string]Meta, requirements []Requi
 			}
 			var line textbuf.Buffer
 			errs = append(errs, line.Str(req.Source).Str(": the Meta `").Str(metaZeRoles).Str("` row declares ").Str(pyRepr(role)).
-				Str(", which rfc/full/").Str(req.RFC).Str(".txt never names; name each role ze fills in the RFC's own words, so a bound role can be told from it").String())
+				Str(", which standards/rfc/full/").Str(req.RFC).Str(".txt never names; name each role ze fills in the RFC's own words, so a bound role can be told from it").String())
 		}
 	}
 	return errs

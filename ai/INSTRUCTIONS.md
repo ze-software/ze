@@ -78,7 +78,7 @@ starting that kind of work:
 | `Test systems and labs` | VMs, test guests, labs, kernel features/bumps, cross-machine work, `sudo`, perf/alloc figures |
 | `Developer tooling` | adding or changing any `le` command, keyword, value, option, or launcher word |
 | `Website design` | website, generator, blog, weekly update/ze-news, README, published docs, demos/screenshots |
-| `Protocol and RFC scope` | protocol code, FRR/BIRD interop, `rfc/short/`, RFC-tagged tests, discrimination records, release profiles |
+| `Protocol and RFC scope` | protocol code, FRR/BIRD interop, `standards/rfc/short/`, RFC-tagged tests, discrimination records, release profiles |
 | `Third-party dependencies and licensing` | `go.mod`, `vendor/`, `third_party/`, third-party Go modules, `circl` |
 | `CLI, config, and daemon surfaces` | daemon command surfaces (CLI/MCP/REST/gRPC/SSH/web), `ze doctor`, peer reload, filter-list insertion, implied config, pipe ops |
 

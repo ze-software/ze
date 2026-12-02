@@ -451,10 +451,10 @@ func ResolveRFCGaps(gaps []string, requirementStems map[string]string, summarySt
 func UnknownRFCGap(rel, item string) string {
 	var tb textbuf.Buffer
 	return tb.Str(rel).Str(": the RFC gaps cell names ").Str(item).
-		Str(", which is neither a requirement id listed in an rfc/short/ summary nor a summary stem, ").
+		Str(", which is neither a requirement id listed in an standards/rfc/short/ summary nor a summary stem, ").
 		Str("so no release profile can be found for it. Write the id exactly as the summary's checklist ").
-		Str("does (`grep -rn '\\[").Str(item).Str("\\]' rfc/short/` finds a listed one), or the stem ").
-		Str("(`ls rfc/short/` lists them), or remove it from the | RFC gaps | row").String()
+		Str("does (`grep -rn '\\[").Str(item).Str("\\]' standards/rfc/short/` finds a listed one), or the stem ").
+		Str("(`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row").String()
 }
 
 // rfcGapsWarn reports one `RFC gaps` authoring error, naming the spec, the

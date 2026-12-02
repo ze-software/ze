@@ -104,7 +104,7 @@ OSPF and IS-IS are self-contained plugins under `internal/plugins/ospf` and
 | Functional tests | `test/` | `.ci` and `.et` tests plus interop and integration assets |
 | Documentation | `docs/` | User, architecture, feature, plugin, migration, contributing, and research docs |
 | Plans and history | `plan/` | Specs in the work folders `plan/README.md` lists, journal rows, learned summaries, and design history |
-| RFC references | `rfc/` | Full RFCs and short summaries |
+| RFC references | `standards/rfc/` | Full RFCs and short summaries |
 <!-- source: internal/plugins/host-cmd/cmd/register.go -- init -->
 <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
 

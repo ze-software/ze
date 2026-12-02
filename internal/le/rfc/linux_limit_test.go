@@ -44,7 +44,7 @@ func TestALinuxLimitReasonIsRefusedWithoutBothFacts(t *testing.T) {
 			if err == nil {
 				t.Fatal("invalid annotation accepted")
 			}
-			for _, want := range []string{"rfc/short/rfc9999.md:7", linuxLimitFormat} {
+			for _, want := range []string{"standards/rfc/short/rfc9999.md:7", linuxLimitFormat} {
 				if !strings.Contains(err.Error(), want) {
 					t.Fatalf("refusal %q lacks %q", err, want)
 				}
@@ -220,8 +220,8 @@ func TestCheckLinuxLimitAndGapRowsRaiseNoFinding(t *testing.T) {
 			meta := selftestMeta
 			line := strings.Replace(linuxLimitFixtureLine, linuxLimitFixtureMarker, one.marker, 1)
 			root := checkFixtureTree(t, map[string]string{
-				selftestSummaryRel:     "# RFC 9999\n\n" + meta + "\n## Compliance Checklist\n\n" + line + "\n" + secondLine + "\n",
-				"rfc/full/rfc9999.txt": checkFixtureSource + "\n    " + secondQuote + "\n",
+				selftestSummaryRel:               "# RFC 9999\n\n" + meta + "\n## Compliance Checklist\n\n" + line + "\n" + secondLine + "\n",
+				"standards/rfc/full/rfc9999.txt": checkFixtureSource + "\n    " + secondQuote + "\n",
 				"test/plugin/widget.ci": "# RFC requirement: " + secondRID + " positive\n" +
 					"# RFC requirement: " + secondRID + " negative\n",
 				linuxLimitRegisterRel: linuxLimitFixtureRegister,

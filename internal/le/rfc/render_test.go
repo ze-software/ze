@@ -58,7 +58,7 @@ func renderFixture(t *testing.T, extra map[string]string) RenderInput {
 
 	files := map[string]string{
 		FixtureAggregateRel: FixtureAggregateProfile,
-		"rfc/short/rfc9999.md": "# RFC 9999\n\n" +
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n" +
 			fixtureMeta(enrolmentEnrolled,
 				"the fixture RFC, gated so the render has a population", FixtureAggregate) +
 			"\n- [ ] [RFC9999-2-1] [MUST] A speaker MUST answer (§2)\n",
@@ -114,7 +114,7 @@ func TestAnEnrolledRFCWithNoPublicRowIsNamedInTheBacklog(t *testing.T) {
 	// The completeness ratchet grandfathers the rowless enrolments that predate
 	// it, so they are invisible unless this table names them.
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc9999.md": "# RFC 9999\n\n" +
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n" +
 			fixtureMeta(enrolmentEnrolled, "gated, and claiming no row on the public page",
 				supportNone) +
 			"\n- [ ] [RFC9999-2-1] [MUST] A speaker MUST answer (§2)\n",
@@ -141,9 +141,9 @@ func TestEveryEnrolledRFCHavingARowRendersTheAbsenceOfDebtOutLoud(t *testing.T) 
 
 func TestADeclaredSummaryIsRenderedAsDebtUnlessItIsNonNormative(t *testing.T) {
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" + fixtureMeta(dispositionNonNormative,
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" + fixtureMeta(dispositionNonNormative,
 			"an Informational document with no RFC 2119 key-words machinery", supportNone),
-		"rfc/short/rfc1001.md": "# RFC 1001\n\n" + fixtureMeta(dispositionBacklog,
+		"standards/rfc/short/rfc1001.md": "# RFC 1001\n\n" + fixtureMeta(dispositionBacklog,
 			"nobody has walked it", supportNone),
 	})
 	body := renderedIndex(t, in)
@@ -172,7 +172,7 @@ func TestADispositionReasonCarryingAPipeCannotSplitItsRow(t *testing.T) {
 	}
 
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" +
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" +
 			fixtureMeta(dispositionBlocked, reason, supportNone),
 	})
 	body := renderedIndex(t, in)
@@ -197,7 +197,7 @@ func TestAnEnrollableRFCIsNamedSoTheNextOneToFinishIsAtTheTop(t *testing.T) {
 	// enrolled. The branch exists so the operator is told which RFC costs
 	// nothing to gate.
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc9999.md": "# RFC 9999\n\n" +
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n" +
 			fixtureMeta(dispositionBacklog, "not gated yet", supportNone) +
 			"\n- [ ] [RFC9999-2-1] [MUST] A speaker MUST answer (§2)\n",
 	})
@@ -210,7 +210,7 @@ func TestAnEnrollableRFCIsNamedSoTheNextOneToFinishIsAtTheTop(t *testing.T) {
 	}
 
 	covered := renderFixture(t, map[string]string{
-		"rfc/short/rfc9999.md": "# RFC 9999\n\n" +
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n" +
 			fixtureMeta(dispositionBacklog, "not gated yet", supportNone) +
 			"\n- [ ] [RFC9999-2-1] [MUST] A speaker MUST answer (§2) {gap: nothing sends it}\n",
 	})
@@ -305,7 +305,7 @@ func TestARequirementProvenOnlyByNightlyEvidenceIsMarkedOnItsOwnRow(t *testing.T
 
 func TestASupersededSummaryCarriesItsSuccessorInEveryPlaceItIsNamed(t *testing.T) {
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc9999.md": "# RFC 9999\n\n" +
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n" +
 			fixtureMeta(enrolmentEnrolled,
 				"the fixture RFC, gated so the render has a population", FixtureAggregate) +
 			"| Obsoleted-by | RFC 9998 |\n" +
@@ -337,20 +337,20 @@ func TestASummaryWithNoObligationIsJudgedAgainstItsOwnSourceText(t *testing.T) {
 	// "consistent: source declares none" reads a wire specification as
 	// non-normative.
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
-		"rfc/full/rfc1000.txt": "A resolver must answer the query.\n",
-		"rfc/short/rfc1001.md": "# RFC 1001\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
-		"rfc/full/rfc1001.txt": "This document describes an idea.\n",
-		"rfc/short/rfc1002.md": "# RFC 1002\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
-		"rfc/full/rfc1002.txt": "A speaker MUST answer the query.\n",
-		"rfc/short/rfc1003.md": "# RFC 1003\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/full/rfc1000.txt": "A resolver must answer the query.\n",
+		"standards/rfc/short/rfc1001.md": "# RFC 1001\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/full/rfc1001.txt": "This document describes an idea.\n",
+		"standards/rfc/short/rfc1002.md": "# RFC 1002\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/full/rfc1002.txt": "A speaker MUST answer the query.\n",
+		"standards/rfc/short/rfc1003.md": "# RFC 1003\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
 	})
 	body := renderedIndex(t, in)
 	for _, want := range []string{
 		"| `rfc1000` | 0 | 1 | **UNDECIDED**: 0 uppercase keywords but 1 lowercase",
 		"| `rfc1001` | 0 | 0 | consistent: source declares none in either register",
 		"| `rfc1002` | 1 | 0 | **RE-AUTHOR**: source is normative, summary captured nothing",
-		"| `rfc1003` | ? | ? | no source text under `rfc/full/` -- cannot judge",
+		"| `rfc1003` | ? | ? | no source text under `standards/rfc/full/` -- cannot judge",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the verdict row is missing:\n  want %q\ngot:\n%s", want, body)
@@ -368,12 +368,12 @@ func TestTheKeyWordsSentenceIsNotCountedAsAnObligation(t *testing.T) {
 		"   \"SHALL NOT\" in this document are to be interpreted as described in\n" +
 		"   BCP 14 [RFC2119] [RFC8174].\n\n2.  Operations\n\n"
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
-		"rfc/full/rfc1000.txt": keyWords + "   An operator must filter what a customer sends.\n",
-		"rfc/short/rfc1001.md": "# RFC 1001\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
-		"rfc/full/rfc1001.txt": keyWords + "   Operators SHOULD filter what a customer sends.\n",
-		"rfc/short/rfc1002.md": "# RFC 1002\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
-		"rfc/full/rfc1002.txt": keyWords + "   A speaker MUST discard the route.\n",
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/full/rfc1000.txt": keyWords + "   An operator must filter what a customer sends.\n",
+		"standards/rfc/short/rfc1001.md": "# RFC 1001\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/full/rfc1001.txt": keyWords + "   Operators SHOULD filter what a customer sends.\n",
+		"standards/rfc/short/rfc1002.md": "# RFC 1002\n\n" + fixtureMeta(dispositionBacklog, "owed", supportNone),
+		"standards/rfc/full/rfc1002.txt": keyWords + "   A speaker MUST discard the route.\n",
 	})
 	body := renderedIndex(t, in)
 	for _, want := range []string{
@@ -392,10 +392,10 @@ func TestASummaryCapturingOnlyAdvisoryRowsStillCountsAsCapturingNothing(t *testi
 	// passed every parsed requirement at any level. The table's whole purpose is
 	// to name summaries that captured no OBLIGATION.
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" +
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" +
 			fixtureMeta(dispositionBacklog, "owed", supportNone) +
 			"\n- [ ] [RFC1000-2-1] [SHOULD] A speaker SHOULD answer (§2)\n",
-		"rfc/full/rfc1000.txt": "A speaker MUST answer the query.\n",
+		"standards/rfc/full/rfc1000.txt": "A speaker MUST answer the query.\n",
 	})
 	body := renderedIndex(t, in)
 	if !strings.Contains(body, "| `rfc1000` | 1 | 0 | **RE-AUTHOR**") {
@@ -407,7 +407,7 @@ func TestASummaryDeclaringNoMUSTLevelRowRendersNoSectionAtAll(t *testing.T) {
 	// The zero boundary the prune relies on: a stem the render never produced is
 	// exactly a stem the write deletes.
 	in := renderFixture(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" +
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" +
 			fixtureMeta(dispositionBacklog, "owed", supportNone),
 	})
 	if _, held := RenderShards(in)["rfc1000"]; held {
@@ -671,7 +671,7 @@ func generatorTree(t *testing.T, extra map[string]string) string {
 
 	files := map[string]string{
 		FixtureAggregateRel: FixtureAggregateProfile,
-		"rfc/short/rfc9999.md": "# RFC 9999\n\n" +
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n" +
 			fixtureMeta(enrolmentEnrolled,
 				"the fixture RFC, gated so the generator has a population", FixtureAggregate) +
 			"\n- [ ] [RFC9999-2-1] [MUST] A speaker MUST answer (§2) {gap: nothing sends it}\n",
@@ -754,9 +754,9 @@ func readGenerated(t *testing.T, tree string) map[string]string {
 
 func TestTheGeneratorDeletesAShardItNoLongerProduces(t *testing.T) {
 	tree := generatorTree(t, map[string]string{
-		"rfc/requirements/rfc1000.md": "# RFC 1000 -- stale\n",
-		"rfc/requirements/README.md":  "authored, not generated\n",
-		"rfc/requirements/.gitkeep":   "",
+		"standards/rfc/requirements/rfc1000.md": "# RFC 1000 -- stale\n",
+		"standards/rfc/requirements/README.md":  "authored, not generated\n",
+		"standards/rfc/requirements/.gitkeep":   "",
 	})
 	report, err := IndexUpdate(tree)
 	if err != nil {
@@ -766,7 +766,7 @@ func TestTheGeneratorDeletesAShardItNoLongerProduces(t *testing.T) {
 		t.Errorf("the prune removed %v, want [rfc1000]", report.Deleted)
 	}
 	for _, kept := range []string{"README.md", ".gitkeep"} {
-		if _, err := os.Stat(filepath.Join(tree, "rfc", "requirements", kept)); err != nil {
+		if _, err := os.Stat(filepath.Join(tree, "standards", "rfc", "requirements", kept)); err != nil {
 			t.Errorf("the prune deleted %s, which the generator does not own", kept)
 		}
 	}
@@ -774,12 +774,12 @@ func TestTheGeneratorDeletesAShardItNoLongerProduces(t *testing.T) {
 
 func TestThePruneNeverDescendsIntoASubdirectory(t *testing.T) {
 	tree := generatorTree(t, map[string]string{
-		"rfc/requirements/notes/rfc1000.md": "kept\n",
+		"standards/rfc/requirements/notes/rfc1000.md": "kept\n",
 	})
 	if _, err := IndexUpdate(tree); err != nil {
 		t.Fatalf("the generator refused: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(tree, "rfc", "requirements", "notes", "rfc1000.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(tree, "standards", "rfc", "requirements", "notes", "rfc1000.md")); err != nil {
 		t.Errorf("the prune reached into a subdirectory: %v", err)
 	}
 }
@@ -789,10 +789,10 @@ func TestTheGeneratorRefusesToWriteWhenASummaryDidNotParse(t *testing.T) {
 	// parse renders nothing, drops out of the rendered set, and its tracked file
 	// is removed as an orphan while the run exits 0.
 	tree := generatorTree(t, map[string]string{
-		"rfc/short/rfc1000.md": "# RFC 1000\n\n" +
+		"standards/rfc/short/rfc1000.md": "# RFC 1000\n\n" +
 			fixtureMeta(dispositionBacklog, "owed", supportNone) +
 			"\n- [ ] [MUST] no id here at all\n",
-		"rfc/requirements/rfc1000.md": "# RFC 1000 -- would be deleted\n",
+		"standards/rfc/requirements/rfc1000.md": "# RFC 1000 -- would be deleted\n",
 	})
 	_, err := IndexUpdate(tree)
 	if err == nil {
@@ -801,10 +801,10 @@ func TestTheGeneratorRefusesToWriteWhenASummaryDidNotParse(t *testing.T) {
 	if !strings.Contains(err.Error(), "refusing to write") {
 		t.Errorf("the refusal does not say what it refused: %v", err)
 	}
-	if !strings.Contains(err.Error(), "rfc/short/rfc1000.md") {
+	if !strings.Contains(err.Error(), "standards/rfc/short/rfc1000.md") {
 		t.Errorf("the refusal does not name the summary to fix: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(tree, "rfc", "requirements", "rfc1000.md")); statErr != nil {
+	if _, statErr := os.Stat(filepath.Join(tree, "standards", "rfc", "requirements", "rfc1000.md")); statErr != nil {
 		t.Error("the refusal deleted a shard before refusing")
 	}
 	if _, statErr := os.Stat(filepath.Join(tree, "ai", "RFC-REQUIREMENTS.md")); statErr == nil {
@@ -813,12 +813,12 @@ func TestTheGeneratorRefusesToWriteWhenASummaryDidNotParse(t *testing.T) {
 }
 
 func TestTheGeneratorRefusesToWriteWhenTheRenderProducesNoRowAtAll(t *testing.T) {
-	// The same failure at full scale: an absent rfc/short/ leaves every stem
+	// The same failure at full scale: an absent standards/rfc/short/ leaves every stem
 	// unrendered and every tracked file an orphan.
 	tree := fixtureTree(t, map[string]string{
-		"rfc/requirements/rfc9999.md": "# RFC 9999 -- would be deleted\n",
-		".github/workflows/ci.yml":    "on: push\njobs:\n  a:\n    steps:\n      - run: ./le verify deps unit-cached\n",
-		FixtureAggregateRel:           FixtureAggregateProfile,
+		"standards/rfc/requirements/rfc9999.md": "# RFC 9999 -- would be deleted\n",
+		".github/workflows/ci.yml":              "on: push\njobs:\n  a:\n    steps:\n      - run: ./le verify deps unit-cached\n",
+		FixtureAggregateRel:                     FixtureAggregateProfile,
 	})
 	_, err := IndexUpdate(tree)
 	if err == nil {
@@ -827,14 +827,14 @@ func TestTheGeneratorRefusesToWriteWhenTheRenderProducesNoRowAtAll(t *testing.T)
 	if !strings.Contains(err.Error(), "would be deleted as an orphan") {
 		t.Errorf("the refusal does not say what was at stake: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(tree, "rfc", "requirements", "rfc9999.md")); statErr != nil {
+	if _, statErr := os.Stat(filepath.Join(tree, "standards", "rfc", "requirements", "rfc9999.md")); statErr != nil {
 		t.Error("the refusal deleted a shard before refusing")
 	}
 }
 
 func TestTheGeneratorPageNamesWhatItWroteAndWhatItRemoved(t *testing.T) {
 	quiet := IndexReport{Ledger: ledgerRel, Shards: 3}
-	if quiet.Text() != "wrote ai/RFC-REQUIREMENTS.md and 3 shard(s) under rfc/requirements\n" {
+	if quiet.Text() != "wrote ai/RFC-REQUIREMENTS.md and 3 shard(s) under standards/rfc/requirements\n" {
 		t.Errorf("a run that deleted nothing prints %q", quiet.Text())
 	}
 	busy := IndexReport{Ledger: ledgerRel, Shards: 3, Deleted: []string{"rfc1000", "rfc1001"}}
@@ -845,7 +845,7 @@ func TestTheGeneratorPageNamesWhatItWroteAndWhatItRemoved(t *testing.T) {
 
 // VALIDATES: every non-enforced verdict word in auditVerdicts has a published
 // meaning in unprovenMeaning, and statusPageIntro cites the per-requirement
-// discrimination path rfc/discrimination/<stem>/<requirement-id>.json.
+// discrimination path standards/rfc/discrimination/<stem>/<requirement-id>.json.
 // PREVENTS: a verdict like "partial" falling through to a placeholder cell in
 // the worklist, or the public status page pointing at the retired flat path.
 func TestEveryUnprovenAuditVerdictHasAMeaningAndIntroNamesPerRequirementDiscriminationPath(t *testing.T) {
@@ -864,10 +864,10 @@ func TestEveryUnprovenAuditVerdictHasAMeaningAndIntroNamesPerRequirementDiscrimi
 	}
 
 	intro := statusPageIntro(1, 2)
-	if !strings.Contains(intro, "rfc/discrimination/<stem>/<requirement-id>.json") {
+	if !strings.Contains(intro, "standards/rfc/discrimination/<stem>/<requirement-id>.json") {
 		t.Errorf("statusPageIntro does not name the per-requirement discrimination path:\n%s", intro)
 	}
-	if strings.Contains(intro, "rfc/discrimination/<stem>.json") {
+	if strings.Contains(intro, "standards/rfc/discrimination/<stem>.json") {
 		t.Errorf("statusPageIntro still names the retired flat discrimination path:\n%s", intro)
 	}
 }

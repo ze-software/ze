@@ -574,7 +574,7 @@ Ze therefore sends either form, chosen per peer by the `encoding` leaf of
 `session > capability > software-version`. `draft`, the default, sends the
 bare string. `legacy` sends the length octet first, and a peer running FRR or
 ExaBGP needs it. `legacy` is an owner-approved deviation from the draft
-(`rfc/short/draft-abraitis-bgp-version-capability.md`, Notes) and is not
+(`standards/rfc/short/draft-abraitis-bgp-version-capability.md`, Notes) and is not
 counted as conformant. `encodeValue`
 (`internal/component/bgp/plugins/softver/softver.go`) writes the form, and
 `ze exabgp migrate` writes `encoding legacy` for every migrated peer that

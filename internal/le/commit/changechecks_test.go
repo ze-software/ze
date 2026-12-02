@@ -76,17 +76,17 @@ func TestChangeChecksAdmitACleanCommit(t *testing.T) {
 // there is not the parent's.
 func TestChangeChecksReadTheParentUnderADirectory(t *testing.T) {
 	root := dependencyBaseline(t, map[string]string{
-		"rfc/discrimination/rfc9999/RFC9999-2-1.json": "[]\n",
-		"rfc/discrimination/rfc9999/RFC9999-2-2.json": "[{}]\n",
-		"rfc/discriminationx/stray.json":              "outside\n",
-		"internal/x/x.go":                             "package x\n",
+		"standards/rfc/discrimination/rfc9999/RFC9999-2-1.json": "[]\n",
+		"standards/rfc/discrimination/rfc9999/RFC9999-2-2.json": "[{}]\n",
+		"standards/rfc/discriminationx/stray.json":              "outside\n",
+		"internal/x/x.go": "package x\n",
 	})
-	writeCommitFixture(t, root, "rfc/discrimination/rfc9999/RFC9999-2-1.json", "[\"edited\"]\n")
-	writeCommitFixture(t, root, "rfc/discrimination/rfc9999/RFC9999-3-1.json", "[]\n")
+	writeCommitFixture(t, root, "standards/rfc/discrimination/rfc9999/RFC9999-2-1.json", "[\"edited\"]\n")
+	writeCommitFixture(t, root, "standards/rfc/discrimination/rfc9999/RFC9999-3-1.json", "[]\n")
 
 	var held map[string]string
 	probe := changecheck.Check{Name: "probe check", Judge: func(change changecheck.Change) (string, error) {
-		found, err := change.BeforeUnder("rfc/discrimination")
+		found, err := change.BeforeUnder("standards/rfc/discrimination")
 		held = found
 		return "", err
 	}}
@@ -94,8 +94,8 @@ func TestChangeChecksReadTheParentUnderADirectory(t *testing.T) {
 		t.Fatalf("the probe check could not read the parent: %v", err)
 	}
 	want := map[string]string{
-		"rfc/discrimination/rfc9999/RFC9999-2-1.json": "[]\n",
-		"rfc/discrimination/rfc9999/RFC9999-2-2.json": "[{}]\n",
+		"standards/rfc/discrimination/rfc9999/RFC9999-2-1.json": "[]\n",
+		"standards/rfc/discrimination/rfc9999/RFC9999-2-2.json": "[{}]\n",
 	}
 	if !maps.Equal(held, want) {
 		t.Fatalf("BeforeUnder answered %v, want the parent's two files %v", held, want)

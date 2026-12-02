@@ -208,7 +208,7 @@ func SourceText(tree, stem string) (string, bool) {
 // Per BYTE, not per run, because that is what CPython's decoder does for an
 // isolated invalid byte. The two differ on a TRUNCATED multi-byte sequence,
 // where CPython emits one replacement and this emits one per byte. Nothing in
-// rfc/full or rfc/drafts is invalid UTF-8 on 2026-08-26 (measured over all 178
+// standards/rfc/full or standards/rfc/drafts is invalid UTF-8 on 2026-08-26 (measured over all 178
 // files), so the difference is unreachable today and the cheaper reading is
 // the honest one to state.
 func replaceInvalidUTF8(src string) string {
@@ -1014,7 +1014,7 @@ func DeriveRegister(keywordSites, proseSites, sourced int) string {
 // sets.
 //
 // The path is in the key because it is not a function of the bytes: the same
-// text found under rfc/full and under rfc/drafts is two different sources.
+// text found under standards/rfc/full and under standards/rfc/drafts is two different sources.
 // The reading is in it because a contract's summary decides it
 // (sourceReadingOf), so the same bytes cut two ways when that row changes.
 type inventoryKey struct {

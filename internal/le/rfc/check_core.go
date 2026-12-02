@@ -210,7 +210,7 @@ func checkSuperseded(tree string, requirements []Requirement, successors map[str
 			if mark != nil {
 				var tb textbuf.Buffer
 				errs = append(errs, tb.Str(where).Str(": ").Str(req.RID).Str(" carries {").Str(SupersededKind).
-					Str("} but rfc/short/").Str(req.RFC).Str(".md names no successor in its forward Meta row. Name the obsoleting RFC in the Meta table, or remove the marker").String())
+					Str("} but standards/rfc/short/").Str(req.RFC).Str(".md names no successor in its forward Meta row. Name the obsoleting RFC in the Meta table, or remove the marker").String())
 			}
 			continue
 		}
@@ -242,20 +242,20 @@ func checkSuperseded(tree string, requirements []Requirement, successors map[str
 		if !stems[successor] {
 			var tb textbuf.Buffer
 			errs = append(errs, tb.Str(where).Str(": ").Str(req.RID).Str(" points at ").Str(mark.Target).
-				Str(", but rfc/short/").Str(successor).Str(".md is not in this repository, so no id in it can be checked. Record the debt with {superseded: unextracted <§section>; why}").String())
+				Str(", but standards/rfc/short/").Str(successor).Str(".md is not in this repository, so no id in it can be checked. Record the debt with {superseded: unextracted <§section>; why}").String())
 			continue
 		}
 		if !hasRIDStem(mark.Target, successor) {
 			var tb textbuf.Buffer
 			errs = append(errs, tb.Str(where).Str(": ").Str(req.RID).Str(" points at ").Str(mark.Target).
-				Str(", which is not a ").Str(Prefix(successor)).Str(" requirement. rfc/short/").Str(req.RFC).
+				Str(", which is not a ").Str(Prefix(successor)).Str(" requirement. standards/rfc/short/").Str(req.RFC).
 				Str(".md names ").Str(Prefix(successor)).Str(" as its successor, and the lineage that matters runs forward (ai/rules/rfc-conformance.md)").String())
 			continue
 		}
 		if !idsByStem[successor][mark.Target] {
 			var tb textbuf.Buffer
 			errs = append(errs, tb.Str(where).Str(": ").Str(req.RID).Str(" points at ").Str(mark.Target).
-				Str(", which rfc/short/").Str(successor).Str(".md does not declare. Three answers are different and only one of them is this: the successor renumbered the obligation (restated <the real id>), the successor dropped it (dropped), or the successor states it and nobody extracted it (unextracted <§section>)").String())
+				Str(", which standards/rfc/short/").Str(successor).Str(".md does not declare. Three answers are different and only one of them is this: the successor renumbered the obligation (restated <the real id>), the successor dropped it (dropped), or the successor states it and nobody extracted it (unextracted <§section>)").String())
 		}
 	}
 	return errs
@@ -351,15 +351,15 @@ func updatedByRefusal(req Requirement, updater string, g *graph.Graph, stems map
 	idsByStem map[string]map[string]bool) string {
 	var tb textbuf.Buffer
 	tb.Str(requirementWhere(req)).Str(": ").Str(req.RID).Str(" carries {").Str(UpdatedByKind).
-		Str(": ").Str(req.UpdatedBy.Target).Str("}, but rfc/short/").Str(updater).Str(".md ")
+		Str(": ").Str(req.UpdatedBy.Target).Str("}, but standards/rfc/short/").Str(updater).Str(".md ")
 	if !stems[updater] {
 		return tb.Str("is not in this repository, so nothing can say the id exists. Write the summary of ").
 			Str(rfcName(updater)).Str(" first (ai/skills/ze-rfc.md), or remove the marker").String()
 	}
 	header, held := g.HeaderUpdates(updater)
 	if !held {
-		return tb.Str("has no text under rfc/full/ or rfc/drafts/, so no header can say it updates ").
-			Str(rfcName(req.RFC)).Str(". Fetch it: curl -o rfc/full/").Str(updater).
+		return tb.Str("has no text under standards/rfc/full/ or standards/rfc/drafts/, so no header can say it updates ").
+			Str(rfcName(req.RFC)).Str(". Fetch it: curl -o standards/rfc/full/").Str(updater).
 			Str(".txt https://www.rfc-editor.org/rfc/").Str(updater).Str(".txt").String()
 	}
 	if !slices.Contains(header, req.RFC) {

@@ -229,7 +229,7 @@ func feedsPage(_, path string) bool {
 // rebuildPage writes docs/features.md from the declarations under root.
 //
 // A tree with no features/ directory owns no feature page, so it answers
-// nothing, as rebuildLedger does for a tree with no rfc/short/. A malformed
+// nothing, as rebuildLedger does for a tree with no standards/rfc/short/. A malformed
 // declaration fails the render rather than publishing a page without it.
 func rebuildPage(root string) error {
 	if _, err := os.Stat(filepath.Join(root, declarationDir)); err != nil {

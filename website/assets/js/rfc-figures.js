@@ -111,7 +111,7 @@
         })[0];
         if (!entry) {
             return Promise.reject(new Error("the index lists no profile named " + parts[1] + ", so it has no " +
-                "figure. Fix the marker, or add rfc/profiles/" + parts[1] + ".md. " + publish));
+                "figure. Fix the marker, or add standards/rfc/profiles/" + parts[1] + ".md. " + publish));
         }
         return loadFile(entry.file).then(function (profile) {
             return profile[parts[2]] || [];
@@ -154,7 +154,7 @@
             var unknown = stems.filter(function (stem) { return !files[stem]; });
             if (unknown.length) {
                 throw new Error("the index lists no RFC named " + unknown.join(", ") + ", so it has no figure. " +
-                    "Fix the marker, or add its rfc/short/ summary. " + publish);
+                    "Fix the marker, or add its standards/rfc/short/ summary. " + publish);
             }
             return Promise.all(stems.map(function (stem) {
                 return loadFile(files[stem]).then(function (data) {

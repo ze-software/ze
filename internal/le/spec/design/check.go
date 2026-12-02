@@ -31,7 +31,7 @@ func requirementPrefix(stem string) string { return strings.ToUpper(stem) }
 
 // contractSummaries is the tree of the requirement summaries: RFCs, drafts
 // and the contracts other people wrote that Ze obeys.
-const contractSummaries = "rfc/short/"
+const contractSummaries = "standards/rfc/short/"
 
 // presentationSubsections are the subsections ## Design presentation owes,
 // each with content.
@@ -312,12 +312,12 @@ func findFact(row tableRow, facts []docconsistency.FactRow) (docconsistency.Fact
 	return docconsistency.FactRow{}, false
 }
 
-// contractProblems judges a row on a requirement summary under rfc/short/: it
+// contractProblems judges a row on a requirement summary under standards/rfc/short/: it
 // cannot be silent, and its binding statement is the checklist line from the
 // requirement id on, so it opens with `[<PREFIX>-`.
 func contractProblems(where string, row tableRow) []string {
 	stem, isSummary := contractStem(row.document)
-	// refuse-by-default: guards judgeRow -- a row on a page outside rfc/short/ cites no requirement, so it owes no id
+	// refuse-by-default: guards judgeRow -- a row on a page outside standards/rfc/short/ cites no requirement, so it owes no id
 	if !isSummary {
 		return nil
 	}
@@ -334,7 +334,7 @@ func contractProblems(where string, row tableRow) []string {
 	return problems
 }
 
-// contractStem answers the summary stem of a document under rfc/short/.
+// contractStem answers the summary stem of a document under standards/rfc/short/.
 func contractStem(document string) (string, bool) {
 	name, isUnder := strings.CutPrefix(document, contractSummaries)
 	if !isUnder {

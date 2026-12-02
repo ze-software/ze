@@ -14,7 +14,7 @@
 | RFCs | rfc6396, rfc8050 |
 | Docs | docs/guide/mrt-analysis.md |
 | Doc review | 2026-11-28: `IsAddPathRIBSubtype` and `IsAddPathBGP4MPSubtype` classify ADD-PATH records. `readMRTRecords` bounds malformed input, and the daemon `asyncWriter.Write` logs and drops a record when its queue fills. |
-| Defect review | 2026-10-07: plan/journal/helper-bypassed-by-an-open-coded-copy.md (2026-09-14) plugins/mrt direction words versus events.ParseDirection, unfixed; RFC6396-4.4.3-1 MUST gap in rfc/short/rfc6396.md |
+| Defect review | 2026-10-07: plan/journal/helper-bypassed-by-an-open-coded-copy.md (2026-09-14) plugins/mrt direction words versus events.ParseDirection, unfixed; RFC6396-4.4.3-1 MUST gap in standards/rfc/short/rfc6396.md |
 | Extra criteria | supported: bgpdump reads a daemon-written MRT file = test/plugin/mrt-dump-bgpdump-readback.ci |
 
 ## Description

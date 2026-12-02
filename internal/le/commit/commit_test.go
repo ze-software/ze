@@ -909,7 +909,7 @@ func TestATaggedTestNeedsNoLedgerRegeneration(t *testing.T) {
 	// checklist line carries the requirement ID alone, because the polarity
 	// word belongs to the TAG and never to the summary that declares the MUST.
 	requirement := strings.TrimSuffix(rfcTagRequirement, " positive")
-	writeCommitFixture(t, root, "rfc/short/rfc9999.md",
+	writeCommitFixture(t, root, "standards/rfc/short/rfc9999.md",
 		"# RFC 9999\n\n- [ ] {must} "+requirement+" -- the thing the tagged test proves\n")
 	writeCommitFixture(t, root, "internal/component/bgp/message/rfc9999_test.go",
 		taggedUnitText("check(1)"))
@@ -917,7 +917,7 @@ func TestATaggedTestNeedsNoLedgerRegeneration(t *testing.T) {
 	prepared, err := Create(root, &Options{
 		Subject: "bgp: the thing the tagged test proves",
 		Files: []string{
-			"rfc/short/rfc9999.md",
+			"standards/rfc/short/rfc9999.md",
 			"internal/component/bgp/message/rfc9999_test.go",
 		},
 	})
@@ -927,7 +927,7 @@ func TestATaggedTestNeedsNoLedgerRegeneration(t *testing.T) {
 
 	// Absence is the criterion below, and an empty population agrees with every
 	// absence, so what the commit DOES carry is checked first.
-	for _, want := range []string{"rfc/short/rfc9999.md", "internal/component/bgp/message/rfc9999_test.go"} {
+	for _, want := range []string{"standards/rfc/short/rfc9999.md", "internal/component/bgp/message/rfc9999_test.go"} {
 		if !slices.Contains(prepared.Added, want) {
 			t.Fatalf("the prepared commit does not carry %s, so nothing below was judged: %v",
 				want, prepared.Added)
@@ -938,8 +938,8 @@ func TestATaggedTestNeedsNoLedgerRegeneration(t *testing.T) {
 	// prepared population that carried one would be this session publishing a
 	// render of a working tree it shares with about twenty others.
 	derivedOutputs := []string{
-		"ai/RFC-REQUIREMENTS.md", "rfc/requirements", "rfc/enrolled.txt",
-		"rfc/not-enrolled.txt", "docs/features/rfc-status.md",
+		"ai/RFC-REQUIREMENTS.md", "standards/rfc/requirements", "standards/rfc/enrolled.txt",
+		"standards/rfc/not-enrolled.txt", "docs/features/rfc-status.md",
 	}
 	for _, path := range derivedOutputs {
 		for _, added := range prepared.Added {

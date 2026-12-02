@@ -14,7 +14,7 @@ import (
 // oneLine parses a single checklist line and answers what it produced.
 func oneLine(t *testing.T, line string) (*Requirement, error) {
 	t.Helper()
-	return parseChecklistLine(line, "rfc9999", "rfc/short/rfc9999.md", 7, registerByNumber("rfc9999"))
+	return parseChecklistLine(line, "rfc9999", "standards/rfc/short/rfc9999.md", 7, registerByNumber("rfc9999"))
 }
 
 func TestAChecklistLineParsesIntoItsFields(t *testing.T) {
@@ -191,7 +191,7 @@ func TestEverySupersededDispositionStatesWhatItNames(t *testing.T) {
 
 func TestADuplicateIdIsRefused(t *testing.T) {
 	text := "- [ ] [RFC9999-2-1] [MUST] first (§2)\n- [ ] [RFC9999-2-1] [MUST] second (§2)\n"
-	_, err := ParseSummaryText(text, "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+	_, err := ParseSummaryText(text, "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 	if err == nil || !strings.Contains(err.Error(), "duplicate requirement id") {
 		t.Errorf("two rows sharing one id were accepted: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestADuplicateIdIsRefused(t *testing.T) {
 // (plan/journal/gate-excludes-part-of-its-population.md).
 func TestEnrolmentIsReadFromTheSummaryMetaTable(t *testing.T) {
 	const head = "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|-------|-------|\n| Use cases | - |\n| Optional use cases | - |\n| Title | Widgets |\n"
-	const where = "rfc/short/rfc9999.md"
+	const where = "standards/rfc/short/rfc9999.md"
 
 	meta, err := ParseMeta(head+
 		"| Enrolment | enrolled |\n| Enrolment reason | treat-as-withdraw is proven both ways |\n"+
@@ -243,7 +243,7 @@ func TestEnrolmentIsReadFromTheSummaryMetaTable(t *testing.T) {
 }
 
 // VALIDATES: the Meta scan stops at the end of the Meta TABLE.
-// PREVENTS: rfc/short/rfc8277.md refusing for a duplicate that is not one. It
+// PREVENTS: standards/rfc/short/rfc8277.md refusing for a duplicate that is not one. It
 // states its AFI/SAFI scope as a second table under the same heading, whose
 // first column repeats `1`, and a scan bounded by the next `##` heading read
 // those as Meta field names.
@@ -253,7 +253,7 @@ func TestTheMetaScanStopsAtItsOwnTable(t *testing.T) {
 		"| Implementation | ze |\n| Implementation reason | the fixture Go answers it |\n" +
 		"| Support | - |\n| Aggregate | bgp-core |\n\n**Scope:**\n| AFI | SAFI | Description |\n|---|---|---|\n" +
 		"| 1 | 4 | Labeled IPv4 Unicast |\n| 1 | 128 | VPN-IPv4 |\n"
-	meta, err := ParseMeta(summary, "rfc9999", "rfc/short/rfc9999.md")
+	meta, err := ParseMeta(summary, "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err != nil {
 		t.Fatalf("a second table under the same heading was read as Meta rows: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestASummaryTitleComesFromTheMetaRow(t *testing.T) {
 		"| Enrolment reason | gated |\n" +
 		"| Implementation | ze |\n| Implementation reason | the fixture Go answers it |\n" +
 		"| Support | - |\n| Aggregate | bgp-core |\n"
-	meta, err := ParseMeta(summary, "rfc9999", "rfc/short/rfc9999.md")
+	meta, err := ParseMeta(summary, "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err != nil {
 		t.Fatalf("the fixture summary did not parse: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestASummaryTitleComesFromTheMetaRow(t *testing.T) {
 		"| Enrolment | enrolled |\n| Enrolment reason | gated |\n"+
 		"| Implementation | ze |\n| Implementation reason | the fixture Go answers it |\n"+
 		"| Support | - |\n| Aggregate | bgp-core |\n",
-		"rfc9999", "rfc/short/rfc9999.md")
+		"rfc9999", "standards/rfc/short/rfc9999.md")
 	if err != nil {
 		t.Fatalf("a summary with no Title row did not parse: %v", err)
 	}
@@ -363,7 +363,7 @@ func TestAnUnescapedPipeInAMetaValueIsRefused(t *testing.T) {
 		"| Implementation | ze |\n| Implementation reason | the fixture Go answers it |\n" +
 		"| Support | - |\n| Aggregate | bgp-core |\n"
 
-	_, err := ParseMeta(head+"| Title | MD5(id|secret) |\n", "rfc9999", "rfc/short/rfc9999.md")
+	_, err := ParseMeta(head+"| Title | MD5(id|secret) |\n", "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err == nil {
 		t.Fatal("an unescaped pipe was accepted, so the value was truncated in silence")
 	}
@@ -372,7 +372,7 @@ func TestAnUnescapedPipeInAMetaValueIsRefused(t *testing.T) {
 	}
 
 	// Escaped, it survives whole, which is what lets the row round-trip.
-	meta, err := ParseMeta(head+`| Title | MD5(id\|secret) |`+"\n", "rfc9999", "rfc/short/rfc9999.md")
+	meta, err := ParseMeta(head+`| Title | MD5(id\|secret) |`+"\n", "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err != nil {
 		t.Fatalf("an escaped pipe was refused: %v", err)
 	}
@@ -392,7 +392,7 @@ func TestProseBetweenTheHeadingAndItsTableEndsTheMetaScan(t *testing.T) {
 	const summary = "# RFC 9999\n\n## Meta\n\nThe table for this document is still to be written.\n\n" +
 		"| AFI | SAFI | Description |\n|---|---|---|\n| 1 | 4 | Labeled IPv4 Unicast |\n"
 
-	_, err := ParseMeta(summary, "rfc9999", "rfc/short/rfc9999.md")
+	_, err := ParseMeta(summary, "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err == nil {
 		t.Fatal("a later table was adopted as the Meta table, so the summary declared what nobody wrote")
 	}

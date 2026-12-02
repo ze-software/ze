@@ -18,10 +18,10 @@ import (
 // optional RFC in its own tier.
 func rfcProfilesFixtureLedger() rfcLedger {
 	zero, one := 0, 1
-	walked := &rfc.TreeRow{Stem: "rfc4271", Title: "A Border Gateway Protocol 4 (BGP-4)", Level: &zero, Aggregate: "bgp-core", Summary: true, Component: []string{}, Path: "route-server: required by rfc/short/rfc4271.md", Walked: true, Mandatory: rfc.Figure{Proven: 3, Total: 4, Attainable: 4}, Optional: rfc.Figure{Proven: 1, Total: 2, Attainable: 2}, ProofPending: 1, OptionalNotAssessed: 1, NotYet: 1}
-	unwalked := &rfc.TreeRow{Stem: "rfc7947", Title: "Internet Exchange BGP Route Server", Level: &one, Aggregate: "bgp-core", Summary: true, Component: []string{"rfc7948"}, Path: "route-server: required by rfc/short/rfc7947.md", Mandatory: rfc.Figure{Total: 9, Attainable: 9}}
-	noLevel := &rfc.TreeRow{Stem: "rfc4762", Title: "VPLS", Summary: true, Component: []string{}, Path: "route-server: required by rfc/short/rfc4762.md", Walked: true, Mandatory: rfc.Figure{Proven: 0, Total: 0}}
-	listed := &rfc.TreeRow{Stem: "rfc2918", Title: "Route Refresh Capability for BGP-4", Level: &zero, Summary: true, Component: []string{}, Path: "route-server: optional in rfc/short/rfc2918.md", Walked: true, Mandatory: rfc.Figure{Proven: 1, Total: 2, Attainable: 2}, ProofPending: 1}
+	walked := &rfc.TreeRow{Stem: "rfc4271", Title: "A Border Gateway Protocol 4 (BGP-4)", Level: &zero, Aggregate: "bgp-core", Summary: true, Component: []string{}, Path: "route-server: required by standards/rfc/short/rfc4271.md", Walked: true, Mandatory: rfc.Figure{Proven: 3, Total: 4, Attainable: 4}, Optional: rfc.Figure{Proven: 1, Total: 2, Attainable: 2}, ProofPending: 1, OptionalNotAssessed: 1, NotYet: 1}
+	unwalked := &rfc.TreeRow{Stem: "rfc7947", Title: "Internet Exchange BGP Route Server", Level: &one, Aggregate: "bgp-core", Summary: true, Component: []string{"rfc7948"}, Path: "route-server: required by standards/rfc/short/rfc7947.md", Mandatory: rfc.Figure{Total: 9, Attainable: 9}}
+	noLevel := &rfc.TreeRow{Stem: "rfc4762", Title: "VPLS", Summary: true, Component: []string{}, Path: "route-server: required by standards/rfc/short/rfc4762.md", Walked: true, Mandatory: rfc.Figure{Proven: 0, Total: 0}}
+	listed := &rfc.TreeRow{Stem: "rfc2918", Title: "Route Refresh Capability for BGP-4", Level: &zero, Summary: true, Component: []string{}, Path: "route-server: optional in standards/rfc/short/rfc2918.md", Walked: true, Mandatory: rfc.Figure{Proven: 1, Total: 2, Attainable: 2}, ProofPending: 1}
 	release := &rfc.TreeReport{Profile: "route-server", Title: "Route server", Kind: "use-case", Release: true,
 		Rollup: &rfc.ScopeRollup{RFCs: 3, NotWalked: 1,
 			Mandatory: rfc.Figure{Proven: 3, Total: 4, Attainable: 4}, Optional: rfc.Figure{Proven: 1, Total: 2, Attainable: 2}},
@@ -190,11 +190,11 @@ func TestRFCProfilePagesRendered(t *testing.T) {
 		"<h3>No level: the repository has no copy of this RFC&#39;s text</h3>",
 		`<a href="../../rfc4271/">RFC 4271</a>`, "(cycle with rfc7948)",
 		`<div data-ze-rfc-bar="rfc4271:must">Ze verified 3, Tests awaiting verification 1</div>`, "requirements not reviewed",
-		"route-server: required by rfc/short/rfc7947.md", "<h2>Optional (not counted)</h2>",
+		"route-server: required by standards/rfc/short/rfc7947.md", "<h2>Optional (not counted)</h2>",
 		// The optional tier's own figures: rfc2918's 1 of 2 MUST rows.
 		`<span data-ze-rfc="profile/route-server/optional:must.total">2</span>`,
 		`<span data-ze-rfc="profile/route-server/optional:must.ze-proven">1</span>`,
-		"route-server: optional in rfc/short/rfc2918.md",
+		"route-server: optional in standards/rfc/short/rfc2918.md",
 		`<div data-ze-rfc-bar="rfc2918:must">Ze verified 1, Tests awaiting verification 1</div>`,
 	} {
 		if !strings.Contains(page, fact) {
@@ -219,7 +219,7 @@ func TestRFCProfilePagesRendered(t *testing.T) {
 	mirror := readRFCProfilePage(t, output, "route-server", "index.md")
 	for _, fact := range []string{"# Route server", "**MUST bar**: Ze verified 3, Tests awaiting verification 1", "| MUST rows | 4 |", "### Level 0",
 		"| [RFC 4271](../../rfc4271/) |", "| requirements not reviewed |", "## Optional (not counted)",
-		"| route-server: optional in rfc/short/rfc2918.md |"} {
+		"| route-server: optional in standards/rfc/short/rfc2918.md |"} {
 		if !strings.Contains(mirror, fact) {
 			t.Errorf("route-server mirror lacks %q", fact)
 		}
@@ -364,7 +364,7 @@ func TestRFCProfileCountLinksToItsRFCs(t *testing.T) {
 // sends an aggregate's reader to the use-case row.
 func TestRFCProfileAggregateOptionalTier(t *testing.T) {
 	zero := 0
-	listed := &rfc.TreeRow{Stem: "rfc4577", Title: "OSPF as the PE/CE Protocol", Level: &zero, Aggregate: "ospf", Summary: true, Component: []string{}, Path: "ospf: optional in rfc/short/rfc4577.md", Walked: true, Mandatory: rfc.Figure{Total: 2, Attainable: 2}}
+	listed := &rfc.TreeRow{Stem: "rfc4577", Title: "OSPF as the PE/CE Protocol", Level: &zero, Aggregate: "ospf", Summary: true, Component: []string{}, Path: "ospf: optional in standards/rfc/short/rfc4577.md", Walked: true, Mandatory: rfc.Figure{Total: 2, Attainable: 2}}
 	report := &rfc.TreeReport{Profile: "ospf", Title: "OSPF", Heading: "OSPF", Kind: "technology",
 		Rollup: &rfc.ScopeRollup{}, Rows: []*rfc.TreeRow{},
 		Optional: &rfc.TreeTier{Rollup: rfc.ScopeRollup{RFCs: 1, Mandatory: rfc.Figure{Total: 2, Attainable: 2}},

@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- the authored half of a sign-off
 // Overview: rfc.go -- the types, the paths and the closed sets every reader here shares
 //
-// artifact.go reads rfc/extraction/<stem>.json, the record of one reviewer's
+// artifact.go reads standards/rfc/extraction/<stem>.json, the record of one reviewer's
 // walk over an RFC's own text.
 //
 // Every enum is closed and every authored field is required, so a malformed
@@ -288,7 +288,7 @@ type ExtractionSection struct {
 // document gives one: "Constructing the Next Hop field. The only section that
 // binds a BGP speaker." Past this width the opening sentence is an account of
 // what the reviewer did, and a page that printed it as a title would name the
-// section wrongly. The widest real title in rfc/extraction/ is 47 characters.
+// section wrongly. The widest real title in standards/rfc/extraction/ is 47 characters.
 const sectionTitleMax = 60
 
 // sectionNarrationArticles are the words a narrating sentence puts after its
@@ -557,7 +557,7 @@ func validateRelocation(relocatedTo, reservedID, where, stem string) (string, st
 	return rel, trimmed, nil
 }
 
-// parseExtractionArtifact reads and validates one rfc/extraction/<stem>.json.
+// parseExtractionArtifact reads and validates one standards/rfc/extraction/<stem>.json.
 func parseExtractionArtifact(tree, path string) (Extraction, error) {
 	rel := relTo(tree, path)
 	wantStem := strings.TrimSuffix(filepath.Base(path), ".json")
@@ -914,7 +914,7 @@ func orEmptyString(value any) any {
 	return value
 }
 
-// extractionStems answers every stem under rfc/extraction/.
+// extractionStems answers every stem under standards/rfc/extraction/.
 func extractionStems(tree string) (map[string]bool, error) {
 	dir := treePath(tree, extractionRel)
 	entries, err := os.ReadDir(dir)
@@ -934,7 +934,7 @@ func extractionStems(tree string) (map[string]bool, error) {
 	return out, nil
 }
 
-// LoadExtractions answers every artifact under rfc/extraction/, parsed. It
+// LoadExtractions answers every artifact under standards/rfc/extraction/, parsed. It
 // stops at the first malformed one.
 func LoadExtractions(tree string) (map[string]Extraction, error) {
 	stems, err := extractionStems(tree)

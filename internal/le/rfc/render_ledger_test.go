@@ -98,7 +98,7 @@ func loadLedgerFixture() (*ledgerCorpus, error) {
 // rather than trusted to a gate.
 //
 // The comparison is over the SET and the REASON, not over the bytes. The
-// authored rfc/enrolled.txt was in append order, which is enrolment history and
+// authored standards/rfc/enrolled.txt was in append order, which is enrolment history and
 // carries no editorial meaning, and the generated file is sorted by stem like
 // every other generated ledger here. A row that changed hands would show up in
 // either comparison; a reordering shows up only in the byte one, and is not a
@@ -254,14 +254,14 @@ var migrationExempt = map[string]bool{
 	// cell escapes them, the page renders `\|`, and the row is whole again.
 	"rfc1994": true,
 	// Lowered from `Supported in IPsec` to `Partial in IPsec` in
-	// rfc/short/rfc3748.md by another session on 2026-09-01, after the
+	// standards/rfc/short/rfc3748.md by another session on 2026-09-01, after the
 	// declaration moved and before this comparison ran. That is the new
 	// mechanism working: one edit to one summary, and the public page
 	// followed. Nothing about it is a migration defect.
 	"rfc3748": true,
 	// Both cited a retired path from inside an authored cell: rfc7999 said
-	// "Enrolled in `rfc/enrolled.txt` on 2026-08-13" and rfc1035 said
-	// "Declared `backlog` in `rfc/not-enrolled.txt`". Naming a file that is
+	// "Enrolled in `standards/rfc/enrolled.txt` on 2026-08-13" and rfc1035 said
+	// "Declared `backlog` in `standards/rfc/not-enrolled.txt`". Naming a file that is
 	// now generated FROM this very cell is a loop a reader cannot follow, so
 	// the citation went and the claim stayed.
 	"rfc7999": true,
@@ -559,7 +559,7 @@ func TestStatusPageRowSetUnchanged(t *testing.T) {
 }
 
 // supportMigrationRevisions names the two sides of the Support migration: the
-// parent of the commit that added rfc/profiles/<FixtureAggregate>.md and that
+// parent of the commit that added standards/rfc/profiles/<FixtureAggregate>.md and that
 // commit, or HEAD and "" (the working tree) while the commit does not exist.
 func supportMigrationRevisions(t *testing.T, root string) (string, string) {
 	t.Helper()

@@ -318,7 +318,7 @@ func postRFCHeader(ctx context) *verdict {
 	if strings.Contains(head, "// RFC:") || len(regexp.MustCompile(`RFC \d{4}|rfc\d{4}`).FindAllString(text, -1)) < 2 {
 		return nil
 	}
-	return &verdict{0, yellow + "⚠ " + base + " references RFCs but has no // RFC: rfc/short/rfcNNNN.md header" + reset}
+	return &verdict{0, yellow + "⚠ " + base + " references RFCs but has no // RFC: standards/rfc/short/rfcNNNN.md header" + reset}
 }
 
 // ze point: none -- test-file documentation is Go style guidance outside the rule corpus

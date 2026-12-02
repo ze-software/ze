@@ -121,7 +121,7 @@ func (s *ImplementedSections) ProvenBuiltPercent() (string, error) {
 	if built == 0 {
 		return "", errors.New("every MUST row Ze or the OS owes in the walked RFCs Ze implements is not built, " +
 			"so the proven share of what Ze builds would divide by zero: check the `not built` rows of " +
-			"rfc/short/*.md and their test reviews, then re-run `./le rfc check`")
+			"standards/rfc/short/*.md and their test reviews, then re-run `./le rfc check`")
 	}
 	var tb textbuf.Buffer
 	return tb.Float(100*float64(s.Sections.Must.Proven())/float64(built), 1).String(), nil
@@ -146,7 +146,7 @@ func ImplementedSectionsOf(metas map[string]Meta, figures map[string]StemFigures
 		one, held := figures[stem]
 		if !held {
 			var tb textbuf.Buffer
-			return ImplementedSections{}, errors.New(tb.Str("rfc/short/").Str(stem).
+			return ImplementedSections{}, errors.New(tb.Str("standards/rfc/short/").Str(stem).
 				Str(".md is enrolled but has no figure, so the published section counts would omit it: " +
 					"answer the figures with rfc.StemFiguresOf over the same corpus as the Meta tables").String())
 		}
@@ -176,9 +176,9 @@ func ImplementedSectionsOf(metas map[string]Meta, figures map[string]StemFigures
 		return ImplementedSections{}, errors.New(
 			"no walked, enrolled RFC with a public row and an Implementation of `ze` or `mixed` declares a " +
 				"MUST row Ze or the OS owes, so the published proven percentage would divide by zero: check that " +
-				"rfc/short/*.md still carry `| Enrolment | enrolled |`, `| Implementation | ze |` and " +
+				"standards/rfc/short/*.md still carry `| Enrolment | enrolled |`, `| Implementation | ze |` and " +
 				"`| Support | <aggregate> |` rows and their MUST-level requirements, that " +
-				"at least one carries a valid sign-off in rfc/extraction/<stem>.json (`./le rfc extraction create stem <stem>`), " +
+				"at least one carries a valid sign-off in standards/rfc/extraction/<stem>.json (`./le rfc extraction create stem <stem>`), " +
 				"then re-run `./le rfc check`")
 	}
 	return out, nil

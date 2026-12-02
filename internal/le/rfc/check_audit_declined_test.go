@@ -22,7 +22,7 @@ func TestNotApplicableVerdictStandsOverFeatureDeclined(t *testing.T) {
 	}
 	for _, kind := range []string{AnnotationNotApplicable, AnnotationFeatureDeclined} {
 		t.Run(kind, func(t *testing.T) {
-			req := Requirement{RID: "RFC9999-2-1", Source: "rfc/short/rfc9999.md", Line: 7,
+			req := Requirement{RID: "RFC9999-2-1", Source: "standards/rfc/short/rfc9999.md", Line: 7,
 				Annotation: &Annotation{Kind: kind}}
 			if errs := verdictClaims("rfc9999", req.RID, verdict, req, nil); len(errs) != 0 {
 				t.Fatalf("'not-applicable' over {%s} refused: %v", kind, errs)
@@ -31,7 +31,7 @@ func TestNotApplicableVerdictStandsOverFeatureDeclined(t *testing.T) {
 	}
 	for _, kind := range []string{AnnotationGap, AnnotationLowerLayer} {
 		t.Run("refused over "+kind, func(t *testing.T) {
-			req := Requirement{RID: "RFC9999-2-1", Source: "rfc/short/rfc9999.md", Line: 7,
+			req := Requirement{RID: "RFC9999-2-1", Source: "standards/rfc/short/rfc9999.md", Line: 7,
 				Annotation: &Annotation{Kind: kind}}
 			errs := verdictClaims("rfc9999", req.RID, verdict, req, nil)
 			if len(errs) != 1 || !strings.Contains(errs[0], "{feature-declined} checklist line") {
@@ -52,7 +52,7 @@ func TestUnimplementedVerdictRefusedOverFeatureDeclined(t *testing.T) {
 		"note":    "the code does not comply",
 		"code":    map[string]any{"internal/x/x.go::Build": "sha"},
 	}
-	req := Requirement{RID: "RFC9999-2-1", Source: "rfc/short/rfc9999.md", Line: 7,
+	req := Requirement{RID: "RFC9999-2-1", Source: "standards/rfc/short/rfc9999.md", Line: 7,
 		Annotation: &Annotation{Kind: AnnotationFeatureDeclined}}
 	errs := verdictClaims("rfc9999", req.RID, verdict, req, nil)
 	if len(errs) != 1 {

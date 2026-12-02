@@ -393,7 +393,7 @@ func renderDiscrimination(in RenderInput) []string {
 		lead.Str("A tag names a requirement and a polarity, and then states in prose what ").
 			Str("its test demonstrates. No gate can read that sentence, so a test that ").
 			Str("asserts less than its tag claims counts as evidence everywhere else on ").
-			Str("this page. A record under `rfc/discrimination/` replaces reading it: it ").
+			Str("this page. A record under `standards/rfc/discrimination/` replaces reading it: it ").
 			Str("names a break of the producing code, and it stores the observation that ").
 			Str("the tagged unit went RED under that break and green again after it. ").
 			Str("`./le rfc check` replays the fingerprints on every run and refuses a ").
@@ -532,7 +532,7 @@ func renderExtractionTable(in RenderInput) ([]string, error) {
 		"Every other table here judges the requirements a summary LISTS. None of them " +
 			"can see an obligation nobody wrote down, so a green gate is bounded by what " +
 			"was extracted (`ai/rules/rfc-conformance.md`, the walk of a requirement list). A " +
-			"sign-off (`rfc/extraction/<stem>.json`) bounds the MISS: every normative " +
+			"sign-off (`standards/rfc/extraction/<stem>.json`) bounds the MISS: every normative " +
 			"site of the RFC's own text is mapped to a requirement id or excluded with a " +
 			"reason, and the gate re-derives the inventory and re-checks the arithmetic " +
 			"on every run.",
@@ -734,7 +734,7 @@ func renderUnconverted(in RenderInput) []string {
 		switch {
 		case !row.UpperHeld:
 			upper.Byte('?')
-			verdict = "no source text under `rfc/full/` -- cannot judge"
+			verdict = "no source text under `standards/rfc/full/` -- cannot judge"
 		case row.Upper == 0 && row.Prose != 0 && row.KeyWords:
 			// RFC 7454's shape: its only capitalised keywords sit in the
 			// key-words sentence, which sourceKeywordCount leaves out. It is

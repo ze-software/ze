@@ -3350,7 +3350,7 @@ unit tests and by the EAP-TLS scenarios, which authenticate both ends with certi
 
 <!-- source: test/interop-ipsec/scenarios -- the strongSwan scenario directories -->
 
-`rfc/short/rfc7296.md` records the extracted requirements and their tagged-test
+`standards/rfc/short/rfc7296.md` records the extracted requirements and their tagged-test
 status. Those unit checks and the independent-peer scenarios cover different
 boundaries; neither is a claim that every IKE extension is implemented.
 

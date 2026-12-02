@@ -473,14 +473,14 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 	}
 	findings = append(findings, inGroup(CheckRequirementLists, notes(collected.ParseErrors))...)
 	// A document under reference/ is non-normative until the owner moves it into
-	// rfc/full/ or rfc/drafts/ (reference/README.md).
+	// standards/rfc/full/ or standards/rfc/drafts/ (reference/README.md).
 	referenceErrors, err := checkReferenceSources(tree, stems)
 	if err != nil {
 		return CheckReport{}, err
 	}
 	findings = append(findings, inGroup(CheckRequirementLists, notes(referenceErrors))...)
-	// A document under rfc/declined/ will never be implemented and must not also
-	// appear in the active corpus or be cited as a source (rfc/declined/README.md).
+	// A document under standards/rfc/declined/ will never be implemented and must not also
+	// appear in the active corpus or be cited as a source (standards/rfc/declined/README.md).
 	declinedErrors, err := checkDeclinedSources(tree, stems)
 	if err != nil {
 		return CheckReport{}, err

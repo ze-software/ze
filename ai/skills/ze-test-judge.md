@@ -67,8 +67,8 @@ the unit to another judge.
 2. Read the producing code the test exercises: the function the assertion
    reaches, not its doc comment (`ai/rules/evidence.md`).
 3. For a unit carrying `RFC requirement: <id> <polarity>`, read the cited
-   section in `rfc/full/<stem>.txt` (fetch it if absent, per
-   `ai/rules/rfc-conformance.md`). The `rfc/short/` summary is never the
+   section in `standards/rfc/full/<stem>.txt` (fetch it if absent, per
+   `ai/rules/rfc-conformance.md`). The `standards/rfc/short/` summary is never the
    authority.
 4. Decide.
 

@@ -26,8 +26,8 @@ var actions = leaction.New(area,
 		Verb:    "update",
 		Summary: "download the IETF texts the reference tree holds",
 		Why: "read the IETF datatracker for every working group under reference/ietf/, download the texts the tree" +
-			" holds and lacks, and rewrite reference/ietf/INDEX.tsv. It reaches the network, never writes rfc/full" +
-			" or rfc/drafts, and deletes nothing",
+			" holds and lacks, and rewrite reference/ietf/INDEX.tsv. It reaches the network, never writes standards/rfc/full" +
+			" or standards/rfc/drafts, and deletes nothing",
 		Writes: true,
 		Answer: runWrite,
 	},

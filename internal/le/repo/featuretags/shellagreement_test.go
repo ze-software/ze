@@ -149,7 +149,7 @@ func TestOnlyOneShellFileParsesTheFeatureManifest(t *testing.T) {
 	skipped := map[string]bool{
 		".git": true, "bin": true, "cache": true, "node_modules": true,
 		"tmp": true, "vendor": true, "backups": true, "third_party": true,
-		"docs": true, "plan": true, "rfc": true, "website": true, "ai": true,
+		"docs": true, "plan": true, "standards": true, "website": true, "ai": true,
 	}
 
 	var offenders []string

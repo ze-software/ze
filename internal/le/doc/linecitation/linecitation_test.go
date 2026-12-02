@@ -8,7 +8,7 @@ import (
 // TestFindAndStrip drives the rule over the citation forms it judges.
 //
 // VALIDATES: a file:line and a file:line-range citation are found, a URL
-// #L anchor is found as its fragment, an rfc/full/ line and a bare file are
+// #L anchor is found as its fragment, an standards/rfc/full/ line and a bare file are
 // not, and Strip removes only the line part of what Find answers.
 // PREVENTS: the write hook and an le action that writes prose disagreeing on
 // what a line citation is, or a fix line that drops the file it cited.
@@ -20,7 +20,7 @@ func TestFindAndStrip(t *testing.T) {
 	}{
 		{line: "see move.go:42 for it", found: []string{"move.go:42"}, stripped: "see move.go for it"},
 		{line: "(internal/le/x.go:10-20)", found: []string{"(internal/le/x.go:10-20"}, stripped: "(internal/le/x.go)"},
-		{line: "rfc/full/rfc4271.txt:1200 says so", stripped: "rfc/full/rfc4271.txt:1200 says so"},
+		{line: "standards/rfc/full/rfc4271.txt:1200 says so", stripped: "standards/rfc/full/rfc4271.txt:1200 says so"},
 		{line: "cite move.go and Move()", stripped: "cite move.go and Move()"},
 		{line: "https://example.com/a.go#L12", found: []string{"#L12"}, stripped: "https://example.com/a.go"},
 		{line: "https://example.com/a#L3-L9 then b.md:4", found: []string{"b.md:4", "#L3-L9"}, stripped: "https://example.com/a then b.md"},

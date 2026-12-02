@@ -226,7 +226,7 @@ func checkPublicRowMonotonic(metas, baseMetas map[string]Meta, baselineKnown boo
 		base, held := baseMetas[stem]
 		// Keyed on the ROW alone, never on enrolment. A row publishes the
 		// RFC's derived proof whether or not the RFC is enrolled, and
-		// rfc/short/rfc9384.md is the live instance: `non-normative` with a
+		// standards/rfc/short/rfc9384.md is the live instance: `non-normative` with a
 		// public row. An enrolled-only guard would let that row vanish with
 		// no refusal.
 		//
@@ -240,7 +240,7 @@ func checkPublicRowMonotonic(metas, baseMetas map[string]Meta, baselineKnown boo
 		var tb textbuf.Buffer
 		errs = append(errs, tb.Str(summaryRel).Byte('/').Str(stem).
 			Str(".md rendered a row on ").Str(statusRel).
-			Str(" at ").Str(priorRevision).Str(" and declares `| Support | - |` now, while the summary is still here. Deleting the row retires a public claim without retiring the obligation behind it, and it takes the stem out of every check that reads the public page -- the guard refusing an undisclosed unmet requirement among them. Restore the `| Support | <aggregate> |` row. To retire the RFC itself, delete rfc/short/").String())
+			Str(" at ").Str(priorRevision).Str(" and declares `| Support | - |` now, while the summary is still here. Deleting the row retires a public claim without retiring the obligation behind it, and it takes the stem out of every check that reads the public page -- the guard refusing an undisclosed unmet requirement among them. Restore the `| Support | <aggregate> |` row. To retire the RFC itself, delete standards/rfc/short/").String())
 	}
 	return errs
 }

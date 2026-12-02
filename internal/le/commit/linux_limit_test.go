@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/le/le/human/humantest"
 )
 
-const linuxLimitSummary = "rfc/short/rfc9999.md"
+const linuxLimitSummary = "standards/rfc/short/rfc9999.md"
 const linuxLimitRID = "RFC9999-2-1"
 const linuxLimitRow = "- [ ] [RFC9999-2-1] [MUST] A speaker MUST send the widget (§2)"
 const linuxLimitAnnotation = " {linux-limit: LL-EXAMPLE; Linux cannot provide this primitive}"
@@ -399,7 +399,7 @@ func assertLinuxLimitSymlinkRefusal(t *testing.T, err error) {
 // file and hunk changes against both committed ancestors, even when unselected
 // checkout directories already contain a regular replacement summary.
 func TestLinuxLimitCreateRefusesLinkedAncestorTargetChanges(t *testing.T) {
-	for _, ancestor := range []string{"rfc", "rfc/short"} {
+	for _, ancestor := range []string{"standards", "standards/rfc", "standards/rfc/short"} {
 		for _, selection := range []string{"file", "hunks"} {
 			for _, change := range []string{"added", "reworded", "retargeted"} {
 				t.Run(ancestor+"/"+selection+"/"+change, func(t *testing.T) {
@@ -445,7 +445,7 @@ func TestLinuxLimitCreateRefusesLinkedAncestorTargetChanges(t *testing.T) {
 // ancestor through hunks while HEAD and the checkout hold regular files. The
 // selected mode, not either unselected representation, must refuse approval.
 func TestLinuxLimitCreateRefusesSelectedAncestorSymlink(t *testing.T) {
-	for _, ancestor := range []string{"rfc", "rfc/short"} {
+	for _, ancestor := range []string{"standards", "standards/rfc", "standards/rfc/short"} {
 		t.Run(ancestor, func(t *testing.T) {
 			root := newOwedRepository(t)
 			t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-ancestor-hunks")
@@ -472,7 +472,7 @@ func TestLinuxLimitCreateRefusesSelectedAncestorSymlink(t *testing.T) {
 // TestLinuxLimitCreateRemovesLinkedAncestor permits removing either committed
 // link, without demanding approval for annotations outside the resulting tree.
 func TestLinuxLimitCreateRemovesLinkedAncestor(t *testing.T) {
-	for _, ancestor := range []string{"rfc", "rfc/short"} {
+	for _, ancestor := range []string{"standards", "standards/rfc", "standards/rfc/short"} {
 		t.Run(ancestor, func(t *testing.T) {
 			root := newOwedRepository(t)
 			t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-ancestor-removal")
@@ -498,7 +498,7 @@ func TestLinuxLimitCreateRemovesLinkedAncestor(t *testing.T) {
 // producer with exact immutable replacement entries and removals. Descendants
 // establish real tree ancestors, and every newly materialized annotation owes.
 func TestLinuxLimitApprovalMaterializesAncestorTrees(t *testing.T) {
-	for _, ancestor := range []string{"rfc", "rfc/short"} {
+	for _, ancestor := range []string{"standards", "standards/rfc", "standards/rfc/short"} {
 		t.Run(ancestor, func(t *testing.T) {
 			root := newOwedRepository(t)
 			const target = "docs/short/rfc9999.md"
@@ -534,7 +534,7 @@ func TestLinuxLimitApprovalMaterializesAncestorTrees(t *testing.T) {
 // ancestors while another session links the checkout elsewhere. Target-only
 // edits owe nothing; a selected regular summary hunk still owes its annotation.
 func TestLinuxLimitCreateIgnoresUnselectedAncestorLinks(t *testing.T) {
-	for _, ancestor := range []string{"rfc", "rfc/short"} {
+	for _, ancestor := range []string{"standards", "standards/rfc", "standards/rfc/short"} {
 		for _, selection := range []string{"unselected", "hunks"} {
 			t.Run(ancestor+"/"+selection, func(t *testing.T) {
 				root := newOwedRepository(t)
@@ -575,8 +575,11 @@ func TestLinuxLimitCreateIgnoresUnselectedAncestorLinks(t *testing.T) {
 func writeLinuxLimitAncestorSymlink(t *testing.T, root, ancestor string) {
 	t.Helper()
 	target := "docs"
-	if ancestor == "rfc/short" {
-		target = "../docs/short"
+	switch ancestor {
+	case "standards/rfc":
+		target = "../docs"
+	case "standards/rfc/short":
+		target = "../../docs/short"
 	}
 	name := filepath.Join(root, ancestor)
 	if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {

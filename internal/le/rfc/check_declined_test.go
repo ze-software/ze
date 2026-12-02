@@ -5,25 +5,25 @@ import (
 	"testing"
 )
 
-// VALIDATES: checkDeclinedSources refuses any active corpus text (rfc/full or
-// rfc/drafts), summary (rfc/short), or extraction sign-off (rfc/extraction)
-// whose stem is filed under rfc/declined/, and refuses any active summary that
-// cites an rfc/declined/ path, while ignoring rfc/declined/README.md.
+// VALIDATES: checkDeclinedSources refuses any active corpus text (standards/rfc/full or
+// standards/rfc/drafts), summary (standards/rfc/short), or extraction sign-off (standards/rfc/extraction)
+// whose stem is filed under standards/rfc/declined/, and refuses any active summary that
+// cites an standards/rfc/declined/ path, while ignoring standards/rfc/declined/README.md.
 // PREVENTS: a declined RFC or draft re-entering the implementation corpus,
-// dependency graph, or conformance ledger (rfc/declined/README.md).
+// dependency graph, or conformance ledger (standards/rfc/declined/README.md).
 // METHOD: one fixture tree per case, built from path to content, judged by the
 // stage alone; each refusal is matched on the offending file and on the README
 // it sends the reader to.
 func TestCheckDeclinedSources(t *testing.T) {
 	const (
 		stem         = "draft-ietf-idr-bgp-multisession"
-		draftCopy    = "rfc/drafts/" + stem + ".txt"
-		fullCopy     = "rfc/full/" + stem + ".txt"
-		summary      = "rfc/short/" + stem + ".md"
-		extracted    = "rfc/extraction/" + stem + ".json"
-		declinedText = "rfc/declined/texts/" + stem + ".txt"
-		declinedSum  = "rfc/declined/short/" + stem + ".md"
-		otherSummary = "rfc/short/rfc4271.md"
+		draftCopy    = "standards/rfc/drafts/" + stem + ".txt"
+		fullCopy     = "standards/rfc/full/" + stem + ".txt"
+		summary      = "standards/rfc/short/" + stem + ".md"
+		extracted    = "standards/rfc/extraction/" + stem + ".json"
+		declinedText = "standards/rfc/declined/texts/" + stem + ".txt"
+		declinedSum  = "standards/rfc/declined/short/" + stem + ".md"
+		otherSummary = "standards/rfc/short/rfc4271.md"
 		body         = "# Multisession\n\n## Compliance Checklist\n"
 	)
 	cases := []struct {
@@ -32,20 +32,20 @@ func TestCheckDeclinedSources(t *testing.T) {
 		want  []string
 	}{
 		{"clean declined text and summary with no corpus copy", map[string]string{
-			"rfc/declined/README.md": "# Declined\n",
-			declinedText:             "text\n",
-			declinedSum:              "# Declined summary\n",
-			otherSummary:             "# RFC 4271\n",
+			"standards/rfc/declined/README.md": "# Declined\n",
+			declinedText:                       "text\n",
+			declinedSum:                        "# Declined summary\n",
+			otherSummary:                       "# RFC 4271\n",
 		}, nil},
-		{"declined draft also present in rfc/drafts", map[string]string{
+		{"declined draft also present in standards/rfc/drafts", map[string]string{
 			declinedText: "text\n",
 			draftCopy:    "text\n",
 		}, []string{draftCopy}},
-		{"declined RFC also present in rfc/full", map[string]string{
+		{"declined RFC also present in standards/rfc/full", map[string]string{
 			declinedSum: "# Declined\n",
 			fullCopy:    "text\n",
 		}, []string{fullCopy}},
-		{"declined stem also has an active summary in rfc/short", map[string]string{
+		{"declined stem also has an active summary in standards/rfc/short", map[string]string{
 			declinedText: "text\n",
 			summary:      body,
 		}, []string{summary}},
@@ -53,9 +53,9 @@ func TestCheckDeclinedSources(t *testing.T) {
 			declinedText: "text\n",
 			extracted:    "{}\n",
 		}, []string{extracted}},
-		{"active summary citing an rfc/declined path", map[string]string{
+		{"active summary citing an standards/rfc/declined path", map[string]string{
 			declinedText: "text\n",
-			otherSummary: "# RFC 4271\n\nSee `rfc/declined/texts/" + stem + ".txt`.\n",
+			otherSummary: "# RFC 4271\n\nSee `standards/rfc/declined/texts/" + stem + ".txt`.\n",
 		}, []string{otherSummary}},
 		{"no declined directory at all", map[string]string{
 			otherSummary: "# RFC 4271\n",
@@ -89,14 +89,14 @@ func TestCheckDeclinedSources(t *testing.T) {
 }
 
 // VALIDATES: the public Check entry point runs the declined stage, so a stem
-// filed under rfc/declined/ that also sits under rfc/drafts/ turns the gate
-// red with a violation naming rfc/declined/README.md.
+// filed under standards/rfc/declined/ that also sits under standards/rfc/drafts/ turns the gate
+// red with a violation naming standards/rfc/declined/README.md.
 // PREVENTS: a stage that is tested in isolation and never wired into the driver.
 func TestRFCCheckRefusesDeclinedInDrafts(t *testing.T) {
 	const (
 		stem         = "draft-ietf-idr-bgp-multisession"
-		draftCopy    = "rfc/drafts/" + stem + ".txt"
-		declinedText = "rfc/declined/texts/" + stem + ".txt"
+		draftCopy    = "standards/rfc/drafts/" + stem + ".txt"
+		declinedText = "standards/rfc/declined/texts/" + stem + ".txt"
 	)
 	cleanRoot := checkFixtureTree(t, nil)
 	writeFixtureFiles(t, cleanRoot, map[string]string{
@@ -119,7 +119,7 @@ func TestRFCCheckRefusesDeclinedInDrafts(t *testing.T) {
 		t.Fatalf("the fixture tree could not run: %s", report.CannotRun)
 	}
 	if code != 1 {
-		t.Fatalf("a declined draft also in rfc/drafts answered %d, want 1:\n%s", code, report.Text())
+		t.Fatalf("a declined draft also in standards/rfc/drafts answered %d, want 1:\n%s", code, report.Text())
 	}
 	for _, violation := range report.Violations {
 		if strings.Contains(violation, declinedReadmeRel) && strings.Contains(violation, draftCopy) {

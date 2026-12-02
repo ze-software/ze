@@ -19,7 +19,7 @@ import (
 
 var modulePathPattern = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]{2,}(/[A-Za-z0-9_.~-]+)+$`)
 
-var renameSkipPrefixes = []string{"vendor/", ".claude/worktrees/", "tmp/", "bin/", "rfc/audit/"}
+var renameSkipPrefixes = []string{"vendor/", ".claude/worktrees/", "tmp/", "bin/", "standards/rfc/audit/"}
 
 var renameExcludedFiles = map[string]bool{".claude/settings.local.json": true}
 

@@ -38,7 +38,7 @@ type TreeRow struct {
 	Aggregate string   `json:"aggregate"`
 	BuildsOn  []string `json:"builds-on"`
 	UpdatedBy []string `json:"updated-by"`
-	// Summary is whether rfc/short/ holds a summary. A node without one has
+	// Summary is whether standards/rfc/short/ holds a summary. A node without one has
 	// a text the graph reached and no requirement list.
 	Summary bool `json:"summary"`
 	// StemFigures is the stem's figures held whole, as figuresByStem answered

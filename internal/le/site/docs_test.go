@@ -54,7 +54,7 @@ func TestDocsDestinationPrefersAnExactMappingOverAPrefix(t *testing.T) {
 // source family had to state its public URL before it could publish. A fallback
 // would publish a route nobody chose, under a URL nobody reviewed.
 func TestDocsDestinationRefusesAnUnmappedSource(t *testing.T) {
-	for _, source := range []string{"nowhere.md", "labs/l2tp-interop.md", "rfc/short/rfc4271.md"} {
+	for _, source := range []string{"nowhere.md", "labs/l2tp-interop.md", "standards/rfc/short/rfc4271.md"} {
 		if got, err := docsDestination(source); err == nil {
 			t.Errorf("%s has no public destination and must be refused, not sent to %q", source, got)
 		}

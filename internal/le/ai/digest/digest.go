@@ -62,7 +62,7 @@ var SkipWalk = map[string]bool{
 // It is exported because the anchor resolver and tests share this vocabulary.
 var TopDirs = map[string]bool{
 	"internal": true, "pkg": true, "cmd": true, "ai": true, "plan": true,
-	"docs": true, "rfc": true, "test": true, "tools": true, "website": true,
+	"docs": true, "standards": true, "test": true, "tools": true, "website": true,
 	"demos": true, "gokrazy": true, "contrib": true, "examples": true,
 	"etc": true, "third_party": true, "vendor": true,
 	".claude": true, ".codex": true, ".agents": true, ".github": true,

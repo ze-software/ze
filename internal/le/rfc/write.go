@@ -2,7 +2,7 @@
 // Overview: render.go -- the two pages this driver emits
 //
 // write.go is `./le rfc update`. It emits ai/RFC-REQUIREMENTS.md, one
-// file per RFC under rfc/requirements/ and the dependency graph rfc/graph.tsv,
+// file per RFC under standards/rfc/requirements/ and the dependency graph standards/rfc/graph.tsv,
 // then DELETES every shard the render no longer produces.
 //
 // The delete is why this driver refuses more than the read-only ones do. An
@@ -30,7 +30,7 @@ import (
 // authored README.md beside a generated tree is safe by the same rule.
 var stemRE = regexp.MustCompile(`\A[a-z0-9][a-z0-9._-]*\z`)
 
-// prunableShards answers every stem under rfc/requirements/ the write would
+// prunableShards answers every stem under standards/rfc/requirements/ the write would
 // delete, given the rendered set `keep`.
 //
 // The ONE producer of "what the generator owns and no longer wants". It was
@@ -55,7 +55,7 @@ var stemRE = regexp.MustCompile(`\A[a-z0-9][a-z0-9._-]*\z`)
 // The four limits bound THIS function, which is the prune inside a render. They
 // do not bound the INVALIDATION: the directory is a registered derived artifact
 // and derived.Artifact.Remove (internal/le/derived/lock.go) takes it whole, as
-// /rfc/requirements/ being gitignored whole declares it should. A foreign file
+// /standards/rfc/requirements/ being gitignored whole declares it should. A foreign file
 // under this directory therefore survives every render and none of those
 // removals.
 func prunableShards(tree string, keep map[string]bool) ([]string, error) {
@@ -130,7 +130,7 @@ type IndexReport struct {
 	Deleted []string `json:"deleted"`
 	// Files is every ledger file this run wrote beside the index and the
 	// shards: the enrolled set, the declared remainder and the public
-	// support page, each derived from the summaries, and rfc/graph.tsv,
+	// support page, each derived from the summaries, and standards/rfc/graph.tsv,
 	// derived from the RFC texts.
 	Files []string `json:"files,omitempty"`
 }
@@ -154,7 +154,7 @@ func (r IndexReport) Text() string {
 //
 // It REFUSES before anything is written or removed in the two states where the
 // collection is incomplete, because a guard over a destructive operation fails
-// closed. An absent rfc/short/ is the same failure at full scale: every stem
+// closed. An absent standards/rfc/short/ is the same failure at full scale: every stem
 // vanishes and every file in the directory becomes an orphan.
 func IndexUpdate(tree string) (IndexReport, error) {
 	collected, err := Collect(tree)

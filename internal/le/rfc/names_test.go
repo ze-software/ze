@@ -117,7 +117,7 @@ func TestStemOfFileNameAcceptsBareStemName(t *testing.T) {
 	}
 }
 
-// VALIDATES: A-5 over this checkout's rfc/short/ -- no stem holds an underscore,
+// VALIDATES: A-5 over this checkout's standards/rfc/short/ -- no stem holds an underscore,
 // every prefix is distinct, and every prefix maps back to its own stem.
 func TestStemPrefixesAreInjectiveOverTheCorpus(t *testing.T) {
 	root, err := lepath.Root()

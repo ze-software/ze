@@ -95,7 +95,7 @@ therefore reads the destination's current advertised role without requiring a
 reconnect. Unconfigured roleless OPEN identities are not admitted.
 
 <!-- source: internal/component/bgp/plugins/role/otc.go -- OTCEgressFilter -->
-<!-- source: rfc/short/rfc9234.md -- Section 5, OTC leak prevention -->
+<!-- source: standards/rfc/short/rfc9234.md -- Section 5, OTC leak prevention -->
 
 ## Ordering
 

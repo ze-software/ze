@@ -27,7 +27,7 @@ by name.
 
 ## Why the skeleton lands in the scratch
 
-An unclassified artifact under `rfc/extraction/` reds the gate for the whole
+An unclassified artifact under `standards/rfc/extraction/` reds the gate for the whole
 corpus, and generating a batch of them would red it for everybody at once.
 
 ## Why the ledger is not committed

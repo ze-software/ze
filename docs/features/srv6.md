@@ -9,8 +9,8 @@
 <!-- source: internal/plugins/fib/vpp/srv6.go -- VPP SR steer -->
 <!-- source: internal/component/bgp/message/rfc7606.go -- PrefixSID attribute validation -->
 <!-- source: internal/component/bgp/reactor/session_validation.go -- EBGP PrefixSID filtering -->
-<!-- rfc: rfc/short/rfc8669.md -- BGP Prefix-SID attribute (code 40) -->
-<!-- rfc: rfc/short/rfc9252.md -- SRv6 overlay services -->
+<!-- rfc: standards/rfc/short/rfc8669.md -- BGP Prefix-SID attribute (code 40) -->
+<!-- rfc: standards/rfc/short/rfc9252.md -- SRv6 overlay services -->
 
 Ze receives BGP routes carrying SRv6 Prefix-SID attributes (RFC 8669, RFC 9252),
 extracts SRv6 SIDs, validates them, and programs Linux or VPP ingress

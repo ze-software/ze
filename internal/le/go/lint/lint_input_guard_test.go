@@ -33,7 +33,7 @@ const lintGuardScratch = "tmp/session/2026-11-10-120000/scratch/probe.go"
 // MUTATION: verifylint.go goList `job.CheckLintInputs(root, read.files, r.generated)` ->
 // `job.CheckLintInputs(root, nil, r.generated)` reddens "lint admitted excluded real input".
 // MUTATION: treehash.go labelIgnores `LintLabel: lintIgnores,` ->
-// `LintLabel: {".claude/", "ai/", "backups/", "docs/", "live/", "plan/", "rfc/", "website/"},`
+// `LintLabel: {".claude/", "ai/", "backups/", "docs/", "live/", "plan/", "standards/rfc/", "website/"},`
 // reddens "did not change the lint fingerprint" for live/live.go.
 func TestLintInputGuardMatchesProducer(t *testing.T) {
 	t.Setenv("GOPROXY", "off")

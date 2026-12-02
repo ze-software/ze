@@ -20,7 +20,7 @@ var noReferences = map[string]string{
 // VALIDATES: every corpus text yields a references section or is named here.
 // PREVENTS: a text the parser cannot read silently dropping out of profiles.
 // TestEveryCorpusTextYieldsReferences holds A-1 and A-5 over the real corpus:
-// every text under rfc/full/ and rfc/drafts/ yields a references section or is
+// every text under standards/rfc/full/ and standards/rfc/drafts/ yields a references section or is
 // on the named noReferences list, and the list names no text that does.
 func TestEveryCorpusTextYieldsReferences(t *testing.T) {
 	tree, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))

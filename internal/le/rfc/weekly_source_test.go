@@ -96,7 +96,7 @@ func weeklyGit(t *testing.T, repo, input string, args ...string) string {
 }
 
 // weeklyRepo answers a repository of two commits, from and to. With
-// recordChanged, to adds rfc/discrimination/rfc9999/RFC9999-2-1.json, so the
+// recordChanged, to adds standards/rfc/discrimination/rfc9999/RFC9999-2-1.json, so the
 // range changes that stem's record file.
 func weeklyRepo(t *testing.T, recordChanged bool) (repo, from, to string) {
 	t.Helper()

@@ -79,19 +79,19 @@ func TestInstructionCorpusGeneratedDirectoryTarget(t *testing.T) {
 	// generator had run and red in every verify worktree. A gitignore pattern
 	// ending in a slash matches only a directory and git decides that from the
 	// filesystem, so the bare path answers "not ignored" exactly when the
-	// artifact is missing (measured 2026-09-19 over rfc/requirements).
+	// artifact is missing (measured 2026-09-19 over standards/rfc/requirements).
 	root := fixtureRepository(t, map[string]string{
-		".gitignore":         "/rfc/requirements/\n",
-		"ai/rules/sample.md": "`rfc/requirements` is generated; `rfc/absent` is not.\n",
+		".gitignore":         "/standards/rfc/requirements/\n",
+		"ai/rules/sample.md": "`standards/rfc/requirements` is generated; `standards/rfc/absent` is not.\n",
 	})
 	report, err := checkLinks(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "rfc/absent") {
+	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "standards/rfc/absent") {
 		t.Fatalf("errors=%q", report.Errors)
 	}
-	if strings.Contains(report.Text(), "rfc/requirements") {
+	if strings.Contains(report.Text(), "standards/rfc/requirements") {
 		t.Fatalf("generated directory reported: %s", report.Text())
 	}
 }

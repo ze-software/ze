@@ -2235,7 +2235,7 @@ Automation should read `tmp/ze-verify-failures.json`.
 
 A test that enforces an RFC 2119 MUST-level requirement tags itself, so the
 coverage gate can bind the requirement to the proof that enforces it. The tag
-names a stable requirement id (allocated in `rfc/short/*.md`, e.g.
+names a stable requirement id (allocated in `standards/rfc/short/*.md`, e.g.
 `RFC7606-7.1-1` is §7.1, first requirement) and a mandatory polarity, `positive`
 or `negative`. In Go tests the tag is a `//` comment; place it on the function
 doc comment when the function tests one requirement, or inline at the table case
@@ -2280,7 +2280,7 @@ Rules the gate enforces:
   `{feature-declined}` annotation. It scans
   Go `_test.go` files and `.ci` files under `internal/`, `pkg/`, and `test/`.
   `./le rfc update` renders each RFC's requirement to test rows into
-  `rfc/requirements/<stem>.md`, and the index over them into
+  `standards/rfc/requirements/<stem>.md`, and the index over them into
   `ai/RFC-REQUIREMENTS.md`. Neither file is tracked: both are registered in
   `internal/le/derived` from `internal/le/rfc/register.go`, so writing a tagged
   test removes them and a shell command naming one rebuilds it. The gate reads
@@ -2303,7 +2303,7 @@ Rules the gate enforces:
 Tags bind the requirements a summary **lists**. Nothing in the paragraphs above
 can see an obligation nobody wrote down, so a green gate is bounded by what was
 extracted. That boundary is closed separately, by a per-RFC **extraction
-sign-off** at `rfc/extraction/<stem>.json`: every normative site of the RFC's own
+sign-off** at `standards/rfc/extraction/<stem>.json`: every normative site of the RFC's own
 text is mapped to a requirement id or excluded with a reason, and the gate
 re-derives the site inventory from the source and re-checks the arithmetic on
 every run.
@@ -2321,7 +2321,7 @@ hidden. The skeleton writer emits only unclassified entries, so generating
 artifacts makes the gate redder rather than greener. A sign-off is required
 before enrolling a stem that was not enrolled at HEAD; RFCs enrolled earlier are
 grandfathered and published as a counted backlog in `ai/RFC-REQUIREMENTS.md`.
-Contract: `rfc/extraction/README.md`.
+Contract: `standards/rfc/extraction/README.md`.
 
 <!-- source: internal/le/rfc/actions.go -- Answer -->
 
@@ -2329,7 +2329,7 @@ Contract: `rfc/extraction/README.md`.
 
 A tag proves a LINK exists. Nothing in it can say whether the test would FAIL if the
 implementation stopped complying. That judgement is what a compliance claim actually rests on.
-It is recorded per requirement in `rfc/audit/<rfc>/<requirement-id>.json` by `/ze-rfc-audit`, and the gate
+It is recorded per requirement in `standards/rfc/audit/<rfc>/<requirement-id>.json` by `/ze-rfc-audit`, and the gate
 now reads it.
 
 The verdict is one of five closed values. `enforced` is the only one that means proven, and it
@@ -2363,7 +2363,7 @@ The gate needs no re-render after either one: `./le rfc check` judges the
 summaries, the tags and the audits, and reads no generated page.
 
 The five derived outputs are a separate question, and they need one step.
-`rfc/audit/` and `rfc/discrimination/` are inputs to them, but `reseal`,
+`standards/rfc/audit/` and `standards/rfc/discrimination/` are inputs to them, but `reseal`,
 `audit-stamp`, `record` and `rename` write those directories from Go. The invalidation hook
 runs for an agent's `Write` or `Edit` alone (`postInvalidateDerived`,
 `internal/le/hookruntime/postwrite.go`), so it never sees a write a native
@@ -2388,7 +2388,7 @@ moved. The unit is the enclosing top-level Go function or the whole `.ci`,
 `./le rfc reseal stem <rfc>` is the only thing that re-stamps a recorded
 verdict nobody re-judged. It writes only the stems named (the keyword repeats),
 so a shift another session's edit caused in another RFC stays as it was. `./le rfc audit-stamp stem <stem> from <path>` adds new verdicts an
-author judged in a pending file outside `rfc/audit/`, computing their
+author judged in a pending file outside `standards/rfc/audit/`, computing their
 fingerprints, and refuses a requirement that already has one. With
 `mode rejudge` it replaces the verdicts a judge re-made after re-reading the
 tests. Each id MUST already have a verdict, and each new entry takes the place of
@@ -2400,7 +2400,7 @@ move that is not such an upgrade.
 <!-- source: internal/le/rfc/audit_stamp.go -- rejudgeRefusal -->
 `./le rfc check` is read-only, and `./le rfc update` writes the five derived
 outputs alone (`IndexUpdate`, `internal/le/rfc/write.go`): `ai/RFC-REQUIREMENTS.md`,
-`rfc/requirements/`, `rfc/enrolled.txt`, `rfc/not-enrolled.txt` and
+`standards/rfc/requirements/`, `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and
 `docs/features/rfc-status.md`. None of the five is tracked. A re-stamp can
 therefore never happen as a side effect of unrelated work.
 
@@ -2415,7 +2415,7 @@ let the gate re-seal a verdict against a fingerprint the guard does not compute.
 ### What a verdict cannot replay: the discrimination record
 
 An audit verdict is a person's judgement, written on the day they read the test.
-`rfc/discrimination/<stem>/<requirement-id>.json` records a machine-replayable answer to the same
+`standards/rfc/discrimination/<stem>/<requirement-id>.json` records a machine-replayable answer to the same
 question: a named break of the producing code, and the observation that the tagged unit
 went RED under that break and green again after it. `./le rfc check` replays the
 fingerprints on every run, so a rewritten unit, a reworded claim or a moved producer
@@ -4335,7 +4335,7 @@ func TestRFC7606MalformedOriginLength(t *testing.T) { ... }
 
 `./le rfc check` verifies every enrolled MUST has its pair of tags, or a reasoned
 annotation. It judges the summaries, the tags and the audits directly, and reads
-no generated output at all: `rfc/requirements/<stem>.md`, the requirement → test
+no generated output at all: `standards/rfc/requirements/<stem>.md`, the requirement → test
 map for one RFC, and `ai/RFC-REQUIREMENTS.md`, the index over them, are derived
 and untracked, so there is no committed copy for a freshness check to compare
 against.

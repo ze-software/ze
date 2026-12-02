@@ -303,7 +303,7 @@ func rfcRequirementCounts(requirements []rfc.Requirement, figures map[string]rfc
 			var tb textbuf.Buffer
 			return nil, errors.New(tb.Str(requirement.RID).Str(" names the RFC ").Str(requirement.RFC).
 				Str(", which rfc.StemFiguresOf answers no figures for, so data/rfc/ would publish no file counting it; ").
-				Str("check the summary's file name under rfc/short/, then ").Str(rfcPublishMissing).String())
+				Str("check the summary's file name under standards/rfc/short/, then ").Str(rfcPublishMissing).String())
 		}
 		out[requirement.RFC]++
 	}

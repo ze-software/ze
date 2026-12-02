@@ -28,7 +28,7 @@ import (
 // inside a longer path: `wc -c plan/templates/TEMPLATE.md` names a file beside
 // plan/release/, not a directory that holds the roadmap. Matching `plan/`
 // inside the text took every command that named any file under plan/, ai/,
-// docs/ or rfc/ for a read of every artifact there, so each one paid, waited
+// docs/ or standards/rfc/ for a read of every artifact there, so each one paid, waited
 // on, or was refused behind a rebuild it never needed. A here-document body
 // and a here-string are data to the command that receives them, so only the
 // substitutions they hold are read, unless that command is a shell, which

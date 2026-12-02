@@ -33,14 +33,14 @@ func readRoadmapCorpus(root string, files map[string]string) (roadmap.Corpus, er
 	for rel, body := range files {
 		dir, name := path.Split(rel)
 		switch dir {
-		case "rfc/short/":
+		case "standards/rfc/short/":
 			stem := strings.TrimSuffix(name, ".md")
 			summaries[stem] = body
 			corpus.SummaryStems[stem] = true
-		case "rfc/profiles/":
+		case "standards/rfc/profiles/":
 			profileFiles[strings.TrimSuffix(name, ".md")] = body
 		default:
-			return roadmap.Corpus{}, fmt.Errorf("%s is outside rfc/short/ and rfc/profiles/, which the roadmap reads", rel)
+			return roadmap.Corpus{}, fmt.Errorf("%s is outside standards/rfc/short/ and standards/rfc/profiles/, which the roadmap reads", rel)
 		}
 	}
 	requirementStems, err := RequirementStems(root, summaries)
@@ -50,7 +50,7 @@ func readRoadmapCorpus(root string, files map[string]string) (roadmap.Corpus, er
 	corpus.RequirementStems = requirementStems
 	profiles, problems := ParseProfiles(profileFiles)
 	if len(problems) != 0 {
-		return roadmap.Corpus{}, fmt.Errorf("a profile under rfc/profiles/ did not parse, so its members are unknown: %s", strings.Join(problems, "; "))
+		return roadmap.Corpus{}, fmt.Errorf("a profile under standards/rfc/profiles/ did not parse, so its members are unknown: %s", strings.Join(problems, "; "))
 	}
 	metas := make(map[string]Meta, len(summaries))
 	for _, stem := range sortedKeysOf(summaries) {

@@ -49,8 +49,8 @@ func init() {
 	// The six generated files are DERIVED, so none of them is tracked and no
 	// gate compares a re-render against a committed copy. A write to a file the
 	// render reads deletes them, and a command that names one rebuilds all five
-	// through one IndexUpdate. rfc/graph.tsv derives from the RFC texts under
-	// rfc/full/ and rfc/drafts/, which feedsRFCLedger already names. Each of
+	// through one IndexUpdate. standards/rfc/graph.tsv derives from the RFC texts under
+	// standards/rfc/full/ and standards/rfc/drafts/, which feedsRFCLedger already names. Each of
 	// the five is one file, published by one
 	// rename, so its name on disk already means a finished render.
 	//
@@ -72,7 +72,7 @@ func init() {
 		})
 	}
 
-	// rfc/requirements is registered as the DIRECTORY it is. The set of shards
+	// standards/rfc/requirements is registered as the DIRECTORY it is. The set of shards
 	// is derived too: a summary that stops declaring requirements leaves a file
 	// the generator no longer owns, and a directory invalidated whole cannot
 	// keep one.
@@ -124,7 +124,7 @@ func shardsRendered(root string) bool {
 //
 // A rebuild runs on the path of an ordinary command, over whatever root that
 // command was pointed at, which is not always this session's checkout. A
-// scratch tree with no rfc/short/ has no ledger to be absent: IndexUpdate
+// scratch tree with no standards/rfc/short/ has no ledger to be absent: IndexUpdate
 // REFUSES that tree, correctly, because an explicit run over an empty corpus
 // would prune every shard as an orphan -- and as a rebuild that refusal would
 // block a grep in a tree the artifacts never lived in.
@@ -149,15 +149,15 @@ func rebuildLedger(root string) error {
 // The population is every walk the render performs, and each directory below
 // names the chain that reaches it:
 //
-//   - rfc/short, through Collect, declares every requirement and every Meta row.
-//   - rfc/audit and rfc/discrimination carry the verdicts and the recorded
+//   - standards/rfc/short, through Collect, declares every requirement and every Meta row.
+//   - standards/rfc/audit and standards/rfc/discrimination carry the verdicts and the recorded
 //     breaks, through loadAudits and loadDiscrimination.
-//   - rfc/extraction carries the sign-offs, through renderExtractionTable and
+//   - standards/rfc/extraction carries the sign-offs, through renderExtractionTable and
 //     evaluateExtractions, and decides the backlog table.
-//   - rfc/full and rfc/drafts hold each RFC's own text, which the same chain
+//   - standards/rfc/full and standards/rfc/drafts hold each RFC's own text, which the same chain
 //     re-derives through Deriver.Inventory and SourceText: absent, the sign-off
 //     cannot be re-checked and the table reports it unsigned. ai/rules/rfc-conformance.md
-//     tells an agent to fetch a missing text straight into rfc/full/, so this is
+//     tells an agent to fetch a missing text straight into standards/rfc/full/, so this is
 //     a path sessions really write.
 //   - .github/workflows says which native actions CI runs on a SCHEDULE, through
 //     carriers and scheduledWorkflowActions, and that set decides the Nightly-only
@@ -169,7 +169,7 @@ func rebuildLedger(root string) error {
 //
 // The spec clause is the whole of plan/ rather than the three files the
 // extractions name today, because the predicate is handed a path and nothing
-// else. Narrowing it means reading every rfc/extraction/*.json on each write to
+// else. Narrowing it means reading every standards/rfc/extraction/*.json on each write to
 // learn which specs are relocation targets, which is the render's own work done
 // to decide whether to do the render. Over-invalidating costs one rebuild that
 // announces itself; under-invalidating is the silent stale answer this whole

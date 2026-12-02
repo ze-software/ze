@@ -1,8 +1,8 @@
-// Design: docs/architecture/core-design.md -- the one writer of rfc/audit/
+// Design: docs/architecture/core-design.md -- the one writer of standards/rfc/audit/
 // Overview: rfc.go -- the types, the paths and the closed sets every reader here shares
 //
 // reseal.go is `./le rfc reseal`: the ONLY thing that re-stamps a verdict
-// already in rfc/audit/ without a human editing it. freshness.go says which
+// already in standards/rfc/audit/ without a human editing it. freshness.go says which
 // verdicts merely shifted, and audit.go holds the schema a re-stamp must still
 // satisfy. audit_stamp.go adds the verdicts an author has just judged, and
 // refuses a requirement that already has one.
@@ -145,7 +145,7 @@ func reseal(tree string, scope resealScope, prove func(string) bool) (ResealRepo
 		var message textbuf.Buffer
 		return ResealReport{}, errors.New(message.Str("rfc reseal: ").Str(stem).
 			Str(" is not an enrolled RFC, so it holds no verdict to re-seal: name the stem ").
-			Str("of a summary under rfc/short/ whose Enrolment is enrolled").String())
+			Str("of a summary under standards/rfc/short/ whose Enrolment is enrolled").String())
 	}
 	audits := snapshot.audits
 	if err := scope.checkIDs(collected.Requirements, audits); err != nil {

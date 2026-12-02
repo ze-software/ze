@@ -57,7 +57,7 @@ const (
 // directory. Thus, an anchor names two files in one package and does not repeat
 // the directory.
 var pathPrefixes = []string{
-	"go.mod", "internal/", "cmd/", "pkg/", "test/", "rfc/",
+	"go.mod", "internal/", "cmd/", "pkg/", "test/", "standards/",
 }
 
 // These expressions define the scan. Each const is one string literal because

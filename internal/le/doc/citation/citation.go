@@ -30,7 +30,7 @@ var (
 var knownRoots = map[string]bool{
 	"ai": true, ".claude": true, ".codex": true, ".agents": true,
 	".github": true, "internal": true, "cmd": true, "pkg": true,
-	"test": true, "plan": true, "docs": true, "rfc": true, "tools": true,
+	"test": true, "plan": true, "docs": true, "standards": true, "rfc": true, "tools": true,
 	"etc": true, "examples": true, "api": true, "contrib": true,
 	"gokrazy": true, "third_party": true, "parked": true, "vendor": true,
 	"rules": true, "patterns": true,

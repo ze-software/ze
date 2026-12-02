@@ -114,7 +114,7 @@ func TestPartialHealthExplainsScopedEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			const summaryPath = "rfc/short/rfc9999.md"
+			const summaryPath = "standards/rfc/short/rfc9999.md"
 			marker := "{" + tc.padding + "partial" + tc.padding + `: tested "ignored on receipt."; gap "MUST be zero when sent"; sending absent at internal/sample/widget.go::SendWidget}`
 			summary := "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|---|---|\n| Use cases | - |\n| Optional use cases | - |\n" +
 				"| Title | Widgets |\n| Enrolment | enrolled |\n| Enrolment reason | isolated fixture |\n" +
@@ -122,12 +122,12 @@ func TestPartialHealthExplainsScopedEvidence(t *testing.T) {
 				"| Support | bgp-core |\n| Support area | Widgets |\n\n" +
 				"## Compliance Checklist\n\n- [ ] [RFC9999-2-1] [MUST] A widget MUST be zero when sent and ignored on receipt. (§2) " + marker + "\n"
 			for rel, body := range map[string]string{
-				".github/workflows/fixture.yml": "name: fixture\non: push\njobs: {}\n",
-				summaryPath:                     summary,
-				rfc.FixtureAggregateRel:         rfc.FixtureAggregateProfile,
-				"rfc/full/rfc9999.txt":          "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent and ignored on receipt.\n",
-				"test/plugin/widget.ci":         "# RFC requirement: RFC9999-2-1 positive -- receipt accepts zero\n# RFC requirement: RFC9999-2-1 negative -- receipt ignores nonzero\nexpect=stdout:contains=OK\n",
-				"internal/sample/widget.go":     "package sample\n\nfunc SendWidget(n int) int { return n }\n",
+				".github/workflows/fixture.yml":  "name: fixture\non: push\njobs: {}\n",
+				summaryPath:                      summary,
+				rfc.FixtureAggregateRel:          rfc.FixtureAggregateProfile,
+				"standards/rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent and ignored on receipt.\n",
+				"test/plugin/widget.ci":          "# RFC requirement: RFC9999-2-1 positive -- receipt accepts zero\n# RFC requirement: RFC9999-2-1 negative -- receipt ignores nonzero\nexpect=stdout:contains=OK\n",
+				"internal/sample/widget.go":      "package sample\n\nfunc SendWidget(n int) int { return n }\n",
 			} {
 				path := filepath.Join(root, filepath.FromSlash(rel))
 				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -204,7 +204,7 @@ func TestPartialHealthExplainsScopedEvidence(t *testing.T) {
 // rfc.TestProvenPercentCountsOSVerifiedRows drives with both escapes.
 func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 	root := t.TempDir()
-	const summaryPath = "rfc/short/rfc9999.md"
+	const summaryPath = "standards/rfc/short/rfc9999.md"
 	const producer = "internal/sample/widget.go::SendWidget"
 	lowerLayer := "{lower-layer: Linux kernel; " + producer + " installs the widget, and Linux kernel performs the behavior}"
 	summary := "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|---|---|\n| Use cases | - |\n| Optional use cases | - |\n" +
@@ -219,7 +219,7 @@ func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 		".github/workflows/fixture.yml": "name: fixture\non: push\njobs: {}\n",
 		summaryPath:                     summary,
 		rfc.FixtureAggregateRel:         rfc.FixtureAggregateProfile,
-		"rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent. " +
+		"standards/rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent. " +
 			"A gadget MUST be one when sent. A gizmo MUST be two when sent.\n",
 		"test/plugin/widget.ci": "# RFC requirement: RFC9999-2-1 positive -- a widget is sent as zero\n" +
 			"# RFC requirement: RFC9999-2-2 positive -- the installed gadget is one\n" +
@@ -278,7 +278,7 @@ func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 // keep one it refuses among the rows ze owes: a {not-applicable} or
 // {feature-declined} row as exclusion unchecked, a {linux-limit} row as not
 // built. The backlog in
-// rfc/exclusion-evidence-backlog.txt shelters such rows from the ratchet, so
+// standards/rfc/exclusion-evidence-backlog.txt shelters such rows from the ratchet, so
 // the prose must not say every annotated row of a kind is counted not owed.
 // The page published a percentage over every gated MUST row until
 // 2026-10-31, so it says what that figure counted beside the new one
@@ -309,14 +309,14 @@ func TestDensityDetailCountsAnExclusionNotOwedOnlyWithItsEvidence(t *testing.T) 
 	}
 }
 
-// VALIDATES: an untracked enrolled summary on disk under rfc/short is excluded
+// VALIDATES: an untracked enrolled summary on disk under standards/rfc/short is excluded
 // from both the model totals and the annotation split in collectRFC.
 // PREVENTS: another session's untracked work-in-progress summary breaking the
 // annotation partition check during site builds or test-health checks.
 func TestCollectRFCIgnoresUntrackedEnrolledSummary(t *testing.T) {
 	root := t.TempDir()
-	const trackedPath = "rfc/short/rfc9999.md"
-	const untrackedPath = "rfc/short/rfc9998.md"
+	const trackedPath = "standards/rfc/short/rfc9999.md"
+	const untrackedPath = "standards/rfc/short/rfc9998.md"
 	trackedSummary := "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|---|---|\n| Use cases | - |\n| Optional use cases | - |\n" +
 		"| Title | Widgets |\n| Enrolment | enrolled |\n| Enrolment reason | tracked fixture |\n" +
 		"| Implementation | ze |\n| Implementation reason | fixture production boundary |\n" +
@@ -330,12 +330,12 @@ func TestCollectRFCIgnoresUntrackedEnrolledSummary(t *testing.T) {
 		"## Compliance Checklist\n\n" +
 		"- [ ] [RFC9998-2-1] [MUST] A draft widget MUST be one when sent. (§2) {gap: wip}\n"
 	for rel, body := range map[string]string{
-		".github/workflows/fixture.yml": "name: fixture\non: push\njobs: {}\n",
-		trackedPath:                     trackedSummary,
-		untrackedPath:                   untrackedSummary,
-		rfc.FixtureAggregateRel:         rfc.FixtureAggregateProfile,
-		"rfc/full/rfc9999.txt":          "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent.\n",
-		"rfc/full/rfc9998.txt":          "Test RFC 9998\n\n2.  Draft Widgets\n\nA draft widget MUST be one when sent.\n",
+		".github/workflows/fixture.yml":  "name: fixture\non: push\njobs: {}\n",
+		trackedPath:                      trackedSummary,
+		untrackedPath:                    untrackedSummary,
+		rfc.FixtureAggregateRel:          rfc.FixtureAggregateProfile,
+		"standards/rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent.\n",
+		"standards/rfc/full/rfc9998.txt": "Test RFC 9998\n\n2.  Draft Widgets\n\nA draft widget MUST be one when sent.\n",
 	} {
 		dst := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {

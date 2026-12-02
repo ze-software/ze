@@ -97,7 +97,7 @@ func TestExclusionEvidenceRatchet(t *testing.T) {
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			tree := t.TempDir()
-			files := map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource}
+			files := map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource}
 			if one.backlog != "" {
 				files[evidenceBacklogRel] = one.backlog
 			}
@@ -132,7 +132,7 @@ func TestExclusionEvidenceRatchet(t *testing.T) {
 // legacy row alone meets.
 func TestExclusionEvidenceRefusalsNameTheFix(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource,
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource,
 		evidenceBacklogRel: backlogFile("0")})
 	broken := evidenceRow(t, "RFC9999-2-1", "2",
 		`not-applicable: "`+fixtureScopingSentence+`"; binds relay agents; it relays nothing`)
@@ -807,7 +807,7 @@ const (
 // rfc9999, the declared roles varied.
 func TestZeRolesAreNamedByTheRFC(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource})
 	quoted := evidenceRow(t, "RFC9999-2-1", "2",
 		`not-applicable: "`+fixtureReflectorSentence+`"; binds a route reflector; it reflects no widget`)
 	legacy := evidenceRow(t, "RFC9999-2-2", "2", "not-applicable: ze sends no widget")
@@ -818,7 +818,7 @@ func TestZeRolesAreNamedByTheRFC(t *testing.T) {
 		refused string
 	}{
 		{"roles the RFC names", []string{"speaker", "receivers"}, []Requirement{quoted}, ""},
-		{"a role the RFC never names", []string{"speaker", "observer"}, []Requirement{quoted}, "declares 'observer', which rfc/full/rfc9999.txt never names"},
+		{"a role the RFC never names", []string{"speaker", "observer"}, []Requirement{quoted}, "declares 'observer', which standards/rfc/full/rfc9999.txt never names"},
 		{"a role made of letters of a word", []string{"speak"}, []Requirement{quoted}, "declares 'speak'"},
 		{"no quoted row", []string{"observer"}, []Requirement{legacy}, ""},
 	}
@@ -837,7 +837,7 @@ func TestZeRolesAreNamedByTheRFC(t *testing.T) {
 		})
 	}
 	errs := checkZeRolesInText(t.TempDir(), map[string]Meta{selftestStem: {ZeRoles: []string{"speaker"}}}, []Requirement{quoted})
-	if len(errs) != 1 || !strings.Contains(errs[0], "rfc/full/rfc9999.txt is absent") || !strings.Contains(errs[0], "curl -o rfc/full/rfc9999.txt") {
+	if len(errs) != 1 || !strings.Contains(errs[0], "standards/rfc/full/rfc9999.txt is absent") || !strings.Contains(errs[0], "curl -o standards/rfc/full/rfc9999.txt") {
 		t.Errorf("an absent RFC text answered %q, want a refusal naming the fetch", errs)
 	}
 }
@@ -955,8 +955,8 @@ func TestDocumentAuthorEvidenceGuards(t *testing.T) {
 	)
 	tree := t.TempDir()
 	writeFixtureFiles(t, tree, map[string]string{
-		"rfc/full/rfc7606.txt": realRFCText(t, "rfc7606"),
-		"rfc/full/rfc5492.txt": realRFCText(t, "rfc5492"),
+		"standards/rfc/full/rfc7606.txt": realRFCText(t, "rfc7606"),
+		"standards/rfc/full/rfc5492.txt": realRFCText(t, "rfc5492"),
 	})
 
 	row7606 := evidenceRow(t, "RFC7606-8-1", "8", `not-applicable: "`+rfc7606Quote+`"; binds a document; ze is a BGP speaker and authors no BGP attribute specification`)

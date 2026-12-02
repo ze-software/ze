@@ -342,7 +342,7 @@ or videos.
 ## Protocol and RFC scope
 
 Read before: changing or testing any protocol (BGP, IS-IS, OSPF, TFTP, YANG,
-DNS, IPsec, L2TP, etc.), `rfc/short/` summary, RFC test, discrimination record,
+DNS, IPsec, L2TP, etc.), `standards/rfc/short/` summary, RFC test, discrimination record,
 or release-profile RFC list.
 
 - Ze excludes [BGP route-flap dampening](../docs/architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening), including opt-in support. Treat vendor commands that require route-flap dampening as unsupported by design.
@@ -415,7 +415,7 @@ or release-profile RFC list.
   declares wait until after the first release.
 - RFC validation scope does not grow: no summary is written or enrolled for an
   RFC that no profile lists, because too many enrolled RFCs are still not fully
-  implemented. Adding an RFC text under `rfc/full/` is fine.
+  implemented. Adding an RFC text under `standards/rfc/full/` is fine.
 - ISO/IEC 10589 (IS-IS) is not counted in any conformance figure. Ze holds no
   authoritative text for it, only a reconstruction the project wrote, and a
   requirement list drawn from that reconstruction proves nothing about the

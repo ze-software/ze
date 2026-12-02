@@ -1,6 +1,6 @@
 // VALIDATES: a {feature-declined} payload may name the section its optionality
 // quote comes from (`§<section> "<quote>"; <reason>`). The named section is a
-// section id at parse time and an exact heading of rfc/full/<stem>.txt, never
+// section id at parse time and an exact heading of standards/rfc/full/<stem>.txt, never
 // an ancestor reached by fallback. A named section is refused as redundant
 // whenever the quote lies in the row's own section, so each case has one
 // spelling. With or without a section named, the quote is a whole sentence of
@@ -81,7 +81,7 @@ func sectionedRow(t *testing.T, section, named, quote string) Requirement {
 func featureFixtureTree(t *testing.T) string {
 	t.Helper()
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": featureFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": featureFixtureSource})
 	return tree
 }
 
@@ -184,7 +184,7 @@ func TestAFeatureDeclinedQuoteIsHeldToTheSectionItNames(t *testing.T) {
 			says: []string{"is not in section 3", fixtureOptionalSentence, "it is in section 4"}},
 		{name: "a quote no section carries", cites: "2", named: "3",
 			quote: "no section of this RFC says this sentence",
-			says:  []string{"section 3", "no section of this RFC says this sentence", "in no section of rfc/full/rfc9999.txt"}},
+			says:  []string{"section 3", "no section of this RFC says this sentence", "in no section of standards/rfc/full/rfc9999.txt"}},
 		{name: "a section the RFC has no heading for", cites: "2", named: "7", quote: fixtureOptionalSentence,
 			says: []string{"names section 7", "no heading of the RFC"}},
 		{name: "a subsection the RFC has no heading for, under a heading holding the quote", cites: "3", named: "2.99",

@@ -23,8 +23,8 @@ import (
 // the gate judge a tree it never built.
 const (
 	selftestStem           = "rfc9999"
-	selftestSummaryRel     = "rfc/short/rfc9999.md"
-	selftestSourceRel      = "rfc/full/rfc9999.txt"
+	selftestSummaryRel     = "standards/rfc/short/rfc9999.md"
+	selftestSourceRel      = "standards/rfc/full/rfc9999.txt"
 	selftestWorkflowRel    = ".github/workflows/nightly.yml"
 	selftestTestPath       = "internal/sample/widget_test.go"
 	selftestRIDSend        = "RFC9999-2-1"
@@ -37,7 +37,7 @@ const (
 // a stem to read there.
 const (
 	selftestStemSecond       = "rfc8888"
-	selftestSummaryRelSecond = "rfc/short/rfc8888.md"
+	selftestSummaryRelSecond = "standards/rfc/short/rfc8888.md"
 )
 
 // The successor stem the fixture's superseded and updated-by markers name, and
@@ -436,7 +436,7 @@ var Gating = []string{suiteParse, suiteUI}
 	)
 	// And the guard that stops it being a way to look green: a scope
 	// decision nobody can age.
-	undated := checkOutOfScope("rfc/short/rfc9999.md: ", &Meta{
+	undated := checkOutOfScope("standards/rfc/short/rfc9999.md: ", &Meta{
 		Enrolment: dispositionOutOfScope, EnrolmentReason: "declined by the owner",
 		Aggregate: FixtureAggregate, Row: true,
 	}, 1)
@@ -512,7 +512,7 @@ func realTreeCheckDetail(report *CheckReport) string {
 const (
 	// selftestDiscriminationRel is the file of the proof's requirement,
 	// selftestRIDSend: each requirement's records live in their own file.
-	selftestDiscriminationRel  = "rfc/discrimination/rfc9999/RFC9999-2-1.json"
+	selftestDiscriminationRel  = "standards/rfc/discrimination/rfc9999/RFC9999-2-1.json"
 	selftestDiscriminationUnit = selftestTestPath +
 		"::TestWidget"
 	selftestCIPath = "test/plugin/widget.ci"
@@ -1045,12 +1045,12 @@ func selftestQuoteCheck(prefix, text string) (CheckReport, error) {
 	summary := "# RFC 9999\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" +
 		"- [ ] [" + selftestRIDSend + "] [MUST] A speaker MUST send the widget (§2)\n"
 	root, err := newSelftestTree(prefix, map[string]string{
-		selftestWorkflowRel:    selftestWorkflow,
-		selftestSummaryRel:     summary,
-		selftestSourceRel:      selftestRFCSource,
-		"rfc/drain-budget.txt": "start 2026-07-29\nrate 0\n",
-		evidenceBacklogRel:     fixtureEvidenceBacklog,
-		"feature-gates.txt":    "ze_widget  internal/widget\n",
+		selftestWorkflowRel:              selftestWorkflow,
+		selftestSummaryRel:               summary,
+		selftestSourceRel:                selftestRFCSource,
+		"standards/rfc/drain-budget.txt": "start 2026-07-29\nrate 0\n",
+		evidenceBacklogRel:               fixtureEvidenceBacklog,
+		"feature-gates.txt":              "ze_widget  internal/widget\n",
 	})
 	if err != nil {
 		return CheckReport{}, err

@@ -205,7 +205,7 @@ func TestALowerLayerRequirementIsAnnotatedAndNotProven(t *testing.T) {
 // gap the figures count, not a refusal.
 func TestALowerLayerRowAcceptsATaggedTest(t *testing.T) {
 	requirements := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust,
-		Source: "rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
+		Source: "standards/rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
 			Kind: AnnotationLowerLayer, Layer: "Linux XFRM",
 			Producer: "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
 			Reason:   "the kernel performs it",
@@ -250,7 +250,7 @@ func TestCheckLowerLayerProducerReadsTheTree(t *testing.T) {
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			requirements := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust,
-				Source: "rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
+				Source: "standards/rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
 					Kind: AnnotationLowerLayer, Layer: "Linux XFRM",
 					Producer: one.producer, Reason: one.producer + " installs the SA",
 				}}}
@@ -279,7 +279,7 @@ func TestAMethodIsAProducerToo(t *testing.T) {
 	const file = "internal/component/ike/dataplane/xfrm_linux.go"
 	source := "package dataplane\n\nfunc (d *dataplane) InstallSA(p SAParams) error {\n\treturn nil\n}\n"
 	requirements := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust,
-		Source: "rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
+		Source: "standards/rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
 			Kind: AnnotationLowerLayer, Layer: "Linux XFRM",
 			Producer: file + "::dataplane.InstallSA",
 			Reason:   file + "::dataplane.InstallSA writes the state",

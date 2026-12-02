@@ -18,7 +18,7 @@ import (
 const metaHead = "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|-------|-------|\n| Use cases | - |\n| Optional use cases | - |\n| Title | Widgets |\n"
 
 // metaWhere is the path a refusal names.
-const metaWhere = "rfc/short/rfc9999.md"
+const metaWhere = "standards/rfc/short/rfc9999.md"
 
 // enrolmentRows gate the summary, so each case below varies only the
 // implementation it declares.

@@ -61,9 +61,9 @@ func fixtureTreeProving(t *testing.T, edit, summary func(string) string) string 
 	t.Helper()
 	tree := t.TempDir()
 	files := rfc.FixtureFiles()
-	summaryRel := "rfc/short/" + rfc.FixtureStem + ".md"
+	summaryRel := "standards/rfc/short/" + rfc.FixtureStem + ".md"
 	files[summaryRel] = summary(files[summaryRel])
-	files["rfc/full/"+rfc.FixtureStem+".txt"] = "Test RFC 9999\n\n2.  Widgets\n\n" +
+	files["standards/rfc/full/"+rfc.FixtureStem+".txt"] = "Test RFC 9999\n\n2.  Widgets\n\n" +
 		"A speaker MUST send the widget.\n\nA speaker MUST NOT drop the widget.\n"
 	files["internal/widget/widget.go"] = "package widget\n\nfunc Send() {}\n"
 	files["internal/widget/widget_test.go"] = "package widget\n\nimport \"testing\"\n\nfunc TestWidget(t *testing.T) {}\n"
@@ -318,8 +318,8 @@ func TestCheckRefusesSupportedWithUnprovenRFC(t *testing.T) {
 		removed string
 		want    string
 	}{
-		"not walked":   {"rfc/extraction/" + rfc.FixtureStem + ".json", "S3: " + rfc.FixtureStem + " not walked"},
-		"row unproven": {"rfc/discrimination", "S3: " + rfc.FixtureStem + " mandatory 0 of 1 attainable proven"},
+		"not walked":   {"standards/rfc/extraction/" + rfc.FixtureStem + ".json", "S3: " + rfc.FixtureStem + " not walked"},
+		"row unproven": {"standards/rfc/discrimination", "S3: " + rfc.FixtureStem + " mandatory 0 of 1 attainable proven"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tree := fixtureTree(t, same)

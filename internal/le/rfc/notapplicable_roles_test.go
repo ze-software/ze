@@ -7,18 +7,18 @@ import (
 	"testing"
 )
 
-// realRFCText reads rfc/full/<stem>.txt from this checkout, so a case quotes
+// realRFCText reads standards/rfc/full/<stem>.txt from this checkout, so a case quotes
 // a sentence an RFC really carries rather than one written for the test.
 func realRFCText(t *testing.T, stem string) string {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("..", "..", "..", "rfc", "full", stem+".txt"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "standards", "rfc", "full", stem+".txt"))
 	if err != nil {
 		t.Fatalf("the real text of %s is unreadable: %v", stem, err)
 	}
 	return string(body)
 }
 
-// The sentences of rfc/full texts the cases below quote.
+// The sentences of standards/rfc/full texts the cases below quote.
 const (
 	rfc9915RelayReply = "Clients and servers MUST discard any received Relay-reply messages."
 	rfc2784Compliant  = "Note that a compliant implementation MUST accept and process this field."
@@ -33,7 +33,7 @@ const (
 // (*evidenceReader).gap, the row text varied per case.
 func TestNotApplicableQuoteIsOneOfTwoShapes(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource})
 	own := evidenceRow(t, "RFC9999-2-1", "2", `not-applicable: "`+fixtureReflectorSentence+`"; binds a route reflector; it reflects no widget`)
 	cases := []struct{ name, text, says string }{
 		{"the row's own sentence", fixtureReflectorSentence, ""},
@@ -118,7 +118,7 @@ func TestNotApplicableQuoteIsAWholeSentence(t *testing.T) {
 		}
 	}
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource})
 	fragment := evidenceRow(t, "RFC9999-2-1", "2",
 		`not-applicable: "route reflector MUST NOT reflect the widget to its own clients."; binds a route reflector; it reflects no widget`)
 	fragment.Text = fixtureReflectorSentence
@@ -136,7 +136,7 @@ func TestNotApplicableQuoteIsAWholeSentence(t *testing.T) {
 // METHOD: parseAnnotation over a real rfc9915 sentence and fixture sentences.
 func TestNotApplicableSubjectNamesOneRole(t *testing.T) {
 	if !strings.Contains(squashWhitespace(realRFCText(t, "rfc9915")), rfc9915RelayReply) {
-		t.Fatalf("rfc/full/rfc9915.txt no longer carries %q", rfc9915RelayReply)
+		t.Fatalf("standards/rfc/full/rfc9915.txt no longer carries %q", rfc9915RelayReply)
 	}
 	cases := []struct{ quote, bound, says string }{
 		{rfc9915RelayReply, "servers", "holds 'and' before MUST"},
@@ -194,7 +194,7 @@ func TestNonRoleAdjectivesLeaveARoleGeneric(t *testing.T) {
 		}
 	}
 	if !strings.Contains(squashWhitespace(realRFCText(t, "rfc2784")), rfc2784Compliant) {
-		t.Fatalf("rfc/full/rfc2784.txt no longer carries %q", rfc2784Compliant)
+		t.Fatalf("standards/rfc/full/rfc2784.txt no longer carries %q", rfc2784Compliant)
 	}
 	_, err := parseAnnotation(`not-applicable: "`+rfc2784Compliant+`"; binds a compliant implementation; ze is not one`, "fixture", registerUpperCase)
 	if err == nil || !strings.Contains(err.Error(), "a word for any party to a protocol") {
@@ -227,7 +227,7 @@ func TestRoleKeyCutsPunctuationAsASubjectDoes(t *testing.T) {
 // (*evidenceReader).gap on the parsed row.
 func TestNotApplicableParsedRowIsJudgedByItsQuote(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": quoteFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": quoteFixtureSource})
 	annotation := ` (§2) {not-applicable: "` + fixtureReflectorSentence + `"; binds a route reflector; ze reflects nothing}`
 	other := "A speaker MUST NOT send the widget before it sends any frame that depends on it"
 	cases := []struct{ name, text, says string }{
@@ -309,7 +309,7 @@ const (
 // METHOD: rows over compoundFixtureSource through (*evidenceReader).gap.
 func TestNotApplicableKeywordIsTheRowsClause(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": compoundFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": compoundFixtureSource})
 	compound := evidenceRow(t, "RFC9999-2-1", "2", `not-applicable: "`+compoundSentence+`"; binds a route reflector; ze reflects nothing`)
 	cases := []struct {
 		name, text, level string
@@ -504,13 +504,13 @@ func TestNotApplicableDocumentAuthorForms(t *testing.T) {
 		rfc5492Mult = "However, for backward compatibility, a BGP speaker MUST be prepared to receive an OPEN message that contains multiple Capabilities Optional Parameters, each of which contains one or more capabilities TLVs."
 	)
 	if !strings.Contains(squashWhitespace(realRFCText(t, "rfc7606")), rfc7606Sec8) {
-		t.Fatalf("rfc/full/rfc7606.txt no longer carries %q", rfc7606Sec8)
+		t.Fatalf("standards/rfc/full/rfc7606.txt no longer carries %q", rfc7606Sec8)
 	}
 	if !strings.Contains(squashWhitespace(realRFCText(t, "rfc5492")), rfc5492Sec4) {
-		t.Fatalf("rfc/full/rfc5492.txt no longer carries %q", rfc5492Sec4)
+		t.Fatalf("standards/rfc/full/rfc5492.txt no longer carries %q", rfc5492Sec4)
 	}
 	if !strings.Contains(squashWhitespace(realRFCText(t, "rfc5492")), rfc5492Mult) {
-		t.Fatalf("rfc/full/rfc5492.txt no longer carries %q", rfc5492Mult)
+		t.Fatalf("standards/rfc/full/rfc5492.txt no longer carries %q", rfc5492Mult)
 	}
 
 	accepted := []struct{ name, quote, bound string }{

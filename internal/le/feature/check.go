@@ -5,7 +5,7 @@
 // The check resolves every evidence pointer through the producer that owns the
 // fact, computes each feature's ceiling, and refuses a declared level above it.
 // RFC facts come from internal/le/rfc's own parse; nothing here reads
-// rfc/short/*.md.
+// standards/rfc/short/*.md.
 
 package feature
 
@@ -205,7 +205,7 @@ func (in *evidence) checkPaths(d *Declaration, verdict *Verdict) {
 	for _, stem := range d.RFCs {
 		if _, known := in.rfc.Metas[stem]; !known {
 			verdict.Refusals = append(verdict.Refusals,
-				fieldRFCs+" '"+stem+"' names no rfc/short/"+stem+".md (or its Meta does not parse)")
+				fieldRFCs+" '"+stem+"' names no standards/rfc/short/"+stem+".md (or its Meta does not parse)")
 		}
 	}
 	evidenceItems := slices.Concat(d.RealPathTests, d.Interop)

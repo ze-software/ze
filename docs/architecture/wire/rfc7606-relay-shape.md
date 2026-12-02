@@ -17,7 +17,7 @@ split on shape as well as on size.
 > or combination." (RFC 7606 Section 5.1)
 
 Requirement ids: `RFC7606-5.1-2` (the sender obligation this page covers) and
-`RFC7606-5.1-3` (the receiver obligation). Checklist: `rfc/short/rfc7606.md`.
+`RFC7606-5.1-3` (the receiver obligation). Checklist: `standards/rfc/short/rfc7606.md`.
 
 The first requirement of that section, `RFC7606-5.1-1`, puts the MP attribute
 first. Ze composes and relays UPDATEs that way; see

@@ -24,20 +24,20 @@ what it proves and the result it expects.
 ## Instructions
 
 1. Use ULTRATHINK. This is judgement, not pattern-matching.
-2. READ `rfc/short/$ARGUMENTS.md` — the requirement list with its ids.
-3. READ `rfc/full/$ARGUMENTS.txt` — **the RFC itself**. Never audit against the summary
+2. READ `standards/rfc/short/$ARGUMENTS.md` — the requirement list with its ids.
+3. READ `standards/rfc/full/$ARGUMENTS.txt` — **the RFC itself**. Never audit against the summary
    alone: the summary is the thing under audit. RFC 7606's own list once said an UPDATE
    with no reachable NLRI must session-reset, dropping the RFC's "other than
    MP_UNREACH_NLRI" clause — which made it demand a reset on every End-of-RIB.
-4. READ `rfc/requirements/$ARGUMENTS.md` with a SHELL command, `cat` or `grep`. That file is
+4. READ `standards/rfc/requirements/$ARGUMENTS.md` with a SHELL command, `cat` or `grep`. That file is
    derived and untracked, and naming its path in a shell command is what rebuilds it from the
    tree first (`preMaterializeDerived`, `internal/le/hookruntime/bash.go`). No regeneration
    step is owed, and nothing here belongs in a commit. See "The ledger is DERIVED, never
    committed" in `ai/skills/ze-rfc.md`.
 5. For EACH gated requirement, open every tagged test and judge it (see below).
-6. WRITE each new verdict to a pending file OUTSIDE `rfc/audit/` (this session's scratch),
+6. WRITE each new verdict to a pending file OUTSIDE `standards/rfc/audit/` (this session's scratch),
    then run `./le rfc audit-stamp stem $ARGUMENTS from <pending file>`. It computes the
-   fingerprints and writes each verdict to `rfc/audit/$ARGUMENTS/<requirement-id>.json`. A verdict you
+   fingerprints and writes each verdict to `standards/rfc/audit/$ARGUMENTS/<requirement-id>.json`. A verdict you
    re-made over a requirement that already has one goes in its own pending file, stamped with
    `mode rejudge` (see "Re-judging a recorded verdict").
 7. Run `./le rfc check`.
@@ -77,9 +77,9 @@ Then the polarity pair:
 
 ## Verdicts
 
-Each verdict is its own file, `rfc/audit/<stem>/<requirement-id>.json`, holding the
+Each verdict is its own file, `standards/rfc/audit/<stem>/<requirement-id>.json`, holding the
 verdict object alone: the path names the RFC and the requirement, so two sessions judging
-different requirements never edit the same file. `rfc/audit/rfc7606/RFC7606-7.1-1.json`:
+different requirements never edit the same file. `standards/rfc/audit/rfc7606/RFC7606-7.1-1.json`:
 
 ```json
 {
@@ -127,14 +127,14 @@ ordinal: `<path>::<FuncName>#2`, `#3`, in tag order. The retired `<path>:<line>`
 because no generator kept that line current and it rotted at the next edit above it.
 
 **Never compute a key or a sha by hand: `./le rfc audit-stamp` computes them.** Write the
-judgement in a pending file OUTSIDE `rfc/audit/`: one object holding `rfc` and
+judgement in a pending file OUTSIDE `standards/rfc/audit/`: one object holding `rfc` and
 `requirements`, keyed by requirement id, whose entries carry only `verdict`, `note`,
 `no_code_path`, and a `code` map whose keys you name with their values left `""`. Then run
 `./le rfc audit-stamp stem <stem> from <path>`. It fills `requirement_sha` from the row's text,
 `tests` and `units` from the row's tags, and each `code` sha, and writes each verdict into its
-own file, `rfc/audit/<stem>/<requirement-id>.json`. A verdict's history is that file's git log.
+own file, `standards/rfc/audit/<stem>/<requirement-id>.json`. A verdict's history is that file's git log.
 
-Never write an unstamped verdict into `rfc/audit/` itself. The load refuses a verdict with no
+Never write an unstamped verdict into `standards/rfc/audit/` itself. The load refuses a verdict with no
 `requirement_sha`, and that load feeds `./le rfc check` and the shell hook of every session in
 the checkout, so one half-written verdict stops them all.
 
@@ -154,7 +154,7 @@ hand and stamp again: the diff then shows a deleted finding, which the findings 
 
 - Every id in the file MUST already have a verdict. One id with none refuses the whole file.
   A first judgement is stamped without `mode rejudge`.
-- Each entry rewrites that id's `rfc/audit/<stem>/<id>.json` with fingerprints computed
+- Each entry rewrites that id's `standards/rfc/audit/<stem>/<id>.json` with fingerprints computed
   fresh. No other verdict file changes.
 - `upgrade_reason` is accepted in this mode alone, on any `weak`, `wrong` or `partial`
   verdict raised to `enforced`. It is REQUIRED there when every tagged unit is byte-identical
@@ -203,19 +203,19 @@ a test that no longer enforces its requirement.
 | `stale-unit` | the tagged unit itself, or a cited producer in a `code` map | `/ze-rfc-audit <rfc>` — read it again |
 | `stale-requirement` | the checklist line's own text | `/ze-rfc-audit <rfc>` — every judgement under it is void |
 
-`shifted` exists because six of the sixteen commits that have touched the RFC 7606 verdicts (then one `rfc7606.json`, now `rfc/audit/rfc7606/`)
+`shifted` exists because six of the sixteen commits that have touched the RFC 7606 verdicts (then one `rfc7606.json`, now `standards/rfc/audit/rfc7606/`)
 were hand re-stamps in which no verdict changed. Each one cost a human a mechanical proof and a
 written note. And each one taught the reflex that re-stamping is what you do when this gate goes
 red. That is the failure mode at fleet scale, so the class is now automated away.
 
-Two commands write `rfc/audit/`, and neither one judges anything. `./le rfc audit-stamp` adds
+Two commands write `standards/rfc/audit/`, and neither one judges anything. `./le rfc audit-stamp` adds
 the verdicts an author has just judged, with their fingerprints. By default it refuses a
 requirement that already has one; with `mode rejudge` it replaces the verdict a judge has
 re-made, and refuses a requirement that has none. `./le rfc reseal` is the ONLY thing that
 re-stamps a recorded verdict nobody re-judged.
 `./le rfc check` is read-only, and `./le rfc update` writes the five DERIVED outputs
 alone (`IndexUpdate`, `internal/le/rfc/write.go`): `ai/RFC-REQUIREMENTS.md`,
-`rfc/requirements/`, `rfc/enrolled.txt`, `rfc/not-enrolled.txt` and
+`standards/rfc/requirements/`, `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and
 `docs/features/rfc-status.md`. None of the five is tracked, so no run of it can put a byte
 in a commit.
 
@@ -245,7 +245,7 @@ in a commit.
 | Need | Use |
 |------|-----|
 | Does every MUST have its pair of tests? | `./le rfc check` |
-| Requirement → test map for one RFC | `./le rfc update`, then read `rfc/requirements/<stem>.md` |
+| Requirement → test map for one RFC | `./le rfc update`, then read `standards/rfc/requirements/<stem>.md` |
 | The backlog over every RFC | `./le rfc update` → `ai/RFC-REQUIREMENTS.md` |
 | Which requirements are audited, proven, or carry a finding | the **Audit coverage** section of `ai/RFC-REQUIREMENTS.md` (derived, never hand-maintained) |
 | Which tags carry a replayable proof that the test discriminates its claim | `./le rfc discriminate stem <stem>`, and the **Claim discrimination** section of `ai/RFC-REQUIREMENTS.md` |
@@ -253,8 +253,8 @@ in a commit.
 | Replace a verdict you re-judged | a pending file, then `./le rfc audit-stamp stem <stem> from <path> mode rejudge`, then `./le rfc update` |
 | Clear a `shifted` verdict | `./le rfc reseal stem <rfc>` (only the RFC named is written), then `./le rfc update` |
 | Write or re-author a summary | `/ze-rfc <rfc>` |
-| Public support claims | The `Support` rows of `rfc/short/<stem>.md`; `./le rfc update` renders `docs/features/rfc-status.md` from them |
+| Public support claims | The `Support` rows of `standards/rfc/short/<stem>.md`; `./le rfc update` renders `docs/features/rfc-status.md` from them |
 
 ## Done when
 
-Done when every gated requirement of the stem has a verdict that `./le rfc audit-stamp` wrote under `rfc/audit/<stem>/`, and `./le rfc check` has run.
+Done when every gated requirement of the stem has a verdict that `./le rfc audit-stamp` wrote under `standards/rfc/audit/<stem>/`, and `./le rfc check` has run.

@@ -3,7 +3,7 @@
 This page is the one place where Ze records a Linux kernel behavior, or a
 library behavior on the path to the kernel, that stops Ze from implementing a
 feature or an RFC requirement the way the standard asks. Every other surface
-(an `rfc/short/` annotation, a guide, a code comment, an error message) names
+(an `standards/rfc/short/` annotation, a guide, a code comment, an error message) names
 the entry id and does not restate the limitation.
 
 Owner order, 2026-10-20: "correctly document any linux limitation preventing us
@@ -727,7 +727,7 @@ For a `library` entry, read the module in the module cache:
   carries `XFRM_POLICY_ICMP` (`catchAllYieldsToICMPErrorCheck`,
   `dataplane/xfrm_linux.go`) so a consistent error still passes it.
 
-<!-- source: rfc/short/rfc4301.md -- RFC4301-6.2-4 -->
+<!-- source: standards/rfc/short/rfc4301.md -- RFC4301-6.2-4 -->
 <!-- source: gokrazy/kernel/patches/0003-xfrm-state-scope.patch -- XFRM_ZE_CAP_ICMP_REVERSE, XFRM_ZE_CAP_ICMP_FORWARD_MAP, XFRM_ZE_CAP_ICMP_FORWARD_GATE, xfrm_out_fwd_icmp_block, __xfrm_route_forward, __xfrm_policy_check, icmp_err_packet -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdTransitPolicies -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_linux.go -- checkXFRMStateScopeCapabilities -->

@@ -39,8 +39,8 @@ func conditionalFixtureTree(t *testing.T) string {
 		fixtureUnmarkedSentence+"\n\n", fixtureUnmarkedSentence+"\n\n   "+fixturePluralSentence+"\n\n   "+fixtureMixedSentence+"\n\n", 1)
 	tree := t.TempDir()
 	writeFixtureFiles(t, tree, map[string]string{
-		"rfc/full/rfc9999.txt":  source,
-		conditionalProducerFile: "package x\n\nfunc sendFrame() {}\n",
+		"standards/rfc/full/rfc9999.txt": source,
+		conditionalProducerFile:          "package x\n\nfunc sendFrame() {}\n",
 	})
 	return tree
 }
@@ -152,20 +152,20 @@ func TestAFeatureDeclinedConditionalNeedsItsNeverClause(t *testing.T) {
 // names are accepted in their real text: §6.3's leading If clause and
 // §18.2.10.5's "a client that previously received" subject, which follows a
 // discourse phrase ("As a counterexample,").
-// METHOD: rfc/full/rfc9915.txt copied into a fixture checkout beside a
+// METHOD: standards/rfc/full/rfc9915.txt copied into a fixture checkout beside a
 // producer file, rows citing each section judged by gap.
 func TestAFeatureDeclinedConditionalHoldsInRFC9915(t *testing.T) {
 	const delegated = "If the client uses a delegated prefix to configure addresses on interfaces on itself or other nodes behind it, the preferred and valid lifetimes of those addresses MUST be no longer than the remaining preferred and valid lifetimes, respectively, for the delegated prefix at any time."
 	const ntp = "As a counterexample, a client that previously received an NTP server address from the DHCP server and does not receive it anymore MUST stop using the configured NTP server address."
 	const never = "ze never configures an address from a delegated prefix: internal/x/frame.go::sendFrame sends every frame uncompressed"
-	text, err := os.ReadFile(filepath.Join("..", "..", "..", "rfc", "full", "rfc9915.txt"))
+	text, err := os.ReadFile(filepath.Join("..", "..", "..", "standards", "rfc", "full", "rfc9915.txt"))
 	if err != nil {
 		t.Fatalf("read the RFC 9915 text: %v", err)
 	}
 	tree := t.TempDir()
 	writeFixtureFiles(t, tree, map[string]string{
-		"rfc/full/rfc9915.txt":  string(text),
-		conditionalProducerFile: "package x\n\nfunc sendFrame() {}\n",
+		"standards/rfc/full/rfc9915.txt": string(text),
+		conditionalProducerFile:          "package x\n\nfunc sendFrame() {}\n",
 	})
 	cases := []conditionalCase{
 		{name: "§6.3 the leading If clause, the row's own sentence", cites: "6.3", quote: delegated, reason: never},

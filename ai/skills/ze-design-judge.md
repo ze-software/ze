@@ -75,7 +75,7 @@ conversation's transcript, and refuses if this conversation edited the spec.
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design
    extends is named there.
 6. Read each `## Facts` row the table cites, and each cited requirement row
-   of an `rfc/short/` summary: both are in step 1's list.
+   of an `standards/rfc/short/` summary: both are in step 1's list.
 7. Decide.
 
 ## Verdict

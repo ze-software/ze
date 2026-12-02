@@ -263,7 +263,7 @@ removal after reachability loss, recovery without another UPDATE, and
 preservation of a directly reachable control. Native producer faults exercise
 the kernel-removal assertions after BGP and Loc-RIB clear.
 <!-- source: internal/test/fixture/rfc4271_next_hop_daemon_fixture.go -- rfc4271NextHopWinner, rfc4271NextHopAbsent, rfc4271NextHopSurvivor -->
-<!-- source: rfc/discrimination/rfc4271/RFC4271-9.1.2.1-2.json -- native kernel removal records -->
+<!-- source: standards/rfc/discrimination/rfc4271/RFC4271-9.1.2.1-2.json -- native kernel removal records -->
 
 Eligible routes are removed from consideration in criterion order. Before later
 tie-breaks, MED removes each route whose MED exceeds another surviving route's
@@ -577,6 +577,6 @@ it fails.
 - `docs/architecture/core-design.md` -- reactor, FSM, wire layer
 - `docs/architecture/wire/messages.md` -- BGP message parsing
 - `docs/architecture/plugin/rib-storage-design.md` -- RIB storage internals
-- `rfc/short/rfc4271.md` -- BGP-4 specification
-- `rfc/short/rfc7606.md` -- revised error handling for UPDATE messages
-- `rfc/short/rfc6811.md` -- RPKI-based origin validation
+- `standards/rfc/short/rfc4271.md` -- BGP-4 specification
+- `standards/rfc/short/rfc7606.md` -- revised error handling for UPDATE messages
+- `standards/rfc/short/rfc6811.md` -- RPKI-based origin validation

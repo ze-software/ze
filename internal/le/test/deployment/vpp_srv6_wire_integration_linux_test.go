@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/testing/interop.md -- independent SRv6 wire oracle.
 // Related: vpp_srv6_probe_integration_linux_test.go -- live VPP assertions.
-// RFC 9252 Sections 3.1 and 5.3 -- see rfc/short/rfc9252.md.
+// RFC 9252 Sections 3.1 and 5.3 -- see standards/rfc/short/rfc9252.md.
 package testdeployment
 
 import (

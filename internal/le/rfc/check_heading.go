@@ -261,7 +261,7 @@ func checkDeclinedFeaturesInText(tree string, metas map[string]Meta, requirement
 		}
 		if source == nil {
 			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaDeclinedFeatures).
-				Str("` row cannot be checked, because rfc/full/").Str(req.RFC).
+				Str("` row cannot be checked, because standards/rfc/full/").Str(req.RFC).
 				Str(".txt is absent; ").Str(sourceFetchAdvice(tree, req.RFC)).String())
 			continue
 		}
@@ -271,7 +271,7 @@ func checkDeclinedFeaturesInText(tree string, metas map[string]Meta, requirement
 			}
 			var line textbuf.Buffer
 			errs = append(errs, line.Str(req.Source).Str(": the Meta `").Str(metaDeclinedFeatures).
-				Str("` row declares ").Str(pyRepr(entry.Words)).Str(", which rfc/full/").Str(req.RFC).
+				Str("` row declares ").Str(pyRepr(entry.Words)).Str(", which standards/rfc/full/").Str(req.RFC).
 				Str(".txt never names; write each declined feature in the RFC's own words, so a heading can name it").String())
 		}
 	}

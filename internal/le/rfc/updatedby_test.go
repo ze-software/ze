@@ -124,9 +124,9 @@ func TestTheUpdatesCellNamesTheStemsItUpdates(t *testing.T) {
 // rfc10000 header updates is the caller's graph text, not a Meta cell.
 func updatedByCorpus(target string) ([]Requirement, map[string]Meta) {
 	requirements := []Requirement{
-		{RFC: "rfc9999", RID: "RFC9999-6.3-7", Level: levelMust, Source: "rfc/short/rfc9999.md", Line: 7,
+		{RFC: "rfc9999", RID: "RFC9999-6.3-7", Level: levelMust, Source: "standards/rfc/short/rfc9999.md", Line: 7,
 			UpdatedBy: &UpdatedBy{Target: target, Reason: "RFC 10000 Section 3 replaces the reset"}},
-		{RFC: "rfc10000", RID: "RFC10000-3-1", Level: levelMust, Source: "rfc/short/rfc10000.md", Line: 9},
+		{RFC: "rfc10000", RID: "RFC10000-3-1", Level: levelMust, Source: "standards/rfc/short/rfc10000.md", Line: 9},
 	}
 	metas := map[string]Meta{
 		"rfc9999":  {Title: "Widgets"},
@@ -150,22 +150,22 @@ func TestCheckUpdatedByHoldsThePointerAgainstTheUpdater(t *testing.T) {
 		{
 			name: "the updater does not say it updates this RFC", target: "RFC10000-3-1",
 			updates: []string{"rfc4271"},
-			refused: []string{"RFC10000-3-1", "rfc/short/rfc10000.md", "Updates", "RFC 9999"},
+			refused: []string{"RFC10000-3-1", "standards/rfc/short/rfc10000.md", "Updates", "RFC 9999"},
 		},
 		{
 			name: "the id is not a row of the updater", target: "RFC10000-3-9",
 			updates: []string{"rfc9999"},
-			refused: []string{"RFC10000-3-9", "rfc/short/rfc10000.md does not declare"},
+			refused: []string{"RFC10000-3-9", "standards/rfc/short/rfc10000.md does not declare"},
 		},
 		{
 			name: "the updater has no text, so no header", target: "RFC10000-3-1",
 			updates: []string{"rfc9999"}, noText: true,
-			refused: []string{"rfc/short/rfc10000.md has no text under rfc/full/", "curl -o rfc/full/rfc10000.txt"},
+			refused: []string{"standards/rfc/short/rfc10000.md has no text under standards/rfc/full/", "curl -o standards/rfc/full/rfc10000.txt"},
 		},
 		{
 			name: "the updater summary is absent", target: "RFC10000-3-1",
 			updates: []string{"rfc9999"}, dropUpdater: true,
-			refused: []string{"rfc/short/rfc10000.md is not in this repository"},
+			refused: []string{"standards/rfc/short/rfc10000.md is not in this repository"},
 		},
 	}
 	for _, one := range cases {
@@ -208,12 +208,12 @@ func TestCheckUpdatedByHoldsThePointerAgainstTheUpdater(t *testing.T) {
 func TestAnUpdatedByMarkerChangesNoCount(t *testing.T) {
 	const head = "- [ ] [RFC9999-6.3-7] [MUST] A speaker MUST reset the session (§6.3)"
 	const other = "\n- [ ] [RFC9999-6.3-8] [SHOULD] A speaker SHOULD log it (§6.3)\n"
-	plain, err := ParseSummaryText(head+other, "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+	plain, err := ParseSummaryText(head+other, "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	marked, err := ParseSummaryText(head+" {updated-by: RFC10000-3-1; RFC 10000 Section 3 replaces it}"+other,
-		"rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+		"rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 	if err != nil {
 		t.Fatal(err)
 	}

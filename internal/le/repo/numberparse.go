@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- the post-verify repository checks
-// RFC: rfc/short/rfc6793.md -- the four-octet AS number this check is about
+// RFC: standards/rfc/short/rfc6793.md -- the four-octet AS number this check is about
 //
 // numberparse.go is the sixth check: every 32-bit text-to-integer parse in
 // product Go is on an allowlist, so a NEW one is justified rather than
@@ -82,12 +82,12 @@ var numberParseRe = regexp.MustCompile(NumberParsePattern)
 // a test parses fixtures rather than operator input.
 var numberParseSkipDirs = map[string]bool{
 	".git": true, "vendor": true, "cache": true, "node_modules": true,
-	"tmp": true, "bin": true, rfcDir: true, "gokrazy": true, "backups": true,
+	"tmp": true, "bin": true, standardsDir: true, "gokrazy": true, "backups": true,
 	"website": true, "testdata": true,
 }
 
-// rfcDir is the RFC text store, which carries no Go and is skipped by name.
-const rfcDir = "rfc"
+// standardsDir is the standards text store, which carries no Go and is skipped by name.
+const standardsDir = "standards"
 
 // numberParseCounts walks the product tree and answers how many 32-bit parses
 // each file holds. A file with none is absent.

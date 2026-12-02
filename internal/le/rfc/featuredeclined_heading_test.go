@@ -33,11 +33,11 @@ func headingFixtureTree(t *testing.T) string {
 	t.Helper()
 	files := map[string]string{conditionalProducerFile: "package x\n\nfunc sendFrame() {}\n"}
 	for _, stem := range []string{"rfc4271", "rfc8907", "rfc9915"} {
-		text, err := os.ReadFile(filepath.Join("..", "..", "..", "rfc", "full", stem+".txt"))
+		text, err := os.ReadFile(filepath.Join("..", "..", "..", "standards", "rfc", "full", stem+".txt"))
 		if err != nil {
 			t.Fatalf("read the %s text: %v", stem, err)
 		}
-		files["rfc/full/"+stem+".txt"] = string(text)
+		files["standards/rfc/full/"+stem+".txt"] = string(text)
 	}
 	tree := t.TempDir()
 	writeFixtureFiles(t, tree, files)
@@ -160,7 +160,7 @@ func TestAFeatureDeclinedHeadingIsRefusedAtParse(t *testing.T) {
 // VALIDATES: the RFC's own title, and a section's title with its ancestors',
 // are read from the real text.
 func TestTheHeadingTitlesOfARealRFC(t *testing.T) {
-	text, err := os.ReadFile(filepath.Join("..", "..", "..", "rfc", "full", "rfc8907.txt"))
+	text, err := os.ReadFile(filepath.Join("..", "..", "..", "standards", "rfc", "full", "rfc8907.txt"))
 	if err != nil {
 		t.Fatalf("read the RFC 8907 text: %v", err)
 	}

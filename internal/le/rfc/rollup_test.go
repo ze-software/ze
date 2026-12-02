@@ -133,7 +133,7 @@ func TestRollupCannotDisplaceAGap(t *testing.T) {
 // proven above, and the check under test reads Requirement values.
 func rollupRow(rid string, line int32, targets ...string) Requirement {
 	return Requirement{RFC: "rfc1", RID: rid, Level: levelMust,
-		Source: "rfc/short/rfc1.md", Line: line, Annotation: &Annotation{
+		Source: "standards/rfc/short/rfc1.md", Line: line, Annotation: &Annotation{
 			Kind: AnnotationRollup, Targets: targets,
 			Reason: strings.Join(targets, ", ") + "; the rows together are this sentence",
 		}}
@@ -141,7 +141,7 @@ func rollupRow(rid string, line int32, targets ...string) Requirement {
 
 // plainRow builds one requirement with no annotation, a target for a rollup.
 func plainRow(stem, rid string) Requirement {
-	return Requirement{RFC: stem, RID: rid, Level: levelMust, Source: "rfc/short/" + stem + ".md", Line: 3}
+	return Requirement{RFC: stem, RID: rid, Level: levelMust, Source: "standards/rfc/short/" + stem + ".md", Line: 3}
 }
 
 // TestRollupRefusesATargetTheCorpusCannotShow is the check that makes the kind
@@ -193,7 +193,7 @@ func TestRollupRefusesATargetTheCorpusCannotShow(t *testing.T) {
 			if len(errs) != 1 {
 				t.Fatalf("checkRollupTargets answered %d errors, want 1: %v", len(errs), errs)
 			}
-			if !strings.HasPrefix(errs[0], "rfc/short/rfc1.md:7: RFC1-5-1 ") {
+			if !strings.HasPrefix(errs[0], "standards/rfc/short/rfc1.md:7: RFC1-5-1 ") {
 				t.Errorf("refusal %q does not open with the row", errs[0])
 			}
 			if !strings.Contains(errs[0], one.refused) {
@@ -224,8 +224,8 @@ func TestRollupRefusesACycle(t *testing.T) {
 			t.Fatalf("checkRollupTargets answered %d errors, want one per row of the cycle: %v", len(errs), errs)
 		}
 		for index, want := range []string{
-			"rfc/short/rfc1.md:7: RFC1-5-1 is annotated {rollup} and names 'RFC1-5-2', a rollup whose targets lead back to RFC1-5-1",
-			"rfc/short/rfc1.md:8: RFC1-5-2 is annotated {rollup} and names 'RFC1-5-1', a rollup whose targets lead back to RFC1-5-2",
+			"standards/rfc/short/rfc1.md:7: RFC1-5-1 is annotated {rollup} and names 'RFC1-5-2', a rollup whose targets lead back to RFC1-5-1",
+			"standards/rfc/short/rfc1.md:8: RFC1-5-2 is annotated {rollup} and names 'RFC1-5-1', a rollup whose targets lead back to RFC1-5-2",
 		} {
 			if !strings.HasPrefix(errs[index], want) {
 				t.Errorf("refusal %q does not open %q", errs[index], want)
@@ -244,7 +244,7 @@ func TestRollupRefusesACycle(t *testing.T) {
 		if len(errs) != 1 {
 			t.Fatalf("checkRollupTargets answered %d errors, want 1: %v", len(errs), errs)
 		}
-		if !strings.HasPrefix(errs[0], "rfc/short/rfc1.md:7: RFC1-5-1 is annotated {rollup} and names itself") {
+		if !strings.HasPrefix(errs[0], "standards/rfc/short/rfc1.md:7: RFC1-5-1 is annotated {rollup} and names itself") {
 			t.Errorf("refusal %q does not say the row names itself", errs[0])
 		}
 		if !strings.HasSuffix(errs[0], rollupFormat) {
@@ -353,7 +353,7 @@ func TestRollupIsMetWhenEveryTargetIs(t *testing.T) {
 		rollupRow("RFC1-6-1", 9, "RFC1-1-1"),
 		plainRow("rfc2", "RFC2-1-1"),
 		// A row of rfc2 the stem target does not reach: not gated.
-		{RFC: "rfc2", RID: "RFC2-1-2", Level: "SHOULD", Source: "rfc/short/rfc2.md", Line: 4},
+		{RFC: "rfc2", RID: "RFC2-1-2", Level: "SHOULD", Source: "standards/rfc/short/rfc2.md", Line: 4},
 		rollupRow("RFC1-5-1", 7, "RFC1-1-1", "RFC1-1-2", "RFC1-1-3", "RFC1-1-4", "RFC1-1-5", "RFC1-6-1", "rfc2"),
 	}
 	tags := append(pairTags("RFC1-1-1"), pairTags("RFC2-1-1")...)
@@ -454,7 +454,7 @@ func TestRollupIsUnprovenWhileOneTargetIs(t *testing.T) {
 				plainRow("rfc1", "RFC1-1-3"),
 				single,
 				plainRow("rfc2", "RFC2-1-1"),
-				{RFC: "rfc3", RID: "RFC3-1-1", Level: "SHOULD", Source: "rfc/short/rfc3.md", Line: 3},
+				{RFC: "rfc3", RID: "RFC3-1-1", Level: "SHOULD", Source: "standards/rfc/short/rfc3.md", Line: 3},
 			}, one.rows...)
 			tags := append(pairTags("RFC1-1-1"),
 				Tag{RID: "RFC1-1-3", Polarity: PolarityPositive, File: "a_test.go", Line: 5})
@@ -483,10 +483,10 @@ func TestRollupInAnUnenrolledSummaryStillDerives(t *testing.T) {
 	requirements := []Requirement{
 		plainRow("rfc1", "RFC1-1-1"),
 		plainRow("rfc2", "RFC2-1-1"),
-		{RFC: "rfc2", RID: "RFC2-5-1", Level: levelMust, Source: "rfc/short/rfc2.md", Line: 7,
+		{RFC: "rfc2", RID: "RFC2-5-1", Level: levelMust, Source: "standards/rfc/short/rfc2.md", Line: 7,
 			Annotation: &Annotation{Kind: AnnotationRollup, Targets: []string{"RFC1-1-1", "RFC2-1-1"},
 				Reason: "RFC1-1-1, RFC2-1-1; the rows together are this sentence"}},
-		{RFC: "rfc2", RID: "RFC2-5-2", Level: levelMust, Source: "rfc/short/rfc2.md", Line: 8,
+		{RFC: "rfc2", RID: "RFC2-5-2", Level: levelMust, Source: "standards/rfc/short/rfc2.md", Line: 8,
 			Annotation: &Annotation{Kind: AnnotationRollup, Targets: []string{"RFC1-1-1"},
 				Reason: "RFC1-1-1; the row is this sentence"}},
 	}

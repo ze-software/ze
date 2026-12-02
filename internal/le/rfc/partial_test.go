@@ -26,10 +26,10 @@ func partialRow(t *testing.T) Requirement {
 
 func partialFiles() map[string]string {
 	return map[string]string{
-		selftestSummaryRel:     "# RFC 9999\n\n" + strings.Replace(selftestMeta, "Zero MUST gaps.", "One MUST row remains unmet: native sending is absent.", 1) + "\n## Compliance Checklist\n\n- [ ] [" + selftestRIDSend + "] [MUST] " + partialSentence + " (§2) " + partialMarker + "\n",
-		"rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\n" + partialSentence + "\n",
-		selftestProducerPath:   selftestProducerSource,
-		selftestCIPath:         "# RFC requirement: " + selftestRIDSend + " positive -- receipt accepts zero\n# RFC requirement: " + selftestRIDSend + " negative -- receipt ignores nonzero\nexpect=stdout:contains=OK\n",
+		selftestSummaryRel:               "# RFC 9999\n\n" + strings.Replace(selftestMeta, "Zero MUST gaps.", "One MUST row remains unmet: native sending is absent.", 1) + "\n## Compliance Checklist\n\n- [ ] [" + selftestRIDSend + "] [MUST] " + partialSentence + " (§2) " + partialMarker + "\n",
+		"standards/rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\n" + partialSentence + "\n",
+		selftestProducerPath:             selftestProducerSource,
+		selftestCIPath:                   "# RFC requirement: " + selftestRIDSend + " positive -- receipt accepts zero\n# RFC requirement: " + selftestRIDSend + " negative -- receipt ignores nonzero\nexpect=stdout:contains=OK\n",
 	}
 }
 

@@ -377,7 +377,7 @@ Compression (gz/bz2) is auto-detected from the URL suffix.
 
 ## References
 
-- `rfc/short/rfc6396.md` -- wire format summary with all diagrams
-- `rfc/short/rfc6397.md` -- geo extension summary
-- `rfc/short/rfc8050.md` -- add-path extension summary
+- `standards/rfc/short/rfc6396.md` -- wire format summary with all diagrams
+- `standards/rfc/short/rfc6397.md` -- geo extension summary
+- `standards/rfc/short/rfc8050.md` -- add-path extension summary
 - `docs/research/mrt-implementation-comparison.md` -- feature comparison across implementations

@@ -45,7 +45,7 @@ The `RFC gaps` cell is split into its items as written. An empty or repeated
 item is reported as a warning that names the spec and the edit that fixes it,
 and is left out of the list. The parser reads one spec and never the RFC
 corpus, so it does not judge whether an item names a requirement or a stem
-that `rfc/short/` holds. `./le spec status` and the roadmap snapshot carry the
+that `standards/rfc/short/` holds. `./le spec status` and the roadmap snapshot carry the
 list as `rfc-gaps`.
 
 <!-- source: internal/le/spec/status/specstatus.go -- parseMetadata -->
@@ -79,7 +79,7 @@ plus any other changed line is an edit, judged by every gate.
 <!-- source: internal/le/spec/status/specstatus.go -- ResolveRFCGaps, UnknownRFCGap -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- validateSpecRFCGaps -->
 That judgement is made where a spec edit is refused. The spec validation hook
-reads the working tree's `rfc/short/` index (`rfc.LoadRequirementStems`) and
+reads the working tree's `standards/rfc/short/` index (`rfc.LoadRequirementStems`) and
 refuses an item that is neither a requirement id a summary lists nor a summary
 stem, naming the item and the command that finds the right one. The id's shape
 never decides the stem: `SFLOW-V5-x-1` belongs to `sflow-v5`. A spec with no
@@ -123,7 +123,7 @@ is written first as a row of the `## Facts` section of its subject's design
 page (`docs/architecture/README.md`, "Page format"), and the spec cites it as a
 `## Design documents` row: Section `Facts`, the Fact cell whole as the binding
 statement, verdict `agrees`. A requirement of a contract summary under
-`rfc/short/` is cited the same way, quoting its checklist line from the id on.
+`standards/rfc/short/` is cited the same way, quoting its checklist line from the id on.
 The native check requires an `agrees` or `departs` quotation to occur in its
 named section, including for a row the author added beyond the derivation.
 The author and independent judge must also check that a fact quotation is the
@@ -788,8 +788,8 @@ a document its `RFC gaps` names (`profiles` in the snapshot): the profiles that
 document's summary writes in its `Use cases` row. An `Optional use cases`
 listing places nothing, because the column answers which release a spec
 serves. The members are the required tier `./le rfc tree profile <name>`
-prints, and they are read from the same revision as the specs: `rfc/short/`
-and `rfc/profiles/` come out of that commit's objects, never the working tree,
+prints, and they are read from the same revision as the specs: `standards/rfc/short/`
+and `standards/rfc/profiles/` come out of that commit's objects, never the working tree,
 and only when some spec of the revision declares a gap. No RFC text is read,
 because a citation adds no member. A gap the revision cannot
 place stays visible as a diagnostic: an unknown id or stem, a revision with no

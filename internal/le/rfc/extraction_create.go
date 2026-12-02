@@ -8,9 +8,9 @@
 // artifact only after that validation succeeds.
 //
 // Where it writes is decided by ONE property: an artifact reaches
-// rfc/extraction/ only when every site and every section already carries a
+// standards/rfc/extraction/ only when every site and every section already carries a
 // disposition. An unclassified skeleton goes to this session's scratch instead,
-// because an unclassified artifact under rfc/extraction/ fails `./le rfc check`
+// because an unclassified artifact under standards/rfc/extraction/ fails `./le rfc check`
 // for the whole corpus, and a generator whose own output reds the gate invites
 // exactly one accident: 44 skeletons written in a batch and left there.
 package rfc
@@ -72,7 +72,7 @@ func (r extractionCreateReport) Text() string {
 		Str("Classify every one by hand in the file above, then move it in:\n  mv ").
 		Str(r.Path).Byte(' ').Str(r.Destination).Byte('\n').
 		Str("Generation cannot produce a sign-off; only a walk can, and an unclassified ").
-		Str("artifact under rfc/extraction/ fails `./le rfc check` for the whole corpus.\n").
+		Str("artifact under standards/rfc/extraction/ fails `./le rfc check` for the whole corpus.\n").
 		String()
 }
 
@@ -141,7 +141,7 @@ func createExtraction(tree, stem string) (extractionCreateReport, error) {
 //
 // It is the whole authored-versus-derived boundary in one function: every field
 // a caller may go on to change is a disposition, and everything else comes back
-// from the source (rfc/extraction/README.md).
+// from the source (standards/rfc/extraction/README.md).
 func deriveExtractionDocument(tree, stem string) (extractionDocument, error) {
 	path := treePath(tree, extractionRel+"/"+stem+".json")
 	var previous *Extraction
@@ -387,7 +387,7 @@ func escapeNonASCII(text string) string {
 
 // writeExtractionDocument replaces one artifact in directory, atomically.
 //
-// directory is absolute, and is either rfc/extraction/ or this session's
+// directory is absolute, and is either standards/rfc/extraction/ or this session's
 // skeleton scratch. The staging tree is created inside it so the final rename
 // never crosses a filesystem, which is what makes the replacement atomic and
 // keeps a refused document from destroying the artifact it would have replaced.

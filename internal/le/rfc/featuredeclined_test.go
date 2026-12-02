@@ -253,7 +253,7 @@ func TestAFeatureDeclinedRequirementIsAnnotatedAndNotProven(t *testing.T) {
 // does.
 func TestAFeatureDeclinedAnnotationIsStaleBesideATaggedTest(t *testing.T) {
 	requirements := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust,
-		Source: "rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
+		Source: "standards/rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
 			Kind: AnnotationFeatureDeclined, Quote: featureQuote,
 			Producer: featureProducer, Reason: featureReason,
 		}}}
@@ -294,7 +294,7 @@ func TestCheckFeatureDeclinedReadsTheRFCAndTheTree(t *testing.T) {
 			name:     "a sentence the RFC does not contain",
 			quote:    "an Extended Sequence Number is an optional feature nobody has to offer",
 			producer: featureProducer, rfcText: featureRFCSource,
-			refused: "is not in rfc/full/rfc1.txt",
+			refused: "is not in standards/rfc/full/rfc1.txt",
 		},
 		{
 			name:  "an RFC whose text this repository does not hold",
@@ -324,7 +324,7 @@ func TestCheckFeatureDeclinedReadsTheRFCAndTheTree(t *testing.T) {
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			requirements := []Requirement{{RFC: "rfc1", RID: "RFC1-2.5.1-1", Level: levelMust,
-				Source: "rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
+				Source: "standards/rfc/short/rfc1.md", Line: 7, Annotation: &Annotation{
 					Kind: AnnotationFeatureDeclined, Quote: one.quote,
 					Producer: one.producer, Reason: one.producer + " installs the manual SA",
 				}}}

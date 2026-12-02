@@ -121,7 +121,7 @@ func checkIDAllocation(requirements []Requirement, baseline, unreadable, retired
 func checkEnrolment(tree string, current, baseline, summaries, signed map[string]bool) []string {
 	var errs []string
 	if len(current) == 0 {
-		errs = append(errs, "nothing is enrolled: no summary under rfc/short/ declares `| Enrolment | enrolled |`. The gate refuses to report clean while enforcing nothing (ai/rules/evidence.md)")
+		errs = append(errs, "nothing is enrolled: no summary under standards/rfc/short/ declares `| Enrolment | enrolled |`. The gate refuses to report clean while enforcing nothing (ai/rules/evidence.md)")
 	}
 	for _, rfc := range sortedMissing(baseline, current) {
 		var tb textbuf.Buffer
@@ -129,7 +129,7 @@ func checkEnrolment(tree string, current, baseline, summaries, signed map[string
 	}
 	for _, rfc := range sortedMissing(current, summaries) {
 		var tb textbuf.Buffer
-		errs = append(errs, tb.Str(rfc).Str(" is enrolled but rfc/short/").Str(rfc).Str(".md does not exist -- there is no requirement list to enforce").String())
+		errs = append(errs, tb.Str(rfc).Str(" is enrolled but standards/rfc/short/").Str(rfc).Str(".md does not exist -- there is no requirement list to enforce").String())
 	}
 	for _, rfc := range sortedSet(current) {
 		if _, held := SourceText(tree, rfc); held {
@@ -149,7 +149,7 @@ func checkEnrolment(tree string, current, baseline, summaries, signed map[string
 			continue
 		}
 		var tb textbuf.Buffer
-		errs = append(errs, tb.Str(rfc).Str(" is enrolled with no valid extraction sign-off at rfc/extraction/").Str(rfc).
+		errs = append(errs, tb.Str(rfc).Str(" is enrolled with no valid extraction sign-off at standards/rfc/extraction/").Str(rfc).
 			Str(".json. Enrolling gates the requirements the summary LISTS; nothing bounds what it MISSED until the source text has been walked site by site (ai/rules/rfc-conformance.md, the walk of a requirement list). Run: ./le rfc extraction create stem ").Str(rfc).
 			Str(", then classify every site and section").String())
 	}
@@ -282,9 +282,9 @@ func checkRetiredRequirements(requirements []Requirement, enrolled, baselineIDs,
 			continue
 		}
 		var tb textbuf.Buffer
-		errs = append(errs, tb.Str(rid).Str(" was in rfc/short/").Str(stem).
+		errs = append(errs, tb.Str(rid).Str(" was in standards/rfc/short/").Str(stem).
 			Str(".md at ").Str(priorRevision).Str(" and is now gone. Requirement ids are permanent: deleting the line retires the obligation silently, which is exactly the move that makes a compliance claim rot. Restore the line (edit its TEXT under the same id if the wording was wrong), and annotate it if it is not met. A row that no sentence of the RFC states is retired by a `Retired <YYYY-MM-DD>:` paragraph in ").
-			Str(correctionRel).Byte('/').Str(stem).Str(".md naming the id in backticks and every section read as §<n>, after its tags have moved (rfc/corrections/README.md)").String())
+			Str(correctionRel).Byte('/').Str(stem).Str(".md naming the id in backticks and every section read as §<n>, after its tags have moved (standards/rfc/corrections/README.md)").String())
 	}
 	return errs
 }
@@ -298,7 +298,7 @@ func checkRetiredRequirements(requirements []Requirement, enrolled, baselineIDs,
 // The record still has to exist, because a row leaving the gated population
 // with nothing recorded is the silent loss checkLevelRatchet exists to catch.
 // So it moves rather than going away.
-const correctionRel = "rfc/corrections"
+const correctionRel = CorrectionRel
 
 // loadCorrections reads one RFC's correction record.
 //
@@ -335,7 +335,7 @@ func (c *correction) retires(rid string) bool {
 	return c.RIDs[0] == rid
 }
 
-// retiredIDs reads every rfc/corrections/<stem>.md of the tree and answers the
+// retiredIDs reads every standards/rfc/corrections/<stem>.md of the tree and answers the
 // ids a retirement paragraph there retires. An id counts only from the record
 // of its own stem, so a paragraph filed under another RFC retires nothing. An
 // absent directory is no retirement; any other read failure is an error,
@@ -466,7 +466,7 @@ func checkLevelRatchet(tree string, requirements []Requirement, enrolled map[str
 		if sources[req.RFC] == "" {
 			errs = append(errs, tb.Reset().Str(requirementWhere(req)).Str(": ").Str(req.RID).Str(" (").Str(section).
 				Str(") moved [").Str(was).Str("] -> [").Str(req.Level).
-				Str("] and the RFC's own text is not in the repository, so no correction can be checked against it. Fetch it to rfc/full/").Str(req.RFC).Str(".txt or rfc/drafts/").Str(req.RFC).Str(".txt, then record the correction").String())
+				Str("] and the RFC's own text is not in the repository, so no correction can be checked against it. Fetch it to standards/rfc/full/").Str(req.RFC).Str(".txt or standards/rfc/drafts/").Str(req.RFC).Str(".txt, then record the correction").String())
 			continue
 		}
 		if correctionAuthorizes(req.RID, corrections[req.RFC], sources[req.RFC]) {
@@ -507,12 +507,12 @@ func checkNewSummaries(deriver *Deriver, stems, baselineStems, enrolled map[stri
 		}
 		if problem := parseByStem[stem]; problem != "" {
 			var tb textbuf.Buffer
-			errs = append(errs, tb.Str("rfc/short/").Str(stem).Str(".md is new and does not parse: ").Str(problem).Str(". A new summary must parse before it can be enrolled").String())
+			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and does not parse: ").Str(problem).Str(". A new summary must parse before it can be enrolled").String())
 			continue
 		}
 		if gated[stem] > 0 {
 			var tb textbuf.Buffer
-			errs = append(errs, tb.Str("rfc/short/").Str(stem).Str(".md is new and declares ").Int(int64(gated[stem])).
+			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and declares ").Int(int64(gated[stem])).
 				Str(" gated MUST-level requirement(s), but does not declare `| Enrolment | enrolled |` -- so none of them is checked. Enroll it in its own Meta table (see ai/skills/ze-rfc.md), classifying each requirement as tested or with one declared annotation kind: ").
 				Str(strings.Join(AnnotationKinds(), ", ")).Str(". A derived annotation names rows already classified").String())
 			continue
@@ -522,8 +522,8 @@ func checkNewSummaries(deriver *Deriver, stems, baselineStems, enrolled map[stri
 			continue
 		}
 		var tb textbuf.Buffer
-		errs = append(errs, tb.Str("rfc/short/").Str(stem).Str(".md is new and declares NO MUST-level requirement, but the source text has ").Int(int64(inventory.KeywordSites)).
-			Str(" MUST-level keyword(s) outside any RFC 2119 key-words paragraph this gate recognizes. An absent summary is indistinguishable from a compliant one. Enroll the stem, with the obligations extracted; when those keywords are not requirements on a speaker (a key-words paragraph written \"keywords\", or \"defined in RFC 2119\", is invisible to the exclusion), record that at each site as not-a-requirement in rfc/extraction/").Str(stem).
+		errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and declares NO MUST-level requirement, but the source text has ").Int(int64(inventory.KeywordSites)).
+			Str(" MUST-level keyword(s) outside any RFC 2119 key-words paragraph this gate recognizes. An absent summary is indistinguishable from a compliant one. Enroll the stem, with the obligations extracted; when those keywords are not requirements on a speaker (a key-words paragraph written \"keywords\", or \"defined in RFC 2119\", is invisible to the exclusion), record that at each site as not-a-requirement in standards/rfc/extraction/").Str(stem).
 			Str(".json -- the sign-off enrolling requires anyway").String())
 	}
 	return errs
@@ -632,7 +632,7 @@ func checkDiscriminationRatchet(in discriminationInput) []string {
 		tb.Str(record.Source).Str(": the record for ").Str(record.RID).Byte(' ').Str(record.Polarity).
 			Str(" at ").Str(record.Unit)
 		if !declared[record.RID] {
-			errs = append(errs, tb.Str(" names a requirement no summary in rfc/short/ declares. A proof of an obligation nobody wrote down proves nothing, so the record is refused rather than counted").String())
+			errs = append(errs, tb.Str(" names a requirement no summary in standards/rfc/short/ declares. A proof of an obligation nobody wrote down proves nothing, so the record is refused rather than counted").String())
 			continue
 		}
 		key := record.Cover()

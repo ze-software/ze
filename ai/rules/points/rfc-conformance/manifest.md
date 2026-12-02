@@ -1,6 +1,6 @@
 ---
 title: RFC Conformance Details (quotes, walks, implementer kinds, stack rules)
-when: writing, changing, reviewing, or testing protocol code, RFC summaries under rfc/short/, or RFC-tagged tests
+when: writing, changing, reviewing, or testing protocol code, RFC summaries under standards/rfc/short/, or RFC-tagged tests
 severity: blocking
 related: rfc-compliance, testing, interop-and-goal-validation
 ---

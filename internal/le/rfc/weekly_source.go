@@ -279,7 +279,7 @@ func weeklyShapeErr(keyword, command, key, where string) error {
 }
 
 // changedRecordStems answers the stems with a record file under
-// rfc/discrimination/ that differs between the two commits.
+// standards/rfc/discrimination/ that differs between the two commits.
 func changedRecordStems(ctx context.Context, events weekly.EventRange) (map[string]bool, error) {
 	diff := exec.CommandContext(ctx, "git", "-C", events.Repo, "diff", "--no-renames", "--name-only", "-z", //nolint:gosec // both commits were resolved to full IDs by the report
 		events.FromCommit, events.ToCommit, "--", discriminationRel+"/")
@@ -426,7 +426,7 @@ func answerWeeklyProven(ctx context.Context, events weekly.EventRange) (weekly.S
 			"as each endpoint's own `le rfc tree` answers them, the sum the ledger's rollup takes. " +
 			"The requirement lists name ids, at any level, with a verified proving record at one endpoint and " +
 			"not the other. They are read only for the documents compared record by record: those whose proven " +
-			"counts differ between the endpoints, or whose rfc/discrimination/<stem>/ files changed in the range. " +
+			"counts differ between the endpoints, or whose standards/rfc/discrimination/<stem>/ files changed in the range. " +
 			"A document whose proven set changed while both counts stayed equal and no record file changed is not listed.",
 		Facts: []weekly.Fact{
 			{Name: "MUSTs proven at from", Value: mustFigure(answer.from.rows)},

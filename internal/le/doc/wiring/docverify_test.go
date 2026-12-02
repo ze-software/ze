@@ -62,20 +62,20 @@ func pageText(t *testing.T, page any) string {
 // and the author would charge a debt row for a file nobody is expected to hold.
 func TestTheDocVerifyStageNoLongerJudgesTheRFCLedger(t *testing.T) {
 	root := ledgerFixtureTree(t)
-	for _, rel := range []string{"ai/RFC-REQUIREMENTS.md", "rfc/enrolled.txt",
-		"rfc/not-enrolled.txt", "docs/features/rfc-status.md"} {
+	for _, rel := range []string{"ai/RFC-REQUIREMENTS.md", "standards/rfc/enrolled.txt",
+		"standards/rfc/not-enrolled.txt", "docs/features/rfc-status.md"} {
 		if err := os.Remove(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("remove %s: %v", rel, err)
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(root, "rfc", "requirements")); err != nil {
-		t.Fatalf("remove rfc/requirements: %v", err)
+	if err := os.RemoveAll(filepath.Join(root, "standards", "rfc", "requirements")); err != nil {
+		t.Fatalf("remove standards/rfc/requirements: %v", err)
 	}
 
 	page, code := discoveryIndexesStage(root)
 	text := pageText(t, page)
-	for _, rel := range []string{"ai/RFC-REQUIREMENTS.md", "rfc/requirements", "rfc/enrolled.txt",
-		"rfc/not-enrolled.txt", "docs/features/rfc-status.md"} {
+	for _, rel := range []string{"ai/RFC-REQUIREMENTS.md", "standards/rfc/requirements", "standards/rfc/enrolled.txt",
+		"standards/rfc/not-enrolled.txt", "docs/features/rfc-status.md"} {
 		if strings.Contains(text, rel) {
 			t.Errorf("the stage still judges %s, which is derived and untracked:\n%s", rel, text)
 		}

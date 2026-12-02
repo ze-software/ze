@@ -171,7 +171,7 @@ func relocationErrors(tree string, art Extraction, site ExtractionSite,
 	if knownIDs[rid] {
 		var tb textbuf.Buffer
 		return []string{tb.Str(place).Str(" is relocated to ").Str(rel).Str(" reserving ").
-			Str(rid).Str(", but rfc/short/").Str(art.Stem).Str(".md still declares ").
+			Str(rid).Str(", but standards/rfc/short/").Str(art.Stem).Str(".md still declares ").
 			Str(rid).Str(". A relocation asserts the row left this summary: while it is ").
 			Str("here, the site is a mapping and must say so, or the obligation is ").
 			Str("counted as homed elsewhere while it is also claimed here").String()}
@@ -205,14 +205,14 @@ func relocationErrors(tree string, art Extraction, site ExtractionSite,
 			Str(", which does not exist or cannot be read. A relocation is a pointer, ").
 			Str("not a dismissal: ").Str(rid).Str(" is owed by that spec, so the spec ").
 			Str("must be there. If the work landed, map the site to its row in ").
-			Str("rfc/short/").Str(art.Stem).Str(".md instead").String()}
+			Str("standards/rfc/short/").Str(art.Stem).Str(".md instead").String()}
 	}
 	if !reservesID(liveReservationText(*text), rid) {
 		var tb textbuf.Buffer
 		return []string{tb.Str(place).Str(" reserves ").Str(rid).Str(" in ").Str(rel).
 			Str(", and that file no longer names ").Str(rid).
 			Str(" in live prose. The obligation is now owed by nobody: put the row ").
-			Str("back, or map the site if the requirement has landed in rfc/short/").
+			Str("back, or map the site if the requirement has landed in standards/rfc/short/").
 			Str(art.Stem).Str(".md. An id inside an HTML comment, a strikethrough span, ").
 			Str("a fenced block or an indented code block does not reserve it -- the ").
 			Str("first two are how this repository DISOWNS text (ai/rules/planning.md: ").
@@ -242,7 +242,7 @@ func evaluateExtraction(tree string, art Extraction, inv *Inventory, reqs []Requ
 			Str("Classify every one by hand, or move the file back into this session's ").
 			Str("scratch until the walk is done: ./le rfc extraction create stem ").
 			Str(art.Stem).Str(" writes an unclassified skeleton to the scratch rather ").
-			Str("than to rfc/extraction/, for exactly this reason").String())
+			Str("than to standards/rfc/extraction/, for exactly this reason").String())
 	}
 
 	if art.SignedOff == "" {
@@ -357,7 +357,7 @@ func evaluateExtraction(tree string, art Extraction, inv *Inventory, reqs []Requ
 		if site.MappedTo != "" && !knownIDs[site.MappedTo] {
 			var tb textbuf.Buffer
 			errs = append(errs, tb.Str(where).Str(": site ").Str(id).Str(" names ").
-				Str(site.MappedTo).Str(", which does not exist in rfc/short/").
+				Str(site.MappedTo).Str(", which does not exist in standards/rfc/short/").
 				Str(art.Stem).Str(".md").String())
 			continue // every check below reads the requirement it names
 		}
@@ -443,7 +443,7 @@ func evaluateExtraction(tree string, art Extraction, inv *Inventory, reqs []Requ
 		}
 		var tb textbuf.Buffer
 		errs = append(errs, tb.Str(where).Str(": unsourced-ids names ").Str(id).
-			Str(", which does not exist in rfc/short/").Str(art.Stem).Str(".md").String())
+			Str(", which does not exist in standards/rfc/short/").Str(art.Stem).Str(".md").String())
 	}
 	for _, req := range reqs {
 		if !req.Gated() || mappedTargets[req.RID] || unsourced[req.RID] {
@@ -451,7 +451,7 @@ func evaluateExtraction(tree string, art Extraction, inv *Inventory, reqs []Requ
 		}
 		var tb textbuf.Buffer
 		errs = append(errs, tb.Str(where).Str(": ").Str(req.RID).Str(" [").Str(req.Level).
-			Str("] is declared by rfc/short/").Str(art.Stem).
+			Str("] is declared by standards/rfc/short/").Str(art.Stem).
 			Str(".md but no source site maps to it and no section lists it in ").
 			Str("unsourced-ids: ").Str(firstRunes(req.Text, 70)).
 			Str(". Either it is backed by a site the walk should map, or it was read ").
@@ -506,7 +506,7 @@ func evaluateExtractions(deriver *Deriver, requirements []Requirement) (map[stri
 		if inv == nil {
 			var tb textbuf.Buffer
 			errs = append(errs, tb.Str(art.Path).Str(": ").Str(stem).
-				Str(" has no source text at rfc/full/").Str(stem).Str(".txt or rfc/drafts/").
+				Str(" has no source text at standards/rfc/full/").Str(stem).Str(".txt or standards/rfc/drafts/").
 				Str(stem).Str(".txt, so the sign-off cannot be re-derived and the bound ").
 				Str("it claims cannot be re-checked").String())
 			continue
@@ -554,7 +554,7 @@ func credited(signed map[string]Extraction, enrolled map[string]bool) map[string
 //
 // Such a walk is complete and correct, and credited() is right to keep it out
 // of the totals: credit and backlog must describe one set. What was missing is
-// the REMAINDER. Nothing named it, so a finished walk sat in rfc/extraction/
+// the REMAINDER. Nothing named it, so a finished walk sat in standards/rfc/extraction/
 // counting toward nothing and told nobody -- rfc1035 was signed off on
 // 2026-07-30 and appeared in no published figure for a month. Publishing the
 // set beside the totals is what stops that, without moving an arithmetic that

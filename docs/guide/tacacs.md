@@ -401,4 +401,4 @@ local bcrypt user accepted the credentials.
 ## RFC reference
 
 - RFC 8907 -- The TACACS+ Protocol (formalises the original Cisco draft).
-  Local summary: `rfc/short/rfc8907.md`.
+  Local summary: `standards/rfc/short/rfc8907.md`.

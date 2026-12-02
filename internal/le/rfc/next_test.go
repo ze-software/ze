@@ -38,7 +38,7 @@ func TestNextActionNamesLowestUncoveredLevel(t *testing.T) {
 	if len(gap.Uncovered) != 1 || gap.Uncovered[0].ID != "RFC1-2-1" || gap.Uncovered[0].UpdatedBy != "RFC4-1-1" {
 		t.Errorf("rfc1 uncovered %+v, want RFC1-2-1 updated by RFC4-1-1", gap.Uncovered)
 	}
-	if gap.Path != "edge: required by rfc/short/rfc1.md" {
+	if gap.Path != "edge: required by standards/rfc/short/rfc1.md" {
 		t.Errorf("rfc1 path %q", gap.Path)
 	}
 
@@ -129,7 +129,7 @@ func TestNextOptionalSectionSeparate(t *testing.T) {
 		t.Errorf("rfc9 uncovered %+v, want RFC9-1-1 and RFC9-1-2", got)
 	}
 	text := report.Text()
-	for _, want := range []string{"optional, not counted", "rfc9", "edge: optional in rfc/short/rfc9.md"} {
+	for _, want := range []string{"optional, not counted", "rfc9", "edge: optional in standards/rfc/short/rfc9.md"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}

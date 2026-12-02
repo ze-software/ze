@@ -60,7 +60,7 @@ var bcp14AdoptionRE = regexp.MustCompile(`\bRFC\s*2119\b|\bBCP\s*14\b`)
 //   - An RFC numbered below 2119 is lowercase (registerByNumber), with or
 //     without an extraction: it was published before the keywords existed.
 //   - A later RFC is lowercase when its extraction sign-off
-//     (rfc/extraction/<stem>.json) declares register prose, the walk that
+//     (standards/rfc/extraction/<stem>.json) declares register prose, the walk that
 //     read its obligations from lowercase modals, and its own text never
 //     adopts BCP 14 (bcp14AdoptionRE). RFC 2181 is the case: its Section 3
 //     says it "does not use the oft used expressions MUST, SHOULD, MAY".

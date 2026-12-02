@@ -57,12 +57,12 @@ func TestTheRFCFamilyIsRegisteredAsDerived(t *testing.T) {
 // path depends on.
 //
 // VALIDATES: rebuildLedger answers nil, and writes nothing, for a tree that
-// holds no rfc/short/.
-// PREVENTS: a scratch checkout in which every shell command naming ai/ or rfc/
+// holds no standards/rfc/short/.
+// PREVENTS: a scratch checkout in which every shell command naming ai/ or standards/rfc/
 // is blocked by a rebuild that cannot run there.
 //
 // A rebuild runs over whatever root the command was pointed at, and a scratch
-// checkout a test or a fixture created holds no rfc/short/. IndexUpdate REFUSES
+// checkout a test or a fixture created holds no standards/rfc/short/. IndexUpdate REFUSES
 // that tree, correctly, because an explicit run over an empty corpus would
 // prune every shard as an orphan. As a REBUILD that refusal would block an
 // ordinary grep in a tree the artifacts never lived in, so the rebuild answers
@@ -92,19 +92,19 @@ func TestTheRebuildAnswersNothingForATreeWithNoSummaries(t *testing.T) {
 func TestTheRFCArtifactsAreFedByEverySourceTheRenderReads(t *testing.T) {
 	artifact := registeredArtifact(t, ledgerRel)
 	feeds := map[string]string{
-		"rfc/short/rfc4271.md":                            "Collect: every requirement and every Meta row",
-		"rfc/audit/rfc4271/RFC4271-10-1.json":             "loadAudits: the verdicts and the freshness states",
-		"rfc/discrimination/rfc4271/RFC4271-10-1.json":    "loadDiscrimination: the recorded breaks",
-		"rfc/extraction/rfc4271.json":                     "renderExtractionTable -> evaluateExtractions -> LoadExtractions",
-		"rfc/full/rfc4271.txt":                            "evaluateExtractions -> Deriver.Inventory -> SourceText",
-		"rfc/drafts/draft-ietf-idr-bgp-model.txt":         "the same walk, for an RFC enrolled as a draft",
-		".github/workflows/nightly.yml":                   "carriers -> scheduledWorkflowActions -> readWorkflowSources",
-		"internal/component/bgp/message/rfc7606_test.go":  "tagCovers: a tag carrier",
-		"test/plugin/open-hold-time.ci":                   "tagCovers: a tag carrier",
-		"internal/component/bgp/reactor/reactor.go":       "unscannedTags: an unclaimed `RFC requirement:` comment",
-		"internal/le/interoplab/ipsec/checkers.go":        "unscannedTags, over native interop Go",
-		"plan/release/fixes/spec-ipsec-remote-access.md":  "relocationErrors: a spec a relocated-to site names",
-		"plan/post-release/features/spec-ipsec-ipcomp.md": "relocationErrors, for a post-release feature spec",
+		"standards/rfc/short/rfc4271.md":                         "Collect: every requirement and every Meta row",
+		"standards/rfc/audit/rfc4271/RFC4271-10-1.json":          "loadAudits: the verdicts and the freshness states",
+		"standards/rfc/discrimination/rfc4271/RFC4271-10-1.json": "loadDiscrimination: the recorded breaks",
+		"standards/rfc/extraction/rfc4271.json":                  "renderExtractionTable -> evaluateExtractions -> LoadExtractions",
+		"standards/rfc/full/rfc4271.txt":                         "evaluateExtractions -> Deriver.Inventory -> SourceText",
+		"standards/rfc/drafts/draft-ietf-idr-bgp-model.txt":      "the same walk, for an RFC enrolled as a draft",
+		".github/workflows/nightly.yml":                          "carriers -> scheduledWorkflowActions -> readWorkflowSources",
+		"internal/component/bgp/message/rfc7606_test.go":         "tagCovers: a tag carrier",
+		"test/plugin/open-hold-time.ci":                          "tagCovers: a tag carrier",
+		"internal/component/bgp/reactor/reactor.go":              "unscannedTags: an unclaimed `RFC requirement:` comment",
+		"internal/le/interoplab/ipsec/checkers.go":               "unscannedTags, over native interop Go",
+		"plan/release/fixes/spec-ipsec-remote-access.md":         "relocationErrors: a spec a relocated-to site names",
+		"plan/post-release/features/spec-ipsec-ipcomp.md":        "relocationErrors, for a post-release feature spec",
 	}
 	for path, walk := range feeds {
 		if !artifact.Feeds(".", path) {

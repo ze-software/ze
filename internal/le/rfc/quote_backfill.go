@@ -87,12 +87,12 @@ type quoteBackfillReport struct {
 // marker.
 func quoteBackfill(tree, stem string, apply bool) (*quoteBackfillReport, error) {
 	// The stem names a file this action rewrites, so a stem that is not a stem
-	// ("../x") is refused before it becomes a path outside rfc/short.
+	// ("../x") is refused before it becomes a path outside standards/rfc/short.
 	if !stemRE.MatchString(stem) {
 		return nil, errors.New("rfc quote-backfill: " + pyRepr(stem) + " is not a summary stem")
 	}
 	summaryPath := treePath(tree, summaryRel, stem+".md")
-	body, err := os.ReadFile(summaryPath) //nolint:gosec // a path under the checkout's rfc/short
+	body, err := os.ReadFile(summaryPath) //nolint:gosec // a path under the checkout's standards/rfc/short
 	if err != nil {
 		return nil, err
 	}

@@ -28,7 +28,7 @@ creating sessions on a service the operator had turned off
 | UDP and loopback transports | `internal/component/bfd/transport/` |
 | Express-loop runtime | `internal/component/bfd/engine/` |
 | YANG schema | `internal/component/bfd/yang/ze-bfd-conf.yang` |
-| Reference RFCs | `rfc/short/rfc5880.md`, `rfc5881.md`, `rfc5882.md`, `rfc5883.md` |
+| Reference RFCs | `standards/rfc/short/rfc5880.md`, `rfc5881.md`, `rfc5882.md`, `rfc5883.md` |
 | Client integration pattern | `docs/architecture/ospf/bfd-client.md` |
 | Deep-dive research | `docs/research/bfd-implementation-guide.md` |
 
@@ -206,7 +206,7 @@ session. A link-local peer with no link matches only a session that names no
 link either, because RFC 4007 §6 lets `fe80::1` be in use on two links. A
 request that could mean two live sessions, such as two pinned local addresses to
 one multi-hop peer, is not merged onto one of them by a guess. Both are listed
-in `rfc/short/rfc5882.md`, under "Multiple Control Protocols (Section 4.4)",
+in `standards/rfc/short/rfc5882.md`, under "Multiple Control Protocols (Section 4.4)",
 where the conformance ledger reads them.
 
 One session carries one authentication configuration and one set of timers.
@@ -547,7 +547,7 @@ ns/op for the full Acquire → WriteTo → ParseControl → Release cycle.
 ## Wire format
 
 A BFD Control packet is 24 bytes mandatory plus an optional authentication
-section. The fields are documented in `rfc/short/rfc5880.md` Section 4.1.
+section. The fields are documented in `standards/rfc/short/rfc5880.md` Section 4.1.
 The codec emits and accepts the literal RFC layout in network byte order.
 
 The reception procedure (Section 6.8.6) is implemented as a straight-line
@@ -665,9 +665,9 @@ kernel UDP path on `127.0.0.1`.
 
 ## Reference
 
-- RFC 5880 — base protocol (`rfc/short/rfc5880.md`)
-- RFC 5881 — single-hop, UDP 3784, GTSM (`rfc/short/rfc5881.md`)
-- RFC 5882 — generic application: client contract (`rfc/short/rfc5882.md`)
-- RFC 5883 — multi-hop, UDP 4784 (`rfc/short/rfc5883.md`)
+- RFC 5880 — base protocol (`standards/rfc/short/rfc5880.md`)
+- RFC 5881 — single-hop, UDP 3784, GTSM (`standards/rfc/short/rfc5881.md`)
+- RFC 5882 — generic application: client contract (`standards/rfc/short/rfc5882.md`)
+- RFC 5883 — multi-hop, UDP 4784 (`standards/rfc/short/rfc5883.md`)
 - Implementation guide: `docs/research/bfd-implementation-guide.md`
 - Operator guide (planned UX): `docs/guide/bfd.md`

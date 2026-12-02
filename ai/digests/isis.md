@@ -273,5 +273,5 @@ IS-IS is a native link-state IGP (ISO/IEC 10589, RFC 1195/5301/5305/5308) implem
 - `docs/guide/isis.md`, operator-facing configuration guide
 - `docs/research/isis-implementation-guide.md`, `docs/research/isis-frr-reference.md`, 
   implementation research references
-- `rfc/short/rfc1195.md`, `rfc/short/rfc5305.md`, RFC 1195 (dual IS-IS) and RFC 5305 (wide
+- `standards/rfc/short/rfc1195.md`, `standards/rfc/short/rfc5305.md`, RFC 1195 (dual IS-IS) and RFC 5305 (wide
   metrics) summaries

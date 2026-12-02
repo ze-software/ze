@@ -281,7 +281,7 @@ something is restricted, but not by what. Name the thing that restricts.
 The opposite mistake is real too. Terms the code defines are exact, and replacing
 them breaks the link between the prose and the code. `carrier`, `polarity` and
 `disposition` name `CARRIERS`, the `RFC requirement: <ID> <polarity>` tag
-grammar, and the classification in `rfc/extraction/*.json`. Keep those, and
+grammar, and the classification in `standards/rfc/extraction/*.json`. Keep those, and
 expand them on first use.
 
 **Three words in a noun stack, no more.** The head noun is usually the last word,

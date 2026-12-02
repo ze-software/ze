@@ -4,7 +4,7 @@
 //
 // check_reference.go keeps the non-normative documents under reference/ out of
 // the requirement corpus. Only the owner moves a document from there into
-// rfc/full/ or rfc/drafts/, and that move is what enrolls it as a source.
+// standards/rfc/full/ or standards/rfc/drafts/, and that move is what enrolls it as a source.
 package rfc
 
 import (
@@ -18,9 +18,9 @@ import (
 )
 
 // checkReferenceSources refuses every requirement artifact keyed by a stem
-// whose only text is under reference/: a summary under rfc/short/ and an
-// extraction sign-off under rfc/extraction/. It also refuses a summary that
-// cites a reference/ path, whatever rfc/full/ or rfc/drafts/ hold, because the
+// whose only text is under reference/: a summary under standards/rfc/short/ and an
+// extraction sign-off under standards/rfc/extraction/. It also refuses a summary that
+// cites a reference/ path, whatever standards/rfc/full/ or standards/rfc/drafts/ hold, because the
 // citation names a non-normative document as the source of its rows.
 //
 // The text lookup is SourcePath, the same one every quote check reads, so a
@@ -62,7 +62,7 @@ func checkReferenceSources(tree string, summaries map[string]bool) ([]string, er
 }
 
 // referenceOnly answers the refusal for an artifact whose stem has a text under
-// reference/ and none under rfc/full/ or rfc/drafts/.
+// reference/ and none under standards/rfc/full/ or standards/rfc/drafts/.
 func referenceOnly(tree string, held map[string]string, rel, stem string) (string, bool) {
 	copyRel, present := held[stem]
 	if !present {

@@ -1,7 +1,7 @@
 package rfc
 
 // VALIDATES: the `profile` value of `./le rfc tree` and `./le rfc next`
-// completes to every rfc/profiles/ name, use cases and aggregates, and an
+// completes to every standards/rfc/profiles/ name, use cases and aggregates, and an
 // unknown profile is refused with an example naming the verb the user ran.
 // PREVENTS: a parameter whose valid values a reader must guess, a refusal
 // that tells a `next` user to run `tree`, and a gap that prints a command
@@ -18,7 +18,7 @@ import (
 )
 
 // TestProfileParameterCompletesEveryProfile holds the completion source to
-// the directory scope reads. Method: the real checkout's rfc/profiles/, read
+// the directory scope reads. Method: the real checkout's standards/rfc/profiles/, read
 // directly, against the candidates both actions' `profile` parameter offers.
 func TestProfileParameterCompletesEveryProfile(t *testing.T) {
 	root, err := lepath.Root()

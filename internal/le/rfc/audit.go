@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- the audit record's schema
 // Overview: rfc.go -- the types, the paths and the closed sets every reader here shares
 //
-// audit.go reads rfc/audit/<stem>/<requirement-id>.json: the per-requirement verdicts the
+// audit.go reads standards/rfc/audit/<stem>/<requirement-id>.json: the per-requirement verdicts the
 // ze-rfc-audit skill records, and the fingerprints that say which text each
 // verdict judged. freshness.go decides what those fingerprints mean and
 // reseal.go rewrites them.
@@ -25,7 +25,7 @@ import (
 )
 
 // auditRel is where the verdicts live.
-const auditRel = "rfc/audit"
+const auditRel = AuditRel
 
 // The verdict vocabulary is closed: an unknown word is refused rather than
 // published as a compliance claim nobody can interpret.
@@ -368,7 +368,7 @@ func validateVerdict(rid string, verdict any, order *keyOrder, where string) err
 }
 
 // Audit is one RFC's verdicts, loaded and validated from its per-requirement
-// files under rfc/audit/<stem>/.
+// files under standards/rfc/audit/<stem>/.
 //
 // Verdicts maps each requirement id to its decoded verdict object, Order is the
 // ids in file order, which is sorted, and order holds each verdict's authored
@@ -434,7 +434,7 @@ func (a Audit) Record(rid string) (VerdictRecord, bool) {
 	return record, true
 }
 
-// auditStems answers every stem with a verdict under rfc/audit/<stem>/.
+// auditStems answers every stem with a verdict under standards/rfc/audit/<stem>/.
 //
 // The direction the freshness check never walked: it iterates REQUIREMENTS and
 // asks each for its verdict, so an audit file for a stem that is not enrolled,

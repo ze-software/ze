@@ -38,7 +38,7 @@ const (
 	//
 	// `blocked` is DEBT: the text is fetchable and somebody will fetch it. This
 	// says the standard's own text may not be redistributed, so it can never
-	// sit under rfc/full/ and checkEnrolment can never accept an enrolment for
+	// sit under standards/rfc/full/ and checkEnrolment can never accept an enrolment for
 	// it. It was written for ISO/IEC 10589, whose summary is gone: the owner
 	// ruled that IS-IS is counted in no conformance figure, because the only
 	// text this repository holds for it is a reconstruction the project wrote,
@@ -72,7 +72,7 @@ type Disposition struct {
 }
 
 // notEnrolledRel is the generated declared remainder, repo-relative.
-const notEnrolledRel = "rfc/not-enrolled.txt"
+const notEnrolledRel = NotEnrolledRel
 
 // statusRel is the generated public claim, repo-relative.
 const statusRel = "docs/features/rfc-status.md"

@@ -199,7 +199,7 @@ refusal names the module, the file location and the fault.
 | A config leafref with require-instance true whose referred leaf is state (a leaf under an rpc or action input or output, or a notification, is no configuration and may refer to state), and a chain of leafrefs that comes back to a leaf already in it | 9.9 | it never follows a path | `ErrLeafrefPath` |
 
 The grammar under an extension is the RFC's own: `rfc7950.abnf`, embedded in
-the package, is the Section 14 code component of `rfc/full/rfc7950.txt`, and
+the package, is the Section 14 code component of `standards/rfc/full/rfc7950.txt`, and
 `TestEmbeddedGrammarIsTheRFC7950Grammar` turns red if the two differ.
 `parseYANGGrammar` parses every rule of it into an RFC 5234 expression and
 reads each `<name>-stmt` rule into a production: its keyword, its argument

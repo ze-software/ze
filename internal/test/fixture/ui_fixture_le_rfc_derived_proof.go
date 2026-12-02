@@ -15,7 +15,7 @@ import (
 // the partial fixture's stem, so the two fixtures never read each other's row.
 const (
 	leRFCRetiredStem    = "rfc99998"
-	leRFCRetiredSummary = "rfc/short/" + leRFCRetiredStem + ".md"
+	leRFCRetiredSummary = "standards/rfc/short/" + leRFCRetiredStem + ".md"
 	leRFCRetiredLabel   = "Support status"
 	// leRFCRetiredMeta is a Meta table in the shape the derived ledger
 	// accepts: classification (Support, Support area, Use cases) and no
@@ -262,7 +262,7 @@ func leRFCProofCell(proven, total int) string {
 // leRFCGatedGaps answers the ids of a summary's gated rows carrying a {gap}.
 func leRFCGatedGaps(t leRFCPartialTree, stem string) []string {
 	var out []string
-	for line := range strings.SplitSeq(string(leRFCAnswersRead(t.tree, "rfc/short/"+stem+".md")), "\n") {
+	for line := range strings.SplitSeq(string(leRFCAnswersRead(t.tree, "standards/rfc/short/"+stem+".md")), "\n") {
 		if match := leRFCGatedGapRow.FindStringSubmatch(line); match != nil {
 			out = append(out, match[1])
 		}

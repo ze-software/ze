@@ -2,8 +2,8 @@
 // Overview: evidence_layout.go -- where the per-requirement evidence lives
 //
 // evidence_split.go is `./le rfc evidence-split`: it converts each per-stem
-// evidence file of the retired layout, `rfc/discrimination/<stem>.json` and
-// `rfc/audit/<stem>.json`, into one file per requirement under
+// evidence file of the retired layout, `standards/rfc/discrimination/<stem>.json` and
+// `standards/rfc/audit/<stem>.json`, into one file per requirement under
 // `<dir>/<stem>/<requirement-id>.json`. No reader accepts the retired layout:
 // every loader refuses such a file and names this command, so a session that
 // wrote one with an older le converts it here rather than losing it.

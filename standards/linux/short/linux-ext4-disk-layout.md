@@ -35,7 +35,7 @@ bitmaps, special inodes, quota files) is not captured: no design rests on it
 yet. The documents describe the format rather than oblige a speaker: they hold
 no RFC 2119 keyword, and their five lowercase "must" sentences are format
 invariants. A row here quotes the layout a reader or a formatter of the format
-must match, as `rfc/short/sflow-v5.md` quotes the sFlow XDR structures.
+must match, as `standards/rfc/short/sflow-v5.md` quotes the sFlow XDR structures.
 
 **Capture:** the five files are concatenated unchanged, in the order the
 documentation's own toctrees place them: `overview` lists `blockgroup` before

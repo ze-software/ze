@@ -71,8 +71,8 @@ func TestNoAnnotationExceptSinglePolarityRaisesThePublishedProven(t *testing.T) 
 			// annotated row exercises the second figure without changing public share.
 			summary += "- [ ] [RFC9999-2-2] [MUST] A receiver MUST accept a valid widget. (§2)\n" +
 				"- [ ] [RFC9999-2-3] [MAY] A widget MUST be zero when sent and ignored on receipt. (§2) " + marker + "\n"
-			writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", strings.ReplaceAll(summary, marker, form))
-			writePartialPublicationFile(t, root, "rfc/full/rfc9999.txt", "Test RFC 9999\n\n2.  Widgets\n\n"+
+			writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.ReplaceAll(summary, marker, form))
+			writePartialPublicationFile(t, root, "standards/rfc/full/rfc9999.txt", "Test RFC 9999\n\n2.  Widgets\n\n"+
 				"A widget MUST be zero when sent and ignored on receipt.\nA receiver MUST accept a valid widget.\n\n"+relayScoping+"\n")
 			writePartialPublicationFile(t, root, "test/plugin/pair.ci",
 				"# RFC requirement: RFC9999-2-2 positive -- accepts valid widget\n"+
@@ -166,7 +166,7 @@ func TestNoAnnotationExceptSinglePolarityRaisesThePublishedProven(t *testing.T) 
 // the published JSON, with no unmapped annotation left behind.
 func TestTheLedgerCountsLinuxLimitRows(t *testing.T) {
 	root, summary, marker := partialPublicationTree(t)
-	writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", strings.Replace(summary, marker, "{linux-limit: LL-WIDGET; kernel has no primitive}", 1))
+	writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.Replace(summary, marker, "{linux-limit: LL-WIDGET; kernel has no primitive}", 1))
 	ledger, err := collectRequirementLedger(root)
 	if err != nil {
 		t.Fatal(err)

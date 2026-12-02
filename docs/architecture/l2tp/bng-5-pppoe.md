@@ -27,7 +27,7 @@ PPP and therefore does not negotiate LCP with these settings.
 
 RFC 2516 defines the PPPoE discovery stage. The five packet types are PADI,
 PADO, PADR, PADS and PADT, and the tag set is the standard one. The reference
-summary is `rfc/short/rfc2516.md`.
+summary is `standards/rfc/short/rfc2516.md`.
 
 `BuildPADI` limits the PPPoE header and discovery payload to 1484 octets,
 not counting the Ethernet header. The complete frame can therefore reach

@@ -376,7 +376,7 @@ proof, and the records do not claim a new kernel or interop run.
 <!-- source: internal/component/l2tp/pppoeclient/eager_ipcp_test.go -- TestClientEagerIPCPReaders -->
 <!-- source: internal/component/l2tp/pppoeclient/eager_ipcp_integration_linux_test.go -- TestDialAcknowledgesFirstEagerIPCP -->
 <!-- source: internal/component/l2tp/pppoeclient/receive_order_integration_linux_test.go -- TestOrderedDescriptorDispatch -->
-<!-- source: rfc/discrimination/rfc1661/RFC1661-3.6-2.json -- TestDialRenegotiatesLCPInNetworkPhase -->
+<!-- source: standards/rfc/discrimination/rfc1661/RFC1661-3.6-2.json -- TestDialRenegotiatesLCPInNetworkPhase -->
 
 On 2026-11-14, the configured-timing tests passed on `7.3.0-ze`:
 `TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd`,

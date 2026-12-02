@@ -47,7 +47,7 @@ Choosing those observations requires reading the protocol's exact requirements. 
 
 > A BGP speaker MUST NOT include this attribute in UPDATE messages it sends to external peers, except in the case of BGP Confederations [RFC3065].
 
-That sentence gives the LOCAL_PREF wire check its purpose, including an exception which matters when deciding where it applies. Adding tests only for the examples we happen to think of can leave another required case undiscovered. Ze's [requirement checklists](https://github.com/ze-software/ze/blob/main/rfc/short/rfc4271.md) therefore start from the RFC's obligations and give each one an identifier. A test cites that identifier and states the particular behaviour it checks, so another reviewer can compare its assertions with the requirement.
+That sentence gives the LOCAL_PREF wire check its purpose, including an exception which matters when deciding where it applies. Adding tests only for the examples we happen to think of can leave another required case undiscovered. Ze's [requirement checklists](https://github.com/ze-software/ze/blob/main/standards/rfc/short/rfc4271.md) therefore start from the RFC's obligations and give each one an identifier. A test cites that identifier and states the particular behaviour it checks, so another reviewer can compare its assertions with the requirement.
 
 A test can agree perfectly with our checklist while both omit something required by the RFC. An obligation can appear in a table, a state machine or ordinary prose without using the word `MUST`. Some passages concern roles Ze does not perform, and others depend on another RFC, so the checklist itself needs review against the source text.
 

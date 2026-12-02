@@ -82,7 +82,7 @@ docs/research/ze-vpp-plan.md
 *-inlined.html
 
 # Restricted-source reconstruction. Keep local and never commit.
-rfc/full/iso-iec-10589.txt
+standards/rfc/full/iso-iec-10589.txt
 
 # Coverage reports
 coverage.out
@@ -212,27 +212,27 @@ gokrazy/docker-host/extrafiles_*.tar
 /ai/.*.md.tmp-*
 
 # The generated RFC ledger family, written by `./le rfc update` from the
-# `## Meta` table and the checklist of each rfc/short/*.md. One run writes all
+# `## Meta` table and the checklist of each standards/rfc/short/*.md. One run writes all
 # five, and internal/le/rfc registers each one in internal/le/derived, so a
 # write to a summary, an audit verdict, a discrimination record or a tag carrier
 # removes them and a command that names one rebuilds them.
 #
-# rfc/short/ stays TRACKED: the summaries are authored, and they are the only
+# standards/rfc/short/ stays TRACKED: the summaries are authored, and they are the only
 # declaration these five derive from.
 /ai/RFC-REQUIREMENTS.md
-/rfc/requirements/
-/rfc/enrolled.txt
-/rfc/not-enrolled.txt
+/standards/rfc/requirements/
+/standards/rfc/enrolled.txt
+/standards/rfc/not-enrolled.txt
 /docs/features/rfc-status.md
-# The RFC dependency graph, written by the same run from rfc/full/ and
-# rfc/drafts/, and registered the same way.
-/rfc/graph.tsv
-/rfc/.*.tsv.tmp-*
+# The RFC dependency graph, written by the same run from standards/rfc/full/ and
+# standards/rfc/drafts/, and registered the same way.
+/standards/rfc/graph.tsv
+/standards/rfc/.*.tsv.tmp-*
 # Rendered from features/*.md by internal/le/feature (derived artifact).
 /docs/features.md
 # The temporaries derived.WriteAtomic renames over, for the two that do not sit
 # under an ignored directory of their own.
-/rfc/.*.txt.tmp-*
+/standards/rfc/.*.txt.tmp-*
 /docs/features/.*.md.tmp-*
 
 # meta/ca holds a REAL PKI root private key, so a stray one must never be

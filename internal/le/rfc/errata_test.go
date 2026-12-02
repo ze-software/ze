@@ -14,7 +14,7 @@ const erratumFixture = "Errata ID: 1234\nRFC: 9999\nStatus: Verified\nType: Tech
 	"   A receiver SHOULD count the frames it drops.\n"
 
 // errataStore answers the erratum texts a test hands it, by number, the way the
-// tree reader answers the files under rfc/errata/<stem>/.
+// tree reader answers the files under standards/rfc/errata/<stem>/.
 func errataStore(texts map[string]string) func(string) (string, bool) {
 	return func(number string) (string, bool) {
 		text, held := texts[number]
@@ -61,7 +61,7 @@ func TestCheckRefusesRowCitingMissingErratum(t *testing.T) {
 	if !refused {
 		t.Fatal("a row citing an erratum nobody stored passed")
 	}
-	for _, want := range []string{"rfc/errata/" + selftestStem + "/1234.txt", "https://www.rfc-editor.org/errata/eid1234"} {
+	for _, want := range []string{"standards/rfc/errata/" + selftestStem + "/1234.txt", "https://www.rfc-editor.org/errata/eid1234"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("the refusal omits %q: %s", want, message)
 		}
@@ -84,7 +84,7 @@ func TestCheckRefusesUnverifiedOrMalformedErratum(t *testing.T) {
 			t.Errorf("%s: the erratum was accepted as evidence", name)
 			continue
 		}
-		if !strings.Contains(message, "rfc/errata/"+selftestStem+"/1234.txt") {
+		if !strings.Contains(message, "standards/rfc/errata/"+selftestStem+"/1234.txt") {
 			t.Errorf("%s: the refusal does not name the file: %s", name, message)
 		}
 	}

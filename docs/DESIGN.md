@@ -1079,8 +1079,8 @@ test/                                Functional tests (.ci files)
 docs/architecture/                   Architecture deep-dives
 plan/                                Active specs
 plan/learned/                        Completed spec summaries
-rfc/short/                           RFC summaries
-rfc/full/                            Full RFC text
+standards/rfc/short/                           RFC summaries
+standards/rfc/full/                            Full RFC text
 ```
 
 For a task-oriented "where to change X" guide, see `docs/architecture/overview.md`.

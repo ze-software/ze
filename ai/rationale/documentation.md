@@ -37,7 +37,7 @@ AGENT.md had UPPERCASE doc paths and TOP 5 rules while CLAUDE.md had moved to lo
 1. Claude-only workflow rules? -> `.claude/rules/`
 2. Agent skills/hooks? -> `ai/skills/` (each tool's skill directory gets a stub pointing at `ai/skills/`), `.claude/hooks/`
 3. Architecture/design docs? -> `docs/architecture/`
-4. RFC summaries? -> `rfc/short/`
+4. RFC summaries? -> `standards/rfc/short/`
 5. Wire format reference? -> `docs/architecture/wire/`
 6. Implementation plan? -> `plan/`
 7. Problem found while working? -> a row in `plan/journal/<class>.md`
@@ -46,7 +46,7 @@ AGENT.md had UPPERCASE doc paths and TOP 5 rules while CLAUDE.md had moved to lo
 
 ```
 docs/
-  rfc/                     # RFC summaries
+  standards/rfc/                     # RFC summaries
   architecture/
     wire/                  # Wire format docs
     behavior/              # FSM, signals

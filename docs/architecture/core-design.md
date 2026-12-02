@@ -543,14 +543,14 @@ own answer rather than a list here: `derived.All` enumerates them, and
 index artifacts, `docs/contributing/rfc-conformance-gates.md` for the five
 RFC outputs, and `docs/contributing/feature-maturity.md` for the feature page.
 
-An artifact's path can be a DIRECTORY, and `rfc/requirements` is one: the set of
+An artifact's path can be a DIRECTORY, and `standards/rfc/requirements` is one: the set of
 files inside it is derived too, because a summary that stops declaring
 requirements leaves a shard the generator no longer owns. `Artifact.Remove`
 (`internal/le/derived/lock.go`) takes such a member whole, so an
 invalidation cannot leave one orphaned file behind and read as current.
 
 **One lock per checkout serializes every rebuild and every removal.** Sessions
-share the checkout, so one session's edit can remove `rfc/requirements` while
+share the checkout, so one session's edit can remove `standards/rfc/requirements` while
 another session's rebuild is between its first temporary and its last rename,
 and that whole batch then fails. `Artifact.Ensure` holds the lock at
 `derived.LockPath` (`tmp/derived-artifacts.lock`) around a second `Whole` check
@@ -600,7 +600,7 @@ file is published with one rename, so its name on disk means the render behind
 it finished. A directory exists from the first of its files, so a run that
 stopped half way leaves a present, short directory. A directory artifact
 therefore answers `Complete` for itself and names what tells it the last run
-finished: `rfc/requirements` reads `ai/RFC-REQUIREMENTS.md`, which `IndexUpdate`
+finished: `standards/rfc/requirements` reads `ai/RFC-REQUIREMENTS.md`, which `IndexUpdate`
 writes LAST for this reason. A member deleted by hand under a finished run is
 outside that answer, because an exact member set costs the render it would be
 deciding whether to run.
@@ -679,7 +679,7 @@ verdict reads them rather than spelling one.** The polarities, the annotation
 kinds, the audit verdicts with the sentence each one means, the four
 freshness states, the three discrimination routes and the two site dispositions
 are named by `internal/le/rfc` and by nothing else. `RequirementRows` answers
-the six cells of one requirement, and `rfc/requirements/<stem>.md` plus the
+the six cells of one requirement, and `standards/rfc/requirements/<stem>.md` plus the
 published page at `/quality/rfc-compliance/<stem>/` are two formattings of that
 one answer. A second spelling of any of them is a second declaration of a closed
 set, which is where the verdict vocabulary drifted before the schema existed.

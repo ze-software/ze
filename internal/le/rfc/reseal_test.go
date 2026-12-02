@@ -32,8 +32,8 @@ func resealTwoStemTree(t *testing.T) string {
 			"- [ ] [" + selftestRIDSend + "] [MUST] A speaker MUST send the widget (§2)\n",
 		selftestSummaryRelSecond: "# RFC 8888\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" +
 			"- [ ] [" + resealRIDSecond + "] [MUST] A speaker MUST send the widget (§2)\n",
-		selftestSourceRel:      checkFixtureSource,
-		"rfc/full/rfc8888.txt": checkFixtureSource,
+		selftestSourceRel:                checkFixtureSource,
+		"standards/rfc/full/rfc8888.txt": checkFixtureSource,
 		resealCarrierFirst: "package sample\n\nfunc TestWidget() {\n" +
 			"\t// RFC requirement: " + selftestRIDSend + " positive\n" +
 			"\t// RFC requirement: " + selftestRIDSend + " negative\n}\n",

@@ -160,10 +160,10 @@ func runExtractionSelftest() ([]leroot.SelftestResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeSelftestFiles(root, map[string]string{"rfc/extraction/rfc9999.json": body}); err != nil {
+	if err := writeSelftestFiles(root, map[string]string{"standards/rfc/extraction/rfc9999.json": body}); err != nil {
 		return nil, err
 	}
-	parsed, err := parseExtractionArtifact(root, filepath.Join(root, "rfc", "extraction", "rfc9999.json"))
+	parsed, err := parseExtractionArtifact(root, filepath.Join(root, "standards", "rfc", "extraction", "rfc9999.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -263,18 +263,18 @@ func runRenderSelftest() ([]leroot.SelftestResult, error) {
 		return nil, err
 	}
 
-	if err := writeSelftestFiles(root, map[string]string{"rfc/requirements/orphan.md": "generated orphan\n"}); err != nil {
+	if err := writeSelftestFiles(root, map[string]string{"standards/rfc/requirements/orphan.md": "generated orphan\n"}); err != nil {
 		return nil, err
 	}
 	second, err := IndexUpdate(root)
 	if err != nil {
 		return nil, err
 	}
-	_, prunedErr := os.Stat(filepath.Join(root, "rfc", "requirements", "orphan.md"))
+	_, prunedErr := os.Stat(filepath.Join(root, "standards", "rfc", "requirements", "orphan.md"))
 
 	if err := writeSelftestFiles(root, map[string]string{
-		"rfc/requirements/kept-on-refusal.md": "must survive\n",
-		"rfc/short/rfc-broken.md":             "## Compliance Checklist\n- [ ] [MUST] missing id (§2)\n",
+		"standards/rfc/requirements/kept-on-refusal.md": "must survive\n",
+		"standards/rfc/short/rfc-broken.md":             "## Compliance Checklist\n- [ ] [MUST] missing id (§2)\n",
 	}); err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func runRenderSelftest() ([]leroot.SelftestResult, error) {
 	if readErr != nil {
 		return nil, readErr
 	}
-	_, keptErr := os.Stat(filepath.Join(root, "rfc", "requirements", "kept-on-refusal.md"))
+	_, keptErr := os.Stat(filepath.Join(root, "standards", "rfc", "requirements", "kept-on-refusal.md"))
 
 	written := first.Ledger == ledgerRel && first.Shards == 1
 	written = written && strings.Contains(string(indexBody), "# RFC Requirement Ledger")

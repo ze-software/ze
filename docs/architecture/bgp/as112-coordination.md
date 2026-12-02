@@ -23,8 +23,8 @@ AS112 feature goes with it.
 | RFC 3765 | NOPEER is a well-known community. An operator selects NO_EXPORT or NOPEER per deployment |
 | RFC 6996 Section 5 | Private-use ASN ranges. The origin-uncoordinated check reads its boundaries from this section |
 
-Full checklists: `rfc/short/rfc7534.md`, `rfc/short/rfc7535.md`,
-`rfc/short/rfc6996.md`.
+Full checklists: `standards/rfc/short/rfc7534.md`, `standards/rfc/short/rfc7535.md`,
+`standards/rfc/short/rfc6996.md`.
 
 ## Why the checks live in `doctor`
 

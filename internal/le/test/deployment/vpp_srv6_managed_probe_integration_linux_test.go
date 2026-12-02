@@ -3,7 +3,7 @@
 // Design: docs/architecture/testing/interop.md -- managed VPP and tenant-table evidence.
 // Related: internal/component/plugin/server/dispatch.go -- existing EmitEvent ingress.
 // Related: internal/component/vpp/vpp.go -- the real managed process/reconnect owner.
-// RFC: rfc/full/rfc9252.txt -- service SID remains the segment, not a BSID.
+// RFC: standards/rfc/full/rfc9252.txt -- service SID remains the segment, not a BSID.
 package testdeployment
 
 import (

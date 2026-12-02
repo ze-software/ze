@@ -55,7 +55,7 @@ func renderRFCProfiles(paths Paths) ([]string, error) {
 	}
 	if len(ledger.Profiles) == 0 {
 		return nil, fmt.Errorf("the published %s names no RFC profile, so no profile page can be "+
-			"built; every file under rfc/profiles/ is one, and ./le rfc check names one that does not parse",
+			"built; every file under standards/rfc/profiles/ is one, and ./le rfc check names one that does not parse",
 			rfcLedgerFile)
 	}
 	links, err := loadPageLinks(paths.Source)
@@ -311,7 +311,7 @@ func rfcProfileUseCases(source string) (map[string][]rfcProfileUseCase, error) {
 }
 
 // rfcProfileUseCasesKnown refuses a use-case page that links to a profile no
-// file under rfc/profiles/ declares: its link would publish as a dead page.
+// file under standards/rfc/profiles/ declares: its link would publish as a dead page.
 func rfcProfileUseCasesKnown(useCases map[string][]rfcProfileUseCase, profiles []*rfc.TreeReport) error {
 	known := make(map[string]bool, len(profiles))
 	for _, report := range profiles {
@@ -321,7 +321,7 @@ func rfcProfileUseCasesKnown(useCases map[string][]rfcProfileUseCase, profiles [
 		if known[profile] {
 			continue
 		}
-		return fmt.Errorf("website/%sindex.md links to the RFC profile %q, which no file under rfc/profiles/ "+
+		return fmt.Errorf("website/%sindex.md links to the RFC profile %q, which no file under standards/rfc/profiles/ "+
 			"declares; link one of the profiles listed at quality/rfc-compliance/profiles/", pages[0].Route, profile)
 	}
 	return nil

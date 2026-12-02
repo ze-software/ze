@@ -228,7 +228,7 @@ func TestCheckRefusesUnchangedUnquotedRow(t *testing.T) {
 // VALIDATES: principles (no silent zero) -- a stem with rows and no RFC text is refused row
 // by row, each refusal naming the row and where to fetch the text, while a row of a stem
 // whose text is present and verbatim is accepted. It is never left unjudged.
-// METHOD: checkRowQuotes over the fixture tree, which holds rfc/full/rfc9999.txt and no
+// METHOD: checkRowQuotes over the fixture tree, which holds standards/rfc/full/rfc9999.txt and no
 // text for rfc7777, with one row of each stem.
 func TestCheckNamesStemWithoutRFCTextRefused(t *testing.T) {
 	root := checkFixtureTree(t, nil)
@@ -239,7 +239,7 @@ func TestCheckNamesStemWithoutRFCTextRefused(t *testing.T) {
 		t.Fatalf("answered %d refusal(s), want one for each rfc7777 row: %q", len(refusals), refusals)
 	}
 	for i, rid := range []string{"RFC7777-2-1", "RFC7777-2-2"} {
-		for _, want := range []string{rid, "the RFC's own text is not in this repository", "rfc/full/rfc7777.txt"} {
+		for _, want := range []string{rid, "the RFC's own text is not in this repository", "standards/rfc/full/rfc7777.txt"} {
 			if !strings.Contains(refusals[i], want) {
 				t.Errorf("refusal %d omits %q: %q", i, want, refusals[i])
 			}
@@ -270,7 +270,7 @@ func TestRFCSelftestQuoteStageRefusesFabricatedRow(t *testing.T) {
 // against the text in the tree, not only the rows the commit edited.
 // METHOD: the base commit holds the two-sentence selftest RFC text and a verbatim SHOULD
 // row quoting its second sentence; the tip rewrites the sentence it quotes
-// in rfc/full/rfc9999.txt and touches no summary.
+// in standards/rfc/full/rfc9999.txt and touches no summary.
 func TestCheckRefusesRowAnRFCTextChangeUnquoted(t *testing.T) {
 	base := fixtureCorpus()
 	base[selftestSourceRel] = selftestRFCSource

@@ -259,5 +259,5 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
 
 ## See also
 - `docs/architecture/core-design.md`, firewall plugin engine (SDK 5-stage), backend abstraction
-- `rfc/short/rfc8955.md`, BGP FlowSpec NLRI component types and traffic filtering actions
+- `standards/rfc/short/rfc8955.md`, BGP FlowSpec NLRI component types and traffic filtering actions
 - `ai/rules/architecture.md`, one-page component map and boundaries

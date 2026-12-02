@@ -133,7 +133,7 @@ var actions = leaction.New(area,
 		},
 		AnswerArgs: resealAnswer},
 	leaction.Action{Verb: "evidence-split", Does: "migrate", Summary: "convert evidence files from the retired layout", Why: "convert each per-stem evidence file of the retired layout, " +
-		"rfc/discrimination/<stem>.json and rfc/audit/<stem>.json, into one file per requirement under " +
+		"standards/rfc/discrimination/<stem>.json and standards/rfc/audit/<stem>.json, into one file per requirement under " +
 		"<dir>/<stem>/<requirement-id>.json, so two sessions working different requirements never edit " +
 		"one file. Every loader refuses a per-stem file and names this command. It writes only the files " +
 		"whose bytes change and never deletes the per-stem file: the commit that carries the converted " +
@@ -148,9 +148,9 @@ var actions = leaction.New(area,
 				Requirement: leaction.Optional},
 		},
 		AnswerArgs: evidenceSplitAnswer},
-	leaction.Action{Verb: "audit-stamp", Does: doesRecord, Summary: "add newly judged verdicts to an RFC audit file", Why: "add the verdicts an author has just judged to rfc/audit/<stem>/<requirement-id>.json. " +
+	leaction.Action{Verb: "audit-stamp", Does: doesRecord, Summary: "add newly judged verdicts to an RFC audit file", Why: "add the verdicts an author has just judged to standards/rfc/audit/<stem>/<requirement-id>.json. " +
 		"The author writes verdict, note, code keys with empty values and no_code_path in a " +
-		"pending file OUTSIDE rfc/audit/, an object of rfc and requirements keyed by id, because an unstamped verdict " +
+		"pending file OUTSIDE standards/rfc/audit/, an object of rfc and requirements keyed by id, because an unstamped verdict " +
 		"there stops every load of the audits. This computes requirement_sha from the row's " +
 		"text and declared partial scope, tests and units from the row's tags, and each cited code sha, then writes " +
 		"each entry into its own requirement file. It refuses, naming the id and writing " +
@@ -180,7 +180,7 @@ var actions = leaction.New(area,
 		"<new> prepares one relocation, plan <file> prepares every `<old> <new>` line of a file, and propose <file> " +
 		"writes such a plan from the test file naming rule (under <dir> narrows it). The move is " +
 		"byte-pure: tracked sources stay until the printed commit-owned file/remove step; new untracked carriers move immediately. " +
-		"Then every path key in rfc/discrimination/ and rfc/audit/ and every backtick or " +
+		"Then every path key in standards/rfc/discrimination/ and standards/rfc/audit/ and every backtick or " +
 		"link citation is rewritten, and every plain mention is listed. It refuses, writing nothing, " +
 		"a target that exists, leaves its directory or GOOS/GOARCH suffix, or fails the naming rule, " +
 		"an edited tracked source, an untracked source that is not a confirmed tagged carrier, and a plan with one refused pair",
@@ -213,7 +213,7 @@ var actions = leaction.New(area,
 			"are never owed or counted. For an aggregate it lists the members naming it, then those whose " +
 			"`Aggregate tier` row is `optional` under their own rollup",
 		Parameters: []leaction.Parameter{
-			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "the rfc/profiles/ profile or aggregate to limit the tree to", Value: "name", Requirement: leaction.Optional, Source: profileCandidates},
+			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "profile or aggregate under standards/rfc/profiles/ to limit", Value: "name", Requirement: leaction.Optional, Source: profileCandidates},
 		},
 		AnswerArgs: treeAnswer},
 	leaction.Action{Verb: "next", Does: doesReport, Summary: "name the next RFC gap to close",
@@ -225,11 +225,11 @@ var actions = leaction.New(area,
 			"section with their own rollup, never as the answered gap. Once the mandatory figure is complete " +
 			"it names the next optional-register gap instead. Without profile it judges every release profile at once",
 		Parameters: []leaction.Parameter{
-			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "the rfc/profiles/ profile or aggregate to judge alone", Value: "name", Requirement: leaction.Optional, Source: profileCandidates},
+			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "profile or aggregate under standards/rfc/profiles/ to judge", Value: "name", Requirement: leaction.Optional, Source: profileCandidates},
 		},
 		AnswerArgs: nextAnswer},
 	leaction.Action{Verb: "update", Summary: "regenerate the RFC requirement index and tables", Why: "regenerate ai/RFC-REQUIREMENTS.md and one requirement table per RFC under " +
-		"rfc/requirements/, from the summaries and the `RFC requirement:` tags the " +
+		"standards/rfc/requirements/, from the summaries and the `RFC requirement:` tags the " +
 		"tests themselves carry. It DELETES a table the render no longer produces, " +
 		"so it refuses outright when a summary did not parse: that RFC's rows would " +
 		"be absent from the render and its file removed as an orphan",
@@ -256,7 +256,7 @@ const extractionArea = area + " extraction"
 // extractionActions is the `rfc extraction` command surface.
 var extractionActions = leaction.New(extractionArea,
 	leaction.Action{Verb: "create", Summary: "derive one RFC's extraction skeleton", Why: "derive one RFC or draft's extraction skeleton, preserving authored classifications only " +
-		"where the same locator still carries the same sentence. It reaches rfc/extraction/ only when every " +
+		"where the same locator still carries the same sentence. It reaches standards/rfc/extraction/ only when every " +
 		"site and section already carries a disposition; an unclassified skeleton goes to this session's " +
 		"scratch, because one unclassified artifact in the corpus fails `./le rfc check` for all of it",
 		Writes: true,
@@ -342,7 +342,7 @@ func extractionClassifyAnswer(args leaction.Arguments) (any, int) {
 // extractionStatusAnswer derives the envelope over this checkout.
 //
 // It answers 3, could not run (D-Q8, D-P5-extraction), for anything that
-// stopped it: a checkout with no rfc/ tree, a malformed summary, an unreadable
+// stopped it: a checkout with no standards/rfc/ tree, a malformed summary, an unreadable
 // enrolled list, a malformed artifact and a tag in a carrier nothing runs are
 // all input the count needs and does not have, and "clean" must never mean "I
 // compared nothing".
@@ -517,7 +517,7 @@ func indexUpdateAnswer() (any, int) {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	// Under the derived-artifact lock, so a hook's removal of rfc/requirements
+	// Under the derived-artifact lock, so a hook's removal of standards/rfc/requirements
 	// never cuts through this batch. Here at the action, never inside
 	// IndexUpdate: rebuildLedger calls IndexUpdate under Ensure's lock already.
 	var report IndexReport
@@ -567,7 +567,7 @@ func nextAnswer(args leaction.Arguments) (any, int) {
 	return report, 0
 }
 
-// profileCandidates answers the names rfc/profiles/ holds, use cases and
+// profileCandidates answers the names standards/rfc/profiles/ holds, use cases and
 // aggregates, for the `profile` value of `./le rfc tree` and `./le rfc next`.
 // It reads the profiles the action itself reads, so completion offers
 // exactly the names scope accepts. A keystroke calls

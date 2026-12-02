@@ -376,7 +376,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 		"rfc reseal | json returned fields %v, want refused and resealed: %s",
 		leRFCAnswersMapKeys(resealPayload), resealJSON.stdout)
 	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersAuditState(noopTree), noopAuditBefore),
-		"a no-op re-seal changed rfc/audit in the primed owned copy")
+		"a no-op re-seal changed standards/rfc/audit in the primed owned copy")
 
 	// Build the set of tagged files from the audit records. Appending below all
 	// functions preserves units while changing every cited file's whole-file
@@ -392,7 +392,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 	shiftedBeforeA := leRFCAnswersAuditState(resealTreeA)
 	shiftedBeforeB := leRFCAnswersAuditState(resealTreeB)
 	leRFCAnswersRequire(reflect.DeepEqual(shiftedBeforeA, shiftedBeforeB),
-		"two owned copies began with different rfc/audit bytes")
+		"two owned copies began with different standards/rfc/audit bytes")
 
 	shiftedA := runLE(resealTreeA, "rfc", "reseal", "stem", "rfc4456")
 	shiftedB := runLE(resealTreeB, "rfc", "reseal", "stem", "rfc4456")
@@ -412,9 +412,9 @@ func leRFCAnswers(ctx context.Context) (err error) {
 	shiftedAfterA := leRFCAnswersAuditState(resealTreeA)
 	shiftedAfterB := leRFCAnswersAuditState(resealTreeB)
 	leRFCAnswersRequire(reflect.DeepEqual(shiftedAfterA, shiftedAfterB),
-		"equivalent shifted exports wrote different bytes into rfc/audit")
+		"equivalent shifted exports wrote different bytes into standards/rfc/audit")
 	leRFCAnswersRequire(!reflect.DeepEqual(shiftedAfterA, shiftedBeforeA),
-		"rfc reseal called records shifted but rewrote no rfc/audit bytes")
+		"rfc reseal called records shifted but rewrote no standards/rfc/audit bytes")
 	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersMapKeys(shiftedAfterA), leRFCAnswersMapKeys(shiftedBeforeA)),
 		"rfc reseal added or removed an audit file")
 
@@ -451,7 +451,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 		indexA.stdout, indexB.stdout)
 	pagesA := leRFCAnswersGenerated(indexTreeA)
 	pagesB := leRFCAnswersGenerated(indexTreeB)
-	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersMapKeys(pagesA), []string{"ai/RFC-REQUIREMENTS.md", "rfc/requirements/rfc4456.md"}),
+	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersMapKeys(pagesA), []string{"ai/RFC-REQUIREMENTS.md", "standards/rfc/requirements/rfc4456.md"}),
 		"rfc update wrote %v, want the ledger and the one authored RFC's shard", leRFCAnswersMapKeys(pagesA))
 	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersMapKeys(pagesA), leRFCAnswersMapKeys(pagesB)),
 		"equivalent index updates wrote different file sets: %v",
@@ -508,7 +508,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersGenerated(root), checkoutPages),
 		"the fixture changed generated requirement pages in its baseline tree")
 	leRFCAnswersRequire(reflect.DeepEqual(leRFCAnswersAuditState(root), checkoutAuditBefore),
-		"the fixture changed rfc/audit in its baseline tree")
+		"the fixture changed standards/rfc/audit in its baseline tree")
 
 	fmt.Println("OK")
 	return nil
@@ -576,7 +576,7 @@ func leRFCAnswersCopyTree(root, parent, name string) string {
 // The seeded requirement is deliberately distinct from the one authored by
 // leRFCAnswersTree. Its id and section agree, so coverage, not shape, refuses it.
 const (
-	leRFCAnswersSeedSummary = "rfc/short/rfc4456.md"
+	leRFCAnswersSeedSummary = "standards/rfc/short/rfc4456.md"
 	leRFCAnswersSeedID      = "RFC4456-8-97"
 	leRFCAnswersSeedRow     = "- [ ] [" + leRFCAnswersSeedID +
 		"] [MUST] A requirement this case seeded, which no test tags (§8)\n"
@@ -806,21 +806,21 @@ func leRFCAnswersMapKeys[V any](values map[string]V) []string {
 	return keys
 }
 
-// leRFCAnswersAuditState answers every verdict file under rfc/audit, keyed
+// leRFCAnswersAuditState answers every verdict file under standards/rfc/audit, keyed
 // by "<stem>/<requirement-id>.json": one file per requirement.
 func leRFCAnswersAuditState(tree string) map[string][]byte {
-	directory := filepath.Join(tree, "rfc", "audit")
+	directory := filepath.Join(tree, "standards", "rfc", "audit")
 	stems, err := os.ReadDir(directory)
 	leRFCAnswersRequireNoError(err, "read "+directory)
 	state := map[string][]byte{}
 	for _, stem := range stems {
-		leRFCAnswersRequire(stem.IsDir(), "unexpected file in rfc/audit: %s", stem.Name())
+		leRFCAnswersRequire(stem.IsDir(), "unexpected file in standards/rfc/audit: %s", stem.Name())
 		files, err := os.ReadDir(filepath.Join(directory, stem.Name()))
-		leRFCAnswersRequireNoError(err, "read rfc/audit/"+stem.Name())
+		leRFCAnswersRequireNoError(err, "read standards/rfc/audit/"+stem.Name())
 		for _, file := range files {
 			name := stem.Name() + "/" + file.Name()
 			body, err := os.ReadFile(filepath.Join(directory, stem.Name(), file.Name())) //nolint:gosec // the path is the fixture's own scratch file
-			leRFCAnswersRequireNoError(err, "read rfc/audit/"+name)
+			leRFCAnswersRequireNoError(err, "read standards/rfc/audit/"+name)
 			state[name] = body
 		}
 	}
@@ -833,11 +833,11 @@ func leRFCAnswersCitedFiles(audits map[string][]byte) []string {
 		var verdict struct {
 			Tests map[string]json.RawMessage `json:"tests"`
 		}
-		leRFCAnswersRequireNoError(json.Unmarshal(body, &verdict), "decode rfc/audit/"+name)
+		leRFCAnswersRequireNoError(json.Unmarshal(body, &verdict), "decode standards/rfc/audit/"+name)
 		for key := range verdict.Tests {
 			path, _, _ := strings.Cut(key, "::")
 			path, _, _ = strings.Cut(path, "#")
-			leRFCAnswersRequire(path != "", "empty cited path in rfc/audit/%s", name)
+			leRFCAnswersRequire(path != "", "empty cited path in standards/rfc/audit/%s", name)
 			cited[path] = struct{}{}
 		}
 	}
@@ -852,11 +852,11 @@ func leRFCAnswersGenerated(tree string) map[string][]byte {
 	} else if !os.IsNotExist(err) {
 		leRFCAnswersRequireNoError(err, "read "+ledgerPath)
 	}
-	// rfc/requirements is derived on demand and ignored by git, so a checkout
+	// standards/rfc/requirements is derived on demand and ignored by git, so a checkout
 	// that never ran rfc update holds no directory. Absence is a state the
 	// caller compares like any other: a writer that fills the directory still
 	// changes the answer.
-	shardsPath := filepath.Join(tree, "rfc", "requirements")
+	shardsPath := filepath.Join(tree, "standards", "rfc", "requirements")
 	entries, err := os.ReadDir(shardsPath)
 	if os.IsNotExist(err) {
 		return generated
@@ -864,10 +864,10 @@ func leRFCAnswersGenerated(tree string) map[string][]byte {
 	leRFCAnswersRequireNoError(err, "read "+shardsPath)
 	for _, entry := range entries {
 		leRFCAnswersRequire(!entry.IsDir(),
-			"unexpected directory in rfc/requirements: %s", entry.Name())
+			"unexpected directory in standards/rfc/requirements: %s", entry.Name())
 		body, err := os.ReadFile(filepath.Join(shardsPath, entry.Name())) //nolint:gosec // the path is the fixture's own scratch file
-		leRFCAnswersRequireNoError(err, "read rfc/requirements/"+entry.Name())
-		generated[filepath.ToSlash(filepath.Join("rfc", "requirements", entry.Name()))] = body
+		leRFCAnswersRequireNoError(err, "read standards/rfc/requirements/"+entry.Name())
+		generated[filepath.ToSlash(filepath.Join("standards", "rfc", "requirements", entry.Name()))] = body
 	}
 	return generated
 }
@@ -985,8 +985,8 @@ func leRFCAnswersSymmetricDifference(a, b []string) []string {
 const (
 	leRFCPartialStem     = "rfc99999"
 	leRFCPartialRID      = "RFC99999-2-1"
-	leRFCPartialSummary  = "rfc/short/" + leRFCPartialStem + ".md"
-	leRFCPartialShard    = "rfc/requirements/" + leRFCPartialStem + ".md"
+	leRFCPartialSummary  = "standards/rfc/short/" + leRFCPartialStem + ".md"
+	leRFCPartialShard    = "standards/rfc/requirements/" + leRFCPartialStem + ".md"
 	leRFCPartialProducer = "internal/le/rfc/ui_partial_fixture.go::UIPartialGapContext"
 	leRFCPartialGap      = "MUST be zero when sent"
 	leRFCPartialTested   = "ignored on receipt."
@@ -1020,7 +1020,7 @@ func (t leRFCPartialTree) seed() {
 	_, statErr := os.Stat(filepath.Join(t.tree, leRFCPartialSummary))
 	leRFCAnswersRequire(os.IsNotExist(statErr), "seed summary already exists: %v", statErr)
 	t.write(leRFCPartialSummary, leRFCPartialMeta+leRFCPartialRow)
-	t.write("rfc/full/"+leRFCPartialStem+".txt", "Test RFC 99999\n\n2.  Widgets\n\n"+leRFCPartialSentence+"\n")
+	t.write("standards/rfc/full/"+leRFCPartialStem+".txt", "Test RFC 99999\n\n2.  Widgets\n\n"+leRFCPartialSentence+"\n")
 	t.write("internal/le/rfc/ui_partial_fixture.go", "package rfc\n\nfunc UIPartialGapContext() {}\n")
 	t.write("test/plugin/ui-partial-fixture.ci", "# RFC requirement: "+leRFCPartialRID+" positive -- accepts receipt of zero\n"+
 		"# RFC requirement: "+leRFCPartialRID+" negative -- ignores nonzero on receipt\nexpect=stdout:contains=OK\n")
@@ -1145,7 +1145,7 @@ func leRFCPartialProofRender(t leRFCPartialTree) string {
 	t.write("scratch/pending-partial.json", `{"rfc":"`+leRFCPartialStem+`","requirements":{"`+leRFCPartialRID+`":{"verdict":"enforced","note":"whole sentence supposedly proven"}}}`)
 	stamp := t.runLE("rfc", "audit-stamp", "stem", leRFCPartialStem, "from", filepath.Join(t.tree, "scratch", "pending-partial.json"))
 	leRFCAnswersRequire(stamp.code == 2 && strings.Contains(stamp.stderr+stamp.stdout, "cannot be 'enforced'"), "whole verdict accepted: %s%s", stamp.stdout, stamp.stderr)
-	_, statErr := os.Stat(filepath.Join(t.tree, "rfc/audit/"+leRFCPartialStem+"/"+leRFCPartialRID+".json"))
+	_, statErr := os.Stat(filepath.Join(t.tree, "standards/rfc/audit/"+leRFCPartialStem+"/"+leRFCPartialRID+".json"))
 	leRFCAnswersRequire(os.IsNotExist(statErr), "refused stamp wrote audit")
 	return "OK: every renderer discloses the partial scope, and it stays outside whole proof"
 }

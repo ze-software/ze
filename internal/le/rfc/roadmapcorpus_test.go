@@ -71,8 +71,8 @@ func fixtureRoadmapSummary(required, optional, line string) string {
 
 // TestRoadmapProfilesColumnFromRFCGaps holds AC-12: a spec whose `RFC gaps`
 // names a requirement id and a stem carries exactly the profiles the named
-// documents' summaries require, read from the same revision's rfc/short/ and
-// rfc/profiles/ alone; an optional listing places nothing; an unknown id and
+// documents' summaries require, read from the same revision's standards/rfc/short/ and
+// standards/rfc/profiles/ alone; an optional listing places nothing; an unknown id and
 // a malformed cell reach the item's diagnostics; a spec with no gaps carries
 // no profile. Method: one fixture commit holding specs, summaries and
 // profiles and no RFC text, where rfc2 requires edge and lists lab as optional.
@@ -85,14 +85,14 @@ func TestRoadmapProfilesColumnFromRFCGaps(t *testing.T) {
 		"plan/release/fixes/spec-reached.md": gapped("Reached", "rfc2"),
 		"plan/release/fixes/spec-unknown.md": gapped("Unknown", "RFC9-9-9, rfc4,, rfc4"),
 		"plan/release/fixes/spec-plain.md":   fixtureCurrentSpec("Plain"),
-		"rfc/short/rfc2.md": fixtureRoadmapSummary("edge", "lab",
+		"standards/rfc/short/rfc2.md": fixtureRoadmapSummary("edge", "lab",
 			"- [ ] [RFC2-1-1] [MUST] A speaker MUST send the widget (§1)\n"),
-		"rfc/short/rfc3.md": fixtureRoadmapSummary("edge", "-",
+		"standards/rfc/short/rfc3.md": fixtureRoadmapSummary("edge", "-",
 			"- [ ] [RFC3-1-1] [MUST] A speaker MUST send the gadget (§1)\n"),
-		"rfc/short/rfc4.md": fixtureRoadmapSummary("lab", "-",
+		"standards/rfc/short/rfc4.md": fixtureRoadmapSummary("lab", "-",
 			"- [ ] [RFC4-1-1] [MUST] A speaker MUST send the gizmo (§1)\n"),
-		"rfc/profiles/edge.md": fixtureProfile("edge", "yes", ""),
-		"rfc/profiles/lab.md":  fixtureProfile("lab", "yes", ""),
+		"standards/rfc/profiles/edge.md": fixtureProfile("edge", "yes", ""),
+		"standards/rfc/profiles/lab.md":  fixtureProfile("lab", "yes", ""),
 	}
 	root, revision := fixtureCommit(t, files)
 	snapshot, err := roadmap.Collect(t.Context(), root, revision)
@@ -136,9 +136,9 @@ func TestRoadmapProfilesColumnFromRFCGaps(t *testing.T) {
 func TestRoadmapProfilesUnjudgedCorpus(t *testing.T) {
 	files := map[string]string{
 		"plan/release/fixes/spec-gapped.md": fixtureCurrentSpec("Gapped") + "| RFC gaps | rfc2 |\n",
-		"rfc/short/rfc2.md": fixtureRoadmapSummary("edge", "-",
+		"standards/rfc/short/rfc2.md": fixtureRoadmapSummary("edge", "-",
 			"- [ ] [RFC2-1-1] [MUST] A speaker MUST send the widget (§1)\n"),
-		"rfc/profiles/edge.md": fixtureProfile("edge", "yes", "| Roots | rfc2 |\n"),
+		"standards/rfc/profiles/edge.md": fixtureProfile("edge", "yes", "| Roots | rfc2 |\n"),
 	}
 	root, revision := fixtureCommit(t, files)
 	snapshot, err := roadmap.Collect(t.Context(), root, revision)
@@ -163,10 +163,10 @@ func TestRoadmapDigestCoversTheRFCCorpus(t *testing.T) {
 	digestOf := func(release, text string) string {
 		files := map[string]string{
 			"plan/release/fixes/spec-gapped.md": fixtureCurrentSpec("Gapped") + "| RFC gaps | rfc2 |\n",
-			"rfc/short/rfc2.md": fixtureRoadmapSummary("edge", "-",
+			"standards/rfc/short/rfc2.md": fixtureRoadmapSummary("edge", "-",
 				"- [ ] [RFC2-1-1] [MUST] A speaker MUST send the widget (§1)\n"),
-			"rfc/profiles/edge.md": fixtureProfile("edge", release, ""),
-			"rfc/full/rfc2.txt":    text,
+			"standards/rfc/profiles/edge.md": fixtureProfile("edge", release, ""),
+			"standards/rfc/full/rfc2.txt":    text,
 		}
 		root, revision := fixtureCommit(t, files)
 		snapshot, err := roadmap.Collect(t.Context(), root, revision)

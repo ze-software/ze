@@ -7,7 +7,7 @@
 // and every text download finishes in memory before the first file is
 // written, so a fetch that fails leaves the tree and the previous index as
 // they were. It writes only under reference/ietf/: a document the owner holds
-// in rfc/full or rfc/drafts is named by its row and never copied or touched,
+// in standards/rfc/full or standards/rfc/drafts is named by its row and never copied or touched,
 // because a file there is a candidate for enrolment and widens RFC validation.
 
 package dataietfreference
@@ -33,8 +33,8 @@ const indexRel = ietfRel + "/INDEX.tsv"
 
 // The two owner-held trees a row can point at, in the order a row prefers them.
 const (
-	rfcFullRel   = "rfc/full"
-	rfcDraftsRel = "rfc/drafts"
+	rfcFullRel   = "standards/rfc/full"
+	rfcDraftsRel = "standards/rfc/drafts"
 )
 
 // The two document kinds, as the datatracker spells them and the index stores them.
@@ -179,8 +179,8 @@ func newRow(root, wg, kind, code string, doc *document) (row, error) {
 	return r, nil
 }
 
-// location answers where the text of stem lives: the owner's rfc/full copy,
-// else the owner's rfc/drafts copy, else this working group's reference
+// location answers where the text of stem lives: the owner's standards/rfc/full copy,
+// else the owner's standards/rfc/drafts copy, else this working group's reference
 // directory, which is the only one the refresh writes.
 func location(root, wg, stem string) (string, error) {
 	for _, dir := range []string{rfcFullRel, rfcDraftsRel} {

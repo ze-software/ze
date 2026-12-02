@@ -244,7 +244,7 @@ func TestProfileDataKeepsTheTiersApart(t *testing.T) {
 // rfcStemDataOf, the function under test.
 func TestDataIndexAndFilesAgree(t *testing.T) {
 	root, summary, marker := partialPublicationTree(t)
-	writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", strings.ReplaceAll(summary, marker, "{gap: native sending absent}"))
+	writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.ReplaceAll(summary, marker, "{gap: native sending absent}"))
 	if err := rfc.FixtureProof(root, rfc.FixtureStem, map[string]string{"2:1": "RFC9999-2-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -380,8 +380,8 @@ func TestNoPublishedRFCDataNamesAnIntent(t *testing.T) {
 		"- [ ] [RFC9999-2-2] [SHOULD] A speaker SHOULD log every widget it discards. (§2) {intent: not-yet}\n" +
 		"- [ ] [RFC9999-2-3] [SHOULD] A speaker SHOULD count every widget it discards. (§2) " +
 		`{intent: not-ever; "A speaker SHOULD count every widget it discards."; ` + notEverReason + "}\n"
-	writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", summary)
-	writePartialPublicationFile(t, root, "rfc/full/rfc9999.txt", "Test RFC 9999\n\n2.  Widgets\n\n"+
+	writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", summary)
+	writePartialPublicationFile(t, root, "standards/rfc/full/rfc9999.txt", "Test RFC 9999\n\n2.  Widgets\n\n"+
 		"A widget MUST be zero when sent and ignored on receipt.\n"+
 		"A speaker SHOULD log every widget it discards.\nA speaker SHOULD count every widget it discards.\n")
 	if err := rfc.FixtureProof(root, rfc.FixtureStem, map[string]string{"2:1": "RFC9999-2-1"}); err != nil {

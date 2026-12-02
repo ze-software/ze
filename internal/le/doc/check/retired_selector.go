@@ -45,7 +45,7 @@ var retiredSelectorValues = [...]string{
 var retiredSelectorNotZePrefixes = [...]string{
 	"vendor/",
 	"third_party/",
-	"rfc/full/",
+	"standards/rfc/full/",
 	"reference/",
 	"gokrazy/kernel/patches/",
 	"internal/le/vendorpatch/patches/",

@@ -3,7 +3,7 @@
 // Detail: render_ledger.go -- the three files this declaration generates
 // Related: contract.go -- checkContractSource, the source rows a contract summary owes
 //
-// meta.go reads the `## Meta` table of rfc/short/<stem>.md. That table is where
+// meta.go reads the `## Meta` table of standards/rfc/short/<stem>.md. That table is where
 // a summary declares every fact about ITSELF: its title, its lineage, whether
 // its obligations are gated, and what the public page claims for it.
 //
@@ -35,7 +35,7 @@ const enrolmentEnrolled = "enrolled"
 
 // enrolmentKinds is the closed set, and the ONE declaration of it. The four
 // un-enrolled kinds were declared a second time in ledger.go until 2026-09-01,
-// beside the reader that parsed rfc/not-enrolled.txt; that reader is gone and a
+// beside the reader that parsed standards/rfc/not-enrolled.txt; that reader is gone and a
 // second copy of a closed set is what this whole change exists to remove.
 var enrolmentKinds = map[string]bool{
 	enrolmentEnrolled:           true,
@@ -206,7 +206,7 @@ var metaHeadingRE = regexp.MustCompile(`(?mi)^##\s+Meta\s*$`)
 // and stops at the first line that is not one.
 //
 // The bound is the table itself rather than the next heading, because a summary
-// writes more than one table under that heading: rfc/short/rfc8277.md states its
+// writes more than one table under that heading: standards/rfc/short/rfc8277.md states its
 // AFI/SAFI scope as a second table whose first column repeats, and a reader
 // bounded by the next heading takes `| 1 |` for a Meta field name and refuses
 // the file for a duplicate that is not one. A `###` subheading between the two
@@ -319,7 +319,7 @@ type Meta struct {
 	Implementation       string
 	ImplementationReason string
 	// Aggregate is the technology aggregate this RFC belongs to, declared in
-	// rfc/profiles/<Aggregate>.md. Every summary names one: a summary with a
+	// standards/rfc/profiles/<Aggregate>.md. Every summary names one: a summary with a
 	// public row names it in its `Support` cell, and one without names it in
 	// its `Aggregate` cell. The public row renders under the aggregate's
 	// heading, in the aggregate's table shape.
@@ -846,7 +846,7 @@ func aggregateName(value, label, where string) (string, error) {
 	var tb textbuf.Buffer
 	return "", parseErr(tb.Str(where).Str(": `").Str(label).Str("` is ").Str(pyRepr(value)).
 		Str(", which is not one aggregate name. Write the name of a file under ").
-		Str(profileRel).Str(" (`").Str(label).Str(" | bgp-core |` for rfc/profiles/bgp-core.md); ").
+		Str(profileRel).Str(" (`").Str(label).Str(" | bgp-core |` for standards/rfc/profiles/bgp-core.md); ").
 		Str("a rank is no longer written, because a row's place is its aggregate and its RFC number"))
 }
 
@@ -930,7 +930,7 @@ func useCaseNames(values map[string]string, label, where string) ([]string, erro
 			var tb textbuf.Buffer
 			return nil, parseErr(tb.Str(where).Str(": `").Str(label).Str("` item ").Str(pyRepr(name)).
 				Str(" is not one lower-case hyphenated profile name. Write the name of a use-case file under ").
-				Str(profileRel).Str(" (`route-server` for rfc/profiles/route-server.md), comma separated"))
+				Str(profileRel).Str(" (`route-server` for standards/rfc/profiles/route-server.md), comma separated"))
 		}
 		if slices.Contains(names, name) {
 			var tb textbuf.Buffer
@@ -1194,7 +1194,7 @@ func sortMetaStems(in map[string]Meta) []string {
 // same table and disagree about what it says.
 //
 // Each summary's aggregate is judged against profiles, the parsed
-// rfc/profiles/: a summary naming an undeclared aggregate, or carrying cells
+// standards/rfc/profiles/: a summary naming an undeclared aggregate, or carrying cells
 // its aggregate's shape does not render, is a problem like a parse error.
 func summaryMetas(tree string, stems map[string]bool, profiles Profiles) (map[string]Meta, map[string]string, error) {
 	if stems == nil {

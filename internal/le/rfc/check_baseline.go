@@ -281,7 +281,7 @@ func retiredSectionRank(text string) string {
 }
 
 // baselineMetasBeforeMigration reads an enrolment HEAD^ states in the shape it
-// used before 2026-09-01: rfc/enrolled.txt and rfc/not-enrolled.txt.
+// used before 2026-09-01: standards/rfc/enrolled.txt and standards/rfc/not-enrolled.txt.
 //
 // It reads GIT HISTORY, never the working tree, and it is reached only when no
 // summary at HEAD^ declares an enrolment at all. That is not a fallback inside

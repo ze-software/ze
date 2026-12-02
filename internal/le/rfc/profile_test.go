@@ -1,4 +1,4 @@
-// VALIDATES: rfc/profiles/ parses, a use-case profile declares Kind, Title and
+// VALIDATES: standards/rfc/profiles/ parses, a use-case profile declares Kind, Title and
 // Release only, every summary names an aggregate a profile declares, and a
 // use case every summary leaves out is refused (AC-5, AC-7, AC-11).
 // PREVENTS: a retired Roots or Absent row read in silence, a malformed profile
@@ -52,7 +52,7 @@ func TestProfileRetiredFieldsRefused(t *testing.T) {
 			if len(problems) != 1 {
 				t.Fatalf("want one problem, got %q", problems)
 			}
-			for _, want := range []string{"rfc/profiles/lns.md", "`" + field + "` is retired",
+			for _, want := range []string{"standards/rfc/profiles/lns.md", "`" + field + "` is retired",
 				"`Use cases`", "`Optional use cases`"} {
 				if !strings.Contains(problems[0], want) {
 					t.Errorf("the refusal %q does not name %s", problems[0], want)
@@ -111,7 +111,7 @@ func TestProfileRefusals(t *testing.T) {
 	}
 }
 
-// TestCorpusProfilesParse: AC-17 over the real rfc/profiles/. Every file
+// TestCorpusProfilesParse: AC-17 over the real standards/rfc/profiles/. Every file
 // parses, the eight use-case profiles exist with the release marks the owner
 // set on 2026-10-25, and every summary names a declared aggregate.
 func TestCorpusProfilesParse(t *testing.T) {
@@ -178,7 +178,7 @@ func TestEmptyUseCaseProfileRefused(t *testing.T) {
 		t.Fatalf("want two refusals (edge, quiet), got %q", refusals)
 	}
 	for index, name := range []string{"edge", "quiet"} {
-		for _, want := range []string{"rfc/profiles/" + name + ".md", "| Use cases | " + name + " |"} {
+		for _, want := range []string{"standards/rfc/profiles/" + name + ".md", "| Use cases | " + name + " |"} {
 			if !strings.Contains(refusals[index], want) {
 				t.Errorf("refusal %q does not name %q", refusals[index], want)
 			}

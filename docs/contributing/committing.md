@@ -261,11 +261,11 @@ nothing; a new annotation, a different register ID or a reworded reason owes
 the owner's approval. Removing the annotation creates no new obligation.
 Whole-file snapshots and `hunks` selections are judged from the same immutable
 blobs the script commits, not the shared index or unselected working-tree text.
-Before parsing, `create` checks the Git modes of every `rfc/short/*.md` entry
+Before parsing, `create` checks the Git modes of every `standards/rfc/short/*.md` entry
 the prospective commit retains, including untouched summaries from recorded
 HEAD. Each must be a regular file (executable files are regular too), and its
-`rfc` and `rfc/short` ancestors must be Git trees, not links or other files.
-A link at either ancestor or at a summary is refused even when only its target
+`standards`, `standards/rfc` and `standards/rfc/short` ancestors must be Git trees, not links or other files.
+A link at any ancestor or at a summary is refused even when only its target
 was selected: following it would let an annotation change outside the approval
 selector. Remove the linked entry explicitly; a replacement summary must be a
 regular file under real directories. Selected descendants establish their
@@ -530,7 +530,7 @@ pass. The checks registered today:
 | `deps credits` | a third-party dependency change whose `website/data/dependencies.json` or generated `internal/core/credits/data/` is missing or stale | `docs/contributing/dependency-approval.md`, "What a new dependency owes" |
 | `doc consistency` | in a carried or removed `.md` page's `## Design decisions` section: a row whose cells break the page format, or a shape problem (wrong columns, a repeated heading, no row) the parent's side did not hold; and a row present at the parent that the commit changes or removes, unless `decision-change` carries Thomas's words or an approved `departs` row of a spec names the page and the row. A row the commit leaves alone is never judged, and adding or reordering rows needs nobody | `docs/architecture/README.md`, "Page format" |
 | `repo go-style` | an un-gofmt'd or mis-grouped Go file, or newly added shipped Go lines carrying banned patterns (`fmt.Sprintf/Printf/Fprintf`, `strconv.FormatInt/FormatUint`, legacy `log.*`, `os.Exit` outside entrypoints including registration files, direct `os.Getenv("ZE_*")`, `.String() ==`, fake `BufHandle`, `switch args[0]`, `go func`, `init()` outside `register*/init/all`, or unexplained `//nolint`) | `docs/contributing/ze-go-style.md` |
-| `rfc` | an RFC proof record under `rfc/discrimination/` that verifies against the parent and no longer verifies against what the commit leaves, because the commit changed its tagged unit or its claim, or deleted it while its tag stays (a commit that changes only a producer the record broke stales nothing: the proof belongs to its test); the refusal names each record, why, and the `./le rfc record` line that re-takes it | `docs/contributing/rfc-conformance-gates.md`, "The commit carries the record it stales" |
+| `rfc` | an RFC proof record under `standards/rfc/discrimination/` that verifies against the parent and no longer verifies against what the commit leaves, because the commit changed its tagged unit or its claim, or deleted it while its tag stays (a commit that changes only a producer the record broke stales nothing: the proof belongs to its test); the refusal names each record, why, and the `./le rfc record` line that re-takes it | `docs/contributing/rfc-conformance-gates.md`, "The commit carries the record it stales" |
 
 <!-- source: internal/le/arch/compoundguard/change.go -- judgeChange -->
 <!-- source: internal/le/arch/errorwrap/change.go -- judgeChange -->

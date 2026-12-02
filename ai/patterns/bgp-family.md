@@ -190,7 +190,7 @@ These must exist before claiming done. They are not "nice to have."
 [ ] docs/features/ entry (or update existing feature page)
 [ ] Feature comparison tables (docs/comparison/)
 [ ] Config reference (docs/reference/)
-[ ] RFC summary in rfc/short/
+[ ] RFC summary in standards/rfc/short/
 ```
 
 ### 12. Cross-Plugin Impact Assessment

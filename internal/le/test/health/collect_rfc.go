@@ -110,7 +110,7 @@ func collectRFC(t *tree, floors qualityFloors) (Metric, Metric, error) {
 // a statement about the SHAPE of a corpus, and a guard whose only reachable
 // input is this checkout's own tree is a guard nothing can drive
 // (ai/rules/evidence.md). The tree argument is still taken, because
-// annotationSplit reads rfc/short; every refusal fires before that read.
+// annotationSplit reads standards/rfc/short; every refusal fires before that read.
 func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric, Metric, error) {
 	// A corpus that yields no coverage row at all is refused rather than
 	// reported. Every count below would be a zero this collector did not
@@ -135,7 +135,7 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 	// anomaly. Summing the whole table made that state raise.
 	//
 	// Enrolment is read from the corpus rfc.Collect answered, never from
-	// rfc/enrolled.txt: that map IS the population this assertion is about, and
+	// standards/rfc/enrolled.txt: that map IS the population this assertion is about, and
 	// a second source is how the two diverge again.
 	enrolled := make([]coverageRow, 0, len(rows))
 	for _, row := range rows {
@@ -153,7 +153,7 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 
 	// Tracked summaries ONLY, matching tracked.go and annotationSplit.
 	// rfc.Collect walks the working tree, so an untracked work-in-progress
-	// summary under rfc/short would otherwise enter the model totals while
+	// summary under standards/rfc/short would otherwise enter the model totals while
 	// annotationSplit skips it via git ls-files, turning every site build red
 	// with a phantom partition divergence.
 	rows, summaries, err := trackedEnrolledSummaries(t, enrolled)
@@ -186,7 +186,7 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 	}
 
 	// The cross-check is the model's annotated COUNT against the live count
-	// over rfc/short. Two derivations of one population, one from the parsed
+	// over standards/rfc/short. Two derivations of one population, one from the parsed
 	// requirement lines and one from a second read of the same summaries, which
 	// is a real disagreement to arbitrate. Comparing against `gated - both`
 	// instead compared the split against a different population -- the
@@ -280,7 +280,7 @@ func modelRows(collected rfc.Collected) []coverageRow {
 }
 
 // trackedEnrolledSummaries intersects enrolled model rows with git-tracked
-// summary files under rfc/short so model totals and annotationSplit measure
+// summary files under standards/rfc/short so model totals and annotationSplit measure
 // the same tracked population.
 func trackedEnrolledSummaries(t *tree, enrolled []coverageRow) ([]coverageRow, []string, error) {
 	byStem := make(map[string]coverageRow, len(enrolled))

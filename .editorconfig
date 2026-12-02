@@ -59,7 +59,7 @@ indent_style = unset
 indent_size = unset
 
 # RFC text is quoted external text and is never edited.
-[rfc/full/**]
+[standards/*/full/**]
 end_of_line = unset
 insert_final_newline = unset
 trim_trailing_whitespace = unset

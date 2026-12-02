@@ -7,7 +7,7 @@
 | Name | RPKI Per-Peer Action |
 | Kind | protocol |
 | Scope | partial |
-| Scope gaps | RFC 8210 gap row in rfc/short/rfc8210.md, invalid routes accepted under state policy (plan/release/fixes/spec-rpki-invalid-accepted-and-state-policy.md) |
+| Scope gaps | RFC 8210 gap row in standards/rfc/short/rfc8210.md, invalid routes accepted under state policy (plan/release/fixes/spec-rpki-invalid-accepted-and-state-policy.md) |
 | Level | experimental |
 | Components | internal/component/bgp/plugins/rpki |
 | Real-path tests | test/plugin/rpki-per-peer-action.ci, test/plugin/rpki-group-action.ci, test/plugin/rpki-revalidate-late-sync.ci, test/plugin/rpki-validate-reject.ci, test/plugin/rpki-validate-accept.ci |

@@ -26,9 +26,9 @@ func checkFixtureTree(t *testing.T, extra map[string]string) string {
 		selftestWorkflowRel: selftestWorkflow,
 		selftestSummaryRel: "# RFC 9999\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" +
 			"- [ ] [" + selftestRIDSend + "] [MUST] A speaker MUST send the widget (§2)\n",
-		"rfc/full/rfc9999.txt": checkFixtureSource,
-		"rfc/drain-budget.txt": "start 2026-07-29\nrate 0\n",
-		evidenceBacklogRel:     fixtureEvidenceBacklog,
+		"standards/rfc/full/rfc9999.txt": checkFixtureSource,
+		"standards/rfc/drain-budget.txt": "start 2026-07-29\nrate 0\n",
+		evidenceBacklogRel:               fixtureEvidenceBacklog,
 		// The tag scanner type-checks the packages carrying tags under every feature gate,
 		// so the manifest must name at least one. This fixture's one gated package holds
 		// nothing.
@@ -85,7 +85,7 @@ const checkFixtureSource = "Test RFC 9999\n\n1.  Introduction\n\n    This docume
 	"2.  Widgets\n\n    A speaker MUST send the widget.\n"
 
 // checkFixtureExtractionRel is where the fixture RFC's extraction sign-off lives.
-const checkFixtureExtractionRel = "rfc/extraction/rfc9999.json"
+const checkFixtureExtractionRel = "standards/rfc/extraction/rfc9999.json"
 
 // signCheckFixture writes the extraction sign-off for the summary and source text the
 // fixture tree holds, through the selftest's own artifact writer. A site the writer maps
@@ -400,7 +400,7 @@ func TestRFCCheckIDAllocationKnownEmptyHistory(t *testing.T) {
 func TestRFCCheckIDAllocationScopesUnreadableHistory(t *testing.T) {
 	const checklist = "# RFC 9999\n\n" + selftestMeta + "\n## Compliance Checklist\n\n"
 	const original = "- [ ] [RFC9999-2-1] [MUST] A speaker MUST send the widget (§2)\n"
-	const otherRel = "rfc/short/rfc9998.md"
+	const otherRel = "standards/rfc/short/rfc9998.md"
 	const other = "# RFC 9998\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" +
 		"- [ ] [RFC9998-2-3] [SHOULD] A speaker SHOULD count widgets (§2)\n"
 	root := checkFixtureTree(t, fixtureCorpus())
@@ -443,7 +443,7 @@ func TestRFCCheckCitationCorrectionPreservesRetirementGuard(t *testing.T) {
 	report, code := Check(root, nil)
 	violations := strings.Join(report.Violations, "\n")
 	if report.CannotRun != "" || code != 1 ||
-		!strings.Contains(violations, "RFC9999-2-3 was in rfc/short/rfc9999.md at HEAD^ and is now gone") ||
+		!strings.Contains(violations, "RFC9999-2-3 was in standards/rfc/short/rfc9999.md at HEAD^ and is now gone") ||
 		strings.Contains(violations, "new id 'RFC9999-2-1'") {
 		t.Fatalf("citation correction lost the retirement guard, exit %d:\n%s", code, report.Text())
 	}
@@ -488,7 +488,7 @@ func TestCheckRefusesRetiredRowWithoutCorrection(t *testing.T) {
 			report, code := Check(root, nil)
 			violations := strings.Join(report.Violations, "\n")
 			if report.CannotRun != "" || code != 1 ||
-				!strings.Contains(violations, "RFC9999-2-3 was in rfc/short/rfc9999.md at HEAD^ and is now gone") ||
+				!strings.Contains(violations, "RFC9999-2-3 was in standards/rfc/short/rfc9999.md at HEAD^ and is now gone") ||
 				!strings.Contains(violations, "Retired <YYYY-MM-DD>:") {
 				t.Fatalf("the unretired delete was not refused with the retirement route named, exit %d:\n%s",
 					code, report.Text())
@@ -498,7 +498,7 @@ func TestCheckRefusesRetiredRowWithoutCorrection(t *testing.T) {
 }
 
 // VALIDATES: AC-5 accept, D-2 -- deleting an enrolled id is accepted when
-// rfc/corrections/<stem>.md carries a dated retirement paragraph naming it.
+// standards/rfc/corrections/<stem>.md carries a dated retirement paragraph naming it.
 func TestCheckAcceptsRetiredRowWithCorrection(t *testing.T) {
 	files := fixtureCorpus()
 	files[selftestSummaryRel] = retireFixtureChecklist + retireFixtureRow
@@ -600,7 +600,7 @@ func TestRFCCheckReportsTheDrainFloorViolation(t *testing.T) {
 	// which is 1 from 2020-02-01 onward. The fixture carries no sign-off, so the credited
 	// total is 0 and the tree owes one walk it has not done.
 	root := checkFixtureTree(t, map[string]string{
-		"rfc/drain-budget.txt": "start 2020-01-01\nrate 1\n",
+		"standards/rfc/drain-budget.txt": "start 2020-01-01\nrate 1\n",
 		"test/plugin/widget.ci": "# RFC requirement: " + selftestRIDSend + " positive\n" +
 			"# RFC requirement: " + selftestRIDSend + " negative\n",
 	})
@@ -626,11 +626,11 @@ func TestRFCCheckReportsTheDrainFloorViolation(t *testing.T) {
 		t.Errorf("the unsigned enrolled RFC was not reported:\n%s", report.Text())
 	}
 	violation := report.Violations[0]
-	if !strings.HasPrefix(violation, "rfc/drain-budget.txt") {
+	if !strings.HasPrefix(violation, "standards/rfc/drain-budget.txt") {
 		violation = report.Violations[1]
 	}
 	for _, want := range []string{
-		"rfc/drain-budget.txt",
+		"standards/rfc/drain-budget.txt",
 		"requires 1 extraction sign-off(s) by now",
 		"rate 1.0/calendar month",
 		"since 2020-01-01",
@@ -733,8 +733,8 @@ func signedExtractionFixture(t *testing.T, skeleton bool) map[string]Extraction 
 
 	root := t.TempDir()
 	if err := writeSelftestFiles(root, map[string]string{
-		selftestSummaryRel:     selftestSummary,
-		"rfc/full/rfc9999.txt": selftestRFCSource,
+		selftestSummaryRel:               selftestSummary,
+		"standards/rfc/full/rfc9999.txt": selftestRFCSource,
 	}); err != nil {
 		t.Fatalf("fixture files: %v", err)
 	}
@@ -767,7 +767,7 @@ func signedExtractionFixture(t *testing.T, skeleton bool) map[string]Extraction 
 	if err != nil {
 		t.Fatalf("marshal the fixture artifact: %v", err)
 	}
-	if err := writeSelftestFiles(root, map[string]string{"rfc/extraction/rfc9999.json": body}); err != nil {
+	if err := writeSelftestFiles(root, map[string]string{"standards/rfc/extraction/rfc9999.json": body}); err != nil {
 		t.Fatalf("write the fixture artifact: %v", err)
 	}
 
@@ -800,9 +800,9 @@ func TestEvaluateExtractionsSignsOnlyAClassifiedArtifact(t *testing.T) {
 	})
 	t.Run("a typed skeleton is not signed", func(t *testing.T) {
 		tree := fixtureTree(t, map[string]string{
-			"rfc/full/rfc9999.txt": derivedFixture,
-			"rfc/extraction/rfc9999.json": `{"schema-version": 1, "stem": "rfc9999",
- "register": "rfc2119", "source-path": "rfc/full/rfc9999.txt",
+			"standards/rfc/full/rfc9999.txt": derivedFixture,
+			"standards/rfc/extraction/rfc9999.json": `{"schema-version": 1, "stem": "rfc9999",
+ "register": "rfc2119", "source-path": "standards/rfc/full/rfc9999.txt",
  "source-sha": "` + RequirementSHA(derivedFixture) + `",
  "signed-off": "", "reviewer": "",
  "sections": [{"id": "front", "sites": 0, "disposition": null},
@@ -1024,7 +1024,7 @@ func TestOneSummaryRendersExactlyOneStatusRow(t *testing.T) {
 	}
 	if _, err := placeRows(stray, profiles.Aggregates, graph.Build(nil)); err == nil {
 		t.Error("a row under an undeclared aggregate was placed, so it would render under no heading")
-	} else if !strings.Contains(err.Error(), "rfc/profiles/no-such-aggregate.md") {
+	} else if !strings.Contains(err.Error(), "standards/rfc/profiles/no-such-aggregate.md") {
 		t.Errorf("the refusal does not name the missing profile: %v", err)
 	}
 	declared := 0
@@ -2003,19 +2003,19 @@ func TestRatchetsFireWhenEnrolmentMovesToMeta(t *testing.T) {
 		"# RFC requirement: " + selftestRIDSend + " negative\n"
 
 	// HEAD carries the FILE shape: a summary with no Meta table, and the
-	// enrolment in rfc/enrolled.txt beside it. Written by hand rather than
+	// enrolment in standards/rfc/enrolled.txt beside it. Written by hand rather than
 	// through checkFixtureTree, because that helper regenerates the ledger
 	// pages and a summary with no Meta table does not parse.
 	root := t.TempDir()
 	writeFixtureFiles(t, root, map[string]string{
-		selftestWorkflowRel:    selftestWorkflow,
-		selftestSummaryRel:     preMigrationSummary,
-		"rfc/enrolled.txt":     "# the retired shape\nrfc9999\tthe fixture RFC\n",
-		"rfc/full/rfc9999.txt": checkFixtureSource,
-		"rfc/drain-budget.txt": "start 2026-07-29\nrate 0\n",
-		evidenceBacklogRel:     fixtureEvidenceBacklog,
-		"feature-gates.txt":    "ze_widget  internal/widget\n",
-		carrier:                both,
+		selftestWorkflowRel:              selftestWorkflow,
+		selftestSummaryRel:               preMigrationSummary,
+		"standards/rfc/enrolled.txt":     "# the retired shape\nrfc9999\tthe fixture RFC\n",
+		"standards/rfc/full/rfc9999.txt": checkFixtureSource,
+		"standards/rfc/drain-budget.txt": "start 2026-07-29\nrate 0\n",
+		evidenceBacklogRel:               fixtureEvidenceBacklog,
+		"feature-gates.txt":              "ze_widget  internal/widget\n",
+		carrier:                          both,
 	})
 	gitFixture(t, root, []string{"init", "-q"})
 	commitFixture(t, root, "before the migration")
@@ -2194,7 +2194,7 @@ func TestOutOfScopeMustCarryItsExtractionAndItsDate(t *testing.T) {
 		{"neither", "declined by the owner", 0, "NO MUST-level requirement"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
-			errs := checkOutOfScope("rfc/short/rfc9999.md: ", &Meta{
+			errs := checkOutOfScope("standards/rfc/short/rfc9999.md: ", &Meta{
 				Enrolment: dispositionOutOfScope, EnrolmentReason: one.reason,
 			}, one.gated)
 			if one.want == "" {
@@ -2223,7 +2223,7 @@ func TestOutOfScopeMustCarryItsExtractionAndItsDate(t *testing.T) {
 //
 // The fixture is deliberately NOT enrolled: the population this guard has to
 // cover is the ROW population, enrolled or not -- which is the half the first
-// fix got wrong, and rfc/short/rfc9384.md is the live instance of it.
+// fix got wrong, and standards/rfc/short/rfc9384.md is the live instance of it.
 func TestCheckReportsAPublicRowDeletedThroughItsEntryPoint(t *testing.T) {
 	const stem = "rfc9999"
 	declared := "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|-------|-------|\n| Use cases | - |\n| Optional use cases | - |\n" +
@@ -2266,7 +2266,7 @@ func TestCheckReportsAPublicRowDeletedThroughItsEntryPoint(t *testing.T) {
 func TestSourceRestrictedIsRefusedWhenTheTextIsPresent(t *testing.T) {
 	root := t.TempDir()
 	writeFixtureFiles(t, root, map[string]string{
-		"rfc/full/rfc9999.txt": "A speaker MUST send the widget.\n",
+		"standards/rfc/full/rfc9999.txt": "A speaker MUST send the widget.\n",
 	})
 	meta := Meta{Enrolment: dispositionSourceRestricted,
 		EnrolmentReason: "Published by ISO/IEC and not freely redistributable."}
@@ -2343,7 +2343,7 @@ func TestCheckMetaRatchetsSeeTipCommit(t *testing.T) {
 		{
 			name: "new summary", violation: "does not declare `| Enrolment | enrolled |`",
 			tip: map[string]string{selftestSummaryRelSecond: second,
-				"rfc/full/rfc8888.txt": checkFixtureSource},
+				"standards/rfc/full/rfc8888.txt": checkFixtureSource},
 		},
 		{
 			name: "public row dropped", violation: "rfc9999.md rendered a row on",

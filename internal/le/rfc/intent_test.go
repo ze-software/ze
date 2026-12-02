@@ -21,7 +21,7 @@ func intentRows(t *testing.T, markers ...string) []Requirement {
 		text.WriteString(marker)
 		text.WriteString("\n")
 	}
-	requirements, err := ParseSummaryText(text.String(), "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+	requirements, err := ParseSummaryText(text.String(), "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 	if err != nil {
 		t.Fatalf("the intent markers did not parse: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestIntentMarkerRefusals(t *testing.T) {
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			line := "- [ ] [RFC9999-2-1] [SHOULD] A speaker SHOULD log every widget it discards (§2) " + one.marker
-			_, err := ParseSummaryText(line, "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+			_, err := ParseSummaryText(line, "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 			if err == nil {
 				t.Fatalf("%s was accepted", one.marker)
 			}
@@ -165,7 +165,7 @@ const intentOtherSection = "A receiver MAY drop a frame it cannot parse."
 // intentRow is one SHOULD row of rfc9999 citing section 2 with intent.
 func intentRow(intent *Intent) Requirement {
 	return Requirement{RFC: "rfc9999", RID: "RFC9999-2-1", Level: levelShould, Section: "2",
-		Text: intentOptionality + " (§2)", Source: "rfc/short/rfc9999.md", Line: 7, Intent: intent}
+		Text: intentOptionality + " (§2)", Source: "standards/rfc/short/rfc9999.md", Line: 7, Intent: intent}
 }
 
 // TestNotEverQuoteIsAWholeSentenceOfItsSection checks the not-ever quote is
@@ -178,7 +178,7 @@ func intentRow(intent *Intent) Requirement {
 // text in the tree, and a not-yet row, which quotes nothing.
 func TestNotEverQuoteIsAWholeSentenceOfItsSection(t *testing.T) {
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc9999.txt": intentQuoteSource,
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc9999.txt": intentQuoteSource,
 		evidenceBacklogRel: "# fixture\nlower-layer 0\nnot-applicable 0\n"})
 	bare := t.TempDir()
 	writeFixtureFiles(t, bare, map[string]string{evidenceBacklogRel: "# fixture\nlower-layer 0\nnot-applicable 0\n"})
@@ -194,7 +194,7 @@ func TestNotEverQuoteIsAWholeSentenceOfItsSection(t *testing.T) {
 		{"a whole sentence of the cited section", tree, notEver(intentOptionality), ""},
 		{"a fragment of it", tree, notEver("A speaker SHOULD log every widget"), "is not a whole sentence of section 2"},
 		{"a sentence of another section", tree, notEver(intentOtherSection), "is not a whole sentence of section 2"},
-		{"no RFC text in the tree", bare, notEver(intentOptionality), "rfc/full/rfc9999.txt"},
+		{"no RFC text in the tree", bare, notEver(intentOptionality), "standards/rfc/full/rfc9999.txt"},
 		{"a not-yet row", tree, &Intent{State: IntentNotYet}, ""},
 	}
 	base := evidenceBaseline{state: priorRead, prints: map[string]string{}}

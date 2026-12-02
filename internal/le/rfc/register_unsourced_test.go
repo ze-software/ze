@@ -27,7 +27,7 @@ const unsourcedBoundarySummary = `# RFC 9999
 
 func unsourcedBoundaryArtifact() Extraction {
 	return Extraction{
-		Stem: "rfc9999", Register: registerRFC2119, SourcePath: "rfc/full/rfc9999.txt",
+		Stem: "rfc9999", Register: registerRFC2119, SourcePath: "standards/rfc/full/rfc9999.txt",
 		Sections: []ExtractionSection{{
 			ID: "2", Sites: 2, Disposition: "walked",
 			Reason: "Requirements.", UnsourcedIDs: []string{"RFC9999-2-3"},
@@ -39,8 +39,8 @@ func unsourcedBoundaryArtifact() Extraction {
 // `./le rfc check` derives for a signed stem at the boundary: two keyword
 // sites, three gated rows, one of them sanctioned as unsourced.
 func TestAnUnsourcedIDIsNotBilledAgainstTheKeywordRegister(t *testing.T) {
-	tree := fixtureTree(t, map[string]string{"rfc/full/rfc9999.txt": extractionCreateSource})
-	requirements, err := ParseSummaryText(unsourcedBoundarySummary, "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+	tree := fixtureTree(t, map[string]string{"standards/rfc/full/rfc9999.txt": extractionCreateSource})
+	requirements, err := ParseSummaryText(unsourcedBoundarySummary, "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 	if err != nil {
 		t.Fatalf("parse summary: %v", err)
 	}
@@ -83,10 +83,10 @@ func signedRegister(t *testing.T, tree string, signed map[string]Extraction, req
 // refresh of an artifact whose section already sanctions the unsourced row.
 func TestTheExtractWriterDoesNotBillAnUnsourcedID(t *testing.T) {
 	tree := fixtureTree(t, map[string]string{
-		"feature-gates.txt":    "",
-		"go.mod":               "module fixture\n",
-		"rfc/full/rfc9999.txt": extractionCreateSource,
-		"rfc/short/rfc9999.md": unsourcedBoundarySummary,
+		"feature-gates.txt":              "",
+		"go.mod":                         "module fixture\n",
+		"standards/rfc/full/rfc9999.txt": extractionCreateSource,
+		"standards/rfc/short/rfc9999.md": unsourcedBoundarySummary,
 	})
 	inventory, err := NewDeriver(tree).Inventory("rfc9999", 2)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestTheExtractWriterDoesNotBillAnUnsourcedID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	path := filepath.Join(tree, "rfc", "extraction", "rfc9999.json")
+	path := filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestTheExtractWriterDoesNotBillAnUnsourcedID(t *testing.T) {
 func TestAWeakerSignOffIsJudgedAgainstItsOwnRegistersSites(t *testing.T) {
 	// The lowercase sentence is a prose site and no keyword site, so the two
 	// sets differ and a sign-off judged against the wrong one shows.
-	tree := fixtureTree(t, map[string]string{"rfc/full/rfc9999.txt": derivedFixture +
+	tree := fixtureTree(t, map[string]string{"standards/rfc/full/rfc9999.txt": derivedFixture +
 		"\n    The widget must be blue.\n"})
 	deriver := NewDeriver(tree)
 

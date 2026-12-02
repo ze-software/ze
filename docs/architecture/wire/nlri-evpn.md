@@ -263,7 +263,7 @@ native configuration and in `update text`. Each refusal names the field, the
 reason and the keyword or field to change. The label is not checked: RFC 9136
 says it SHOULD be zero when an Overlay Index is used. Received routes are not
 judged against this table; the receive-side rules (both fields non-zero, a zero
-label without an index) are open gaps in `rfc/short/rfc9136.md`.
+label without an index) are open gaps in `standards/rfc/short/rfc9136.md`.
 
 <!-- source: internal/component/bgp/plugins/nlri/evpn/overlay_index.go -- checkOverlayIndex -->
 <!-- source: internal/component/bgp/plugins/nlri/evpn/encode.go -- parseL2VPNArgs -->

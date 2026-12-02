@@ -318,7 +318,7 @@ func nothingNamedRefusal(report *NextReport) error {
 	tb.Str("rfc next: ").Str(strings.Join(report.Profiles, ", "))
 	if report.Rollup.RFCs == 0 {
 		tb.Str(" has no required member, so nothing is measured and nothing is complete; ").
-			Str("declare one in a summary's `Use cases` row (rfc/short/<stem>.md), then run ./le rfc next again")
+			Str("declare one in a summary's `Use cases` row (standards/rfc/short/<stem>.md), then run ./le rfc next again")
 		return errors.New(tb.String())
 	}
 	tb.Str(": the mandatory figure is incomplete (").Str(report.Rollup.String()).

@@ -17,7 +17,7 @@ import (
 // errataRel holds one directory per stem, and in it one file per verified
 // erratum the stem's rows cite, named <number>.txt (owner decision D-11,
 // 2026-09-27).
-const errataRel = "rfc/errata"
+const errataRel = ErrataRel
 
 // erratumCiteRE reads one erratum citation: "erratum 8301", "errata 543" or
 // "Errata ID 7840", the three forms the corpus writes.

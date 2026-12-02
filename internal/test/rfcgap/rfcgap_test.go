@@ -140,7 +140,7 @@ func TestDemonstrateGapFailsWhenBodyPasses(t *testing.T) {
 		rfcgap.Demonstrate(parent, testRID, func(tb testing.TB) { tb.Log("conforms") })
 		assertParentFatal(t, parent,
 			"gap "+testRID+" closed",
-			"Remove {gap} from rfc/short/rfc9999.md",
+			"Remove {gap} from standards/rfc/short/rfc9999.md",
 			"`RFC requirement: "+testRID+" positive|negative`")
 	})
 	t.Run("draft id names no guessed path", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestDemonstrateGapFailsWhenBodyPasses(t *testing.T) {
 		rfcgap.Demonstrate(parent, draftRID, func(testing.TB) {})
 		assertParentFatal(t, parent,
 			"gap "+draftRID+" closed",
-			"the rfc/short/ summary that declares "+draftRID)
+			"the standards/rfc/short/ summary that declares "+draftRID)
 	})
 	for _, rid := range []string{"", "RFC9999", " RFC9999-5.1-1", "RFC9999-5.1-x", "RFC9999-5.1-1 gap", "-1"} {
 		t.Run("malformed id "+rid, func(t *testing.T) {

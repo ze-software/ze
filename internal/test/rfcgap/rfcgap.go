@@ -5,7 +5,7 @@
 // meet, rather than describe it in prose.
 //
 // A requirement Ze does not meet carries `{gap: reason}` in its
-// `rfc/short/<stem>.md` row. A test tagged `RFC requirement: <ID> gap` calls
+// `standards/rfc/short/<stem>.md` row. A test tagged `RFC requirement: <ID> gap` calls
 // Demonstrate with that id and asserts the RFC-correct behavior inside the
 // body. While Ze still lacks the behavior the body records an assertion
 // failure, and the test passes. The day the behavior lands the body records
@@ -94,9 +94,9 @@ func Demonstrate(t testing.TB, rid string, body func(tb testing.TB)) {
 func summaryOf(rid string) string {
 	match := rfcStemRE.FindStringSubmatch(rid)
 	if match == nil {
-		return "the rfc/short/ summary that declares " + rid
+		return "the standards/rfc/short/ summary that declares " + rid
 	}
-	return "rfc/short/rfc" + match[1] + ".md"
+	return "standards/rfc/short/rfc" + match[1] + ".md"
 }
 
 func prepend(rid string, args []any) []any {

@@ -19,7 +19,7 @@ const (
 	renameDocBody = "The proof is `" + selftestTestPath + "::TestWidget`.\n" +
 		"A plain " + selftestTestPath + " mention stays.\n" +
 		"[the test](" + selftestTestPath + ")\n"
-	renameAuditRel = "rfc/audit/rfc9999/" + selftestRIDSend + ".json"
+	renameAuditRel = "standards/rfc/audit/rfc9999/" + selftestRIDSend + ".json"
 	// renameTestSource is the selftest unit test as go vet accepts it, because
 	// the check type-checks every package that holds a tag. The tag is spelled
 	// as a concatenation so the commit gate's unanchored pattern does not read

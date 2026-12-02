@@ -122,7 +122,7 @@ type extractionClassifyReport struct {
 //
 // The exclusion ratio leads the counts because it is the control a reviewer
 // reads on a FIRST sign-off, which no ratchet can compare against a baseline
-// (rfc/extraction/README.md). The unclassified sites follow, one line each: a
+// (standards/rfc/extraction/README.md). The unclassified sites follow, one line each: a
 // count alone lets a hard obligation leave as a number.
 func (r extractionClassifyReport) Text() string {
 	var out textbuf.Buffer
@@ -225,7 +225,7 @@ func applyClassifyDecisions(tree, rel string, decisions classifyDecisions,
 	if !held {
 		var message textbuf.Buffer
 		return extractionClassifyReport{}, errors.New(message.Str(rel).Str(": ").
-			Str(decisions.Stem).Str(" has no source text under rfc/full/ or rfc/drafts/, so a ").
+			Str(decisions.Stem).Str(" has no source text under standards/rfc/full/ or standards/rfc/drafts/, so a ").
 			Str("quoted sentence cannot be checked against the document it claims to quote").String())
 	}
 
@@ -432,7 +432,7 @@ func validateMappedDecision(place string, decision classifySiteDecision) error {
 	}
 	var message textbuf.Buffer
 	return errors.New(message.Str(place).
-		Str(": mapped needs a 'mapped-to' naming the requirement id in rfc/short/ that this ").
+		Str(": mapped needs a 'mapped-to' naming the requirement id in standards/rfc/short/ that this ").
 		Str("sentence is the source of").String())
 }
 
@@ -555,7 +555,7 @@ func validateFeatureOutOfScope(tree, place, stem, source string, decision classi
 	var message textbuf.Buffer
 	return errors.New(message.Str(place).Str(": no quoted sentence in the reason appears in ").
 		Str(stem).Str("'s own text or in any RFC the reason names. Quote the sentence ").
-		Str("verbatim from rfc/full/, and fetch the text first when the sentence belongs to a ").
+		Str("verbatim from standards/rfc/full/, and fetch the text first when the sentence belongs to a ").
 		Str("document this repository does not hold").String())
 }
 

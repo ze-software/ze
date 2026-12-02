@@ -17,7 +17,7 @@ a PPPoE subscriber into an access-concentrator incoming call.
 RFC 2661 defines L2TPv2, including the control-connection establishment
 exchange, the incoming and outgoing call exchanges, and the reliable control
 channel with its Ns and Nr sequence numbers. The reference summary is
-`rfc/short/rfc2661.md`.
+`standards/rfc/short/rfc2661.md`.
 
 ## Decisions
 

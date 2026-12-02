@@ -83,8 +83,8 @@ func trackedFiles(root string) ([]string, error) {
 //
 // Every path is asked about TWICE, bare and with a trailing slash, because a
 // gitignore pattern that ends in one matches only a DIRECTORY and git decides
-// that from the filesystem. `/rfc/requirements/` therefore answers "ignored"
-// for `rfc/requirements` on a machine where the generator has run and "not
+// that from the filesystem. `/standards/rfc/requirements/` therefore answers "ignored"
+// for `standards/rfc/requirements` on a machine where the generator has run and "not
 // ignored" in a fresh checkout, which is the one case this whole function
 // exists to cover: a fresh checkout is where none of the generated artifacts
 // are present. Measured 2026-09-19 -- `doc check links` was green on main and

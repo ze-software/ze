@@ -6,7 +6,7 @@
 // not carry: a file path followed by `:<line>` and a URL ending in a `#L<line>`
 // anchor. A line number goes stale with the next edit above it, so prose cites
 // the file and the symbol instead (ai/rules/writing.md). The one exemption is a
-// line of an RFC text under rfc/full/, which never changes. This is the one
+// line of an RFC text under standards/rfc/full/, which never changes. This is the one
 // statement of the rule: the write hook and every le action that writes prose
 // ask it, so a text one accepts the other accepts too.
 package linecitation
@@ -26,11 +26,11 @@ var (
 )
 
 // rfcText is the tree whose line numbers are stable: an RFC is never edited.
-const rfcText = "rfc/full/"
+const rfcText = "standards/rfc/full/"
 
 // Find answers each line-number citation line holds, in order: every file
 // citation as matched, its surrounding space trimmed, then every URL citation
-// as its line fragment. A citation of a file under rfc/full/ is not answered.
+// as its line fragment. A citation of a file under standards/rfc/full/ is not answered.
 func Find(line string) []string {
 	var found []string
 	for _, match := range fileLine.FindAllStringSubmatch(line, -1) {

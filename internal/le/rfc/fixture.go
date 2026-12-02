@@ -43,7 +43,7 @@ const FixtureStem = "rfc9999"
 // tagged test binds it.
 const FixtureRequirement = "RFC9999-2-1"
 
-// fixtureSummary is the smallest `rfc/short/` summary ParseMeta accepts and the
+// fixtureSummary is the smallest `standards/rfc/short/` summary ParseMeta accepts and the
 // gate can judge: one enrolled document, implemented in Go, gating one MUST.
 //
 // Every row here is one ParseMeta REFUSES a summary without, so a row that
@@ -63,7 +63,7 @@ const fixtureSummary = "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|-------|---
 	"- [ ] [" + FixtureRequirement + "] [MUST] A speaker MUST send the widget (§2)\n"
 
 // FixtureAggregate is the technology aggregate the fixture summary names, and
-// FixtureAggregateProfile is its rfc/profiles/ file: a summary naming an
+// FixtureAggregateProfile is its standards/rfc/profiles/ file: a summary naming an
 // aggregate no profile declares does not parse, so the corpus carries both.
 const FixtureAggregate = "bgp-core"
 
@@ -90,12 +90,12 @@ const fixtureEvidenceBacklog = "lower-layer 0\nnot-applicable 0\n"
 // adding to it cannot reach another caller.
 func FixtureFiles() map[string]string {
 	return map[string]string{
-		"rfc/short/" + FixtureStem + ".md": fixtureSummary,
-		FixtureAggregateRel:                FixtureAggregateProfile,
-		"rfc/full/" + FixtureStem + ".txt": "A speaker MUST send the widget.\n",
-		"rfc/drain-budget.txt":             "start 2026-07-29\nrate 0\n",
-		evidenceBacklogRel:                 fixtureEvidenceBacklog,
-		".github/workflows/nightly.yml":    "on:\n  schedule:\n    - cron: '0 3 * * *'\n",
+		"standards/rfc/short/" + FixtureStem + ".md": fixtureSummary,
+		FixtureAggregateRel:                          FixtureAggregateProfile,
+		"standards/rfc/full/" + FixtureStem + ".txt": "A speaker MUST send the widget.\n",
+		"standards/rfc/drain-budget.txt":             "start 2026-07-29\nrate 0\n",
+		evidenceBacklogRel:                           fixtureEvidenceBacklog,
+		".github/workflows/nightly.yml":              "on:\n  schedule:\n    - cron: '0 3 * * *'\n",
 	}
 }
 

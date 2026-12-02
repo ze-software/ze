@@ -15,7 +15,7 @@ After work, if you learned something new about the codebase:
 | API behavior | `docs/architecture/api/` |
 | FSM/session behavior | `docs/architecture/behavior/` |
 | Test patterns | `docs/functional-tests.md` |
-| RFC interpretation | `rfc/short/` |
+| RFC interpretation | `standards/rfc/short/` |
 
 ## Why Each Checklist Step
 

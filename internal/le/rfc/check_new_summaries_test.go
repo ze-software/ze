@@ -28,14 +28,14 @@ const newSummaryGenuineMustSource = newSummaryBoilerplateOnlySource +
 	"\n3.  Speakers\n\n" +
 	"   A speaker MUST discard a route whose prefix is too long.\n"
 
-// writeNewSummarySource writes source as rfc/full/<stem>.txt under a fresh tree
+// writeNewSummarySource writes source as standards/rfc/full/<stem>.txt under a fresh tree
 // and answers the tree.
 func writeNewSummarySource(t *testing.T, stem, source string) string {
 	t.Helper()
 	tree := t.TempDir()
-	full := filepath.Join(tree, "rfc", "full")
+	full := filepath.Join(tree, "standards", "rfc", "full")
 	if err := os.MkdirAll(full, 0o750); err != nil {
-		t.Fatalf("make rfc/full: %v", err)
+		t.Fatalf("make standards/rfc/full: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(full, stem+".txt"), []byte(source), 0o600); err != nil {
 		t.Fatalf("write source: %v", err)

@@ -44,6 +44,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+
+	"github.com/ze-software/ze/internal/le/rfc"
 )
 
 // The artifacts this tool reads and writes, repository-relative.
@@ -82,8 +84,8 @@ var qualityMetrics = [...]string{keyProofDensity, keyNegative}
 
 // The other inputs the collectors read.
 const (
-	rfcSummaries     = "rfc/short"
-	rfcSummariesTree = "rfc"
+	rfcSummaries     = rfc.SummaryRel
+	rfcSummariesTree = rfc.RootDir
 	sleepBaseline    = "test/.ci-sleep-baseline"
 	knownFailures    = "plan/known-failures"
 )
@@ -94,7 +96,7 @@ var testRoots = [...]string{"internal", "cmd", "pkg", "test"}
 
 // The patterns the collectors read their inputs with.
 var (
-	// rfcLevel is a requirement line in rfc/short/*.md:
+	// rfcLevel is a requirement line in standards/rfc/short/*.md:
 	// "- [ ] [RFC1234-1-1] [MUST] text {gap: ...}".
 	rfcLevel = regexp.MustCompile(`^- \[[ x]\] \[[^\]]+\] \[([A-Z ]+)\]`)
 

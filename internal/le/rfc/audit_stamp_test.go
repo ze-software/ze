@@ -13,7 +13,7 @@ import (
 // stampProducerKey is the producer an unimplemented verdict cites in the fixture.
 const stampProducerKey = selftestProducerPath + "::SendWidget"
 
-// stampPendingRel is where the fixture's pending verdicts live, outside rfc/audit/.
+// stampPendingRel is where the fixture's pending verdicts live, outside standards/rfc/audit/.
 const stampPendingRel = "scratch/pending/rfc9999.json"
 
 // stampTree lays a two-row enrolled summary, a carrier tagging the first row in
@@ -29,10 +29,10 @@ func stampTree(t *testing.T, recorded map[string]any) string {
 		selftestSummaryRel: "# RFC 9999\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" +
 			"- [ ] [" + selftestRIDSend + "] [MUST] A speaker MUST send the widget (§2)\n" +
 			"- [ ] [" + selftestRIDDrop + "] [MUST] A speaker MUST drop the gadget (§2)\n",
-		"rfc/full/rfc9999.txt": checkFixtureSource,
-		"feature-gates.txt":    "ze_widget  internal/widget\n",
-		selftestCIPath:         fixtureWidgetCI,
-		selftestProducerPath:   selftestProducerSource,
+		"standards/rfc/full/rfc9999.txt": checkFixtureSource,
+		"feature-gates.txt":              "ze_widget  internal/widget\n",
+		selftestCIPath:                   fixtureWidgetCI,
+		selftestProducerPath:             selftestProducerSource,
 	}
 	for rid, verdict := range recorded {
 		files[auditRecordRel("rfc9999", rid)] = string(renderAuditVerdict(verdict))
@@ -685,7 +685,7 @@ func TestPartialAuditRequiresVerifiedClaims(t *testing.T) {
 			case "no-marker":
 				files[selftestSummaryRel] = strings.Replace(files[selftestSummaryRel], " "+partialMarker, "", 1)
 			case "bad-source":
-				files["rfc/full/rfc9999.txt"] = "2.  Widgets\n\nA widget MUST be green.\n"
+				files["standards/rfc/full/rfc9999.txt"] = "2.  Widgets\n\nA widget MUST be green.\n"
 			case "no-break":
 				// Closed escape validation need not be forged: the claim-level predicate
 				// refuses even a structurally verified escape as partial proof.

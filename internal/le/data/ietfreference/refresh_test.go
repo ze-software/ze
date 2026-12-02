@@ -4,7 +4,7 @@
 // VALIDATES: the refresh selects BCP and Informational RFCs and active drafts
 // for every working-group directory, writes a sorted index, downloads only
 // texts the reference tree holds, and reports what changed.
-// PREVENTS: a write into rfc/full or rfc/drafts, a partial index after a
+// PREVENTS: a write into standards/rfc/full or standards/rfc/drafts, a partial index after a
 // failed fetch, a deleted file, and a category name invented for an unknown code.
 
 package dataietfreference
@@ -125,14 +125,14 @@ func fixtureWorld() *datatracker {
 	d.answers[groupURI("beta")] = page("", `{"id":20,"acronym":"beta"}`)
 
 	d.answers[docURI("10", "rfc")] = page("", strings.Join([]string{
-		doc("rfc9001", "bcp", "", "", "Held In rfc/full", 177),
+		doc("rfc9001", "bcp", "", "", "Held In standards/rfc/full", 177),
 		doc("rfc9002", "inf", "", "", `Title\n   Over\tTwo  Lines`, 177),
 		doc("rfc9003", "ps", "", "", "Standards Track Is Excluded", 177),
 		doc("rfc9004", "exp", "", "", "Experimental Is Excluded", 177),
 	}, ","))
 	d.answers[docURI("10", "draft")] = page("", strings.Join([]string{
 		doc("draft-ietf-alpha-one", "", "ps", "03", "Alpha One", 1, 150),
-		doc("draft-ietf-alpha-two", "", "", "07", "Held In rfc/drafts", 1),
+		doc("draft-ietf-alpha-two", "", "", "07", "Held In standards/rfc/drafts", 1),
 		doc("draft-ietf-alpha-expired", "", "inf", "04", "Expired Is Excluded", 2),
 		doc("draft-ietf-alpha-published", "", "ps", "12", "Published Is Excluded", 3),
 	}, ","))
@@ -155,14 +155,14 @@ func fixtureWorld() *datatracker {
 }
 
 // fixtureTree builds a checkout with the two group directories, one RFC the
-// owner holds in rfc/full and one draft held in rfc/drafts.
+// owner holds in standards/rfc/full and one draft held in standards/rfc/drafts.
 func fixtureTree(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFile(t, root, "reference/ietf/alpha/.keep", "")
 	writeFile(t, root, "reference/ietf/beta/.keep", "")
-	writeFile(t, root, "rfc/full/rfc9001.txt", "owner copy of rfc9001\n")
-	writeFile(t, root, "rfc/drafts/draft-ietf-alpha-two.txt", "owner copy of alpha-two\n")
+	writeFile(t, root, "standards/rfc/full/rfc9001.txt", "owner copy of rfc9001\n")
+	writeFile(t, root, "standards/rfc/drafts/draft-ietf-alpha-two.txt", "owner copy of alpha-two\n")
 	return root
 }
 
@@ -203,8 +203,8 @@ const wantIndex = "# Snapshot of the IETF datatracker taken 2026-10-08: every pu
 	"# Non-normative. See reference/README.md before citing any of these as a requirement.\n" +
 	"# columns: wg\tkind\tstem\tcategory (drafts: intended status)\trevision\tlocation\tobsoleted-by\ttitle\n" +
 	"alpha\tdraft\tdraft-ietf-alpha-one\tProposed Standard\t03\treference/ietf/alpha\t\tAlpha One\n" +
-	"alpha\tdraft\tdraft-ietf-alpha-two\tunset\t07\trfc/drafts\t\tHeld In rfc/drafts\n" +
-	"alpha\trfc\trfc9001\tBCP\t\trfc/full\t\tHeld In rfc/full\n" +
+	"alpha\tdraft\tdraft-ietf-alpha-two\tunset\t07\trfc/drafts\t\tHeld In standards/rfc/drafts\n" +
+	"alpha\trfc\trfc9001\tBCP\t\trfc/full\t\tHeld In standards/rfc/full\n" +
 	"alpha\trfc\trfc9002\tInformational\t\treference/ietf/alpha\t\tTitle Over Two Lines\n" +
 	"beta\trfc\trfc8001\tInformational\t\treference/ietf/beta\t\tBeta First Page\n" +
 	"beta\trfc\trfc8002\tBCP\t\treference/ietf/beta\trfc9998,rfc9999\tBeta Second Page\n"
@@ -212,7 +212,7 @@ const wantIndex = "# Snapshot of the IETF datatracker taken 2026-10-08: every pu
 // TestRefreshWritesIndex proves the whole refresh over a fixture world: the
 // group list comes from the directories, only BCP and Informational RFCs and
 // active drafts are selected, a paged answer is followed, a title's embedded
-// whitespace collapses, location prefers rfc/full then rfc/drafts, and only a
+// whitespace collapses, location prefers standards/rfc/full then standards/rfc/drafts, and only a
 // document held in the reference tree has its text downloaded.
 func TestRefreshWritesIndex(t *testing.T) {
 	root := fixtureTree(t)
@@ -246,8 +246,8 @@ func TestRefreshWritesIndex(t *testing.T) {
 	}
 }
 
-// TestRefreshNeverWritesRFCTrees proves a document already held in rfc/full or
-// rfc/drafts is neither downloaded nor copied: the owner's file is untouched
+// TestRefreshNeverWritesRFCTrees proves a document already held in standards/rfc/full or
+// standards/rfc/drafts is neither downloaded nor copied: the owner's file is untouched
 // and the reference tree holds no second copy.
 func TestRefreshNeverWritesRFCTrees(t *testing.T) {
 	root := fixtureTree(t)
@@ -256,11 +256,11 @@ func TestRefreshNeverWritesRFCTrees(t *testing.T) {
 	if _, err := Refresh(context.Background(), root, fixtureDay, serve(t, d)); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
-	if got := readFile(t, root, "rfc/full/rfc9001.txt"); got != "owner copy of rfc9001\n" {
-		t.Errorf("rfc/full/rfc9001.txt rewritten: %q", got)
+	if got := readFile(t, root, "standards/rfc/full/rfc9001.txt"); got != "owner copy of rfc9001\n" {
+		t.Errorf("standards/rfc/full/rfc9001.txt rewritten: %q", got)
 	}
-	if got := readFile(t, root, "rfc/drafts/draft-ietf-alpha-two.txt"); got != "owner copy of alpha-two\n" {
-		t.Errorf("rfc/drafts/draft-ietf-alpha-two.txt rewritten: %q", got)
+	if got := readFile(t, root, "standards/rfc/drafts/draft-ietf-alpha-two.txt"); got != "owner copy of alpha-two\n" {
+		t.Errorf("standards/rfc/drafts/draft-ietf-alpha-two.txt rewritten: %q", got)
 	}
 	for _, rel := range []string{"reference/ietf/alpha/rfc9001.txt", "reference/ietf/alpha/draft-ietf-alpha-two.txt"} {
 		if exists(root, rel) {
@@ -272,12 +272,12 @@ func TestRefreshNeverWritesRFCTrees(t *testing.T) {
 			t.Errorf("%s fetched %d times, want 0", uri, n)
 		}
 	}
-	entries, err := os.ReadDir(filepath.Join(root, "rfc", "full"))
+	entries, err := os.ReadDir(filepath.Join(root, "standards", "rfc", "full"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(entries) != 1 {
-		t.Errorf("rfc/full holds %d files, want the owner's one", len(entries))
+		t.Errorf("standards/rfc/full holds %d files, want the owner's one", len(entries))
 	}
 }
 
@@ -295,7 +295,7 @@ func TestRefreshSecondRun(t *testing.T) {
 	d.mu.Lock()
 	d.answers[docURI("10", "draft")] = page("",
 		doc("draft-ietf-alpha-one", "", "ps", "04", "Alpha One", 1)+","+
-			doc("draft-ietf-alpha-two", "", "", "07", "Held In rfc/drafts", 1))
+			doc("draft-ietf-alpha-two", "", "", "07", "Held In standards/rfc/drafts", 1))
 	d.answers["/archive/id/draft-ietf-alpha-one-04.txt"] = "text of alpha-one 04\n"
 	d.mu.Unlock()
 

@@ -173,7 +173,7 @@ wrote.
 
 <!-- source: internal/component/l2tp/plugins/authradius/acct.go -- acctInterval, acctIntervalDefault -->
 <!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- acct-interval -->
-<!-- source: rfc/short/rfc2869.md -- RFC2869-2.1-2 -->
+<!-- source: standards/rfc/short/rfc2869.md -- RFC2869-2.1-2 -->
 
 **A local value is not clamped twice.** The clamp above applies to the
 Access-Accept value alone. The `acct-interval` leaf carries its own YANG range,

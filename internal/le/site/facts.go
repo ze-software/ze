@@ -277,7 +277,7 @@ var liveSiteFacts = deriveSiteFacts
 // liveRFCLedger answers the RFC requirement ledger this checkout carries.
 //
 // It is a variable so a test can state a ledger, the way liveTestHealth lets a
-// test state a health record. A synthetic checkout carries no rfc/short tree,
+// test state a health record. A synthetic checkout carries no standards/rfc/short tree,
 // and a test held against the real one would move with every requirement
 // somebody extracts.
 var liveRFCLedger = rfc.Collect
@@ -631,13 +631,13 @@ func factsFromRFCLedger(repository string, facts *siteFacts) error {
 	facts.RFC.ProvenDisplay = groupThousands(facts.RFC.Proven)
 	facts.RFC.RequirementsDisplay = groupThousands(facts.RFC.Requirements)
 	facts.RFC.SummariesDisplay = groupThousands(facts.RFC.Summaries)
-	// rfc/enrolled.txt was named here until 2026-09-01 and Collect had stopped
+	// standards/rfc/enrolled.txt was named here until 2026-09-01 and Collect had stopped
 	// reading it: enrolment is declared in each summary's `## Meta` table and
 	// that file is GENERATED from the same tables. A published _sources string
 	// naming an input its producer does not read is a false provenance claim in
 	// machine-readable data, which is worse than a stale comment
 	// (independent review; ai/rules/principles.md).
-	facts.Sources["rfc"] = "internal/le/rfc.Collect, over rfc/short/*.md"
+	facts.Sources["rfc"] = "internal/le/rfc.Collect, over standards/rfc/short/*.md"
 	facts.Sources["rfc.proven"] = "internal/le/rfc.ImplementedSectionsOf, the one producer of " +
 		"mandatory requirements proven, by Ze's tests or as OS verified (a layer under Ze performs the " +
 		"requirement and a recorded break proves the state Ze installs for it), divided by mandatory " +

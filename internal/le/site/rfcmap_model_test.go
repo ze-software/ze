@@ -67,7 +67,7 @@ func TestRFCMapRelationsPreserveProvenance(t *testing.T) {
 	want := []rfcMapRelation{
 		{Spec: "spec-exact", Stem: "rfc4271", RID: "RFC4271-1-1", Kind: "declared-requirement", Source: "plan/spec-exact.md"},
 		{Spec: "spec-broad", Stem: "rfc4271", Kind: "declared-rfc", Source: "plan/spec-broad.md"},
-		{Spec: "spec-exact", Stem: "rfc4271", RID: "RFC4271-1-2", Kind: "summary-gap-citation", Source: "rfc/short/rfc4271.md",
+		{Spec: "spec-exact", Stem: "rfc4271", RID: "RFC4271-1-2", Kind: "summary-gap-citation", Source: "standards/rfc/short/rfc4271.md",
 			Note: "Named as plan/spec-exact.md; this citation does not establish sole implementation ownership."},
 	}
 	if !reflect.DeepEqual(data.Relations, want) {
@@ -235,7 +235,7 @@ func rfcMapModelFixture(t *testing.T) Paths {
 		"profiles":[{"profile":"base","title":"Base","kind":"use-case","release":true,
 			"rows":[{"stem":"rfc4271"}],"optional":{"rows":[{"stem":"rfc5492"}]},
 			"candidates":[{"stem":"rfc9999"}]}],
-		"stems":[{"stem":"rfc4271","summary-path":"rfc/short/rfc4271.md","requirements":[
+		"stems":[{"stem":"rfc4271","summary-path":"standards/rfc/short/rfc4271.md","requirements":[
 			{"rid":"RFC4271-1-1","level":"MUST","gated":true,"text":"Base obligation","section":"1"},
 			{"rid":"RFC4271-1-2","level":"SHOULD","gated":false,"text":"Advisory behavior","section":"1",
 				"annotation":{"kind":"gap","reason":"See plan/spec-exact.md and spec-missing.md"}},
@@ -269,7 +269,7 @@ func TestRFCMapRequirementStatusesMatchRecordedEvidence(t *testing.T) {
 		"profiles":[{"profile":"base","title":"Base","kind":"use-case","release":true,
 			"rows":[{"stem":"rfc4271"}]}],
 		"stems":[
-			{"stem":"rfc4271","summary-path":"rfc/short/rfc4271.md",
+			{"stem":"rfc4271","summary-path":"standards/rfc/short/rfc4271.md",
 			 "figures":{"stem":"rfc4271","walked":true,"mandatory-proven":3,"mandatory-total":10,
 				"unmet":["RFC4271-1-3","RFC4271-1-4","RFC4271-1-5"],
 				"sections":{"must":{"total":10,"kept":9,"ze-proven":2,"os-verified":1,"os-gap":1,
@@ -302,7 +302,7 @@ func TestRFCMapRequirementStatusesMatchRecordedEvidence(t *testing.T) {
 				{"rid":"RFC4271-1-12","level":"MUST","gated":true,"text":"Rollup row","section":"1",
 					"annotation":{"kind":"rollup","targets":["RFC4271-1-1"],"derived":"met","reason":"summary"}}
 			]},
-			{"stem":"rfc9000","summary-path":"rfc/short/rfc9000.md",
+			{"stem":"rfc9000","summary-path":"standards/rfc/short/rfc9000.md",
 			 "figures":{"stem":"rfc9000","walked":true,"mandatory-proven":1,"mandatory-total":1,"unmet":[]},
 			 "requirements":[
 				{"rid":"RFC9000-1-1","level":"MUST","gated":true,"text":"Successor proven","section":"1",

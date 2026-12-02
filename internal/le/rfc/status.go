@@ -3,7 +3,7 @@
 //
 // status.go answers the counts the umbrella's drain quota consumes.
 //
-// Every figure is DERIVED from rfc/extraction/ plus the live summaries. There
+// Every figure is DERIVED from standards/rfc/extraction/ plus the live summaries. There
 // is no second hand-kept list of who has been signed off: that is the rotting
 // registry ai/rules/evidence.md forbids.
 package rfc
@@ -136,7 +136,7 @@ type Collected struct {
 	// consumer holding Collected can see which stems it is missing and why,
 	// without re-reading anything.
 	MetaProblems map[string]string
-	// Profiles is every parsed rfc/profiles/ file: the use-case profiles and
+	// Profiles is every parsed standards/rfc/profiles/ file: the use-case profiles and
 	// the technology aggregates each summary names.
 	Profiles Profiles
 	// EnrolmentReasons is why each enrolled RFC was enrolled, and Titles is

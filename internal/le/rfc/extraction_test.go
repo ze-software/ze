@@ -188,7 +188,7 @@ const derivedFixture = `Test RFC 9999
 `
 
 func TestTheInventoryLocatesEverySiteInItsSection(t *testing.T) {
-	tree := fixtureTree(t, map[string]string{"rfc/full/rfc9999.txt": derivedFixture})
+	tree := fixtureTree(t, map[string]string{"standards/rfc/full/rfc9999.txt": derivedFixture})
 
 	inv, err := NewDeriver(tree).Inventory("rfc9999", 1)
 	if err != nil {
@@ -212,16 +212,16 @@ func TestTheInventoryLocatesEverySiteInItsSection(t *testing.T) {
 	if inv.Sections[2].Sites != 1 {
 		t.Errorf("section 2 holds %d site(s), want 1", inv.Sections[2].Sites)
 	}
-	if inv.SourcePath != "rfc/full/rfc9999.txt" {
+	if inv.SourcePath != "standards/rfc/full/rfc9999.txt" {
 		t.Errorf("source path = %q", inv.SourcePath)
 	}
 }
 
 func TestADraftsSourceIsFoundWhenNoFullTextIs(t *testing.T) {
-	tree := fixtureTree(t, map[string]string{"rfc/drafts/draft-x.txt": derivedFixture})
+	tree := fixtureTree(t, map[string]string{"standards/rfc/drafts/draft-x.txt": derivedFixture})
 
 	rel, held := SourcePath(tree, "draft-x")
-	if !held || rel != "rfc/drafts/draft-x.txt" {
+	if !held || rel != "standards/rfc/drafts/draft-x.txt" {
 		t.Errorf("SourcePath = %q, %v", rel, held)
 	}
 }
@@ -248,9 +248,9 @@ func TestAnUnsignedSkeletonParsesAndStillFailsTheCheck(t *testing.T) {
 	// invent a date and a reviewer so its own output parses would fabricate a
 	// sign-off record for a walk nobody performed.
 	tree := fixtureTree(t, map[string]string{
-		"rfc/full/rfc9999.txt": derivedFixture,
-		"rfc/extraction/rfc9999.json": `{"schema-version": 1, "stem": "rfc9999",
- "register": "rfc2119", "source-path": "rfc/full/rfc9999.txt",
+		"standards/rfc/full/rfc9999.txt": derivedFixture,
+		"standards/rfc/extraction/rfc9999.json": `{"schema-version": 1, "stem": "rfc9999",
+ "register": "rfc2119", "source-path": "standards/rfc/full/rfc9999.txt",
  "source-sha": "` + RequirementSHA(derivedFixture) + `",
  "signed-off": "", "reviewer": "",
  "sections": [{"id": "front", "sites": 0, "disposition": null},
@@ -259,7 +259,7 @@ func TestAnUnsignedSkeletonParsesAndStillFailsTheCheck(t *testing.T) {
  "sites": [{"id": "2:1", "quote": "A speaker MUST send the widget.", "disposition": null}]}`,
 	})
 
-	art, err := parseExtractionArtifact(tree, filepath.Join(tree, "rfc", "extraction", "rfc9999.json"))
+	art, err := parseExtractionArtifact(tree, filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json"))
 	if err != nil {
 		t.Fatalf("a skeleton must PARSE: %v", err)
 	}
@@ -290,9 +290,9 @@ func TestHistoricalRelocationArtifactsReachMigratedSpecs(t *testing.T) {
 		t.Run(directory, func(t *testing.T) {
 			relocatedTo := directory + "/spec-widget.md"
 			const target = "plan/release/fixes/spec-widget.md"
-			const artifactPath = "rfc/extraction/rfc9999.json"
+			const artifactPath = "standards/rfc/extraction/rfc9999.json"
 			artifact := `{"schema-version": 1, "stem": "rfc9999",
- "register": "rfc2119", "source-path": "rfc/full/rfc9999.txt",
+ "register": "rfc2119", "source-path": "standards/rfc/full/rfc9999.txt",
  "source-sha": "` + RequirementSHA(derivedFixture) + `",
  "signed-off": "2026-08-31", "reviewer": "the relocation test",
  "sections": [{"id": "front", "sites": 0, "disposition": "skipped",
@@ -304,9 +304,9 @@ func TestHistoricalRelocationArtifactsReachMigratedSpecs(t *testing.T) {
             "reason": "the widget spec owns the obligation",
             "relocated-to": "` + relocatedTo + `", "reserved-id": "RFC9999-2-1"}]}`
 			tree := fixtureTree(t, map[string]string{
-				"rfc/full/rfc9999.txt": derivedFixture,
-				artifactPath:           artifact,
-				target:                 "# Spec: Widget\n\nImplement RFC9999-2-1.\n",
+				"standards/rfc/full/rfc9999.txt": derivedFixture,
+				artifactPath:                     artifact,
+				target:                           "# Spec: Widget\n\nImplement RFC9999-2-1.\n",
 			})
 			signed, errs, err := evaluateExtractions(NewDeriver(tree), nil)
 			if err != nil {
@@ -379,9 +379,9 @@ func TestTheExclusionVocabularyTakesFeatureOutOfScopeAndRefusesAnInventedKind(t 
 	} {
 		t.Run(testcase.name, func(t *testing.T) {
 			tree := fixtureTree(t, map[string]string{
-				"rfc/full/rfc9999.txt": derivedFixture,
-				"rfc/extraction/rfc9999.json": `{"schema-version": 1, "stem": "rfc9999",
- "register": "rfc2119", "source-path": "rfc/full/rfc9999.txt",
+				"standards/rfc/full/rfc9999.txt": derivedFixture,
+				"standards/rfc/extraction/rfc9999.json": `{"schema-version": 1, "stem": "rfc9999",
+ "register": "rfc2119", "source-path": "standards/rfc/full/rfc9999.txt",
  "source-sha": "` + RequirementSHA(derivedFixture) + `",
  "signed-off": "2026-08-31", "reviewer": "the vocabulary test",
  "sections": [{"id": "front", "sites": 0, "disposition": "skipped",
@@ -393,7 +393,7 @@ func TestTheExclusionVocabularyTakesFeatureOutOfScopeAndRefusesAnInventedKind(t 
             "reason": "the widget is optional and Ze does not offer it"}]}`,
 			})
 
-			art, err := parseExtractionArtifact(tree, filepath.Join(tree, "rfc", "extraction", "rfc9999.json"))
+			art, err := parseExtractionArtifact(tree, filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json"))
 			if testcase.want != "" {
 				if err == nil {
 					t.Fatalf("%q parsed, so the set is not closed: %+v", testcase.kind, art)
@@ -540,7 +540,7 @@ func TestAnEmptyBacklogRendersAsAnEmptyList(t *testing.T) {
 }
 
 func TestEachFailureAnswersItsOwnExitCode(t *testing.T) {
-	// A tree with no rfc/ at all is a tree the gate could not judge: the input
+	// A tree with no standards/rfc/ at all is a tree the gate could not judge: the input
 	// the count needs is absent, so it could not run, exit 3 (D-Q8,
 	// D-P5-extraction), rather than a clean envelope.
 	tree := fixtureTree(t, map[string]string{"go.mod": "module x\n", "feature-gates.txt": ""})
@@ -584,15 +584,15 @@ func TestEveryActionOfTheAreaCarriesItsGateAndItsReason(t *testing.T) {
 		}
 	}
 	// Exactly ten actions change the tree, and each one owns its output:
-	// extraction create and extraction classify own one rfc/extraction
+	// extraction create and extraction classify own one standards/rfc/extraction
 	// artifact between them, the first deriving it and the second applying an
-	// authored walk to it; record owns one rfc/discrimination
-	// artifact, re-seal owns the re-stamp of a verdict already in rfc/audit/,
+	// authored walk to it; record owns one standards/rfc/discrimination
+	// artifact, re-seal owns the re-stamp of a verdict already in standards/rfc/audit/,
 	// audit-stamp owns the first fingerprints of a verdict an author just
 	// wrote there, the generator owns
-	// ai/RFC-REQUIREMENTS.md plus rfc/requirements/, and approve owns the
+	// ai/RFC-REQUIREMENTS.md plus standards/rfc/requirements/, and approve owns the
 	// session's tmp/commit-rfc-approved-<session>.md. quote-backfill owns the
-	// checklist rows of rfc/short/<stem>.md it rewrites, and only under apply.
+	// checklist rows of standards/rfc/short/<stem>.md it rewrites, and only under apply.
 	// move owns the moved test files and the path keys and citations that name
 	// them, and propose writes only the plan file it is given. evidence-split
 	// owns the per-requirement files it converts a retired per-RFC file into.
@@ -681,7 +681,7 @@ func calendarDay(t *testing.T, day string) time.Time {
 func drainBudgetTree(t *testing.T, body string) string {
 	t.Helper()
 
-	return fixtureTree(t, map[string]string{"rfc/drain-budget.txt": body})
+	return fixtureTree(t, map[string]string{"standards/rfc/drain-budget.txt": body})
 }
 
 // floorCase is one calendar day and the number of WHOLE months that have passed since
@@ -818,7 +818,7 @@ func TestParseDrainBudgetRefusesAnAbsentFile(t *testing.T) {
 		t.Fatalf("an absent policy parsed into %+v", budget)
 	}
 	for _, want := range []string{
-		"rfc/drain-budget.txt",
+		"standards/rfc/drain-budget.txt",
 		"cannot read the drain policy",
 		"does NOT mean 'nothing owed'",
 	} {
@@ -841,7 +841,7 @@ func TestParseDrainBudgetRefusesAnAbsentFile(t *testing.T) {
 // VALIDATES: the file carries POLICY ONLY, so a row naming an RFC, a count, a stem list or
 // a register is refused at the line that carries it.
 // PREVENTS: the hand-kept registry the 2026-07-29 resolution rejected. Who has been signed
-// off is derived from rfc/extraction/*.json, and a per-stem row here would be a second
+// off is derived from standards/rfc/extraction/*.json, and a per-stem row here would be a second
 // declaration of that fact with nothing to arbitrate the two.
 func TestParseDrainBudgetRefusesAStemRow(t *testing.T) {
 	cases := []struct {
@@ -929,7 +929,7 @@ func TestTheDrainFloorRefusesARateTheEnrolledSetCannotMeet(t *testing.T) {
 // prose about the walk is not mistaken for one.
 //
 // A caller that prints "Section 3" owes the reader "Constructing the Next Hop
-// field" beside it. The convention every record in rfc/extraction/ follows is
+// field" beside it. The convention every record in standards/rfc/extraction/ follows is
 // that the reason opens with the section's title; where a reviewer opened with
 // an account of the walk instead, there is no title to print.
 func TestASectionTitleIsTheOpeningSentenceOfItsReason(t *testing.T) {
@@ -1010,7 +1010,7 @@ func leadOf(reason string) string {
 // VALIDATES: where the line falls between a section's name and a sentence about
 // it, on the corpus's own leads.
 //
-// Every string below is a real lead from rfc/extraction/, and the pairs are
+// Every string below is a real lead from standards/rfc/extraction/, and the pairs are
 // chosen so that no single rule change can satisfy both columns. A gerund takes
 // an article and stays a title; a past tense without one stays a title; an
 // article after a past tense does not. This is what stops a refusal from being

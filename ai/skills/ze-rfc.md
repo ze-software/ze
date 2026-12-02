@@ -1,6 +1,6 @@
 ---
 name: ze-rfc
-description: Write or update an RFC implementation summary in rfc/short/, with requirement ids, levels, annotations and test links; ./le rfc next picks the RFC. Use for any RFC summary or requirement-row work.
+description: Write or update an RFC implementation summary in standards/rfc/short/, with requirement ids, levels, annotations and test links; ./le rfc next picks the RFC. Use for any RFC summary or requirement-row work.
 ---
 
 # RFC Implementation Summary
@@ -35,27 +35,27 @@ it expects.
 
 ## Instructions
 1. Use ULTRATHINK for deep analysis
-2. READ: `rfc/full/$ARGUMENTS.txt` (drafts: `rfc/drafts/$ARGUMENTS.txt`). If it is not
-   there, FETCH it before writing a line of summary -- `curl -o rfc/full/$ARGUMENTS.txt
+2. READ: `standards/rfc/full/$ARGUMENTS.txt` (drafts: `standards/rfc/drafts/$ARGUMENTS.txt`). If it is not
+   there, FETCH it before writing a line of summary -- `curl -o standards/rfc/full/$ARGUMENTS.txt
    https://www.rfc-editor.org/rfc/$ARGUMENTS.txt`, or the datatracker archive for a draft.
    Enrolment REQUIRES this file (`check_enrolment`, owner ruling 2026-07-27; why:
    `ai/rationale/ze-rfc.md`, "Why enrolment requires the source text").
-3. WRITE: `rfc/short/$ARGUMENTS.md`
+3. WRITE: `standards/rfc/short/$ARGUMENTS.md`
 4. CHECK errata: https://www.rfc-editor.org/errata/rfcNNNN
 5. ALLOCATE requirement IDs (see "Requirement IDs" below) — every checklist line gets one
-6. REGISTER: run `./le rfc update` to render the requirement into `rfc/requirements/<stem>.md`,
+6. REGISTER: run `./le rfc update` to render the requirement into `standards/rfc/requirements/<stem>.md`,
    then `./le rfc check`. **A summary that is new since HEAD and declares gated MUSTs
    must be enrolled in the same change** (`check_new_summaries`; why:
    `ai/rationale/ze-rfc.md`, "Why a new summary is enrolled in the same change"). Enrolling does not mean every
    MUST is met: classify each honestly as tested, `{single-polarity}`, `{gap}`,
    `{partial}`, `{lower-layer}`, `{feature-declined}`, `{linux-limit}` (with register evidence and instance approval), or `{not-applicable}`. The gate also fails a new summary that does not parse, or that
    captures zero requirements while
-   `rfc/full/<stem>.txt` contains MUST-level keywords. **Enrolling a stem that was not
-   enrolled at HEAD also requires an extraction sign-off** (`rfc/extraction/<stem>.json`);
+   `standards/rfc/full/<stem>.txt` contains MUST-level keywords. **Enrolling a stem that was not
+   enrolled at HEAD also requires an extraction sign-off** (`standards/rfc/extraction/<stem>.json`);
    see "Extraction sign-off" below.
 
 6b. DECLARE ENROLMENT AND THE PUBLIC ROW (BLOCKING). Both are declared in the summary's
-   own `## Meta` table, and nowhere else. `rfc/enrolled.txt`, `rfc/not-enrolled.txt` and
+   own `## Meta` table, and nowhere else. `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and
    `docs/features/rfc-status.md` are GENERATED from those tables by `./le rfc update`,
    so an edit to one of the three is lost at the next run. The summary parser REFUSES an
    absent or unrecognized value and never defaults (`internal/le/rfc/meta.go` `ParseMeta`).
@@ -66,11 +66,11 @@ it expects.
    |----------|-------|
    | `Enrolment` | one of `enrolled`, `backlog`, `blocked`, `non-normative`, `out-of-scope`, `source-restricted` |
    | `Enrolment reason` | what makes that kind true. Never blank |
-   | `Support` | the aggregate this RFC's public row renders under, a file name under `rfc/profiles/` (`bgp-core` for `rfc/profiles/bgp-core.md`), or `-` for no public row. The row's place is derived: its aggregate, then its dependency level, then its RFC number |
+   | `Support` | the aggregate this RFC's public row renders under, a file name under `standards/rfc/profiles/` (`bgp-core` for `standards/rfc/profiles/bgp-core.md`), or `-` for no public row. The row's place is derived: its aggregate, then its dependency level, then its RFC number |
    | `Aggregate` | ONLY where `Support` is `-`: the aggregate the RFC still belongs to, so it joins that aggregate's coverage rollup. Refused beside a `Support` cell that names one |
    | `Support name` | the first cell, ONLY where an `rfc<number>` stem cannot derive it |
    | `Support area` | the row's one authored cell, moved verbatim onto the page. Required whenever `Support` names an aggregate. The Proof, Evidence and Unmet cells are derived from the requirement rows and the verified discrimination records, so no summary authors a status, a coverage sentence or a remainder. `ParseMeta` refuses a `Support status`, `Support coverage` or `Support remaining` row by name |
-   | `Use cases` | the use-case profiles (files under `rfc/profiles/` whose `Kind` is `use-case`) that REQUIRE this RFC, comma separated, or `-`. Counted in each profile's figures. Never infer it from citations: a builds-on or updated-by edge makes an RFC a candidate, not a member. An aggregate name is refused |
+   | `Use cases` | the use-case profiles (files under `standards/rfc/profiles/` whose `Kind` is `use-case`) that REQUIRE this RFC, comma separated, or `-`. Counted in each profile's figures. Never infer it from citations: a builds-on or updated-by edge makes an RFC a candidate, not a member. An aggregate name is refused |
    | `Optional use cases` | the use-case profiles that list this RFC without counting it, or `-`. A name in both rows is refused. The owner moves an RFC into scope by moving its name to `Use cases` |
 
    A summary that lists a profile and carries an `{updated-by: X-...}` marker obliges X to list
@@ -90,7 +90,7 @@ it expects.
      That is a conformance judgement `ai/rules/rfc-compliance.md` reserves to the owner. The
      gate rejects a reason phrased that way.
    - `source-restricted` — DECISION, and the only permanent one. The standard's own text
-     cannot be redistributed, so it can never sit under `rfc/full/` and `checkEnrolment`
+     cannot be redistributed, so it can never sit under `standards/rfc/full/` and `checkEnrolment`
      can never accept an enrolment. Name the publishing body (ISO, IEC, ITU, IEEE, ANSI, ETSI)
      or the license, copyright or paywall that stops the copy. Where the text IS fetchable
      the kind is `blocked` instead, and a fetch discharges it. It excuses NO public support
@@ -102,7 +102,7 @@ it expects.
      `Unsupported`.
    - `backlog` — DEBT. The extraction is owed, or its obligations are not yet proven.
    - `blocked` — DEBT. Something outside the summary prevents enrolment, most often a
-     missing `rfc/full/<stem>.txt`.
+     missing `standards/rfc/full/<stem>.txt`.
 
    `checkUnprovenSupport` reds separately when the public row claims support and the
    summary declares zero gated requirements. Extract the obligations. Or record the
@@ -127,7 +127,7 @@ recorded"). Record the walk instead, in an artifact a machine re-checks on every
 `./le rfc check`:
 
 ```
-./le rfc extraction create stem $ARGUMENTS   # skeleton to session scratch, never to rfc/extraction/
+./le rfc extraction create stem $ARGUMENTS   # skeleton to session scratch, never to standards/rfc/extraction/
                                              # then classify every site and section by hand,
                                              # then move the file in as the command says
 ./le rfc extraction classify decisions <path>  # or write the decisions in one file and apply them
@@ -147,7 +147,7 @@ done.
 Two arithmetics run: FORWARD (every derived site is accounted for) catches an obligation
 you missed, and REVERSE (every gated requirement is some site's target, or is listed in a
 section's `unsourced-ids`) catches one you invented. Contract:
-`rfc/extraction/README.md`.
+`standards/rfc/extraction/README.md`.
 
 For a stem enrolled since HEAD the sign-off is a PRECONDITION of enrolment
 (`check_enrolment`). RFCs enrolled before the gate existed are grandfathered and published
@@ -157,8 +157,8 @@ same counts as JSON.
 ## The ledger is DERIVED, never committed (BLOCKING)
 
 `./le rfc update` writes five outputs from the summaries and the `RFC requirement:`
-tags: `ai/RFC-REQUIREMENTS.md`, one file per RFC under `rfc/requirements/`,
-`rfc/enrolled.txt`, `rfc/not-enrolled.txt` and `docs/features/rfc-status.md`.
+tags: `ai/RFC-REQUIREMENTS.md`, one file per RFC under `standards/rfc/requirements/`,
+`standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and `docs/features/rfc-status.md`.
 
 **None of the five is tracked, and none of them belongs in a commit.** Each is registered in
 `internal/le/derived` from `internal/le/rfc/register.go`, so writing a summary, an audit
@@ -321,7 +321,7 @@ Rules:
 - Within each group, order by section number.
 - The checkbox is always `[ ]` (unchecked). It is a template marker, NOT
   coverage state. Coverage is DERIVED from test tags and rendered in
-  `rfc/requirements/<stem>.md` — never tick a box to claim a requirement is met.
+  `standards/rfc/requirements/<stem>.md` — never tick a box to claim a requirement is met.
 - The row text IS the RFC's sentence, copied verbatim. Never paraphrase and
   never add words. A sentence with two obligations gives two rows, and each
   row copies the verbatim span of its own obligation. A long sentence stays
@@ -375,7 +375,7 @@ safe only while no test tags it (a dangling tag fails the gate, which is the bac
 Lowering a row's level out of the MUST-level set (`MUST`, `MUST NOT`, `SHALL`,
 `SHALL NOT`, `REQUIRED`) removes every coverage obligation attached to it, and the row
 keeps its id and its tests, so no other ratchet can see it happen. `check_level_ratchet`
-refuses it unless `rfc/corrections/<stem>.md` carries the authorisation, as a paragraph.
+refuses it unless `standards/rfc/corrections/<stem>.md` carries the authorisation, as a paragraph.
 The record lives there and never in the summary, because a summary is the working
 reference an implementer opens to learn what the RFC obliges:
 
@@ -387,10 +387,10 @@ that created it". Same requirement id, corrected text and level.
 
 | Part | Requirement |
 |------|-------------|
-| Where | `rfc/corrections/<stem>.md`. `rfc/corrections/README.md` states the format |
+| Where | `standards/rfc/corrections/<stem>.md`. `standards/rfc/corrections/README.md` states the format |
 | Opener | `Correction <YYYY-MM-DD>:`, first line of the paragraph. A leading `>` is allowed |
 | The row | The id in backticks. A paragraph naming a neighbour does not authorise this row |
-| The proof | At least 24 characters in double quotes, appearing VERBATIM in `rfc/full/<stem>.txt` or `rfc/drafts/<stem>.txt`. Line wrapping is ignored; the words are compared |
+| The proof | At least 24 characters in double quotes, appearing VERBATIM in `standards/rfc/full/<stem>.txt` or `standards/rfc/drafts/<stem>.txt`. Line wrapping is ignored; the words are compared |
 
 A correction is for a row that MISQUOTED the RFC. When the document really does say MUST,
 restore the level instead — and see `ai/rules/rfc-compliance.md`, "Implement Full
@@ -417,7 +417,7 @@ rejected by `./le rfc check`.
 | `{gap: why; ref}` | Known, deliberate divergence | Passes. The annotated row is the disclosure: the derived public row lists it under Unmet, and `./le rfc check` refuses it on an enrolled RFC whose `Support` is `-`, because no row exists to list it. Not a place to hide an accident |
 | `{single-polarity: positive\|negative; why}` | Genuinely testable only one way | Requires tags of that polarity only, instead of the usual pair |
 | `{lower-layer: <layer>; <path>.go::<Symbol> ...}` | A layer under Ze performs the behavior, on state Ze installs into it, and Ze's own boundary carries no value to assert | Passes. MUST NOT coexist with any test tag. The reason MUST name the layer and the producer, and `./le rfc check` refuses a producer this tree cannot show |
-| `{feature-declined: "<RFC sentence>"; <path>.go::<Symbol> ...}` | The obligation is conditional on a feature the RFC makes OPTIONAL, and Ze declined it, so the condition is false | Passes. MUST NOT coexist with any test tag. The reason MUST open with the RFC's own sentence making the feature optional, in double quotes, and MUST name the producer that does the narrower thing. `./le rfc check` refuses a quote that is not in `rfc/full/<stem>.txt` and a producer this tree cannot show |
+| `{feature-declined: "<RFC sentence>"; <path>.go::<Symbol> ...}` | The obligation is conditional on a feature the RFC makes OPTIONAL, and Ze declined it, so the condition is false | Passes. MUST NOT coexist with any test tag. The reason MUST open with the RFC's own sentence making the feature optional, in double quotes, and MUST name the producer that does the narrower thing. `./le rfc check` refuses a quote that is not in `standards/rfc/full/<stem>.txt` and a producer this tree cannot show |
 | `{linux-limit: LL-<ID>; why no Ze code substitutes}` | The obligation binds, but a verified kernel primitive blocks it on Linux | The register entry MUST be `kernel`, `blocks`, `verified`, checked at the shipped kernel version, name the exact requirement in `Blocks`, and carry `Evidence`. No test tag may coexist. The row stays unmet, counted and unproven; each instance owes owner approval before push |
 
 **These are not escape hatches.** If a requirement has no test because nobody wrote one
@@ -457,7 +457,7 @@ published percentage by a point.
 **When to reach for `{feature-declined}`, and when not to.** Four questions, in this
 order. Is the MUST CONDITIONAL -- "if you do X, do it this way"? An unconditional MUST Ze
 does not meet is a `{gap}`, whatever the reason. Does the RFC make X optional in words you
-can QUOTE? Quote them: the check finds that span in `rfc/full/<stem>.txt`, with whitespace
+can QUOTE? Quote them: the check finds that span in `standards/rfc/full/<stem>.txt`, with whitespace
 collapsed, and refuses the line when it is not there. Did Ze DECLINE X, and does code show
 it? Name that function as `<path>.go::<Symbol>`, and read it before you name it. Is the
 absent feature recorded as an implementation gap? A `{feature-declined}` row is not a
@@ -504,13 +504,13 @@ second marker saying where that obligation now lives. `check_superseded` refuses
 summary otherwise, naming the id and the obsoleting RFC.
 
 Write the Meta row as a chain, oldest first: the LAST RFC it names is the document
-that states these obligations today. `rfc/short/rfc3768.md` reads
+that states these obligations today. `standards/rfc/short/rfc3768.md` reads
 `RFC 5798, which was in turn obsoleted by RFC 9568 (both VRRPv3)`, and the successor
 is RFC 9568. A row that says `None`, `-`, `n/a` or `(none)` creates no obligation at
 all.
 
 Write the label as `| Obsoleted by |` or `| Obsoleted-by |`, in either capitalisation,
-with a qualifier after it if the document needs one: `rfc/short/rfc1334.md` writes
+with a qualifier after it if the document needs one: `standards/rfc/short/rfc1334.md` writes
 `| Obsoleted-by (partial) |` because RFC 1994 replaced its CHAP half and left PAP here.
 `| Obsoletes |` is the backward direction and is allowed alongside it; 119 rows
 carry one. Any OTHER field name containing `obsolet` stops the run with exit 2 and
@@ -524,15 +524,15 @@ It refuses on that WORD alone. A field named `Superseded by`, `Replaced by` or
 ```
 - [ ] [RFC3768-5.2.3-1] [MUST] <text> (§5.2.3) {superseded: restated RFC9568-5.1.1.3-1; RFC 9568 §5.1.1.3 keeps the IPv4 TTL of 255}
 - [ ] [RFC3768-9.2-1] [MUST] <text> (§9.2) {superseded: dropped; RFC 9568 §1.2 change 6 removed the token ring appendix}
-- [ ] [RFC7752-6.1.2-1] [SHOULD] <text> (§6.1.2) {superseded: unextracted §8.1.2; rfc/short/rfc9552.md declares no row for it}
-- [ ] [RFC7627-5.2-1] [MUST] <text> (§5.2) {superseded: unresolved; rfc/full/rfc9846.txt is not in this repository}
+- [ ] [RFC7752-6.1.2-1] [SHOULD] <text> (§6.1.2) {superseded: unextracted §8.1.2; standards/rfc/short/rfc9552.md declares no row for it}
+- [ ] [RFC7627-5.2-1] [MUST] <text> (§5.2) {superseded: unresolved; standards/rfc/full/rfc9846.txt is not in this repository}
 ```
 
 | Disposition | Says | The gate checks |
 |-------------|------|-----------------|
 | `restated <ID>; why` | the successor states the same obligation, under that id | the successor's summary declares that id |
-| `dropped; why` | the successor states no equivalent obligation | the successor's text is under `rfc/full/` or `rfc/drafts/` |
-| `unextracted <§section>; why` | the successor states it there, and its summary has no row | the successor's text is under `rfc/full/` or `rfc/drafts/` |
+| `dropped; why` | the successor states no equivalent obligation | the successor's text is under `standards/rfc/full/` or `standards/rfc/drafts/` |
+| `unextracted <§section>; why` | the successor states it there, and its summary has no row | the successor's text is under `standards/rfc/full/` or `standards/rfc/drafts/` |
 | `unresolved; why` | the successor's text is not in this repository | that text is ABSENT |
 
 **This marker is a fact about the DOCUMENT, never about coverage.** It composes with
@@ -568,7 +568,7 @@ counted in its own RFC. The full contract: `docs/contributing/rfc-conformance-ga
 ## Linking Requirements to Tests
 
 The link is two-way, but only ONE side is authored: the test tags itself.
-`rfc/requirements/<stem>.md` renders the reverse direction and is GENERATED — never hand-write
+`standards/rfc/requirements/<stem>.md` renders the reverse direction and is GENERATED — never hand-write
 a test path into a summary (`ai/rules/evidence.md`; why: `ai/rationale/ze-rfc.md`, "Why
 only the test side of a link is authored").
 
@@ -613,7 +613,7 @@ RED. `./le rfc check` refuses a tagged unit that is new against git HEAD and car
 |------|---------|--------------|
 | 1 | `./le rfc discriminate stem <stem>` | says which of that RFC's tags carry a record, which records no longer verify, and which tags carry none |
 | 2 | `./le rfc discriminate stem <stem> report <path>` | reads a gomu JSON report and proposes candidate breaks for the unit tags, best first |
-| 3 | `./le rfc record ...` | runs that tagged unit alone and requires the GREEN first, applies one break, requires the RED, and writes `rfc/discrimination/<stem>/<requirement-id>.json` |
+| 3 | `./le rfc record ...` | runs that tagged unit alone and requires the GREEN first, applies one break, requires the RED, and writes `standards/rfc/discrimination/<stem>/<requirement-id>.json` |
 
 The green comes BEFORE the break: a unit already failing proves nothing about a
 break. Every carrier applies its break through a private Go overlay, including
@@ -636,7 +636,7 @@ whose producer gomu can mutate.
 Write the claim to match what the body checks. A claim wider than the assertion is what
 this record exists to refuse, and rewording a claim stales its record and owes a fresh
 one. Full contract: `docs/contributing/rfc-conformance-gates.md`, "The discrimination
-record", and `rfc/discrimination/README.md`.
+record", and `standards/rfc/discrimination/README.md`.
 
 ## Changing an RFC Test (BLOCKING)
 
@@ -668,9 +668,9 @@ of the same test, so no second `./le test weakened approve` answer is owed.
 - Errata: note any that affect implementation
 - Every checklist line gets a unique, permanent ID. Never renumber, never reuse
 - Never tick a checkbox — coverage is derived from test tags, not declared here
-- Never hand-write a test path into a summary — `rfc/requirements/<stem>.md` is generated
-- Never commit a generated ledger file. `ai/RFC-REQUIREMENTS.md`, `rfc/requirements/`,
-  `rfc/enrolled.txt`, `rfc/not-enrolled.txt` and `docs/features/rfc-status.md` are derived and
+- Never hand-write a test path into a summary — `standards/rfc/requirements/<stem>.md` is generated
+- Never commit a generated ledger file. `ai/RFC-REQUIREMENTS.md`, `standards/rfc/requirements/`,
+  `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and `docs/features/rfc-status.md` are derived and
   untracked: a write to a tag carrier removes them and a read rebuilds them
 - Never annotate `{not-applicable}` / `{gap}` / `{lower-layer}` / `{feature-declined}` / `{linux-limit}` to reach green. Write the test, or leave
   the RFC un-enrolled and say so
@@ -685,19 +685,19 @@ of the same test, so no second `./le test weakened approve` answer is owed.
   (`check_retired_requirements`). Fix a misquoted requirement by editing its TEXT under the
   same id; deleting the line retires the obligation silently. The one exception is a row
   no sentence of the RFC states: after reading the whole RFC and moving its tags, retire it
-  with a `Retired <YYYY-MM-DD>:` paragraph in `rfc/corrections/<stem>.md` that names the id
-  and the sections read (`rfc/corrections/README.md`). The id is never allocated again
+  with a `Retired <YYYY-MM-DD>:` paragraph in `standards/rfc/corrections/<stem>.md` that names the id
+  and the sections read (`standards/rfc/corrections/README.md`). The id is never allocated again
 
 ## Related
 
 | Need | Use |
 |------|-----|
 | Check requirements are covered | `./le rfc check` |
-| Regenerate the requirement ledger | `./le rfc update` → `ai/RFC-REQUIREMENTS.md` and `rfc/requirements/` |
-| Read one RFC's requirement → test rows | Read `rfc/requirements/<stem>.md` after `./le rfc update` |
+| Regenerate the requirement ledger | `./le rfc update` → `ai/RFC-REQUIREMENTS.md` and `standards/rfc/requirements/` |
+| Read one RFC's requirement → test rows | Read `standards/rfc/requirements/<stem>.md` after `./le rfc update` |
 | Re-audit that tests still enforce letter and spirit | `/ze-rfc-audit <rfc>` |
 | Public per-RFC row | Declare its place and area in the summary's `## Meta` `Support` and `Support area` rows. Its Proof, Evidence and Unmet cells are derived: `./le rfc tree` prints the coverage figures and `./le rfc update` renders the whole row into `docs/features/rfc-status.md`. An unmet obligation is disclosed only as an annotated requirement row (`{gap}`, `{partial}`, `{linux-limit}`) |
 
 ## Done when
 
-Done when `rfc/short/<stem>.md` gives every requirement with a unique id and its verbatim quote, `./le rfc update` has rendered it, the step 7 checks hold, and before enrolment `./le rfc check` accepts its extraction sign-off.
+Done when `standards/rfc/short/<stem>.md` gives every requirement with a unique id and its verbatim quote, `./le rfc update` has rendered it, the step 7 checks hold, and before enrolment `./le rfc check` accepts its extraction sign-off.

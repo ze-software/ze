@@ -23,7 +23,7 @@ import (
 // sectionsOver answers ImplementedSectionsOf over figures built from
 // requirements, with walked naming the stems carrying a sign-off and proven
 // the requirement ids a verified record proves. The not-owed rows are judged
-// by an evidence reader over a fixture tree whose rfc/full/rfc1.txt is
+// by an evidence reader over a fixture tree whose standards/rfc/full/rfc1.txt is
 // featureFixtureSource (quoteFixtureSource and its optionality sections), so
 // a row of rfc1 quoting it can carry valid evidence.
 func sectionsOver(t *testing.T, metas map[string]Meta, requirements []Requirement,
@@ -31,7 +31,7 @@ func sectionsOver(t *testing.T, metas map[string]Meta, requirements []Requiremen
 ) (ImplementedSections, error) {
 	t.Helper()
 	tree := t.TempDir()
-	writeFixtureFiles(t, tree, map[string]string{"rfc/full/rfc1.txt": featureFixtureSource})
+	writeFixtureFiles(t, tree, map[string]string{"standards/rfc/full/rfc1.txt": featureFixtureSource})
 	return sectionsOverTree(t, tree, metas, requirements, walked, proven)
 }
 

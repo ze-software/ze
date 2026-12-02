@@ -46,8 +46,8 @@ func TestTheDeclinedFeaturesRowTiesAHeadingToAnOwnerDecision(t *testing.T) {
 		{"one entry of several", "PAP (owner a), CHAP (owner 2026-09-21 tacacs_methods, PAP kept)", "CHAP", ""},
 		{"an owner-named two-letter feature", "PE (owner 2026-09-21 ospf_pe)", "PE Routers", ""},
 		{"no row", "", "CHAP", "rfc9999 declares no declined feature"},
-		{"no row names the row to add", "", "CHAP", "Add the row `| Declined features | CHAP (<owner-decision source>) |` to the `## Meta` table of rfc/short/rfc9999.md"},
-		{"no row names the row", "", "CHAP", "rfc/short/rfc9999.md:"},
+		{"no row names the row to add", "", "CHAP", "Add the row `| Declined features | CHAP (<owner-decision source>) |` to the `## Meta` table of standards/rfc/short/rfc9999.md"},
+		{"no row names the row", "", "CHAP", "standards/rfc/short/rfc9999.md:"},
 		{"no matching entry", "PAP (owner a)", "CHAP", "holds no entry the heading 'CHAP' names"},
 		{"no matching entry names the row to write", "PAP (owner a)", "CHAP", "`| Declined features | PAP (owner a), CHAP (<owner-decision source>) |`"},
 		{"an entry inside a hyphenated word", "MS-CHAP (owner a)", "CHAP", "holds no entry the heading 'CHAP' names"},
@@ -98,10 +98,10 @@ func TestTheDeclinedFeaturesAreInTheRFCText(t *testing.T) {
 	if len(errs) != 2 {
 		t.Fatalf("want two refusals, Widgetry and the absent text, got %d: %q", len(errs), errs)
 	}
-	if !strings.Contains(errs[0], "'Widgetry', which rfc/full/rfc8907.txt never names") {
+	if !strings.Contains(errs[0], "'Widgetry', which standards/rfc/full/rfc8907.txt never names") {
 		t.Errorf("the refusal %q does not name Widgetry", errs[0])
 	}
-	if !strings.Contains(errs[1], "rfc/full/rfc8906.txt is absent") {
+	if !strings.Contains(errs[1], "standards/rfc/full/rfc8906.txt is absent") {
 		t.Errorf("the refusal %q does not name the absent text", errs[1])
 	}
 }
@@ -120,7 +120,7 @@ func TestTheTitleOfAnRFCWithNoAbstract(t *testing.T) {
 		"rfc1035": "DOMAIN NAMES - IMPLEMENTATION AND SPECIFICATION",
 	}
 	for stem, title := range want {
-		text, err := os.ReadFile(filepath.Join("..", "..", "..", "rfc", "full", stem+".txt"))
+		text, err := os.ReadFile(filepath.Join("..", "..", "..", "standards", "rfc", "full", stem+".txt"))
 		if err != nil {
 			t.Fatalf("read the %s text: %v", stem, err)
 		}

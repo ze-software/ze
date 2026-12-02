@@ -41,7 +41,7 @@ type rfcLedgerGraph struct {
 	Edges []rfcLedgerEdge `json:"edges"`
 }
 
-// rfcLedgerEdge is one in-corpus edge, its kind spelled as rfc/graph.tsv
+// rfcLedgerEdge is one in-corpus edge, its kind spelled as standards/rfc/graph.tsv
 // spells it: builds-on, updates or obsoletes.
 type rfcLedgerEdge struct {
 	From string `json:"from"`
@@ -97,7 +97,7 @@ type rfcLedgerStem struct {
 
 // rfcLedgerDisposition is the decision that keeps one summary out of the gate,
 // as its own Meta table declares it. It is what one row of the generated
-// rfc/not-enrolled.txt is rendered from, and never read back from that file.
+// standards/rfc/not-enrolled.txt is rendered from, and never read back from that file.
 type rfcLedgerDisposition struct {
 	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
@@ -224,7 +224,7 @@ func (c rfcLedgerCoverage) Proven() int { return c.Records - c.Escapes - c.Stale
 
 // rfcLedgerRequirement is one Compliance Checklist line and its proof state.
 //
-// Positive, Negative and Note are the cells rfc/requirements/<stem>.md carries,
+// Positive, Negative and Note are the cells standards/rfc/requirements/<stem>.md carries,
 // answered by rfc.RequirementRows. Note is the RAW note: this page escapes it
 // for HTML and the mirror escapes it for markdown, and neither assembles it
 // again.
@@ -501,8 +501,8 @@ type rfcLedgerInput struct {
 // rfcLedgerStemOf assembles one summary's whole entry from the summary's OWN
 // `## Meta` table.
 //
-// Every fact here is authored in one place. `rfc/enrolled.txt`,
-// `rfc/not-enrolled.txt` and `docs/features/rfc-status.md` were three authored
+// Every fact here is authored in one place. `standards/rfc/enrolled.txt`,
+// `standards/rfc/not-enrolled.txt` and `docs/features/rfc-status.md` were three authored
 // files until spec-rfc-ledger-single-declaration on 2026-09-01, and are now
 // GENERATED from these tables by `./le rfc update`. Reading a generated
 // copy to publish a fact the summary declares would be reading the echo
@@ -807,5 +807,5 @@ func sortRFCCovers(covers []rfcLedgerCover) {
 }
 
 // rfcSummaryPath and rfcShardPath answer the two repository files one stem has.
-func rfcSummaryPath(stem string) string { return "rfc/short/" + stem + ".md" }
-func rfcShardPath(stem string) string   { return "rfc/requirements/" + stem + ".md" }
+func rfcSummaryPath(stem string) string { return "standards/rfc/short/" + stem + ".md" }
+func rfcShardPath(stem string) string   { return "standards/rfc/requirements/" + stem + ".md" }

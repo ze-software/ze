@@ -75,7 +75,7 @@ type recordGate struct {
 	// units are the changed carrier paths a tagged unit can sit in. A record's
 	// producer is not judged, so the files producers sit in are not collected.
 	units map[string]bool
-	// records are the changed paths under rfc/discrimination.
+	// records are the changed paths under standards/rfc/discrimination.
 	records map[string]bool
 	carried map[string]bool
 	removed map[string]bool

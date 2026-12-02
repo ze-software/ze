@@ -113,7 +113,7 @@ type profileScope struct {
 
 // scope answers one named profile: a use-case profile's two declared tiers,
 // or a technology aggregate's members split by their `Aggregate tier`. A
-// name with no rfc/profiles/ file is refused naming every valid one, and its
+// name with no standards/rfc/profiles/ file is refused naming every valid one, and its
 // example names verb, the action the user ran (`tree` or `next`).
 func (c *priorityCorpus) scope(name, verb string) (profileScope, error) {
 	if out, held := scopeOf(c.profiles, c.metas, name); held {
@@ -231,7 +231,7 @@ func (s *profileScope) tier(optional bool) map[string]bool {
 }
 
 // path renders the declaration that puts stem in the tier optional selects,
-// such as `route-server: required by rfc/short/rfc4271.md`. Membership is the
+// such as `route-server: required by standards/rfc/short/rfc4271.md`. Membership is the
 // caller's to establish, and both callers read stem out of that tier: nextGap
 // tests it, and treeRows ranges over it.
 func (s *profileScope) path(stem string, optional bool) string {

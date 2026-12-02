@@ -35,10 +35,10 @@ Request for Comments: 9998                                  October 2026
 func classifyTree(t *testing.T) string {
 	t.Helper()
 	return fixtureTree(t, map[string]string{
-		"feature-gates.txt":    "",
-		"go.mod":               "module fixture\n",
-		"rfc/full/rfc9998.txt": classifySource,
-		"rfc/short/rfc9998.md": "# RFC 9998\n\n## Compliance Checklist\n\n" +
+		"feature-gates.txt":              "",
+		"go.mod":                         "module fixture\n",
+		"standards/rfc/full/rfc9998.txt": classifySource,
+		"standards/rfc/short/rfc9998.md": "# RFC 9998\n\n## Compliance Checklist\n\n" +
 			"- [ ] [RFC9998-2-1] [MUST] A speaker MUST do the first thing (§2)\n",
 	})
 }
@@ -91,7 +91,7 @@ func TestExtractionClassifyAppliesAWholeWalkAndPlacesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("classifyExtraction: %v", err)
 	}
-	if !report.Placed || report.Path != "rfc/extraction/rfc9998.json" {
+	if !report.Placed || report.Path != "standards/rfc/extraction/rfc9998.json" {
 		t.Fatalf("a fully classified walk did not reach the corpus: %+v", report)
 	}
 	if report.Mapped != 1 || report.Excluded != 1 || report.BindsAnotherRole != 0 {
@@ -101,7 +101,7 @@ func TestExtractionClassifyAppliesAWholeWalkAndPlacesIt(t *testing.T) {
 		t.Errorf("a whole walk reported a remainder: %+v", report)
 	}
 
-	artifact, err := parseExtractionArtifact(tree, filepath.Join(tree, "rfc", "extraction", "rfc9998.json"))
+	artifact, err := parseExtractionArtifact(tree, filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json"))
 	if err != nil {
 		t.Fatalf("the production parser refused the applied walk: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestExtractionClassifyReportsAnUnclassifiedRemainderRatherThanDefaultingIt(
 		t.Errorf("the report does not name the remainder:\n%s", report.Text())
 	}
 
-	corpus := filepath.Join(tree, "rfc", "extraction", "rfc9998.json")
+	corpus := filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json")
 	if _, err := os.Stat(corpus); !os.IsNotExist(err) {
 		t.Errorf("the corpus holds a file it must not: %v", err)
 	}
@@ -177,16 +177,16 @@ func TestExtractionClassifyRoundTripLeavesAClassifiedArtifactByteIdentical(t *te
 		Sites: []classifySiteDecision{
 			{ID: "2:1", Disposition: DispositionMapped, MappedTo: "RFC9998-2-1"},
 			{ID: "2:2", Disposition: DispositionExcluded, ExcludedKind: bindsAnotherRole,
-				Producer: "rfc/full/rfc9998.txt",
+				Producer: "standards/rfc/full/rfc9998.txt",
 				Reason: "Binds the widget mirror numbering authority, a role Ze never acts as. " +
-					"The producer that would act as it if Ze did is rfc/full/rfc9998.txt."},
+					"The producer that would act as it if Ze did is standards/rfc/full/rfc9998.txt."},
 		},
 	}
 	path := writeDecisions(t, tree, decisions)
 	if _, err := classifyExtraction(tree, path); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
-	corpus := filepath.Join(tree, "rfc", "extraction", "rfc9998.json")
+	corpus := filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json")
 	first, err := os.ReadFile(corpus)
 	if err != nil {
 		t.Fatalf("read the landed walk: %v", err)
@@ -214,7 +214,7 @@ func TestExtractionClassifyRoundTripLeavesAClassifiedArtifactByteIdentical(t *te
 // half-applied walk on disk is worse than a refused one.
 func TestExtractionClassifyRefusals(t *testing.T) {
 	role := "Binds the widget mirror numbering authority, a role Ze never acts as. " +
-		"The producer that would act as it if Ze did is rfc/full/rfc9998.txt."
+		"The producer that would act as it if Ze did is standards/rfc/full/rfc9998.txt."
 
 	for _, test := range []struct {
 		name      string
@@ -244,7 +244,7 @@ func TestExtractionClassifyRefusals(t *testing.T) {
 		name: "binds-another-role whose producer the reason never carries",
 		decisions: classifyDecisions{Stem: "rfc9998", Sites: []classifySiteDecision{
 			{ID: "2:2", Disposition: DispositionExcluded, ExcludedKind: bindsAnotherRole,
-				Producer: "rfc/full/rfc9998.txt",
+				Producer: "standards/rfc/full/rfc9998.txt",
 				Reason:   "Binds the widget mirror numbering authority, which Ze is not."},
 		}},
 		want: "the 'reason' does not carry the producer",
@@ -295,7 +295,7 @@ func TestExtractionClassifyRefusals(t *testing.T) {
 		decisions: classifyDecisions{Stem: "rfc9998", Sites: []classifySiteDecision{
 			{ID: "2:1", Disposition: DispositionMapped, MappedTo: "RFC9998-2-1"},
 			{ID: "2:1", Disposition: DispositionExcluded, ExcludedKind: bindsAnotherRole,
-				Producer: "rfc/full/rfc9998.txt", Reason: role},
+				Producer: "standards/rfc/full/rfc9998.txt", Reason: role},
 		}},
 		want: "is decided twice",
 	}, {
@@ -346,7 +346,7 @@ func TestExtractionClassifyRefusals(t *testing.T) {
 		decisions: classifyDecisions{Stem: "rfc9997", Sites: []classifySiteDecision{
 			{ID: "2:1", Disposition: DispositionMapped, MappedTo: "RFC9997-2-1"},
 		}},
-		want: "has no source text at rfc/full/rfc9997.txt",
+		want: "has no source text at standards/rfc/full/rfc9997.txt",
 	}} {
 		t.Run(test.name, func(t *testing.T) {
 			tree := classifyTree(t)
@@ -358,7 +358,7 @@ func TestExtractionClassifyRefusals(t *testing.T) {
 			if !strings.Contains(err.Error(), test.want) {
 				t.Errorf("the refusal is %q, want it to carry %q", err, test.want)
 			}
-			if _, statErr := os.Stat(filepath.Join(tree, "rfc", "extraction", "rfc9998.json")); !os.IsNotExist(statErr) {
+			if _, statErr := os.Stat(filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json")); !os.IsNotExist(statErr) {
 				t.Errorf("a refused walk left an artifact behind: %v", statErr)
 			}
 		})
@@ -387,7 +387,7 @@ func TestExtractionClassifyRefusesAResidualOverALandedDecision(t *testing.T) {
 	withdraw := classifyDecisions{Stem: "rfc9998", Sites: []classifySiteDecision{
 		{ID: "2:2", Residual: "on second reading nothing fits"},
 	}}
-	before, err := os.ReadFile(filepath.Join(tree, "rfc", "extraction", "rfc9998.json"))
+	before, err := os.ReadFile(filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json"))
 	if err != nil {
 		t.Fatalf("read the landed walk: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestExtractionClassifyRefusesAResidualOverALandedDecision(t *testing.T) {
 	if !strings.Contains(err.Error(), "cannot withdraw") {
 		t.Errorf("the refusal is %q", err)
 	}
-	after, err := os.ReadFile(filepath.Join(tree, "rfc", "extraction", "rfc9998.json"))
+	after, err := os.ReadFile(filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json"))
 	if err != nil {
 		t.Fatalf("re-read the landed walk: %v", err)
 	}
@@ -435,7 +435,7 @@ func TestExtractionClassifyReplacesEveryFieldOfAReclassifiedSite(t *testing.T) {
 		t.Fatalf("apply the correction: %v", err)
 	}
 
-	artifact, err := parseExtractionArtifact(tree, filepath.Join(tree, "rfc", "extraction", "rfc9998.json"))
+	artifact, err := parseExtractionArtifact(tree, filepath.Join(tree, "standards", "rfc", "extraction", "rfc9998.json"))
 	if err != nil {
 		t.Fatalf("parse the corrected walk: %v", err)
 	}

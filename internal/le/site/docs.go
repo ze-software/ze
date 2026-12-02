@@ -66,7 +66,7 @@ const rfcStatusSource = docsSourceRoot + docsSourceRFCStatus
 // the producer that answers it.
 //
 // docs/features/rfc-status.md is rendered from the `## Meta` table of each
-// rfc/short/ summary and is not tracked. A build reading it off disk would
+// standards/rfc/short/ summary and is not tracked. A build reading it off disk would
 // publish whatever the last regeneration left behind, and would fail in a
 // checkout that holds none. Every other published source is authored, and is
 // read from the tree.

@@ -29,7 +29,7 @@ work, not the tests in this repository alone.
 
 | Outside party | What they hold | The contract |
 |---------------|----------------|--------------|
-| A protocol peer: FRR, BIRD, freeRouter, a vendor router | Adjacencies, sessions, LSAs, LSPs, label bindings, PATH and RESV state | The RFC text in `rfc/full/`, never the summary (`ai/rules/rfc-conformance.md`). Interop scenarios prove it against a real peer (`docs/architecture/testing/interop.md`) |
+| A protocol peer: FRR, BIRD, freeRouter, a vendor router | Adjacencies, sessions, LSAs, LSPs, label bindings, PATH and RESV state | The RFC text in `standards/rfc/full/`, never the summary (`ai/rules/rfc-conformance.md`). Interop scenarios prove it against a real peer (`docs/architecture/testing/interop.md`) |
 | The operator | `ospf`, `isis`, `ldp`, `rsvp-te`, `bfd` config and the `show` commands | The YANG schema and the guides: `docs/guide/ospf.md`, `isis.md`, `mpls.md`, `rsvp-te.md`, `bfd.md` |
 | The forwarding plane | The kernel or VPP FIB, shared with other writers | Routes reach it only through the Loc-RIB and sysrib. Labels reach it only through `(mpls-fib, entry)` events (Boundaries) |
 | Other protocols on the box | BGP, static, redistribution consumers | Administrative distance in the Loc-RIB (`rib { distance }`), and the redistribution bus `redistevents`, which never installs a route (`internal/plugins/isis/spf/install.go`, package comment) |

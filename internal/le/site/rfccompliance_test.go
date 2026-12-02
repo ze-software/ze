@@ -98,7 +98,7 @@ func twoStemLedger() rfcLedger {
 			Stem: "rfc9998", Display: "RFC 9998", Title: "The Widget Protocol",
 			Enrolled: true, EnrolmentReason: "every MUST carries both polarities",
 			PublicArea:  "Widgets",
-			SummaryPath: "rfc/short/rfc9998.md", ShardPath: "rfc/requirements/rfc9998.md",
+			SummaryPath: "standards/rfc/short/rfc9998.md", ShardPath: "standards/rfc/requirements/rfc9998.md",
 			Coverage: rfcLedgerCoverage{Requirements: 1, Gated: 1, Both: 1},
 			// Walked, its one gated MUST proven, so the index's enrolled sums
 			// read a count rather than "no rows".
@@ -120,7 +120,7 @@ func twoStemLedger() rfcLedger {
 			Stem: "rfc9997", Display: "RFC 9997", Title: "Widget Considerations",
 			Disposition: &rfcLedgerDisposition{Kind: "backlog",
 				Reason: "the extraction is owed"},
-			SummaryPath: "rfc/short/rfc9997.md",
+			SummaryPath: "standards/rfc/short/rfc9997.md",
 		},
 	}}
 }
@@ -159,7 +159,7 @@ func rfcCompliancePage(t *testing.T, paths Paths) (string, string) {
 // published page reads.
 //
 // The requirement buckets, the gap disclosure and the gap clusters are derived
-// from rfc/short/*.md, rfc/enrolled.txt, the test tags and the public ledger,
+// from standards/rfc/short/*.md, standards/rfc/enrolled.txt, the test tags and the public ledger,
 // all of which the retired renderer read too. The method is to render the
 // published snapshot and hold each section against the published page.
 func TestTheRFCComplianceSectionsReadAsThePublishedPage(t *testing.T) {
@@ -332,11 +332,11 @@ func TestTheGateInputRowsReadAsThePublishedRows(t *testing.T) {
 	for _, row := range []string{
 		// The fixture's one walked enrolled RFC holds one MUST row, read from
 		// its data/rfc/ file rather than the gate snapshot's corpus count.
-		"Requirement source rfc/short/*.md 1 mandatory requirements in reviewed RFCs included in automatic checks",
-		"Automatic checks rfc/short/*.md, the | Enrolment | Meta row 1 RFCs included in automatic checks",
+		"Requirement source standards/rfc/short/*.md 1 mandatory requirements in reviewed RFCs included in automatic checks",
+		"Automatic checks standards/rfc/short/*.md, the | Enrolment | Meta row 1 RFCs included in automatic checks",
 		"Test tags internal/, pkg/, test/ 3,595 resolved tags",
-		"Public ledger rfc/short/*.md, the | Support | Meta row 80 RFCs with gaps",
-		"Semantic audits rfc/audit/*/*.json 52 fresh, 0 shifted, 0 stale, 2,914 missing",
+		"Public ledger standards/rfc/short/*.md, the | Support | Meta row 80 RFCs with gaps",
+		"Semantic audits standards/rfc/audit/*/*.json 52 fresh, 0 shifted, 0 stale, 2,914 missing",
 	} {
 		if !strings.Contains(text, row) {
 			t.Errorf("the mechanism table does not read %q", row)
@@ -409,8 +409,8 @@ func TestTheCheckSectionPublishesTheGatesOwnIssues(t *testing.T) {
 	snapshot.Gate.OK = false
 	snapshot.Gate.ErrorCount = 2
 	snapshot.Gate.Findings = []rfc.Finding{
-		{Message: "rfc/short/rfc9999.md:12: RFC9999-2-1 [MUST] has no test and no annotation: a widget",
-			Where: "rfc/short/rfc9999.md:12", RID: "RFC9999-2-1", Level: "MUST", Section: "2",
+		{Message: "standards/rfc/short/rfc9999.md:12: RFC9999-2-1 [MUST] has no test and no annotation: a widget",
+			Where: "standards/rfc/short/rfc9999.md:12", RID: "RFC9999-2-1", Level: "MUST", Section: "2",
 			Text: "A widget MUST be sent.", Issue: "has no test and no annotation"},
 		{Message: "docs/features/rfc-status.md: rfc9998 has no public row"},
 	}
@@ -588,7 +588,7 @@ func TestTheRFCComplianceMirrorReadsAsThePublishedMirror(t *testing.T) {
 		"| Declared gaps | 518 |",
 		"| RFCs with declared gaps | 80 |",
 		"| `DRAFT-IETF-BESS-MUP-SAFI` | 37 |",
-		"| Semantic audits | `rfc/audit/*/*.json` | 52 fresh, 0 shifted, 0 stale, 2,914 missing |",
+		"| Semantic audits | `standards/rfc/audit/*/*.json` | 52 fresh, 0 shifted, 0 stale, 2,914 missing |",
 	} {
 		if !strings.Contains(mirror, line) {
 			t.Errorf("the mirror does not carry %q", line)
@@ -873,7 +873,7 @@ func TestTheQuotedGateOutputIsTheGatesOwnLine(t *testing.T) {
 	for _, report := range []rfc.CheckReport{
 		{Gated: 2966, Enrolled: 171, Tags: 3595},
 		{Violations: []string{"one", "two"}},
-		{CannotRun: "rfc/enrolled.txt is unreadable"},
+		{CannotRun: "standards/rfc/enrolled.txt is unreadable"},
 	} {
 		want, _, _ := strings.Cut(report.Text(), "\n")
 		if got := rfcGateSummary(&report); got != want {
@@ -931,7 +931,7 @@ func TestTheComplianceIndexLinksEveryPublishedStem(t *testing.T) {
 }
 
 // VALIDATES: AC-8 -- a declined summary states the kind and the reason
-// rfc/not-enrolled.txt declares for it, and a summary the file declares nothing
+// standards/rfc/not-enrolled.txt declares for it, and a summary the file declares nothing
 // for says so rather than showing a blank cell.
 func TestADeclinedStemStatesItsKindAndReason(t *testing.T) {
 	ledger := twoStemLedger()
@@ -977,7 +977,7 @@ func TestTheComplianceIndexLinksEveryStemOfThisCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(ledger.Stems) != len(stems) {
-		t.Fatalf("the ledger holds %d stems and rfc/short holds %d", len(ledger.Stems), len(stems))
+		t.Fatalf("the ledger holds %d stems and standards/rfc/short holds %d", len(ledger.Stems), len(stems))
 	}
 	paths := rfcCompliancePathsWith(t, publishedRFCComplianceRef(t), ledger)
 	if _, err := renderRFCCompliance(paths); err != nil {
@@ -1384,7 +1384,7 @@ func TestTheProofRatioSitsBesideTheTestPairRatio(t *testing.T) {
 func TestTheExclusionLedgerIsPublishedWithItsCoverage(t *testing.T) {
 	ledger := twoStemLedger()
 	ledger.Stems[0].Extraction = &rfcLedgerExtraction{
-		Path: "rfc/extraction/rfc9998.json", Mapped: 4,
+		Path: "standards/rfc/extraction/rfc9998.json", Mapped: 4,
 		Exclusions: []rfcLedgerExcludedSite{
 			{ID: "2:1", Kind: "binds-another-role", Reason: "a relay is a separate role"},
 			{ID: "2:2", Kind: "binds-another-role", Reason: "and so is a proxy"},
@@ -1477,7 +1477,7 @@ func TestTheExclusionGroupsPartitionTheVocabulary(t *testing.T) {
 func TestARelocatedObligationIsPublishedAsDebt(t *testing.T) {
 	ledger := twoStemLedger()
 	ledger.Stems[0].Extraction = &rfcLedgerExtraction{
-		Path: "rfc/extraction/rfc9998.json", Mapped: 4, Excluded: 3, Relocated: 1,
+		Path: "standards/rfc/extraction/rfc9998.json", Mapped: 4, Excluded: 3, Relocated: 1,
 		Exclusions: []rfcLedgerExcludedSite{
 			{ID: "2:1", Kind: "binds-another-role", Reason: "a relay is a separate role"},
 			{ID: "3:1", Kind: "feature-out-of-scope", Reason: "widgets over TLS are OPTIONAL"},

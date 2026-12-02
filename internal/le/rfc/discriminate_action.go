@@ -292,7 +292,7 @@ func stemOfRID(requirements []Requirement, rid string) (string, error) {
 		}
 	}
 	var tb textbuf.Buffer
-	return "", parseErr(tb.Str(rid).Str(" is declared by no summary in rfc/short/. A proof of an ").
+	return "", parseErr(tb.Str(rid).Str(" is declared by no summary in standards/rfc/short/. A proof of an ").
 		Str("obligation nobody wrote down proves nothing"))
 }
 

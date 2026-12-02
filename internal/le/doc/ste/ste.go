@@ -103,7 +103,7 @@ var defaultGlobs = []string{
 	"internal/**/*.yang",
 }
 
-// excludeDirs contains trees that reviews ignore. `rfc/` has external normative
+// excludeDirs contains trees that reviews ignore. `standards/rfc/` has external normative
 // text that must remain verbatim. Other entries are vendor, generated, or
 // scratch trees.
 //
@@ -115,7 +115,7 @@ var defaultGlobs = []string{
 // Known-failure shards leave the tree when their rows resolve, like the specs in
 // excludeGlobs.
 var excludeDirs = []string{
-	"rfc/",
+	"standards/",
 	"tmp/",
 	"vendor/",
 	"third_party/",

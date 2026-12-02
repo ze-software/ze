@@ -15,7 +15,7 @@
 | RFCs | rfc7999 |
 | Docs | docs/guide/configuration.md |
 | Doc review | 2026-11-28: the clause on the VPP drop now says VPP works but is not supported in the first release, and the Scope gaps row says the VPP backend proof is owed after the first release, which does not support VPP; they state release status and change no claim about the code. Earlier the same day: the clause added to the VPP drop says the VPP backend is planned after the first release; it states release timing and changes no claim about the code. Earlier, 2026-11-09: re-read after docs/guide/configuration.md made its blackhole examples accept imports explicitly and quoted the static action refusal; the blackhole communities and prefixes rules are unchanged, every source anchor resolves, and the description still matches. Earlier, 2026-10-07: every source anchor in the Description resolves to its file and symbol; the blackhole communities and prefixes leaves are augmented as the anchors name |
-| Defect review | 2026-10-07: no plan/immediate spec found; rfc/short/rfc7999.md reads Partial while the audit counted its requirements covered |
+| Defect review | 2026-10-07: no plan/immediate spec found; standards/rfc/short/rfc7999.md reads Partial while the audit counted its requirements covered |
 
 ## Description
 

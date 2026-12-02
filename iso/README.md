@@ -1,7 +1,7 @@
 # ISO / non-IETF Standard References
 
 Summaries of standards that are **not** published by the IETF and therefore do
-not belong under `rfc/`. ISO/IEC documents (for example ISO/IEC 10589, the base
+not belong under `standards/rfc/`. ISO/IEC documents (for example ISO/IEC 10589, the base
 IS-IS standard) are not freely redistributable, so this tree holds clean-room
 summaries only, never the standard text itself.
 
@@ -9,7 +9,7 @@ No ISO/IEC 10589 text here is counted in any conformance figure, because that
 text is a project reconstruction rather than the standard; the owner rule is in
 `ai/META-DECISIONS.md`.
 
-Layout mirrors `rfc/`:
+Layout mirrors `standards/rfc/`:
 
 | Path | Contents |
 |------|----------|
@@ -24,6 +24,6 @@ clause, for example `// ISO/IEC 10589 clause 7.3.15: "<requirement>"`.
 |----------|-------|---------|--------|
 | ISO/IEC 10589:2002 | Intermediate System to Intermediate System intra-domain routeing protocol | [short/iso10589.md](short/iso10589.md) | Reference (IS-IS base, see `plan/spec-isis-*`) |
 
-Related IETF RFCs for IS-IS (IP support and extensions) live under `rfc/short/`:
+Related IETF RFCs for IS-IS (IP support and extensions) live under `standards/rfc/short/`:
 RFC 1195, RFC 2966, RFC 3786, RFC 3787, RFC 5301, RFC 5303, RFC 5304, RFC 5305,
 RFC 5308, RFC 5310.

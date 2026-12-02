@@ -3,7 +3,7 @@
 // Related: check_baseline.go -- the baselines that follow a byte-pure rename
 //
 // rename.go moves a tagged unit test file and carries its evidence with it.
-// Every fingerprint in rfc/discrimination/ and rfc/audit/ is path-independent,
+// Every fingerprint in standards/rfc/discrimination/ and standards/rfc/audit/ is path-independent,
 // so a byte-pure move keeps the evidence verified once the path KEYS are
 // rewritten: nothing is re-stamped and nothing is re-judged.
 package rfc

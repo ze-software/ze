@@ -1,18 +1,18 @@
-// Design: docs/architecture/core-design.md -- the one writer of rfc/audit/
+// Design: docs/architecture/core-design.md -- the one writer of standards/rfc/audit/
 // Overview: rfc.go -- the types, the paths and the closed sets every reader here shares
 // Related: reseal.go -- the writer this shares, and the re-stamp this never performs
 //
 // audit_stamp.go is `./le rfc audit-stamp`: it adds the verdicts an author has
-// just judged to rfc/audit/<stem>/<requirement-id>.json. The author writes the judgement in a
-// pending file outside rfc/audit/: the verdict word, the note, the producer keys
+// just judged to standards/rfc/audit/<stem>/<requirement-id>.json. The author writes the judgement in a
+// pending file outside standards/rfc/audit/: the verdict word, the note, the producer keys
 // a `code` map cites, and `no_code_path`. This fills the fingerprints the audit
 // skill forbids computing by hand -- requirement_sha from the row's text, `tests`
 // and `units` from the row's tags, a sha for each cited producer -- and merges
 // each stamped verdict into its own file.
 //
-// The pending file lives OUTSIDE rfc/audit/ because an unstamped verdict there
+// The pending file lives OUTSIDE standards/rfc/audit/ because an unstamped verdict there
 // fails the validating load, and that load feeds `./le rfc check` and the
-// derived rfc/enrolled.txt every session's shell hook builds. One half-written
+// derived standards/rfc/enrolled.txt every session's shell hook builds. One half-written
 // verdict would stop every session in the checkout.
 //
 // By default a requirement that already has a verdict is refused, never
@@ -368,7 +368,7 @@ func stampRefusal(rid string, entry any, mode stampMode, judged, held bool, tagC
 			Str(" to re-judge. A first judgement is stamped without `mode rejudge`").String()
 	}
 	if !held {
-		return tb.Str(rid).Str(" is not a requirement row of rfc/short/").Str(rfcStem).
+		return tb.Str(rid).Str(" is not a requirement row of standards/rfc/short/").Str(rfcStem).
 			Str(".md. A verdict judges a row, so fix the id or add the row first").String()
 	}
 	verdict, isObject := entry.(map[string]any)

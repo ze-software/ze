@@ -15,8 +15,8 @@ func TestRFC7084TextIsCommitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const summary = "rfc/short/rfc7084.md"
-	const source = "rfc/full/rfc7084.txt"
+	const summary = "standards/rfc/short/rfc7084.md"
+	const source = "standards/rfc/full/rfc7084.txt"
 	blobs, known := gitCatBlobs(root, headRevision, []string{summary, source})
 	if !known {
 		t.Fatal("cannot read RFC7084 committed source")

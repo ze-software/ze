@@ -7,7 +7,7 @@ raised the enrolled requirement count for that RFC from 23 rows to 227.
 
 ## RFC obligations carried by this code
 
-The requirement text below is quoted from `rfc/short/rfc7296.md`. Do not
+The requirement text below is quoted from `standards/rfc/short/rfc7296.md`. Do not
 paraphrase these into prose: the gate reads the id, the level and the section.
 
 - `[RFC7296-2.9-1] [MUST]` Responder may narrow traffic selectors but never
@@ -242,6 +242,6 @@ suite cannot find a defect that both ends share.
 
 ## Related
 
-- `rfc/short/rfc7296.md` carries the full requirement checklist.
-- `rfc/extraction/rfc7296.json` carries the extraction sign-off.
+- `standards/rfc/short/rfc7296.md` carries the full requirement checklist.
+- `standards/rfc/extraction/rfc7296.json` carries the extraction sign-off.
 - `docs/features/rfc-status.md` carries the public support claim.

@@ -41,12 +41,12 @@ func TestCheckRefusesMetaLinkHeaderMismatch(t *testing.T) {
 		{
 			name:    "Updates names an RFC the header does not",
 			metas:   map[string]Meta{"rfc7606": {Updates: []string{"rfc4271", "rfc4760"}}},
-			refused: []string{"rfc/short/rfc7606.md", "`Updates`", "RFC 4271, RFC 4760", "says RFC 4271"},
+			refused: []string{"standards/rfc/short/rfc7606.md", "`Updates`", "RFC 4271, RFC 4760", "says RFC 4271"},
 		},
 		{
 			name:    "Obsoletes omits the header's",
 			metas:   map[string]Meta{"rfc4271": {UpdatedBy: []string{"rfc7606"}}},
-			refused: []string{"rfc/short/rfc4271.md", "`Obsoletes` cell names None", "says RFC 1771"},
+			refused: []string{"standards/rfc/short/rfc4271.md", "`Obsoletes` cell names None", "says RFC 1771"},
 		},
 		{
 			name:  "Updated by may omit a corpus updater: the graph holds the reverse relation",
@@ -80,7 +80,7 @@ func TestCheckRefusesMetaLinkHeaderMismatch(t *testing.T) {
 }
 
 // TestCorpusMetaLinksMatchHeaders holds the real corpus to its headers: every
-// summary's lineage cells agree with rfc/full/ and rfc/drafts/. This is the
+// summary's lineage cells agree with standards/rfc/full/ and standards/rfc/drafts/. This is the
 // test the 24 corrections of 2026-10-25 turned green.
 func TestCorpusMetaLinksMatchHeaders(t *testing.T) {
 	tree, err := filepath.Abs(filepath.Join("..", "..", ".."))
@@ -104,7 +104,7 @@ func TestCorpusMetaLinksMatchHeaders(t *testing.T) {
 // rfc check` itself refuses a summary whose `Updates` cell names an RFC its
 // own text's header does not, and the refusal names both values.
 // Method: the check fixture with one `Updates` row planted in its Meta table;
-// its text, rfc/full/rfc9999.txt, carries no header lineage.
+// its text, standards/rfc/full/rfc9999.txt, carries no header lineage.
 func TestCheckReportsMetaLinkHeaderMismatch(t *testing.T) {
 	planted := strings.Replace(selftestMeta, "| Title | Widgets |\n", "| Title | Widgets |\n| Updates | RFC 4271 |\n", 1)
 	root := checkFixtureTree(t, map[string]string{

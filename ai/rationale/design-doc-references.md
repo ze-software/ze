@@ -13,7 +13,7 @@ Without traceability, developers cannot find the reasoning behind code decisions
 | Wire format docs | `docs/architecture/wire/` | Wire encoding/decoding files |
 | API docs | `docs/architecture/api/` | API command handling files |
 | Config docs | `docs/architecture/config/` | Config parsing files |
-| RFC summaries | `rfc/short/` | Protocol implementation files |
+| RFC summaries | `standards/rfc/short/` | Protocol implementation files |
 | Problem journal | `plan/journal/` | One class file per problem, one row per occurrence |
 
 ## Format Examples

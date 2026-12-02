@@ -32,8 +32,8 @@ grow	rfc	rfc7682	Informational		reference/ietf/grow		Considerations for Internet
 grow	rfc	rfc7789	Informational		reference/ietf/grow		Impact of BGP Filtering on Inter-Domain Routing Policies
 grow	rfc	rfc7908	Informational		reference/ietf/grow		Problem Definition and Classification of BGP Route Leaks
 grow	rfc	rfc7948	Informational		reference/ietf/grow		Internet Exchange BGP Route Server Operations
-grow	rfc	rfc7999	Informational		rfc/full		BLACKHOLE Community
-grow	rfc	rfc8195	Informational		rfc/full		Use of BGP Large Communities
+grow	rfc	rfc7999	Informational		standards/rfc/full		BLACKHOLE Community
+grow	rfc	rfc8195	Informational		standards/rfc/full		Use of BGP Large Communities
 grow	rfc	rfc8327	BCP		reference/ietf/grow		Mitigating the Negative Impact of Maintenance through BGP Session Culling
 idr	draft	draft-acee-idr-lldp-peer-discovery	unset	22	reference/ietf/idr		BGP Logical Link Discovery Protocol (LLDP) Peer Discovery
 idr	draft	draft-he-idr-bgp-flowspec-ifit	unset	04	reference/ietf/idr		BGP Extensions to Enable BGP FlowSpec based IFIT
@@ -41,7 +41,7 @@ idr	draft	draft-ietf-idr-5g-edge-service-metadata	unset	34	reference/ietf/idr		B
 idr	draft	draft-ietf-idr-bgp-attribute-escape	unset	00	reference/ietf/idr		BGP Attribute Escape
 idr	draft	draft-ietf-idr-bgp-bestpath-nh-selection	unset	00	reference/ietf/idr		BGP best path next-hop selection enhancements
 idr	draft	draft-ietf-idr-bgp-bestpath-selection-criteria	Proposed Standard	13	reference/ietf/idr		BGP Bestpath Selection Criteria Enhancement
-idr	draft	draft-ietf-idr-bgp-bfd-strict-mode	unset	19	rfc/drafts		BGP BFD Strict-Mode
+idr	draft	draft-ietf-idr-bgp-bfd-strict-mode	unset	19	standards/rfc/drafts		BGP BFD Strict-Mode
 idr	draft	draft-ietf-idr-bgp-fsm-iana	unset	02	reference/ietf/idr		IANA Registrations for the BGP Finite State Machine (FSM)
 idr	draft	draft-ietf-idr-bgp-ifit-capabilities	unset	09	reference/ietf/idr		Advertising In-situ Flow Information Telemetry (IFIT) Capabilities in BGP
 idr	draft	draft-ietf-idr-bgp-ls-bgp-only-fabric	unset	07	reference/ietf/idr		BGP Link-State Extensions for BGP-only Networks
@@ -63,7 +63,7 @@ idr	draft	draft-ietf-idr-flowspec-path-redirect	Proposed Standard	13	reference/i
 idr	draft	draft-ietf-idr-flowspec-redirect-ip	Proposed Standard	16	reference/ietf/idr		BGP Flow-Spec Redirect-to-IP Action
 idr	draft	draft-ietf-idr-flowspec-srv6	unset	10	reference/ietf/idr		BGP Flow Specification for SRv6
 idr	draft	draft-ietf-idr-fsv2-ip-basic	unset	08	reference/ietf/idr		BGP Flow Specification Version 2 - for Basic IP
-idr	draft	draft-ietf-idr-linklocal-capability	unset	06	rfc/drafts		Link-Local Next Hop Capability for BGP
+idr	draft	draft-ietf-idr-linklocal-capability	unset	06	standards/rfc/drafts		Link-Local Next Hop Capability for BGP
 idr	draft	draft-ietf-idr-mpbgp-extension-4map6	unset	06	reference/ietf/idr		MP-BGP Extension and the Procedures for IPv4/IPv6 Mapping Advertisement
 idr	draft	draft-ietf-idr-multinexthop-attribute	unset	05	reference/ietf/idr		BGP MultiNexthop Attribute
 idr	draft	draft-ietf-idr-next-next-hop-nodes	unset	01	reference/ietf/idr		BGP Next-next Hop Nodes
@@ -114,7 +114,7 @@ idr	rfc	rfc4276	Informational		reference/ietf/idr		BGP-4 Implementation Report
 idr	rfc	rfc4277	Informational		reference/ietf/idr		Experience with the BGP-4 Protocol
 idr	rfc	rfc5398	Informational		reference/ietf/idr		Autonomous System (AS) Number Reservation for Documentation Use
 idr	rfc	rfc6472	BCP		reference/ietf/idr	rfc9774	Recommendation for Not Using AS_SET and AS_CONFED_SET in BGP
-idr	rfc	rfc6996	BCP		rfc/full		Autonomous System (AS) Reservation for Private Use
+idr	rfc	rfc6996	BCP		standards/rfc/full		Autonomous System (AS) Reservation for Private Use
 idr	rfc	rfc7300	BCP		reference/ietf/idr		Reservation of Last Autonomous System (AS) Numbers
 idr	rfc	rfc9723	Informational		reference/ietf/idr		BGP Colored Prefix Routing (CPR) for Services Based on Segment Routing over IPv6 (SRv6)
 opsec	rfc	rfc4778	Informational		reference/ietf/opsec		Operational Security Current Practices in Internet Service Provider Environments
@@ -127,7 +127,7 @@ opsec	rfc	rfc7123	Informational		reference/ietf/opsec		Security Implications of 
 opsec	rfc	rfc7126	BCP		reference/ietf/opsec		Recommendations on Filtering of IPv4 Packets Containing IPv4 Options
 opsec	rfc	rfc7359	Informational		reference/ietf/opsec		Layer 3 Virtual Private Network (VPN) Tunnel Traffic Leakages in Dual-Stack Hosts/Networks
 opsec	rfc	rfc7404	Informational		reference/ietf/opsec		Using Only Link-Local Addressing inside an IPv6 Network
-opsec	rfc	rfc7454	BCP		rfc/full		BGP Operations and Security
+opsec	rfc	rfc7454	BCP		standards/rfc/full		BGP Operations and Security
 opsec	rfc	rfc7610	BCP		reference/ietf/opsec		DHCPv6-Shield: Protecting against Rogue DHCPv6 Servers
 opsec	rfc	rfc7707	Informational		reference/ietf/opsec		Network Reconnaissance in IPv6 Networks
 opsec	rfc	rfc8704	BCP		reference/ietf/opsec		Enhanced Feasible-Path Unicast Reverse Path Forwarding

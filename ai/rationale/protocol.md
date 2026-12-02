@@ -3,7 +3,7 @@
 Training knowledge of RFCs is unreliable. Drafts change between versions,
 details get conflated across similar RFCs, and wire format specifics (field
 offsets, PDU sizes, flag positions) are frequently wrong from memory. The
-summaries in `rfc/short/` are the verified source.
+summaries in `standards/rfc/short/` are the verified source.
 
 An agent has no long-term memory across sessions. When it reads code, an inline
 reference to the external spec, API, or upstream project carries the constraint

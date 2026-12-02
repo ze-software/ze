@@ -146,7 +146,7 @@ receive path. `plan/post-release/features/spec-ldp-label-request-path.md` owns i
 A received Notification is read too: a Status Code with the E bit set ends the
 read loop, which closes the connection and drops the peer's bindings (section
 3.5.1.1). Decoding errors outside the initialization type checks still close
-silently; `rfc/short/rfc5036.md` records that remaining gap in RFC5036-2.5.3-2
+silently; `standards/rfc/short/rfc5036.md` records that remaining gap in RFC5036-2.5.3-2
 and RFC5036-3.5.1-1.
 
 <!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit, sendNotification, ignoreUnknownTLV -->

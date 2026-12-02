@@ -56,19 +56,19 @@ claimed test with and without its break.
 
 | Path | Holds |
 |------|-------|
-| `rfc/full/<stem>.txt`, `rfc/drafts/` | The RFC's own text. The source, and the only thing a conformance claim may quote |
-| `rfc/declined/texts/<stem>.txt`, `rfc/declined/short/<stem>.md` | RFCs and Internet-Drafts that Ze will never implement, kept for historical reference only (`rfc/declined/README.md`) |
-| `rfc/errata/<stem>/<number>.txt` | The verified text of one erratum a row cites: its original and corrected text as the RFC Editor publishes them. A row that cites it is quoted against it ("The row quote") |
-| `rfc/short/<stem>.md` | The extracted summary, and the ONE place every fact about that RFC is declared. One checklist row per requirement, plus the `## Meta` table. That table states whether the RFC is gated, and what the public page claims for it |
-| `rfc/enrolled.txt`, `rfc/not-enrolled.txt` | GENERATED from the Meta tables by `./le rfc update`: which summaries are gated, and the recorded reason for each that is not |
-| `rfc/extraction/<stem>.json` | The extraction sign-off: the walk of the RFC text, recorded so a machine can re-check it |
-| `rfc/audit/<stem>/<requirement-id>.json` | One requirement's recorded `/ze-rfc-audit` verdict, and the fingerprints that keep it fresh. `./le rfc audit-stamp stem <stem> from <path>` adds new verdicts from a pending file outside `rfc/audit/` and computes their fingerprints. With `mode rejudge` it replaces, in place, a recorded verdict a judge re-made, and accepts the `upgrade_reason` that a `weak`, `wrong` or `partial` verdict raised to `enforced` over unchanged units needs. `./le rfc reseal stem <stem>` re-stamps a recorded one whose unit only shifted, in the stems named and no other (the keyword repeats; with none, or with a stem that is not enrolled, it refuses and writes nothing), because a shift another session's edit caused in an RFC the caller did not touch is not the caller's to re-stamp; it cannot re-judge changed scope. `ResealWithProof`, the module rename's caller, alone walks every stem, bounded by its per-file rename proof |
-| `rfc/discrimination/<stem>/<requirement-id>.json` | The recorded breaks under which a tagged unit goes red: one record per requirement, polarity and tagged unit, each requirement's records in its own file |
-| `rfc/drain-budget.txt` | The extraction drain schedule: a start date and a rate, and nothing else |
+| `standards/rfc/full/<stem>.txt`, `standards/rfc/drafts/` | The RFC's own text. The source, and the only thing a conformance claim may quote |
+| `standards/rfc/declined/texts/<stem>.txt`, `standards/rfc/declined/short/<stem>.md` | RFCs and Internet-Drafts that Ze will never implement, kept for historical reference only (`standards/rfc/declined/README.md`) |
+| `standards/rfc/errata/<stem>/<number>.txt` | The verified text of one erratum a row cites: its original and corrected text as the RFC Editor publishes them. A row that cites it is quoted against it ("The row quote") |
+| `standards/rfc/short/<stem>.md` | The extracted summary, and the ONE place every fact about that RFC is declared. One checklist row per requirement, plus the `## Meta` table. That table states whether the RFC is gated, and what the public page claims for it |
+| `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` | GENERATED from the Meta tables by `./le rfc update`: which summaries are gated, and the recorded reason for each that is not |
+| `standards/rfc/extraction/<stem>.json` | The extraction sign-off: the walk of the RFC text, recorded so a machine can re-check it |
+| `standards/rfc/audit/<stem>/<requirement-id>.json` | One requirement's recorded `/ze-rfc-audit` verdict, and the fingerprints that keep it fresh. `./le rfc audit-stamp stem <stem> from <path>` adds new verdicts from a pending file outside `standards/rfc/audit/` and computes their fingerprints. With `mode rejudge` it replaces, in place, a recorded verdict a judge re-made, and accepts the `upgrade_reason` that a `weak`, `wrong` or `partial` verdict raised to `enforced` over unchanged units needs. `./le rfc reseal stem <stem>` re-stamps a recorded one whose unit only shifted, in the stems named and no other (the keyword repeats; with none, or with a stem that is not enrolled, it refuses and writes nothing), because a shift another session's edit caused in an RFC the caller did not touch is not the caller's to re-stamp; it cannot re-judge changed scope. `ResealWithProof`, the module rename's caller, alone walks every stem, bounded by its per-file rename proof |
+| `standards/rfc/discrimination/<stem>/<requirement-id>.json` | The recorded breaks under which a tagged unit goes red: one record per requirement, polarity and tagged unit, each requirement's records in its own file |
+| `standards/rfc/drain-budget.txt` | The extraction drain schedule: a start date and a rate, and nothing else |
 | `docs/features/rfc-status.md` | GENERATED from the Meta tables by `./le rfc update`: the PUBLIC support claim, one row per summary that declares a section. Its `Proof` column is the exception to that: it is derived from the checklist and the tags, and states each stem's gated count partitioned into proven, annotated and untested |
 | `ai/RFC-REQUIREMENTS.md` | The generated backlog: the coverage rollup, the audit coverage, the claim-discrimination counts and the extraction sign-off counts |
-| `rfc/requirements/<stem>.md` | One RFC's requirement table: six cells per requirement, generated from the summary and the tags |
-| `rfc/graph.tsv` | GENERATED from the RFC texts by `./le rfc update`: the dependency graph, one `from`, `kind`, `to` row per in-corpus edge ("The dependency graph") |
+| `standards/rfc/requirements/<stem>.md` | One RFC's requirement table: six cells per requirement, generated from the summary and the tags |
+| `standards/rfc/graph.tsv` | GENERATED from the RFC texts by `./le rfc update`: the dependency graph, one `from`, `kind`, `to` row per in-corpus edge ("The dependency graph") |
 
 `./le rfc reseal stem <stem> id <requirement-id> source head` narrows a mechanical
 re-stamp to the named requirement and binds it to committed source while other
@@ -102,8 +102,8 @@ not commit its own verdict without carrying another's or withholding its own.
 With one file per requirement, two sessions working different requirements
 never write the same file. A verdict's history is its file's git log, so the
 audit carries no date and no re-stamp note. Every loader refuses a per-RFC file
-of the retired layout, `rfc/audit/<stem>.json` or
-`rfc/discrimination/<stem>.json`, and names `./le rfc evidence-split`, which
+of the retired layout, `standards/rfc/audit/<stem>.json` or
+`standards/rfc/discrimination/<stem>.json`, and names `./le rfc evidence-split`, which
 converts one into the per-requirement files without deleting it: the commit
 that carries the converted files removes it (`remove <path>`). `from head`
 converts what HEAD holds rather than the working tree, for a file that also
@@ -112,8 +112,8 @@ carries another session's uncommitted edits.
 <!-- source: internal/le/rfc/evidence_split.go -- splitEvidence -->
 
 Six of those paths are DERIVED and none of the six is tracked:
-`ai/RFC-REQUIREMENTS.md`, `rfc/requirements/`, `rfc/enrolled.txt`,
-`rfc/not-enrolled.txt`, `docs/features/rfc-status.md` and `rfc/graph.tsv`.
+`ai/RFC-REQUIREMENTS.md`, `standards/rfc/requirements/`, `standards/rfc/enrolled.txt`,
+`standards/rfc/not-enrolled.txt`, `docs/features/rfc-status.md` and `standards/rfc/graph.tsv`.
 `IndexUpdate` (`internal/le/rfc/write.go`) writes all six in one run, and
 `internal/le/rfc/register.go` registers each in `internal/le/derived`, so writing
 a summary, an audit verdict, a discrimination record or any tag carrier REMOVES
@@ -126,30 +126,30 @@ copy.
 `reference/` holds non-normative IETF documents (BCPs, Informational RFCs,
 active drafts) and is never a requirement source. `./le rfc check` refuses a
 summary or an extraction sign-off whose stem has a text under `reference/` and
-none under `rfc/full/` or `rfc/drafts/`. It also refuses a summary that cites a
-`reference/` path. Only the owner moves a document into `rfc/full/` or
-`rfc/drafts/`, as `reference/README.md` states.
+none under `standards/rfc/full/` or `standards/rfc/drafts/`. It also refuses a summary that cites a
+`reference/` path. Only the owner moves a document into `standards/rfc/full/` or
+`standards/rfc/drafts/`, as `reference/README.md` states.
 <!-- source: internal/le/rfc/check_reference.go -- checkReferenceSources -->
 
-`rfc/declined/` holds RFCs and Internet-Drafts that Ze will never implement
+`standards/rfc/declined/` holds RFCs and Internet-Drafts that Ze will never implement
 (`texts/` and `short/`), kept for reference only. `./le rfc check` refuses any
-stem filed under `rfc/declined/` that also appears in `rfc/full/`,
-`rfc/drafts/`, `rfc/short/`, or `rfc/extraction/`, and refuses any summary in
-`rfc/short/` that cites an `rfc/declined/` path (`rfc/declined/README.md`).
+stem filed under `standards/rfc/declined/` that also appears in `standards/rfc/full/`,
+`standards/rfc/drafts/`, `standards/rfc/short/`, or `standards/rfc/extraction/`, and refuses any summary in
+`standards/rfc/short/` that cites an `standards/rfc/declined/` path (`standards/rfc/declined/README.md`).
 <!-- source: internal/le/rfc/check_declined.go -- checkDeclinedSources -->
 
 A contract Ze obeys that someone else wrote and that is neither an RFC nor an
 Internet-Draft (sFlow v5, the OpenConfig gNMI authentication text) is read by
-the tooling from the same store as an RFC, `rfc/short/` and `rfc/full/`, never
-from `rfc/declined/` or `reference/`. A contract added since 2026-11-30 (ONIE's
+the tooling from the same store as an RFC, `standards/rfc/short/` and `standards/rfc/full/`, never
+from `standards/rfc/declined/` or `reference/`. A contract added since 2026-11-30 (ONIE's
 NOS interface, GRUB's environment block, the Linux efivarfs, ext4 and
 serial-console documents, the UEFI boot variables and GPT) is kept under
 `standards/<publisher>/` instead, which the tooling does not read yet: its rows
-are not checked until `rfc/` itself moves to `standards/rfc/` and every
-publisher's folder is read, after the first release
-(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). Its summary is `rfc/short/<stem>.md`
+are not checked until the tooling reads every publisher's folder under
+`standards/`, after the first release
+(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). Its summary is `standards/rfc/short/<stem>.md`
 under its own stem, `<owner>-<subject>` such as `onie-nos-interface`, and its
-source text is read from `rfc/full/<stem>.txt`, the path an RFC's text is read
+source text is read from `standards/rfc/full/<stem>.txt`, the path an RFC's text is read
 from. Its requirement ids take the stem's own prefix, `ONIE-NOS-INTERFACE-3-1`,
 or `ONIE-NOS-INTERFACE-x-1` where the source has no sections, and its tests
 carry the same `RFC requirement:` tag. Its rows, tags and proofs are held to
@@ -172,7 +172,7 @@ stem does not say where its text is published, so its Meta table does:
 | Row | Value |
 |-----|-------|
 | `Authoritative URL` | The publisher's own copy, an absolute `http` or `https` URL |
-| `Source revision` | The version, date or commit `rfc/full/<stem>.txt` holds |
+| `Source revision` | The version, date or commit `standards/rfc/full/<stem>.txt` holds |
 | `Source capture` | `verbatim`, or the command that rendered it (`pdftotext -layout`); read, owed by no check |
 | `Source sections` | `numbered`, only for a contract whose text numbers its sections as an RFC does; absent otherwise |
 
@@ -202,7 +202,7 @@ text itself stays the upstream text or its named mechanical rendering: no
 indent or notice is added to it to dodge the heading reader. A refusal that finds a
 contract's text missing (the enrolment check, the row quote, the
 extraction, the `Declined features` row, the keyword register) tells the author
-to capture it from that `Authoritative URL` to `rfc/full/<stem>.txt`, never to
+to capture it from that `Authoritative URL` to `standards/rfc/full/<stem>.txt`, never to
 fetch it from the RFC Editor (`sourceFetchAdvice`).
 <!-- source: internal/le/rfc/implemented.go -- IsRFC, IsDraft, IsContract, ImplementsRFC -->
 <!-- source: internal/le/rfc/contract.go -- checkContractSource, sourceFetchAdvice, sourceTextHomes, sourceReadingOf, sourceReadingFrom -->
@@ -268,12 +268,12 @@ means the evidence held rather than that nobody looked.
 |---------|----------|-----------|
 | Enrolment is monotonic | `checkEnrolment` | an RFC whose MUSTs were gated stops being gated |
 | Proof is monotonic | `checkCoverageRatchet` | a requirement loses a polarity it had at HEAD. A `{gap}` an author writes is NOT an escape: it is the move being blocked. The one accepted loss is a loss the owner ruled, and it needs both halves citing one ruling: every unit that held the lost polarity at HEAD has an `./le rfc approve` row in this commit session whose reason names `owner ruling <id>`, and the row now carries an annotation citing the same `owner ruling <id>` that states what it keeps. For a tag move (OWNER RULING 6(b), 2026-10-02) that is `{single-polarity: <the polarity it keeps>; ... owner ruling <id> ...}`. For an absent feature the owner ruled a gap (OWNER RULING 8(g), 2026-10-02) it is `{gap: ... owner ruling <id> ...}`, and the row may then lose both polarities, since a `{gap}` row carries no tag. `<id>` is the ruling's date or number, matched case-blind (`ownerRuledMove`, `coverage_ruling.go`). Either half alone is refused, because each is an edit an author makes unaided. `./le rfc check` reads the rows of the session it runs in, so the move passes where the author runs it and in that session's verify; the approval reaches the commit as an `RFC-approved:` trailer and is dropped from the file once the commit lands, when HEAD no longer holds the lost tag |
-| Gating is monotonic | `checkLevelRatchet` | a requirement leaves the MUST-level population, because its level was gated at `HEAD^` and is advisory now. The baseline is `HEAD^`, not HEAD, so the ratchet sees a demotion the commit under test made in the detached verify worktree. That is the cheapest route from red to green, cheaper than `{gap}` and cheaper than deleting the row, because the id and the tests survive while every coverage obligation attached to the row disappears. The one escape is a `Correction <YYYY-MM-DD>:` paragraph in `rfc/corrections/<stem>.md`, naming the id and quoting at least 24 characters of the RFC verbatim, matched against the same page-stripped haystack as a row quote. The record lives beside the summary rather than in it, because a summary carries what the RFC obliges and not a log of what this repository once got wrong. A row GAINING a gated level is never reported |
-| Requirements do not vanish | `checkRetiredRequirements` | a requirement id of an enrolled RFC that `HEAD^` holds disappears from its summary. Without this, deleting the checklist line is cheaper than `{gap}`, which costs a public disclosure row, and the ratchet would pressure people to hide obligations rather than declare them. Correcting a misquote means editing the TEXT under the same id, which is allowed. The one accepted disappearance is a row no sentence of the RFC states: a `Retired <YYYY-MM-DD>:` paragraph in `rfc/corrections/<stem>.md` names the id as its first backticked id, and every section read as `§<n>`, after the tags have moved. It retires that first id only, so the row a tag moved to can be named after it (`retiredIDs`, format in `rfc/corrections/README.md`). A `Correction` paragraph does not retire a row, and `checkIDAllocation` refuses any row that carries a retired id again |
-| Adding an RFC adds checking | `checkNewSummaries` | a summary NEW since `HEAD^` declares gated MUSTs and does not declare itself enrolled, fails to parse, or captures zero requirements while `rfc/full/<stem>.txt` has MUST-level keywords. A document's own RFC 2119 key-words paragraph does not count, and neither does its reference-list entry for RFC 2119 or RFC 8174: both say where the words come from, and neither binds anybody |
+| Gating is monotonic | `checkLevelRatchet` | a requirement leaves the MUST-level population, because its level was gated at `HEAD^` and is advisory now. The baseline is `HEAD^`, not HEAD, so the ratchet sees a demotion the commit under test made in the detached verify worktree. That is the cheapest route from red to green, cheaper than `{gap}` and cheaper than deleting the row, because the id and the tests survive while every coverage obligation attached to the row disappears. The one escape is a `Correction <YYYY-MM-DD>:` paragraph in `standards/rfc/corrections/<stem>.md`, naming the id and quoting at least 24 characters of the RFC verbatim, matched against the same page-stripped haystack as a row quote. The record lives beside the summary rather than in it, because a summary carries what the RFC obliges and not a log of what this repository once got wrong. A row GAINING a gated level is never reported |
+| Requirements do not vanish | `checkRetiredRequirements` | a requirement id of an enrolled RFC that `HEAD^` holds disappears from its summary. Without this, deleting the checklist line is cheaper than `{gap}`, which costs a public disclosure row, and the ratchet would pressure people to hide obligations rather than declare them. Correcting a misquote means editing the TEXT under the same id, which is allowed. The one accepted disappearance is a row no sentence of the RFC states: a `Retired <YYYY-MM-DD>:` paragraph in `standards/rfc/corrections/<stem>.md` names the id as its first backticked id, and every section read as `§<n>`, after the tags have moved. It retires that first id only, so the row a tag moved to can be named after it (`retiredIDs`, format in `standards/rfc/corrections/README.md`). A `Correction` paragraph does not retire a row, and `checkIDAllocation` refuses any row that carries a retired id again |
+| Adding an RFC adds checking | `checkNewSummaries` | a summary NEW since `HEAD^` declares gated MUSTs and does not declare itself enrolled, fails to parse, or captures zero requirements while `standards/rfc/full/<stem>.txt` has MUST-level keywords. A document's own RFC 2119 key-words paragraph does not count, and neither does its reference-list entry for RFC 2119 or RFC 8174: both say where the words come from, and neither binds anybody |
 | Non-unit evidence is monotonic, per tier | `checkEvidenceRatchet` | a requirement loses an evidence KIND it had at HEAD: its `.ci` becomes a unit test, or a verify-tier binding is swapped for a nightly-tier interop one. Keyed by `kind/tier`, so a substitution leaving the tag COUNT unchanged still fires. A unit test proves the algorithm; only a running functional or interop test proves the daemon or a peer. No annotation satisfies it |
 | Extraction is monotonic | `checkExtractionRatchet` | a stem that carried a sign-off at `HEAD^` carries none now, or a signed stem's exclusion count RISES over its `HEAD^` count without a `resign-reason` and a bumped `signed-off` date. The baseline is `HEAD^` (`baselineExtractions`), so the ratchet sees what the commit under test did in the detached verify worktree. The first stops the bound being un-bound by deleting a file; the second stops the exclusion list becoming a hatch where every unmapped site is excluded with a shrug |
-| An exclusion carries its evidence | `checkExclusionEvidence` | a `{not-applicable}`, `{feature-declined}` or `{lower-layer}` row the commit added or changed against `HEAD^` lacks the evidence its kind owes, the count of untouched rows lacking it differs from `rfc/exclusion-evidence-backlog.txt`, a line of that file rose against `HEAD^` or the pushed `origin/main`, the working-tree copy of that file is malformed, or `HEAD^` cannot be read; `checkZeRolesInText` refuses a declared Ze role its RFC never names. Below "The exclusion evidence ratchet" |
+| An exclusion carries its evidence | `checkExclusionEvidence` | a `{not-applicable}`, `{feature-declined}` or `{lower-layer}` row the commit added or changed against `HEAD^` lacks the evidence its kind owes, the count of untouched rows lacking it differs from `standards/rfc/exclusion-evidence-backlog.txt`, a line of that file rose against `HEAD^` or the pushed `origin/main`, the working-tree copy of that file is malformed, or `HEAD^` cannot be read; `checkZeRolesInText` refuses a declared Ze role its RFC never names. Below "The exclusion evidence ratchet" |
 | A claim keeps its proof, and a new claim owes one | `checkDiscriminationRatchet` | a tagged unit the tip commit added against `HEAD^` carries no discrimination record, a record committed at HEAD is deleted while its tag stands, or a recorded proof no longer verifies against the tree. This is the only ratchet that reads the PROSE half of a tag: `claim-sha` fires when the sentence is reworded, because a proof of the old claim is not a proof of the new one |
 
 `checkIDAllocation` (`internal/le/rfc/check_ratchets.go`) compares against
@@ -322,8 +322,8 @@ unreadable file at `HEAD^` must not empty every ratchet's population.
 `checkEvidenceRatchet` run only where the current enrolled set intersects that
 baseline. A baseline nobody can read disarms all four.
 
-`baselineMetasBeforeMigration` reads the retired `rfc/enrolled.txt` and
-`rfc/not-enrolled.txt` out of GIT HISTORY. It is reached only when no summary at
+`baselineMetasBeforeMigration` reads the retired `standards/rfc/enrolled.txt` and
+`standards/rfc/not-enrolled.txt` out of GIT HISTORY. It is reached only when no summary at
 `HEAD^` declares an enrolment at all. That is the ability to compare against a
 commit written before the declaration moved, and never a fallback in the live
 path. Without it, the commit that moved the declaration is the one commit whose
@@ -332,12 +332,12 @@ baseline is unreadable, over exactly the change those four ratchets judge.
 ### The drain schedule
 
 `checkDrainFloor` (`internal/le/rfc/check_extraction.go`) compares the derived
-sign-off count against `rfc/drain-budget.txt`. It is a schedule rather than a
+sign-off count against `standards/rfc/drain-budget.txt`. It is a schedule rather than a
 ratchet, and it ships INERT at rate 0. Only the owner arms it.
 
 The rate is unset by RULING, not for want of a number. Four RFCs were walked end
 to end on 2026-08-30 to measure what a sign-off costs, and the table is in
-`rfc/drain-budget.txt` and in that spec. Thomas ruled on 2026-08-31 that the
+`standards/rfc/drain-budget.txt` and in that spec. Thomas ruled on 2026-08-31 that the
 schedule waits, because a quota over incomplete code buys a signature rather
 than conformance.
 
@@ -355,7 +355,7 @@ fully signed off and prove nothing. Until one document has been carried to the
 second state, nobody knows what a whole RFC costs, and a drain rate is a claim
 about exactly that.
 
-Read `rfc/drain-budget.txt`'s own comment before you propose a rate: it carries
+Read `standards/rfc/drain-budget.txt`'s own comment before you propose a rate: it carries
 the measurement and the trigger, and it says to reset `start` to the arming
 date, because the floor is CUMULATIVE and an old date bills the tree for every
 month the quota was inert.
@@ -368,7 +368,7 @@ rate boundaries.
 ### The exclusion evidence ratchet
 
 A row leaves Ze's own count only with checked evidence (owner ruling,
-2026-10-29): the RFC sentence that settles it, read in `rfc/full/<stem>.txt`
+2026-10-29): the RFC sentence that settles it, read in `standards/rfc/full/<stem>.txt`
 at the section the row cites, and the role condition or the layer behind it.
 The row's own text is already the RFC's requirement sentence ("The row
 quote"); what each kind adds is the fact that removes the row from Ze's count.
@@ -376,7 +376,7 @@ quote"); what each kind adds is the fact that removes the row from Ze's count.
 
 | Kind | Evidence | Written as |
 |------|----------|-----------|
-| `{not-applicable}` | A role-condition quote from the cited section or its subsections and the specific role that sentence binds, which is none of the roles the summary declares Ze fills | `{not-applicable: "<the RFC's sentence scoping the obligation to a role>"; binds <the specific role the sentence names>; <why that role is not one ze fills>}`, with Ze's roles declared once per summary in its `## Meta` table as `\| Ze roles \| <role>, <role> \|`. Quote first, as in `{feature-declined}`. `parseNotApplicable` refuses a quoted payload with a quote under 24 characters, no `binds <role>` segment, or no reason. The quote is one of two shapes, and any other is refused naming both (`notApplicableShapes`). Shape (a) is the row's own obligation sentence: it holds a BCP 14 keyword in upper case (every level `rfc.go` declares, read from `gatedLevels` and `advisoryLevels`), or, in a document written in lowercase obligation language, a lowercase `must` read as MUST or `must not` read as MUST NOT (`KeywordRegisterOf` decides it from two declared facts and keeps no list of stems: an RFC numbered below 2119 is lowercase whatever its extraction says, since the RFC Editor numbers RFCs in publication order; a later RFC is lowercase when its extraction sign-off declares `"register": "prose"` and its own text never names RFC 2119 or BCP 14, as RFC 2181 does not, its Section 3 declining "MUST, SHOULD, MAY"; the prose register alone does not decide it, because a walk also signs prose when the capitalised sentences are fewer than the gated rows, and such a document, RFC 4035 for one, adopts BCP 14, under which RFC 8174 gives a lowercase `must` no keyword meaning; a contract that is neither an RFC nor a draft (`IsContract`) is judged by the same two extraction facts as a later RFC, so sFlow v5, signed prose and naming no BCP 14, is lowercase; a draft, and a later RFC or contract with no extraction or another register, read upper case alone; an extraction that cannot be read, or a prose one whose RFC text is missing, is an error; a lowercase `should` or `may` is never a keyword; the summary parser reads every row in this register, `ParseSummaryText` taking it from its caller), and the row's quote, its text without the trailing `(§N)` (`Requirement.Quote`), holds it or it holds the row's quote, compared as a row quote is. The quote's first keyword must lie inside the span the row's quote occupies in it and must be the row's level, so a row stating the second clause of `"A route reflector MAY keep the widget, and a speaker MUST send the widget to every peer."` cannot bind a route reflector (`ownObligationRefusal`, in `(*evidenceReader).roleQuoteGap`). When the row's quote holds the quote, the row's first keyword of its level must also lie inside the span the quote occupies in the row, so a row `"A speaker MUST send the widget first. A route reflector MUST keep the widget it reflects."` at MUST cannot quote its second sentence to bind a route reflector (`levelKeywordAt`). Each refusal names the one that failed: the row's quote that neither holds, the keyword outside the row's clause, the keyword that is not the row's level, or the row's own obligation outside the quoted sentence. Its subject, the words before the first keyword, must be the bound role with only determiners or quantifiers (`roleDeterminers`) before it or between it and the keyword (`subjectRefusal`; `"A route reflector MUST NOT reflect ..."` binds a route reflector, and `binds the widget` or `binds reflector` against `"Every remote route reflector MUST ..."` is refused). A subject holding a comma or one of `subjectBreakers` (and, or, nor, that, which, who, of, from, to, by, with, not) is refused, since it names more than one party or qualifies the party by a clause: rfc9915's `"Clients and servers MUST discard any received Relay-reply messages."` cannot bind servers. A subject that is a pronoun (`It MUST ...`, `They all MUST ...`, `rolePronouns`) is refused. In a lowercase-register RFC only, whose indicative prose often makes an activity the subject (RFC 1035 Section 4.2's `"Zone refresh activities must use virtual circuits because of the need for reliable transfer."`), the reason may open with the sentence of the RFC that names the bound role: `{not-applicable: "<the row's own sentence>"; binds <role>; §<section> "<the sentence naming the role>"; <why>}` (`parseRoleSentence`). That sentence must hold the bound role as whole words and none of `scopingNegations` (`roleSentenceRefusal`), and be a whole sentence of that exact heading or one of its subsections (`(*evidenceReader).roleSentenceGap`); the form is refused in an upper-case-register RFC, beside a keyword-less quote, and beside a subject that already is the bound role, so each row keeps one spelling. Shape (b) is a scoping sentence of the cited section with no keyword that carries one of `scopingMarkers` as whole words (apply, applies, applicable, only, solely, limited to, restricted to) and none of `scopingNegations` (not, no, except, unless, other than, neither; `"This section does not apply to route reflectors."` is refused), and the bound role need only be in it as whole words (`scopingRefusal`; `"This section applies only to relay agents."` binds relay agents, and `binds relay ag` is refused as not in the quoted sentence). Either shape must be a whole sentence of the cited section or a subsection: from a sentence start to its terminator, cut by the inventory's own splitter over the page-stripped paragraph, so a line wrap or a page break does not matter and a fragment that cuts the keyword away from its condition is refused (`(*quoteSource).wholeSentence`), and cut again where a full stop and a blank are followed by a lower-case word, unless the word before the full stop is one of `quoteAbbreviations` (e.g., i.e., etc., sec., cf., vs., ed., al., no., fig., viz., approx., resp., esp., min., max., inc., corp.), a single letter, a number, or holds another full stop; a leading list marker (`o`, `-`, `*`, `+`, `(a)`, `a)`, `1)`) is cut from both the sentence and the quote (`quoteSentences`), so RFC 1812's bullet `"A router MUST receive and process normally any packets with a broadcast destination address."` and a sentence opening `"iBGP speakers MUST ..."` after a full stop are whole. The cut is the quote check's alone: the inventory's site numbering still reads its own splitter. A bound role made only of words for any party (`genericRoleWords`: implementation, node, host, system, entity, device, party, peer, speaker, router, endpoint, sender, receiver), once the adjectives that say how a party behaves rather than which role it fills are set aside (`nonRoleAdjectives`: compliant, conforming, conformant, robust, receiving, sending, transmitting, originating, new, existing, standard), is refused before the quote is judged (rfc2784's `"Note that a compliant implementation MUST accept and process this field."` cannot bind a compliant implementation), since `binds an implementation` excludes Ze nearly anywhere; the refusal advises a role the RFC defines (a route reflector, a DHCP relay agent). A bound role of determiners or quantifiers alone (`binds all`) is generic too, and one made only of pronouns, determiners, scoping words or negations (`binds this only`, `binds them`) is refused as naming no party (`roleNamesNoParty`). `checkNotApplicableRoles`, in `ParseSummaryText`, reads the summary's `Meta.ZeRoles` once and refuses a summary holding a quoted row and no `Ze roles` row, naming the row to add; a bound role equal to, holding or held by a declared Ze role; and a bound role whose head noun is generic and whose qualifiers all appear in one declared role (`binds a BGP implementation` with Ze a `BGP speaker`, `qualifiedGenericRole`). Roles compare as whole words without case or the punctuation around a word (`binds a route reflector (RR)` is `route reflector rr`, as the subject is), leading determiners and quantifiers (`roleDeterminers`: a, an, the, this, that, these, those, each, every, any, all, other, some, local, remote) or a trailing plural, `-ies` read as `-y` (`binds BGP speakers` with Ze a `BGP speaker` is refused, and so are `binds each remote BGP speaker` and `binds a BGP speaker` with Ze a `speaker`, and `binds proxies` with Ze a `proxy`; `binds a server` with Ze an `observer` passes). `zeRolesFrom` refuses a `Ze roles` entry that is empty, has no letter (`-`) or is a placeholder (`zeRolePlaceholders`: none, nothing, n/a, na, tbd, todo, unknown), and `checkZeRolesInText` refuses, for a summary holding a quoted row, a declared role its `rfc/full/<stem>.txt` never names as whole words after the same normalisation, or an RFC text that is absent: a role the RFC never uses is held by no bound role, so every row would pass against it. A reason that opens with no quote is a row written before the kind carried evidence: it parses, needs no `Ze roles` row, and the ratchet owes it |
+| `{not-applicable}` | A role-condition quote from the cited section or its subsections and the specific role that sentence binds, which is none of the roles the summary declares Ze fills | `{not-applicable: "<the RFC's sentence scoping the obligation to a role>"; binds <the specific role the sentence names>; <why that role is not one ze fills>}`, with Ze's roles declared once per summary in its `## Meta` table as `\| Ze roles \| <role>, <role> \|`. Quote first, as in `{feature-declined}`. `parseNotApplicable` refuses a quoted payload with a quote under 24 characters, no `binds <role>` segment, or no reason. The quote is one of two shapes, and any other is refused naming both (`notApplicableShapes`). Shape (a) is the row's own obligation sentence: it holds a BCP 14 keyword in upper case (every level `rfc.go` declares, read from `gatedLevels` and `advisoryLevels`), or, in a document written in lowercase obligation language, a lowercase `must` read as MUST or `must not` read as MUST NOT (`KeywordRegisterOf` decides it from two declared facts and keeps no list of stems: an RFC numbered below 2119 is lowercase whatever its extraction says, since the RFC Editor numbers RFCs in publication order; a later RFC is lowercase when its extraction sign-off declares `"register": "prose"` and its own text never names RFC 2119 or BCP 14, as RFC 2181 does not, its Section 3 declining "MUST, SHOULD, MAY"; the prose register alone does not decide it, because a walk also signs prose when the capitalised sentences are fewer than the gated rows, and such a document, RFC 4035 for one, adopts BCP 14, under which RFC 8174 gives a lowercase `must` no keyword meaning; a contract that is neither an RFC nor a draft (`IsContract`) is judged by the same two extraction facts as a later RFC, so sFlow v5, signed prose and naming no BCP 14, is lowercase; a draft, and a later RFC or contract with no extraction or another register, read upper case alone; an extraction that cannot be read, or a prose one whose RFC text is missing, is an error; a lowercase `should` or `may` is never a keyword; the summary parser reads every row in this register, `ParseSummaryText` taking it from its caller), and the row's quote, its text without the trailing `(§N)` (`Requirement.Quote`), holds it or it holds the row's quote, compared as a row quote is. The quote's first keyword must lie inside the span the row's quote occupies in it and must be the row's level, so a row stating the second clause of `"A route reflector MAY keep the widget, and a speaker MUST send the widget to every peer."` cannot bind a route reflector (`ownObligationRefusal`, in `(*evidenceReader).roleQuoteGap`). When the row's quote holds the quote, the row's first keyword of its level must also lie inside the span the quote occupies in the row, so a row `"A speaker MUST send the widget first. A route reflector MUST keep the widget it reflects."` at MUST cannot quote its second sentence to bind a route reflector (`levelKeywordAt`). Each refusal names the one that failed: the row's quote that neither holds, the keyword outside the row's clause, the keyword that is not the row's level, or the row's own obligation outside the quoted sentence. Its subject, the words before the first keyword, must be the bound role with only determiners or quantifiers (`roleDeterminers`) before it or between it and the keyword (`subjectRefusal`; `"A route reflector MUST NOT reflect ..."` binds a route reflector, and `binds the widget` or `binds reflector` against `"Every remote route reflector MUST ..."` is refused). A subject holding a comma or one of `subjectBreakers` (and, or, nor, that, which, who, of, from, to, by, with, not) is refused, since it names more than one party or qualifies the party by a clause: rfc9915's `"Clients and servers MUST discard any received Relay-reply messages."` cannot bind servers. A subject that is a pronoun (`It MUST ...`, `They all MUST ...`, `rolePronouns`) is refused. In a lowercase-register RFC only, whose indicative prose often makes an activity the subject (RFC 1035 Section 4.2's `"Zone refresh activities must use virtual circuits because of the need for reliable transfer."`), the reason may open with the sentence of the RFC that names the bound role: `{not-applicable: "<the row's own sentence>"; binds <role>; §<section> "<the sentence naming the role>"; <why>}` (`parseRoleSentence`). That sentence must hold the bound role as whole words and none of `scopingNegations` (`roleSentenceRefusal`), and be a whole sentence of that exact heading or one of its subsections (`(*evidenceReader).roleSentenceGap`); the form is refused in an upper-case-register RFC, beside a keyword-less quote, and beside a subject that already is the bound role, so each row keeps one spelling. Shape (b) is a scoping sentence of the cited section with no keyword that carries one of `scopingMarkers` as whole words (apply, applies, applicable, only, solely, limited to, restricted to) and none of `scopingNegations` (not, no, except, unless, other than, neither; `"This section does not apply to route reflectors."` is refused), and the bound role need only be in it as whole words (`scopingRefusal`; `"This section applies only to relay agents."` binds relay agents, and `binds relay ag` is refused as not in the quoted sentence). Either shape must be a whole sentence of the cited section or a subsection: from a sentence start to its terminator, cut by the inventory's own splitter over the page-stripped paragraph, so a line wrap or a page break does not matter and a fragment that cuts the keyword away from its condition is refused (`(*quoteSource).wholeSentence`), and cut again where a full stop and a blank are followed by a lower-case word, unless the word before the full stop is one of `quoteAbbreviations` (e.g., i.e., etc., sec., cf., vs., ed., al., no., fig., viz., approx., resp., esp., min., max., inc., corp.), a single letter, a number, or holds another full stop; a leading list marker (`o`, `-`, `*`, `+`, `(a)`, `a)`, `1)`) is cut from both the sentence and the quote (`quoteSentences`), so RFC 1812's bullet `"A router MUST receive and process normally any packets with a broadcast destination address."` and a sentence opening `"iBGP speakers MUST ..."` after a full stop are whole. The cut is the quote check's alone: the inventory's site numbering still reads its own splitter. A bound role made only of words for any party (`genericRoleWords`: implementation, node, host, system, entity, device, party, peer, speaker, router, endpoint, sender, receiver), once the adjectives that say how a party behaves rather than which role it fills are set aside (`nonRoleAdjectives`: compliant, conforming, conformant, robust, receiving, sending, transmitting, originating, new, existing, standard), is refused before the quote is judged (rfc2784's `"Note that a compliant implementation MUST accept and process this field."` cannot bind a compliant implementation), since `binds an implementation` excludes Ze nearly anywhere; the refusal advises a role the RFC defines (a route reflector, a DHCP relay agent). A bound role of determiners or quantifiers alone (`binds all`) is generic too, and one made only of pronouns, determiners, scoping words or negations (`binds this only`, `binds them`) is refused as naming no party (`roleNamesNoParty`). `checkNotApplicableRoles`, in `ParseSummaryText`, reads the summary's `Meta.ZeRoles` once and refuses a summary holding a quoted row and no `Ze roles` row, naming the row to add; a bound role equal to, holding or held by a declared Ze role; and a bound role whose head noun is generic and whose qualifiers all appear in one declared role (`binds a BGP implementation` with Ze a `BGP speaker`, `qualifiedGenericRole`). Roles compare as whole words without case or the punctuation around a word (`binds a route reflector (RR)` is `route reflector rr`, as the subject is), leading determiners and quantifiers (`roleDeterminers`: a, an, the, this, that, these, those, each, every, any, all, other, some, local, remote) or a trailing plural, `-ies` read as `-y` (`binds BGP speakers` with Ze a `BGP speaker` is refused, and so are `binds each remote BGP speaker` and `binds a BGP speaker` with Ze a `speaker`, and `binds proxies` with Ze a `proxy`; `binds a server` with Ze an `observer` passes). `zeRolesFrom` refuses a `Ze roles` entry that is empty, has no letter (`-`) or is a placeholder (`zeRolePlaceholders`: none, nothing, n/a, na, tbd, todo, unknown), and `checkZeRolesInText` refuses, for a summary holding a quoted row, a declared role its `standards/rfc/full/<stem>.txt` never names as whole words after the same normalisation, or an RFC text that is absent: a role the RFC never uses is held by no bound role, so every row would pass against it. A reason that opens with no quote is a row written before the kind carried evidence: it parses, needs no `Ze roles` row, and the ratchet owes it |
 | `{feature-declined}` | Its quote, a whole sentence in the cited section or its subsections, or in the exact section the payload names, of one of three shapes: a sentence carrying an optionality marker, that sentence from a named section, or the row's own sentence as a conditional whose obligation a clause on the feature's use guards, with a never clause on that condition naming a producer the tree declares; or, in the heading form, feature words a title of the row's section or of a section above it names, with the same never clause | `{feature-declined: "<quote>"; <reason>}`, or `{feature-declined: §<section> "<quote>"; <reason>}` when the RFC makes the feature optional in another section, or `{feature-declined: heading "<feature words>"; ze never ...}`; see "The feature-declined annotation". Never counted: `parseFeatureDeclined` requires the quote, or in the heading form the feature words, so every row carries its evidence form; one whose quote is outside the section it is held to, or is not a whole sentence of it in one of the three shapes, and a heading form whose words no title above the row names, are refused by id |
 | `{lower-layer}` | A layer component a reader can check, beside the producer | `linux:CONFIG_<option>`, `go:<package>` or `vendor/<module>` inside the head, see "The lower-layer annotation" |
 | `{linux-limit}` | Its register entry | unchanged, `checkLinuxLimit` |
@@ -452,7 +452,7 @@ Three further forms cover non-software and section-scoped exclusions
 ```
 
 The rows that predate the rule are a backlog, so the check is a ratchet over
-`rfc/exclusion-evidence-backlog.txt`, which holds one `<kind> <count>` line for
+`standards/rfc/exclusion-evidence-backlog.txt`, which holds one `<kind> <count>` line for
 each counted kind, `{lower-layer}` and `{not-applicable}`. `{feature-declined}`
 has no line: its rows always carry their quote, so each is judged and refused
 by id, and the legacy rows whose quote sits outside the cited section stay red
@@ -625,7 +625,7 @@ owner lists an RFC as optional this way when it is not a priority for the
 first release, and the summary's prose says why.
 <!-- source: internal/le/rfc/meta.go -- readAggregateTier -->
 
-The aggregates are files, `rfc/profiles/<name>.md`, one `| Field | Value |`
+The aggregates are files, `standards/rfc/profiles/<name>.md`, one `| Field | Value |`
 table each, opening with `# Profile: <name>`. `./le rfc check` loads them
 before the summaries (`LoadProfiles`), and a summary naming an aggregate with
 no file, or carrying a cell its aggregate's shape does not render, is refused
@@ -1168,12 +1168,12 @@ these is true:
 
 | Refusal | Condition |
 |---------|-----------|
-| No source | the RFC's text is not in `rfc/full/` or `rfc/drafts/` |
+| No source | the RFC's text is not in `standards/rfc/full/` or `standards/rfc/drafts/` |
 | Too short | the quote is under 24 characters, which names no single sentence |
 | Unresolved anchor | the RFC has headings, and the cited section is not one of them, and no heading ancestor of it is. A row that cites no section is refused the same way. An RFC with no heading is never refused this way (below) |
 | Wrong section | the quote is verbatim in the RFC, but not in the cited section or its subsections. The refusal names the section that holds it |
 | Not verbatim | the quote is in no section of the RFC |
-| Erratum not stored | the row cites an erratum and `rfc/errata/<stem>/<number>.txt` is absent, not verified, or not that erratum. The refusal names the file |
+| Erratum not stored | the row cites an erratum and `standards/rfc/errata/<stem>/<number>.txt` is absent, not verified, or not that erratum. The refusal names the file |
 | Replaced by an erratum | the quote is verbatim in the cited section as published, and an erratum the row cites replaced it |
 
 The cited section resolves to its nearest heading ancestor: `3.b` resolves to
@@ -1269,7 +1269,7 @@ judged against the RFC as that erratum corrects it (owner decision D-11,
 2026-09-27). `errata 543` and `Errata ID 7840` are read the same way. A number
 written anywhere else in the row is not a citation.
 
-The erratum's text lives in `rfc/errata/<stem>/<number>.txt`: a header of
+The erratum's text lives in `standards/rfc/errata/<stem>/<number>.txt`: a header of
 `Key: value` lines, then an `Original Text:` line and the text the erratum
 says the RFC holds, then a `Corrected Text:` line and the text it should hold.
 Both blocks are copied from `https://www.rfc-editor.org/errata/eid<number>`
@@ -1377,7 +1377,7 @@ The reason states two facts, and the gate checks both:
 
 | Fact | Written as | Checked by |
 |------|-----------|------------|
-| The RFC's own sentence making the feature OPTIONAL, or the row's own sentence making the obligation conditional on its use | a double-quoted span, first, before the `;`, optionally preceded by `§<section>` and a blank naming the section it comes from (see "A quote from another section" below) | `parseFeatureDeclined` refuses a body that opens with anything else and a quote under 24 characters; `checkFeatureDeclined` then refuses one that is in no section of `rfc/full/<stem>.txt`, matching against the same page-stripped section bodies as a row quote (see "The row quote"), so neither the RFC's line wrapping nor a page break matters. The exclusion evidence ratchet (see "The ratchets", `featureQuoteGap`) holds the quote to one section: the section the row cites, or the section `§` names. It must sit in that section or one of its subsections (`placeQuote`), and one the RFC carries in another section is refused, naming the section it is in and the section it is held to. It must be a whole sentence of that section (`(*quoteSource).wholeSentence`) and take the optionality shape or the conditional shape (`featureShapeGap`, below) |
+| The RFC's own sentence making the feature OPTIONAL, or the row's own sentence making the obligation conditional on its use | a double-quoted span, first, before the `;`, optionally preceded by `§<section>` and a blank naming the section it comes from (see "A quote from another section" below) | `parseFeatureDeclined` refuses a body that opens with anything else and a quote under 24 characters; `checkFeatureDeclined` then refuses one that is in no section of `standards/rfc/full/<stem>.txt`, matching against the same page-stripped section bodies as a row quote (see "The row quote"), so neither the RFC's line wrapping nor a page break matters. The exclusion evidence ratchet (see "The ratchets", `featureQuoteGap`) holds the quote to one section: the section the row cites, or the section `§` names. It must sit in that section or one of its subsections (`placeQuote`), and one the RFC carries in another section is refused, naming the section it is in and the section it is held to. It must be a whole sentence of that section (`(*quoteSource).wholeSentence`) and take the optionality shape or the conditional shape (`featureShapeGap`, below) |
 | The PRODUCER in Ze that does the narrower thing | `<path>.go::<Symbol>` anywhere in the reason | `parseFeatureDeclined` refuses a reason naming none, and one naming a `_test.go` file; `checkFeatureDeclined` then refuses one the tree cannot show |
 
 **A quote from another section.** An RFC often states that a feature is optional in one section and puts the
@@ -1684,7 +1684,7 @@ carries a `{superseded: ...}` marker.
 `parseSuccessorStem` (`internal/le/rfc/ledger.go`) reads the label. The corpus
 spells it four ways, and `obsoletedRowRE` matches `Obsoleted by` and
 `Obsoleted-by` in either capitalisation. A qualifier after the label is kept,
-which is how `rfc/short/rfc1334.md` writes `| Obsoleted-by (partial) |` for a
+which is how `standards/rfc/short/rfc1334.md` writes `| Obsoleted-by (partial) |` for a
 document whose CHAP half moved to RFC 1994 and whose PAP half did not. Any OTHER
 Meta field whose name matches `obsolescenceRE` (`(?i)obsolet`) reds the gate
 rather than being skipped: a reader that skips what it does not recognise cannot
@@ -1698,9 +1698,9 @@ Four dispositions are accepted, and each has a precondition the gate checks:
 
 | Disposition | Says | Precondition |
 |-------------|------|--------------|
-| `restated <ID>; why` | the successor states the same obligation, under that id | the successor's summary is in `rfc/short/` AND declares that id |
-| `dropped; why` | the successor states no equivalent obligation | the successor's own text is in `rfc/full/` or `rfc/drafts/` |
-| `unextracted <§section>; why` | the successor STATES it, at that section, and its summary declares no row | the successor's own text is in `rfc/full/` or `rfc/drafts/` |
+| `restated <ID>; why` | the successor states the same obligation, under that id | the successor's summary is in `standards/rfc/short/` AND declares that id |
+| `dropped; why` | the successor states no equivalent obligation | the successor's own text is in `standards/rfc/full/` or `standards/rfc/drafts/` |
+| `unextracted <§section>; why` | the successor STATES it, at that section, and its summary declares no row | the successor's own text is in `standards/rfc/full/` or `standards/rfc/drafts/` |
 | `unresolved; why` | the successor's text is not in this repository | that text is ABSENT |
 
 The last two are DEBT, and the ledger publishes them as debt. An `unresolved`
@@ -1748,8 +1748,8 @@ the updater, and refuses, naming the fix, when:
 
 | Refusal | Fix |
 |---------|-----|
-| The updater's summary is not in `rfc/short/` | Summarise the updater first, or remove the marker |
-| The updater has no text under `rfc/full/` or `rfc/drafts/` | Fetch the text; the refusal prints the `curl` line |
+| The updater's summary is not in `standards/rfc/short/` | Summarise the updater first, or remove the marker |
+| The updater has no text under `standards/rfc/full/` or `standards/rfc/drafts/` | Fetch the text; the refusal prints the `curl` line |
 | The updater's RFC header has no `Updates:` line naming this RFC | Remove the marker, or name the RFC whose header updates this one: only an updating RFC rewrites a row |
 | The updater's summary does not declare the id | Name the row that rewrites this one, or extract it first |
 
@@ -1837,7 +1837,7 @@ pending (`openSectionOf`); the page says only that it is not built.
 
 ## The dependency graph
 
-`internal/le/rfc/graph` reads every text under `rfc/full/` and `rfc/drafts/`
+`internal/le/rfc/graph` reads every text under `standards/rfc/full/` and `standards/rfc/drafts/`
 into a graph with one node per text. Three edge kinds come from the texts, and
 none is authored:
 
@@ -1864,7 +1864,7 @@ Citation cycles (RFC 4301, 4302 and 4303 cite each other) collapse into one
 component; a component's level is 0 when it builds on nothing in the corpus,
 else one above the highest component it builds on.
 
-`./le rfc update` writes the edges to `rfc/graph.tsv`, a derived file
+`./le rfc update` writes the edges to `standards/rfc/graph.tsv`, a derived file
 like the ledger family. `./le rfc check` parses the texts itself on every run
 (`graph.Load`), so no check reads a stale copy.
 
@@ -1906,11 +1906,11 @@ requiring it and, under `optional-profiles`, those listing it as optional.
 Without `profile` it covers every text and summary, with the rows a release
 profile requires first. `profile <name>` limits it to that profile's required
 members, each with the declaration that put it there (`route-server: required
-by rfc/short/rfc7947.md`), under the rollup of that tier's walked members. Then
+by standards/rfc/short/rfc7947.md`), under the rollup of that tier's walked members. Then
 comes the optional tier, `optional members, not counted`, with its own rollup
-and rows (`route-server: optional in rfc/short/rfc2918.md`); an aggregate's
+and rows (`route-server: optional in standards/rfc/short/rfc2918.md`); an aggregate's
 optional tier is its members whose `Aggregate tier` is `optional`
-(`ospf: optional in rfc/short/rfc4577.md`). Last, for a use-case profile only,
+(`ospf: optional in standards/rfc/short/rfc4577.md`). Last, for a use-case profile only,
 come the candidates: each `builds-on` target or updater of a member, in either tier,
 that neither tier lists, once, with the member and edge that name it
 (`rfc7454 builds-on rfc5082`), by level and then number. A candidate is
@@ -1989,7 +1989,7 @@ read back from that JSON carries the sections `./le rfc tree` prints
 
 `./le rfc check` verifies that every requirement LISTED in a summary is covered.
 It cannot know about an obligation nobody wrote down, so a green gate is bounded
-by what was extracted. `rfc/extraction/<stem>.json` is the record of the walk
+by what was extracted. `standards/rfc/extraction/<stem>.json` is the record of the walk
 that fixes that bound, and it is a precondition of a new enrolment
 (`checkEnrolment`).
 
@@ -1998,22 +1998,22 @@ that fixes that bound, and it is a precondition of a new enrolment
 | Write the skeleton | `./le rfc extraction create stem <stem>` |
 | Classify every derived site and section by hand | the file the command names, under this session's scratch |
 | Apply a whole walk's decisions at once | `./le rfc extraction classify decisions <path>` |
-| Move a hand-classified walk into the corpus | `mv <scratch>/rfc-extraction/<stem>.json rfc/extraction/<stem>.json` |
+| Move a hand-classified walk into the corpus | `mv <scratch>/rfc-extraction/<stem>.json standards/rfc/extraction/<stem>.json` |
 | Re-check the arithmetic | `./le rfc check` |
 | Read the published backlog | `ai/RFC-REQUIREMENTS.md`, "Extraction sign-off" |
 | Read the counts machine-readably | `./le rfc extraction report` |
 
 Before you set the summary's `Enrolment` row to `enrolled`, walk the RFC's own
 text section by section. Confirm that every MUST, MUST NOT, SHALL, SHALL NOT and
-REQUIRED has a checklist row. When `rfc/full/` lacks the source, fetch it
+REQUIRED has a checklist row. When `standards/rfc/full/` lacks the source, fetch it
 first, because "verified against the RFC" is not reproducible without it:
 
-    curl -o rfc/full/rfcNNNN.txt https://www.rfc-editor.org/rfc/rfcNNNN.txt
+    curl -o standards/rfc/full/rfcNNNN.txt https://www.rfc-editor.org/rfc/rfcNNNN.txt
 
-**The skeleton reaches `rfc/extraction/` only when every site and every section
+**The skeleton reaches `standards/rfc/extraction/` only when every site and every section
 already carries a disposition.** Anything less is written to this session's
 scratch, and the command prints the `mv` that ends the walk. An unclassified
-artifact under `rfc/extraction/` fails `./le rfc check` for the whole corpus, so
+artifact under `standards/rfc/extraction/` fails `./le rfc check` for the whole corpus, so
 a generator that wrote one in place made its own output a gate failure, and a
 batch of them a corpus-wide one. A refresh whose every decision carries forward
 IS a sign-off, so that one is written in place as before.
@@ -2030,7 +2030,7 @@ more are the two the rule presumes against: `binds-another-role` needs a
 hold, and `feature-out-of-scope` needs the sentence that makes the feature
 optional quoted verbatim, checked against the RFC's own text or against a
 document the reason names by number. The field-by-field contract is
-`rfc/extraction/README.md`, "Applying a walk".
+`standards/rfc/extraction/README.md`, "Applying a walk".
 
 **A sign-off counts when its stem is enrolled, and the rest is named rather than
 hidden.** Credit and the backlog must describe one set, so a walk completed
@@ -2043,7 +2043,7 @@ counted backlog. Grandfathering is implemented as SCOPE (new since HEAD), never
 as an allowlist file, so nothing is added to a list of exceptions when an RFC
 stops being one.
 
-The contract is `rfc/extraction/README.md`. Six properties are worth knowing
+The contract is `standards/rfc/extraction/README.md`. Six properties are worth knowing
 before you meet one:
 
 - **Only dispositions are authored.** Sites, sections, quotes, the register and
@@ -2097,7 +2097,7 @@ the test demonstrates. `parseTagRest` (`internal/le/rfc/tags.go`) reads the
 structured half. No gate reads the prose, because it is a sentence. A tag can
 therefore advertise an assertion its body never makes.
 
-`rfc/discrimination/<stem>/<requirement-id>.json` is what replaces reading
+`standards/rfc/discrimination/<stem>/<requirement-id>.json` is what replaces reading
 that prose. The file is a JSON array of that requirement's records. One
 record says that a named tagged unit was OBSERVED to fail under a named break
 of the code the claim rests on. "The prose is true" is unfalsifiable by a
@@ -2141,7 +2141,7 @@ clause, `{partial}`).
 <!-- source: internal/le/rfc/discriminate_observe.go -- producerLineSpan, requireKeyReached -->
 <!-- source: internal/le/rfc/check_core.go -- resolveProducer -->
 
-The full artifact contract is `rfc/discrimination/README.md`.
+The full artifact contract is `standards/rfc/discrimination/README.md`.
 
 `loadDiscrimination` (`internal/le/rfc/discriminate.go`) reads the tree,
 `verifyDiscrimination` re-checks each record's fingerprints against the working
@@ -2198,7 +2198,7 @@ a typo fix included, stales the record and owes a re-record.
 A record lands in the same commit as the change that stales it. A commit that
 changes a tagged unit's behavior or rewords its claim carries the record
 `./le rfc record` re-took over the code the commit leaves, in
-`rfc/discrimination/<stem>/<requirement-id>.json`. The alternative is to remove
+`standards/rfc/discrimination/<stem>/<requirement-id>.json`. The alternative is to remove
 the tag, which the `ze-test-judge` approves through the RFC-tagged test change
 gate. `./le commit create` refuses the commit otherwise. A commit that changes,
 renames or removes only a producer or paired producer a record broke stales
@@ -2765,8 +2765,8 @@ The move is byte-pure, so the HEAD^ and origin/main baselines follow it (see
 the obligation row above), the weakened-test audit and the RFC-change commit
 gate read it as no change, and it needs no `RFC-approved:` trailer. After the
 move the action rewrites every record's `unit` and `producer` naming the old
-path in `rfc/discrimination/`, and every requirement's `tests`, `units` and
-`code` key naming it in `rfc/audit/`. It finds those fields by walking the JSON
+path in `standards/rfc/discrimination/`, and every requirement's `tests`, `units` and
+`code` key naming it in `standards/rfc/audit/`. It finds those fields by walking the JSON
 and edits their bytes in place, so a `break`, a note or any other string that
 spells the old path keeps its bytes, and so do the formatting and another
 session's hunks in those files. It rewrites every backtick or link citation of
@@ -2911,7 +2911,7 @@ mechanisms carry the standing corpus:
   miss exactly the edit it exists to stop.
 - `./le test weakened check` checks the same at commit time.
 - `checkAuditFreshness` (`internal/le/rfc/check_audit.go`) is the SHA ratchet,
-  armed only for an RFC that has a verdict under `rfc/audit/<stem>/`.
+  armed only for an RFC that has a verdict under `standards/rfc/audit/<stem>/`.
 
 The exclusion evidence ratchet cannot see a red commit once it is pushed. It
 counts a lacking row only when `HEAD^` and `origin/main` both hold it
@@ -2923,7 +2923,7 @@ still refuses. Pushing a red commit is what makes its lacking rows countable.
 What none of them can see is the tag that OVER-CLAIMED from its first commit.
 Each of the three is a CHANGE detector, so a test that never asserted what its
 tag says has nothing for them to compare against. That is the hole
-`rfc/discrimination/` closes, and it closes it only where a record exists: the
+`standards/rfc/discrimination/` closes, and it closes it only where a record exists: the
 count of tags that carry one is published in `ai/RFC-REQUIREMENTS.md`, under
 "Claim discrimination", beside the backlog that does not.
 

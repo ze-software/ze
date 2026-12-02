@@ -7,7 +7,7 @@ This folder is for Claude-specific documentation.
 | Type | Location |
 |------|----------|
 | Architecture docs | `docs/architecture/` |
-| RFC summaries | `rfc/short/` |
+| RFC summaries | `standards/rfc/short/` |
 | ExaBGP comparison | `docs/exabgp/` |
 | Claude rules | `.claude/rules/` |
 | Claude commands | `.claude/commands/` |

@@ -1,7 +1,7 @@
 // Design: docs/contributing/patching-the-standard-library.md -- the generator and the activation
 // Related: stamp.go -- the review stamp every patch carries
 // Related: tree.go -- the link tree a patched GOROOT is built as
-// RFC: rfc/short/rfc5216.md
+// RFC: standards/rfc/short/rfc5216.md
 
 // Package gen builds the patched GOROOT Ze compiles with, and selects it
 // for every Go command le starts.

@@ -122,7 +122,7 @@ const (
 	// drain-budget.txt. The generated members of the tree -- enrolled.txt,
 	// not-enrolled.txt and requirements/ -- are derived and untracked, so a
 	// change to one never reaches this selector.
-	rfcCorpusPrefix = "rfc/"
+	rfcCorpusPrefix = "standards/rfc/"
 
 	// vendorPrefix is third-party code. It is never linted or tested here, and a
 	// change to it means a dependency moved, which reaches the whole tree.

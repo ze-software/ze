@@ -26,8 +26,8 @@ func TestQuoteBackfillAppliesSingleSiteRowAndListsLowOverlap(t *testing.T) {
 		"- [ ] [" + selftestRIDSend + "] [MUST] The speaker MUST send a widget (§2)\n" +
 		lowOverlap + "\n"
 	tree := checkFixtureTree(t, map[string]string{
-		"rfc/full/rfc9999.txt": backfillFixtureSource,
-		selftestSummaryRel:     summary,
+		"standards/rfc/full/rfc9999.txt": backfillFixtureSource,
+		selftestSummaryRel:               summary,
 	})
 	t.Setenv("ZE_REPO_ROOT", tree)
 	env.ResetCache()
@@ -102,8 +102,8 @@ func backfillFixture(t *testing.T, rows, source string, mapping map[string]strin
 
 	summary := "# RFC 9999\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" + rows
 	tree := checkFixtureTree(t, map[string]string{
-		"rfc/full/rfc9999.txt": source,
-		selftestSummaryRel:     summary,
+		"standards/rfc/full/rfc9999.txt": source,
+		selftestSummaryRel:               summary,
 	})
 	plantBackfillArtifact(t, tree, mapping)
 	return tree
@@ -331,7 +331,7 @@ func TestQuoteBackfillRealCorpusHasNothingLeft(t *testing.T) {
 				t.Errorf("%s is not verbatim in its section (%s: %s)", row.RID, row.Kind, row.Reason)
 			}
 		}
-		body, err := os.ReadFile(treePath(root, summaryRel, stem+".md")) //nolint:gosec // a path under the checkout's rfc/short
+		body, err := os.ReadFile(treePath(root, summaryRel, stem+".md")) //nolint:gosec // a path under the checkout's standards/rfc/short
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,11 +368,11 @@ func TestQuoteBackfillReviewsPartialRow(t *testing.T) {
 }
 
 // VALIDATES: quote-backfill writes the file its stem names, so a stem that is not a summary
-// stem is refused before it becomes a path, and nothing outside rfc/short is read or written.
-// METHOD: a tree holding a parseable summary one directory above rfc/short, reached by "../x".
+// stem is refused before it becomes a path, and nothing outside standards/rfc/short is read or written.
+// METHOD: a tree holding a parseable summary one directory above standards/rfc/short, reached by "../x".
 func TestQuoteBackfillRefusesStemOutsideSummaries(t *testing.T) {
 	tree := t.TempDir()
-	outside := filepath.Join(tree, "rfc", "x.md")
+	outside := filepath.Join(tree, "standards", "rfc", "x.md")
 	if err := os.MkdirAll(filepath.Dir(outside), 0o750); err != nil {
 		t.Fatal(err)
 	}

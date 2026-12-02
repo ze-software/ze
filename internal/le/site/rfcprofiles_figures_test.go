@@ -88,11 +88,11 @@ func rfcProfileFiguresLedger() rfcLedger {
 		return &rfc.TreeRow{Stem: stem, Title: "RFC " + stem, Level: level, Summary: true, Component: []string{}, Path: path}
 	}
 	edge := &rfc.TreeReport{Profile: "edge", Title: "Edge", Kind: "use-case", Release: true,
-		Rows: []*rfc.TreeRow{row("rfc1", &zero, "edge: required by rfc/short/rfc1.md"),
-			row("rfc2", &zero, "edge: required by rfc/short/rfc2.md"), row("rfc3", &one, "edge: required by rfc/short/rfc3.md")},
-		Optional: &rfc.TreeTier{Rows: []*rfc.TreeRow{row("rfc4", &zero, "edge: optional in rfc/short/rfc4.md")}}}
+		Rows: []*rfc.TreeRow{row("rfc1", &zero, "edge: required by standards/rfc/short/rfc1.md"),
+			row("rfc2", &zero, "edge: required by standards/rfc/short/rfc2.md"), row("rfc3", &one, "edge: required by standards/rfc/short/rfc3.md")},
+		Optional: &rfc.TreeTier{Rows: []*rfc.TreeRow{row("rfc4", &zero, "edge: optional in standards/rfc/short/rfc4.md")}}}
 	core := &rfc.TreeReport{Profile: "core", Title: "Core", Kind: "use-case",
-		Rows: []*rfc.TreeRow{row("rfc2", &zero, "core: required by rfc/short/rfc2.md")}, Optional: &rfc.TreeTier{}}
+		Rows: []*rfc.TreeRow{row("rfc2", &zero, "core: required by standards/rfc/short/rfc2.md")}, Optional: &rfc.TreeTier{}}
 	return rfcLedger{Stems: []rfcLedgerStem{{Stem: "rfc1", Display: "RFC 1", Enrolled: true},
 		{Stem: "rfc2", Display: "RFC 2", Enrolled: true}, {Stem: "rfc3", Display: "RFC 3", Enrolled: true},
 		{Stem: "rfc4", Display: "RFC 4", Enrolled: true}}, Profiles: []*rfc.TreeReport{core, edge}}

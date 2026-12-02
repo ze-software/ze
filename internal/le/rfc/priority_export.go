@@ -51,7 +51,7 @@ func PriorityOf(in *RenderInput) (PriorityAnswer, error) {
 // summaries list, from the summaries alone: no tag scan, no evidence. A
 // stem such as `sflow-v5` is why the id's shape cannot answer it.
 //
-// summaries is each rfc/short/<stem>.md text keyed by stem. A summary whose
+// summaries is each standards/rfc/short/<stem>.md text keyed by stem. A summary whose
 // checklist does not parse is an error naming it: its ids would be missing,
 // and a missing id reads as an unknown one. Each summary is parsed in the
 // keyword register of the checkout under tree (KeywordRegisterOf).
@@ -73,7 +73,7 @@ func RequirementStems(tree string, summaries map[string]string) (map[string]stri
 	return out, nil
 }
 
-// LoadRequirementStems answers RequirementStems over a checkout's rfc/short/.
+// LoadRequirementStems answers RequirementStems over a checkout's standards/rfc/short/.
 func LoadRequirementStems(tree string) (map[string]string, error) {
 	stems, err := summaryStems(tree)
 	if err != nil {

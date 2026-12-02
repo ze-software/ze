@@ -24,14 +24,14 @@ func TestSupportNamesAggregate(t *testing.T) {
 		FixtureAggregate: {Name: FixtureAggregate, Shape: ShapeWide},
 		"drafts":         {Name: "drafts", Shape: ShapeBrief},
 	}
-	meta, err := ParseMeta(aggregateMeta("| Support | "+FixtureAggregate+" |"), "rfc9999", "rfc/short/rfc9999.md")
+	meta, err := ParseMeta(aggregateMeta("| Support | "+FixtureAggregate+" |"), "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !meta.HasRow() || meta.Aggregate != FixtureAggregate {
 		t.Fatalf("parsed %+v", meta)
 	}
-	if err := checkAggregate(&meta, aggregates, "rfc9999", "rfc/short/rfc9999.md"); err != nil {
+	if err := checkAggregate(&meta, aggregates, "rfc9999", "standards/rfc/short/rfc9999.md"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,8 +45,8 @@ func TestSupportNamesAggregate(t *testing.T) {
 	if meta.HasRow() || meta.Aggregate != "tunnels" {
 		t.Fatalf("a `-` summary parsed as %+v", meta)
 	}
-	err = checkAggregate(&meta, aggregates, "rfc9999", "rfc/short/rfc9999.md")
-	if err == nil || !strings.Contains(err.Error(), "rfc/profiles/tunnels.md") ||
+	err = checkAggregate(&meta, aggregates, "rfc9999", "standards/rfc/short/rfc9999.md")
+	if err == nil || !strings.Contains(err.Error(), "standards/rfc/profiles/tunnels.md") ||
 		!strings.Contains(err.Error(), "'drafts'") {
 		t.Errorf("an undeclared aggregate is not refused naming the file and the set: %v", err)
 	}
@@ -58,20 +58,20 @@ func TestSupportNamesAggregate(t *testing.T) {
 		"near-miss spelling": {strings.Replace(unrowed, "| Aggregate |", "| Aggregates |", 1), "Aggregates"},
 	} {
 		t.Run(label, func(t *testing.T) {
-			_, err := ParseMeta(one.text, "rfc9999", "rfc/short/rfc9999.md")
+			_, err := ParseMeta(one.text, "rfc9999", "standards/rfc/short/rfc9999.md")
 			if err == nil || !strings.Contains(err.Error(), one.want) {
 				t.Fatalf("want a refusal naming %q, got %v", one.want, err)
 			}
 		})
 	}
 
-	brief, err := ParseMeta(aggregateMeta("| Support | drafts |"), "rfc9999", "rfc/short/rfc9999.md")
+	brief, err := ParseMeta(aggregateMeta("| Support | drafts |"), "rfc9999", "standards/rfc/short/rfc9999.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A brief row authors only its Area: Proof and Unmet are derived, so the
 	// shape has no authored cell left to refuse.
-	if err := checkAggregate(&brief, aggregates, "rfc9999", "rfc/short/rfc9999.md"); err != nil {
+	if err := checkAggregate(&brief, aggregates, "rfc9999", "standards/rfc/short/rfc9999.md"); err != nil {
 		t.Errorf("a brief row in the derived shape is refused: %v", err)
 	}
 }
@@ -172,8 +172,8 @@ func TestUseCasesNamingUnknownProfileRefused(t *testing.T) {
 		meta Meta
 		want string
 	}{
-		"unknown required":   {Meta{UseCases: []string{"nowhere"}}, "no rfc/profiles/nowhere.md"},
-		"unknown optional":   {Meta{OptionalUseCases: []string{"nowhere"}}, "no rfc/profiles/nowhere.md"},
+		"unknown required":   {Meta{UseCases: []string{"nowhere"}}, "no standards/rfc/profiles/nowhere.md"},
+		"unknown optional":   {Meta{OptionalUseCases: []string{"nowhere"}}, "no standards/rfc/profiles/nowhere.md"},
 		"aggregate required": {Meta{UseCases: []string{"bgp-core"}}, "is a technology aggregate"},
 		"aggregate optional": {Meta{OptionalUseCases: []string{"bgp-core"}}, "is a technology aggregate"},
 	}
@@ -201,7 +201,7 @@ func TestUseCasesNamingUnknownProfileRefused(t *testing.T) {
 func TestDraftRefusedAsRequiredUseCase(t *testing.T) {
 	profiles := Profiles{UseCases: map[string]UseCase{"looking-glass": {Name: "looking-glass", Release: true}}}
 	required := Meta{UseCases: []string{"looking-glass"}}
-	err := checkUseCases("draft-example-bgp-foo", &required, profiles, "rfc/short/draft-example-bgp-foo.md")
+	err := checkUseCases("draft-example-bgp-foo", &required, profiles, "standards/rfc/short/draft-example-bgp-foo.md")
 	if err == nil {
 		t.Fatal("draft listed in required Use cases was not refused")
 	}
@@ -209,7 +209,7 @@ func TestDraftRefusedAsRequiredUseCase(t *testing.T) {
 		t.Errorf("refusal %q does not explain that drafts are not published RFCs", err)
 	}
 	noUseCase := Meta{}
-	if err := checkUseCases("draft-example-bgp-foo", &noUseCase, profiles, "rfc/short/draft-example-bgp-foo.md"); err != nil {
+	if err := checkUseCases("draft-example-bgp-foo", &noUseCase, profiles, "standards/rfc/short/draft-example-bgp-foo.md"); err != nil {
 		t.Errorf("draft with no required Use cases was refused: %v", err)
 	}
 }
@@ -290,7 +290,7 @@ func TestBaselineReadsSummariesWithRetiredSupportCells(t *testing.T) {
 // PREVENTS: a second way to name the aggregate, and a misspelled tier read as
 // the required one.
 func TestAggregateTierOptional(t *testing.T) {
-	where := "rfc/short/rfc9999.md"
+	where := "standards/rfc/short/rfc9999.md"
 	support := "| Support | " + FixtureAggregate + " |"
 	required, err := ParseMeta(aggregateMeta(support), "rfc9999", where)
 	if err != nil {

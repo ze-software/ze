@@ -49,7 +49,7 @@ type Item struct {
 	SourceURL     string   `json:"source-url"`
 	RFCGaps       []string `json:"rfc-gaps"` // the `RFC gaps` Meta cell, as specstatus parses it
 	// Profiles names every use-case profile whose closure, read from the same
-	// revision's rfc/ tree, holds a stem RFCGaps names. Empty when the spec
+	// revision's standards/rfc/ tree, holds a stem RFCGaps names. Empty when the spec
 	// declares no gaps; a gap the revision cannot place is a diagnostic.
 	Profiles    []string `json:"profiles"`
 	Diagnostics []string `json:"diagnostics"`
@@ -169,7 +169,7 @@ func Collect(ctx context.Context, root, revision string) (Snapshot, error) {
 	for index := range snapshot.Items {
 		snapshot.Items[index].Set = sets.Name(snapshot.Items[index].Path)
 	}
-	// The rfc/ corpus the Profiles column read is an input too, so a change
+	// The standards/rfc/ corpus the Profiles column read is an input too, so a change
 	// to it changes the digest even when no spec changed.
 	if corpus != nil {
 		corpus.digest(digest)

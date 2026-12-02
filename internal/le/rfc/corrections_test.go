@@ -1,4 +1,4 @@
-// VALIDATES: a level correction is read from rfc/corrections/<stem>.md, and a
+// VALIDATES: a level correction is read from standards/rfc/corrections/<stem>.md, and a
 // paragraph left in the summary no longer authorizes anything.
 // PREVENTS: the move silently keeping both homes. A reader that still accepted
 // the summary would let the narrative drift back in one paragraph at a time,
@@ -39,7 +39,7 @@ func TestACorrectionIsReadFromTheRecordAndNotFromTheSummary(t *testing.T) {
 			got := loadCorrections(tree, "rfc9999")
 			if len(got) != one.found {
 				t.Fatalf("a correction in %s read %d record(s), want %d: the reader takes "+
-					"rfc/corrections/ and nothing else", one.rel, len(got), one.found)
+					"standards/rfc/corrections/ and nothing else", one.rel, len(got), one.found)
 			}
 			if one.found == 0 {
 				return

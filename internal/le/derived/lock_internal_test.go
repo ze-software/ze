@@ -7,7 +7,7 @@
 // with a deadline is refused as busy rather than left waiting; a permission
 // refusal names whether the lock file or its directory refused, with its fix.
 // PREVENTS: the 2026-09-21 refusal (plan/journal/check-mode-mutates-the-tree.md):
-// another session's invalidation removed rfc/requirements between a batch's
+// another session's invalidation removed standards/rfc/requirements between a batch's
 // first temporary and its last rename, and the reader whose grep asked for the
 // build was refused.
 //

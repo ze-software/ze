@@ -83,7 +83,7 @@ func rfcDetailFiguresLedger(t *testing.T) (Paths, rfcLedger) {
 			Disposition: &rfcLedgerDisposition{Kind: "third-party", Reason: "Linux XFRM performs it"}})
 	for index := range ledger.Stems {
 		ledger.Stems[index].Title = "Title " + ledger.Stems[index].Stem
-		ledger.Stems[index].SummaryPath = "rfc/short/" + ledger.Stems[index].Stem + ".md"
+		ledger.Stems[index].SummaryPath = "standards/rfc/short/" + ledger.Stems[index].Stem + ".md"
 	}
 	paths := rfcCompliancePathsWith(t, &rfcCompliance{}, ledger)
 	// The fixture's own data, with counts no ledger figure could derive.

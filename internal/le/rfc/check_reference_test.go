@@ -7,16 +7,16 @@ import (
 
 // VALIDATES: checkReferenceSources refuses a summary or an extraction sign-off whose only
 // text is a non-normative document under reference/, and a summary that cites a reference/
-// path, while accepting a stem whose text the owner enrolled under rfc/full or rfc/drafts.
+// path, while accepting a stem whose text the owner enrolled under standards/rfc/full or standards/rfc/drafts.
 // PREVENTS: an IETF BCP, Informational RFC or active draft becoming a requirement source
-// without the owner moving it into rfc/full/ or rfc/drafts/ (reference/README.md).
+// without the owner moving it into standards/rfc/full/ or standards/rfc/drafts/ (reference/README.md).
 // METHOD: one fixture tree per case, built from path to content, judged by the stage alone;
 // each refusal is matched on the file it names and on the README it sends the reader to.
 func TestCheckReferenceSources(t *testing.T) {
 	const (
 		stem      = "draft-ietf-idr-widget"
-		summary   = "rfc/short/" + stem + ".md"
-		extracted = "rfc/extraction/" + stem + ".json"
+		summary   = "standards/rfc/short/" + stem + ".md"
+		extracted = "standards/rfc/extraction/" + stem + ".json"
 		reference = "reference/ietf/idr/" + stem + ".txt"
 		body      = "# Widget\n\n## Compliance Checklist\n"
 	)
@@ -32,15 +32,15 @@ func TestCheckReferenceSources(t *testing.T) {
 			extracted: "{}\n", reference: "text\n",
 		}, []string{extracted}},
 		{"summary citing a reference path", map[string]string{
-			summary:                       body + "Source: `reference/ietf/idr/" + stem + ".txt`\n",
-			"rfc/drafts/" + stem + ".txt": "text\n",
+			summary:                                 body + "Source: `reference/ietf/idr/" + stem + ".txt`\n",
+			"standards/rfc/drafts/" + stem + ".txt": "text\n",
 		}, []string{summary}},
-		{"text enrolled under rfc/drafts beside the reference copy", map[string]string{
+		{"text enrolled under standards/rfc/drafts beside the reference copy", map[string]string{
 			summary: body, extracted: "{}\n", reference: "text\n",
-			"rfc/drafts/" + stem + ".txt": "text\n",
+			"standards/rfc/drafts/" + stem + ".txt": "text\n",
 		}, nil},
-		{"text enrolled under rfc/full beside the reference copy", map[string]string{
-			summary: body, reference: "text\n", "rfc/full/" + stem + ".txt": "text\n",
+		{"text enrolled under standards/rfc/full beside the reference copy", map[string]string{
+			summary: body, reference: "text\n", "standards/rfc/full/" + stem + ".txt": "text\n",
 		}, nil},
 		{"summary with no reference text and no citation", map[string]string{
 			summary: body + "See docs/reference/widget.md for the operator view.\n",
@@ -85,7 +85,7 @@ func TestRFCCheckRefusesAReferenceCitation(t *testing.T) {
 	clean, _ := Check(root, nil)
 	for _, violation := range clean.Violations {
 		if strings.Contains(violation, referenceReadmeRel) {
-			t.Fatalf("a reference copy beside the enrolled rfc/full text was refused: %s", violation)
+			t.Fatalf("a reference copy beside the enrolled standards/rfc/full text was refused: %s", violation)
 		}
 	}
 

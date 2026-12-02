@@ -46,10 +46,10 @@ const extractionCreateSummary = `# RFC 9999
 func extractionCreateTree(t *testing.T) string {
 	t.Helper()
 	return fixtureTree(t, map[string]string{
-		"feature-gates.txt":    "",
-		"go.mod":               "module fixture\n",
-		"rfc/full/rfc9999.txt": extractionCreateSource,
-		"rfc/short/rfc9999.md": extractionCreateSummary,
+		"feature-gates.txt":              "",
+		"go.mod":                         "module fixture\n",
+		"standards/rfc/full/rfc9999.txt": extractionCreateSource,
+		"standards/rfc/short/rfc9999.md": extractionCreateSummary,
 	})
 }
 
@@ -65,16 +65,16 @@ func TestExtractionCreateWritesTheCommittedNativeSkeletonBytes(t *testing.T) {
 	if report.UnclassifiedSites != 2 || report.UnclassifiedSections != 4 {
 		t.Errorf("the unclassified census is %+v", report)
 	}
-	if report.Placed || report.Destination != "rfc/extraction/rfc9999.json" {
+	if report.Placed || report.Destination != "standards/rfc/extraction/rfc9999.json" {
 		t.Fatalf("an unclassified skeleton claimed a place in the corpus: %+v", report)
 	}
 	wantStatus := "wrote " + report.Path + ": register rfc2119, 2 site(s) in 4 section(s).\n" +
 		"2 site(s) and 4 section(s) are UNCLASSIFIED, so the skeleton was NOT written to " +
-		"rfc/extraction/rfc9999.json.\n" +
+		"standards/rfc/extraction/rfc9999.json.\n" +
 		"Classify every one by hand in the file above, then move it in:\n" +
-		"  mv " + report.Path + " rfc/extraction/rfc9999.json\n" +
+		"  mv " + report.Path + " standards/rfc/extraction/rfc9999.json\n" +
 		"Generation cannot produce a sign-off; only a walk can, and an unclassified artifact " +
-		"under rfc/extraction/ fails `./le rfc check` for the whole corpus.\n"
+		"under standards/rfc/extraction/ fails `./le rfc check` for the whole corpus.\n"
 	if report.Text() != wantStatus {
 		t.Errorf("the writer status is %q, want %q", report.Text(), wantStatus)
 	}
@@ -87,7 +87,7 @@ func TestExtractionCreateWritesTheCommittedNativeSkeletonBytes(t *testing.T) {
   "schema-version": 1,
   "stem": "rfc9999",
   "register": "rfc2119",
-  "source-path": "rfc/full/rfc9999.txt",
+  "source-path": "standards/rfc/full/rfc9999.txt",
   "source-sha": "%s",
   "signed-off": "",
   "reviewer": "",
@@ -150,7 +150,7 @@ func TestExtractionCreateWritesTheCommittedNativeSkeletonBytes(t *testing.T) {
 func TestExtractionCreatePreservesEveryAuthoredDispositionField(t *testing.T) {
 	inventory := &Inventory{
 		Stem: "rfc9999", Register: registerRFC2119,
-		SourcePath: "rfc/full/rfc9999.txt", SourceSHA: "abc",
+		SourcePath: "standards/rfc/full/rfc9999.txt", SourceSHA: "abc",
 		Sections: []SectionEntry{{ID: "2", Sites: 1}},
 		Sites:    []Site{{ID: "2:1", Quote: "A speaker MUST act.", Section: "2"}},
 	}
@@ -216,14 +216,14 @@ func TestExtractionCreateRefreshPreservesOnlyDecisionsForTheSameSentence(t *test
 	for index := range document.Sections {
 		document.Sections[index].Disposition = &walked
 	}
-	corpus := filepath.Join(tree, "rfc", "extraction")
+	corpus := filepath.Join(tree, "standards", "rfc", "extraction")
 	if err := writeExtractionDocument(tree, corpus, "rfc9999", document); err != nil {
 		t.Fatalf("write classified fixture: %v", err)
 	}
 
 	moved := strings.Replace(extractionCreateSource,
 		"A speaker MUST do the first thing.", "A speaker MUST do something else.", 1)
-	if err := os.WriteFile(filepath.Join(tree, "rfc", "full", "rfc9999.txt"), []byte(moved), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(tree, "standards", "rfc", "full", "rfc9999.txt"), []byte(moved), 0o600); err != nil {
 		t.Fatalf("move fixture sentence: %v", err)
 	}
 	report, err := createExtraction(tree, "rfc9999")
@@ -236,7 +236,7 @@ func TestExtractionCreateRefreshPreservesOnlyDecisionsForTheSameSentence(t *test
 	if report.Placed || report.UnclassifiedSites != 1 {
 		t.Fatalf("a refresh with an unclassified site landed in the corpus: %+v", report)
 	}
-	standing, err := parseExtractionArtifact(tree, filepath.Join(tree, "rfc", "extraction", "rfc9999.json"))
+	standing, err := parseExtractionArtifact(tree, filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json"))
 	if err != nil {
 		t.Fatalf("parse the standing artifact: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestExtractionCreateRefreshPreservesOnlyDecisionsForTheSameSentence(t *test
 
 func TestExtractionCreateRefusalsLeaveAnExistingArtifactUntouched(t *testing.T) {
 	tree := extractionCreateTree(t)
-	path := filepath.Join(tree, "rfc", "extraction", "rfc9999.json")
+	path := filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("artifact directory: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestExtractionCreateRefusalsLeaveAnExistingArtifactUntouched(t *testing.T) 
 
 func TestExtractionCreateRoundTripRefusalIsAtomic(t *testing.T) {
 	tree := extractionCreateTree(t)
-	path := filepath.Join(tree, "rfc", "extraction", "rfc9999.json")
+	path := filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("artifact directory: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestExtractionCreateRoundTripRefusalIsAtomic(t *testing.T) {
 	}
 	document := newExtractionDocument(inventory, nil)
 	document.Sections = append(document.Sections, document.Sections[1])
-	corpus := filepath.Join(tree, "rfc", "extraction")
+	corpus := filepath.Join(tree, "standards", "rfc", "extraction")
 	if err := writeExtractionDocument(tree, corpus, "rfc9999", document); err == nil ||
 		!strings.Contains(err.Error(), "duplicate section") {
 		t.Fatalf("the staged parser did not refuse the broken document: %v", err)
@@ -333,14 +333,14 @@ func TestExtractionCreateValidatesStemAndSourceBeforeWriting(t *testing.T) {
 		}
 	}
 
-	for _, stem := range []string{"../full/rfc4271", "rfc/short/rfc4271", "..", "/etc/passwd", "RFC4271", "rfc4271\n"} {
+	for _, stem := range []string{"../full/rfc4271", "standards/rfc/short/rfc4271", "..", "/etc/passwd", "RFC4271", "rfc4271\n"} {
 		t.Run(strings.ReplaceAll(stem, "/", "_"), func(t *testing.T) {
 			tree := extractionCreateTree(t)
 			if _, err := createExtraction(tree, stem); err == nil ||
 				!strings.Contains(err.Error(), "not an RFC or draft stem") {
 				t.Fatalf("stem %q was not refused: %v", stem, err)
 			}
-			if _, err := os.Stat(filepath.Join(tree, "rfc", "extraction")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(tree, "standards", "rfc", "extraction")); !os.IsNotExist(err) {
 				t.Errorf("stem %q changed the extraction directory: %v", stem, err)
 			}
 		})
@@ -428,7 +428,7 @@ func TestExtractionCreateReportUsesKebabCaseStructuredFields(t *testing.T) {
 // TestAnUnclassifiedSkeletonNeverReachesTheCorpus is the procedural guard the
 // 2026-08-30 owner directive asked for: the generator's own output must not be
 // able to red the gate. It drives the writer over a source with no previous
-// artifact and asserts that rfc/extraction/ is untouched, that the skeleton is
+// artifact and asserts that standards/rfc/extraction/ is untouched, that the skeleton is
 // under this session's scratch, and that moving it in is what the writer says
 // to do next.
 func TestAnUnclassifiedSkeletonNeverReachesTheCorpus(t *testing.T) {
@@ -441,7 +441,7 @@ func TestAnUnclassifiedSkeletonNeverReachesTheCorpus(t *testing.T) {
 	if report.Placed {
 		t.Errorf("the writer claims it placed an unclassified skeleton: %+v", report)
 	}
-	if _, err := os.Stat(filepath.Join(tree, "rfc", "extraction", "rfc9999.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(tree, "standards", "rfc", "extraction", "rfc9999.json")); !os.IsNotExist(err) {
 		t.Fatalf("an unclassified skeleton landed in the corpus: %v", err)
 	}
 	scratch, err := extractionScratch(tree)
@@ -456,7 +456,7 @@ func TestAnUnclassifiedSkeletonNeverReachesTheCorpus(t *testing.T) {
 	}
 	// A message that says only "something is wrong" teaches nothing. The move
 	// that ends the walk must be in it, spelled out.
-	move := "mv " + report.Path + " rfc/extraction/rfc9999.json"
+	move := "mv " + report.Path + " standards/rfc/extraction/rfc9999.json"
 	if !strings.Contains(report.Text(), move) {
 		t.Errorf("the writer does not name the move %q:\n%s", move, report.Text())
 	}
@@ -483,7 +483,7 @@ func TestAFullyClassifiedRefreshStillLandsInTheCorpus(t *testing.T) {
 	for index := range document.Sections {
 		document.Sections[index].Disposition = &walked
 	}
-	corpus := filepath.Join(tree, "rfc", "extraction")
+	corpus := filepath.Join(tree, "standards", "rfc", "extraction")
 	if err := writeExtractionDocument(tree, corpus, "rfc9999", document); err != nil {
 		t.Fatalf("write the classified fixture: %v", err)
 	}
@@ -491,7 +491,7 @@ func TestAFullyClassifiedRefreshStillLandsInTheCorpus(t *testing.T) {
 	// Whitespace only: every site id and every quote survives it, so every
 	// decision carries forward and only the source fingerprint moves.
 	source := strings.Replace(extractionCreateSource, "3.  References", "3.   References", 1)
-	if err := os.WriteFile(filepath.Join(tree, "rfc", "full", "rfc9999.txt"), []byte(source), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(tree, "standards", "rfc", "full", "rfc9999.txt"), []byte(source), 0o600); err != nil {
 		t.Fatalf("rewrite the fixture source: %v", err)
 	}
 
@@ -499,7 +499,7 @@ func TestAFullyClassifiedRefreshStillLandsInTheCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
-	if !report.Placed || report.Path != "rfc/extraction/rfc9999.json" {
+	if !report.Placed || report.Path != "standards/rfc/extraction/rfc9999.json" {
 		t.Fatalf("a fully classified refresh did not land in the corpus: %+v", report)
 	}
 	refreshed, err := parseExtractionArtifact(tree, filepath.Join(corpus, "rfc9999.json"))
@@ -532,7 +532,7 @@ func TestTheCheckLeadsWithAnActionableUnclassifiedCensus(t *testing.T) {
 	if err := writeExtractionDocument(tree, scratch, "rfc9999", document); err != nil {
 		t.Fatalf("stage the skeleton: %v", err)
 	}
-	corpus := filepath.Join(tree, "rfc", "extraction")
+	corpus := filepath.Join(tree, "standards", "rfc", "extraction")
 	if err := os.MkdirAll(corpus, 0o750); err != nil {
 		t.Fatalf("corpus directory: %v", err)
 	}
@@ -544,7 +544,7 @@ func TestTheCheckLeadsWithAnActionableUnclassifiedCensus(t *testing.T) {
 		t.Fatalf("hand-place the skeleton: %v", err)
 	}
 
-	requirements, err := ParseSummaryText(extractionCreateSummary, "rfc9999", "rfc/short/rfc9999.md", registerByNumber("rfc9999"))
+	requirements, err := ParseSummaryText(extractionCreateSummary, "rfc9999", "standards/rfc/short/rfc9999.md", registerByNumber("rfc9999"))
 	if err != nil {
 		t.Fatalf("parse the fixture summary: %v", err)
 	}
@@ -560,7 +560,7 @@ func TestTheCheckLeadsWithAnActionableUnclassifiedCensus(t *testing.T) {
 	}
 	census := errs[0]
 	for _, want := range []string{
-		"rfc/extraction/rfc9999.json",
+		"standards/rfc/extraction/rfc9999.json",
 		"2 of 2 site(s) and 4 of 4 section(s) are UNCLASSIFIED",
 		"Classify every one by hand",
 		"./le rfc extraction create stem rfc9999",

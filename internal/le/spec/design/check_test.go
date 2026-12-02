@@ -224,7 +224,7 @@ const (
 	widgetFactsPageText  = widgetPageText + "\n## Facts\n\n| Fact | Source | Status | Date |\n|---|---|---|---|\n" +
 		"| " + widgetVerifiedFact + " | " + widgetRecord + " | verified: timed in widget_test.go | 2026-11-28 |\n" +
 		"| " + widgetUnverifiedFact + " | " + widgetRecord + " | unverified: a trace of the surface settles it | 2026-11-28 |\n"
-	contractSummary     = "rfc/short/onie-nos-interface.md"
+	contractSummary     = "standards/rfc/short/onie-nos-interface.md"
 	contractRequirement = "[ONIE-NOS-INTERFACE-x-1] [MUST] The installer exits 0 on success"
 	contractSummaryText = "# ONIE NOS interface\n\n## Requirements\n\n- [ ] " + contractRequirement + "\n"
 )

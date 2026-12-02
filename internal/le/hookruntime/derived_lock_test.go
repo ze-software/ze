@@ -9,7 +9,7 @@
 // artifact stale and not removed; the waits stay inside the hook timeouts the
 // settings file declares.
 // PREVENTS: the 2026-09-21 refusal (plan/journal/check-mode-mutates-the-tree.md):
-// another session's edit removed rfc/requirements between the batch's first
+// another session's edit removed standards/rfc/requirements between the batch's first
 // temporary and its last rename, the rebuild failed on a directory that was
 // gone, and a harmless grep was refused as "is derived and could not be built".
 package hookruntime

@@ -27,7 +27,7 @@ func checkAuditFiles(tree string, enrolled, stems map[string]bool) ([]string, er
 		rel := tb.Str(auditRel).Byte('/').Str(stem).Str("/").String()
 		if !stems[stem] {
 			var message textbuf.Buffer
-			errs = append(errs, message.Str(rel).Str(": there is no rfc/short/").Str(stem).
+			errs = append(errs, message.Str(rel).Str(": there is no standards/rfc/short/").Str(stem).
 				Str(".md, so these files record judgements about requirements that do not exist. Delete the directory, or write the summary").String())
 			continue
 		}

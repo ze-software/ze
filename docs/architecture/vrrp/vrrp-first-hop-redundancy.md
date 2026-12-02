@@ -17,7 +17,7 @@ VRRP is a wire protocol, so RFC correctness and keepalived interop both had to b
 right. Two reference implementations were read for architecture shape, holo-vrrp
 and uvrrpd. Each gets v3 interval adoption, skew arithmetic, or checksum details
 wrong, and they get them wrong independently. The FSM and the codec were
-therefore written from the `rfc/short/` tables only, and every verified reference
+therefore written from the `standards/rfc/short/` tables only, and every verified reference
 bug became a negative test.
 
 ## Layers

@@ -425,8 +425,7 @@ rule: it goes in the spec or commit it applies to.
   enforces and its tests are tagged with it, as for an RFC. The public
   document that defines such a contract is kept with its licence under
   `standards/<publisher>/full/` whenever its licence allows it to be kept,
-  never under `rfc/`, which holds IETF RFCs and Internet-Drafts only until it
-  moves to `standards/rfc/` itself; and its summary extracts the same information an RFC summary does, in a form fit
+  never under `standards/rfc/`, which holds IETF RFCs and Internet-Drafts; and its summary extracts the same information an RFC summary does, in a form fit
   for a document that is not an RFC. An
   observed fact (a unit's firmware mode, the drivers a captured board uses,
   what an upstream program does) is a row of the `## Facts` section of the

@@ -209,7 +209,7 @@ func (a Artifact) Whole(root string) (bool, error) {
 // finished while this one waited is reused rather than run again.
 //
 // A Rebuild decides for itself what an unfamiliar tree means: rebuildLedger
-// answers nothing for a checkout that holds no rfc/short/, rather than refusing
+// answers nothing for a checkout that holds no standards/rfc/short/, rather than refusing
 // it. So nothing here judges whether the artifact belongs to this root.
 func EnsureAll(root string) error {
 	for _, artifact := range All() {
@@ -391,7 +391,7 @@ func writeTemporary(path string, content []byte) (temporaryPath string, err erro
 	// The mode is set through the open descriptor, before the close, rather
 	// than by path after it. A chmod by path fails when anything removed the
 	// directory in between, and a concurrent invalidation did exactly that to
-	// rfc/requirements on 2026-09-21. The derived-artifact lock now keeps that
+	// standards/rfc/requirements on 2026-09-21. The derived-artifact lock now keeps that
 	// removal out of a rebuild, and the descriptor needs no name at all.
 	if err = temporary.Chmod(0o644); err != nil { //nolint:gosec // a generated page, world-readable by design
 		_ = temporary.Close()

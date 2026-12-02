@@ -15,7 +15,7 @@ import (
 )
 
 // checkHeaderLinks answers one refusal per lineage cell that disagrees with the
-// headers. A summary whose text is not in rfc/full/ or rfc/drafts/ has no
+// headers. A summary whose text is not in standards/rfc/full/ or standards/rfc/drafts/ has no
 // header to compare with, and is skipped: checkReferenceSources and the
 // sign-off gates already speak about a missing text.
 //

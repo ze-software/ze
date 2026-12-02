@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- the registry of RFC obligations
 // Overview: rfc.go -- the types, the paths and the closed sets every reader here shares
 //
-// summary.go reads rfc/short/*.md. Every checklist id is permanent. Its form,
+// summary.go reads standards/rfc/short/*.md. Every checklist id is permanent. Its form,
 // stem and ordinal are checked here; agreement with the cited section is
 // checked at allocation by checkIDAllocation, so correcting a citation keeps
 // the id that tests and evidence already reference.
@@ -590,7 +590,7 @@ const minFeatureQuote = minCorrectionQuote
 // on.
 //
 // The QUOTE is the RFC's own sentence that makes the feature optional or
-// conditional, and checkFeatureDeclined finds it in rfc/full/<stem>.txt. The
+// conditional, and checkFeatureDeclined finds it in standards/rfc/full/<stem>.txt. The
 // PRODUCER is the function that does the narrower thing Ze chose, as
 // `<path>.go::<Symbol>`, and the same check finds it in this tree. Neither is
 // decoration: a kind that says "Ze does not do that" with nothing named is
@@ -1123,7 +1123,7 @@ func ParseSummaryText(text, stem, source string, register KeywordRegister) ([]Re
 	return out, nil
 }
 
-// parseSummaryFile parses one rfc/short/<stem>.md.
+// parseSummaryFile parses one standards/rfc/short/<stem>.md.
 func parseSummaryFile(tree, path string) ([]Requirement, error) {
 	stem := strings.TrimSuffix(filepath.Base(path), ".md")
 	rel := relTo(tree, path)
@@ -1138,7 +1138,7 @@ func parseSummaryFile(tree, path string) ([]Requirement, error) {
 	return ParseSummaryText(text, stem, rel, register)
 }
 
-// summaryStems answers every stem under rfc/short/.
+// summaryStems answers every stem under standards/rfc/short/.
 func summaryStems(tree string) (map[string]bool, error) {
 	dir := treePath(tree, summaryRel)
 	entries, err := os.ReadDir(dir)

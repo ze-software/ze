@@ -665,8 +665,8 @@ func rfcComplianceBody(snapshot *rfcCompliance, ledger rfcLedger) string {
 	var body textbuf.Buffer
 	body.Str("            <section aria-labeledby=\"rfc-compliance-title\" class=\"md-content reveal cat-observe\">\n")
 	body.Str(pageHero("RFC Compliance Report",
-		html.EscapeString(rfcHeroLead)+" Source: <code>internal/le/rfc</code>, <code>rfc/short/*.md</code>, and "+
-			"<code>rfc/audit/*/*.json</code>.",
+		html.EscapeString(rfcHeroLead)+" Source: <code>internal/le/rfc</code>, <code>standards/rfc/short/*.md</code>, and "+
+			"<code>standards/rfc/audit/*/*.json</code>.",
 		"Quality", ` id="rfc-compliance-title"`, heroClasses)).Byte('\n')
 	body.Str(rfcComplianceStyle)
 	body.Str(rfcListSlot)
@@ -1240,7 +1240,7 @@ const rfcEnrolledSectionsTitle = "Status of the RFC requirements included in aut
 // corpus behind them is. The implemented count is rfc.Implements summed
 // through each file's implemented flag, the population
 // rfc.ImplementedSectionsOf takes as its RFCs. The corpus count is every summary file under
-// rfc/short/, those declaring no requirement included, so it is a different
+// standards/rfc/short/, those declaring no requirement included, so it is a different
 // population from the RFCs the site facts count as holding a requirement. The
 // last sentences say what the figure this block replaced counted
 // (spec-rfc-figures-sectioned-presentation, AC-15).
@@ -1248,7 +1248,7 @@ func rfcEnrolledScope() string {
 	return "Of the " + rfcValueMirror(rfcEnrolledSubject, "rfcs") + " RFCs included in automatic checks, " +
 		rfcValueMirror(rfcEnrolledSubject, "not-walked") + " have not had their requirement lists reviewed, so their requirements " +
 		"are excluded from the figures above. Ze implements " + rfcValueMirror(rfcEnrolledSubject, "implemented") +
-		" of these RFCs, each with a public support entry. The rfc/short/ directory holds " + rfcValueMirror(rfcAllSubject, "rfcs") +
+		" of these RFCs, each with a public support entry. The standards/rfc/short/ directory holds " + rfcValueMirror(rfcAllSubject, "rfcs") +
 		" summary files, including RFCs excluded from automatic checks and summaries that list no requirements. " +
 		"They list " + rfcValueMirror(rfcAllSubject, "requirements") + " requirements across all " +
 		"levels. These totals describe the requirement inventory. Until 2026-10-31 this page led with a count of " +
@@ -1507,7 +1507,7 @@ func rfcFindingRFC(finding *rfc.Finding) string {
 // rfcFindingStem answers the stem a finding's requirement belongs to, from the
 // summary path the check recorded. Empty for a finding about no requirement.
 func rfcFindingStem(finding *rfc.Finding) string {
-	const prefix = "rfc/short/"
+	const prefix = "standards/rfc/short/"
 	if finding.RID == "" || !strings.HasPrefix(finding.Where, prefix) {
 		return ""
 	}
@@ -1560,8 +1560,8 @@ func rfcComplianceMirror(snapshot *rfcCompliance, ledger rfcLedger) string {
 
 	var mirror textbuf.Buffer
 	mirror.Str("# RFC Compliance Report\n\n")
-	mirror.Str(rfcHeroLead).Str(" Source: `internal/le/rfc`, `rfc/short/*.md`, and ").
-		Str("`rfc/audit/*/*.json`.\n\n")
+	mirror.Str(rfcHeroLead).Str(" Source: `internal/le/rfc`, `standards/rfc/short/*.md`, and ").
+		Str("`standards/rfc/audit/*/*.json`.\n\n")
 	mirror.Str(rfcReaderIntroMirror()).Byte('\n')
 	mirror.Str(rfcCalculationMirror()).Byte('\n')
 	mirror.Str("## Compliance check result\n\n").Str(rfcLeadVerdict).Str("\n\n").Str(rfcGateWord(snapshot.Gate.OK)).Str(". ").
@@ -1726,7 +1726,7 @@ func rfcStemHref(stem string) string { return stem + "/" }
 // rfcEnrolledIndexHTML links every enrolled summary, with the public status and
 // the gated MUST count each one carries.
 //
-// Every stem of rfc/short is in this table or in the declined one, so the
+// Every stem of standards/rfc/short is in this table or in the declined one, so the
 // family has no page a reader can reach only through search. 39 of the 190
 // stems carry no row in docs/features/rfc-status.md, which is why the index of
 // this family is here rather than on the mirror of that page.
@@ -2360,15 +2360,15 @@ func rfcMechanismRows(snapshot *rfcCompliance) [][3]string {
 		{"Reproduce it", "<code>" + html.EscapeString(snapshot.Verify.Command) + "</code>",
 			groupThousands(snapshot.Verify.GateStages) + " of " +
 				groupThousands(snapshot.Verify.Stages) + " full-mode verify stages run it"},
-		{"Requirement source", "<code>rfc/short/*.md</code>",
+		{"Requirement source", "<code>standards/rfc/short/*.md</code>",
 			rfcValueMirror(rfcEnrolledSubject, rfcMustTotalField) + " mandatory requirements in reviewed RFCs included in automatic checks"},
-		{rfcEnrolmentLabel, "<code>rfc/short/*.md</code>, the <code>| Enrolment |</code> Meta row",
+		{rfcEnrolmentLabel, "<code>standards/rfc/short/*.md</code>, the <code>| Enrolment |</code> Meta row",
 			rfcValueMirror(rfcEnrolledSubject, "rfcs") + " RFCs included in automatic checks"},
 		{rfcTestTagsLabel, "<code>internal/</code>, <code>pkg/</code>, <code>test/</code>",
 			groupThousands(snapshot.Gate.TestTags) + " resolved tags"},
-		{"Public ledger", "<code>rfc/short/*.md</code>, the <code>| Support |</code> Meta row",
+		{"Public ledger", "<code>standards/rfc/short/*.md</code>, the <code>| Support |</code> Meta row",
 			groupThousands(snapshot.Gaps.RFCs) + " RFCs with gaps"},
-		{"Semantic audits", "<code>rfc/audit/*/*.json</code>",
+		{"Semantic audits", "<code>standards/rfc/audit/*/*.json</code>",
 			groupThousands(snapshot.Audit.Fresh) + " fresh, " +
 				groupThousands(snapshot.Audit.Shifted) + " shifted, " +
 				groupThousands(snapshot.Audit.Stale) + " stale, " +

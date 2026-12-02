@@ -15,7 +15,7 @@ stage:
 | 6 | Plugin guide | `docs/guide/plugins.md`, `docs/plugin-development/` | Plugin SDK or lifecycle changes |
 | 7 | Wire format | `docs/architecture/wire/*.md` | Encoding or decoding changes |
 | 8 | Plugin SDK rules | `ai/rules/plugins.md` | Registration fields, protocol changes |
-| 9 | RFC compliance | `rfc/short/rfcNNNN.md` | New RFC implementation |
+| 9 | RFC compliance | `standards/rfc/short/rfcNNNN.md` | New RFC implementation |
 | 10 | Test infrastructure | `docs/functional-tests.md`, `docs/architecture/testing/` | New test tools or patterns |
 | 11 | Comparison | `docs/comparison.md` | Feature parity with other daemons |
 | 12 | Architecture | `docs/architecture/core-design.md` or the subsystem doc | Structural design changes |

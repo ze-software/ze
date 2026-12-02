@@ -136,13 +136,13 @@ func TestRenamePlanClassifiesEveryTextOccurrenceAndIgnoresBinary(t *testing.T) {
 	root := t.TempDir()
 	files := []string{
 		".claude/settings.local.json", "api/ze.pb.go", "api/ze.proto", "blob.bin",
-		"go.mod", "rfc/audit/rfc9999.json", "vendor/example/x.go",
+		"go.mod", "standards/rfc/audit/rfc9999.json", "vendor/example/x.go",
 	}
 	writeFixture(t, root, "go.mod", "module "+testOldModule+"\n")
 	writeFixture(t, root, "api/ze.proto", "option go_package = \""+testOldModule+"/api\";\n")
 	writeFixture(t, root, "api/ze.pb.go", "var raw = \""+testOldModule+"/api\"\n")
 	writeFixture(t, root, "vendor/example/x.go", "import \""+testOldModule+"/x\"\n")
-	writeFixture(t, root, "rfc/audit/rfc9999.json", "{\"note\":\""+testOldModule+"\"}\n")
+	writeFixture(t, root, "standards/rfc/audit/rfc9999.json", "{\"note\":\""+testOldModule+"\"}\n")
 	writeFixture(t, root, ".claude/settings.local.json", "/Users/t/Code/"+testOldModule+"/\n")
 	writeBytesFixture(t, root, "blob.bin", append([]byte{0}, []byte(testOldModule)...))
 
@@ -158,7 +158,7 @@ func TestRenamePlanClassifiesEveryTextOccurrenceAndIgnoresBinary(t *testing.T) {
 	}
 	wantSkipped := []SkippedPath{
 		{Path: ".claude/settings.local.json", Count: 1, Reason: "not-a-module-path"},
-		{Path: "rfc/audit/rfc9999.json", Count: 1, Reason: "rfc/audit"},
+		{Path: "standards/rfc/audit/rfc9999.json", Count: 1, Reason: "standards/rfc/audit"},
 		{Path: "vendor/example/x.go", Count: 1, Reason: "vendor"},
 	}
 	if !reflect.DeepEqual(plan.skipped, wantSkipped) {
