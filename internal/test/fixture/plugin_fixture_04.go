@@ -35,6 +35,8 @@ func init() {
 	Register("plugin/bmp-lg-http-routes", bmpLGHTTPRoutes04, StopsDaemon)
 	Register("plugin/bmp-locrib", observe04(markerObserver04(100, 100*time.Millisecond)), StopsDaemon)
 	Register("plugin/bmp-locrib-collector", bmpCollector04("locrib"))
+	Register("plugin/bmp-locrib-dump-order", bmpLocRIBDumpOrderObserver04, StopsDaemon)
+	Register("plugin/bmp-locrib-dump-order-collector", bmpCollector04(modeLocRIBDumpOrder04))
 	Register("plugin/bmp-receiver-messages", bmpMessages04, StopsDaemon)
 	Register("plugin/bmp-receiver-session", bmpReceiverSessionDriver04, StopsDaemon)
 	Register("plugin/bmp-sender-peer-up-open", observe04(markerObserver04(60, 250*time.Millisecond)), StopsDaemon)

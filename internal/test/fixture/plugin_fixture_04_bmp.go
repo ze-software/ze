@@ -504,6 +504,9 @@ func bmpCollector04(mode string) Driver {
 		if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove stale collector marker: %w", err)
 		}
+		if err := os.Remove(marker + ".tmp"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove stale collector temp marker: %w", err)
+		}
 		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort("127.0.0.1", args[0]))
 		if err != nil {
 			return err
@@ -533,6 +536,8 @@ func bmpCollector04(mode string) Driver {
 		defer conn.Close() //nolint:errcheck // fixture teardown
 		_ = conn.SetDeadline(deadline)
 		valid := false
+		var dumpOrder locRIBDumpOrder04
+		var modeErr error
 		// Statistics Reports counted so far. RFC 7854 Section 4.8 asks for
 		// "configuration control ... of the timer", so the mode is satisfied by
 		// a STREAM of reports rather than by one: a router that emitted a single
@@ -578,6 +583,8 @@ func bmpCollector04(mode string) Driver {
 						}
 					}
 				}
+			case modeLocRIBDumpOrder04:
+				valid, modeErr = dumpOrder.step(header[5], payload)
 			case "mirroring":
 				if header[5] == 6 {
 					valid = validateMirroring04(payload)
@@ -597,10 +604,27 @@ func bmpCollector04(mode string) Driver {
 			if valid {
 				break
 			}
+			if modeErr != nil {
+				break
+			}
+		}
+		if !valid && modeErr == nil && mode == modeLocRIBDumpOrder04 {
+			modeErr = dumpOrder.incompleteErr()
 		}
 		fmt.Fprintln(os.Stderr, "BMP-COLLECTOR: done")
-		if err := os.WriteFile(marker, []byte("1\n"), 0o600); err != nil {
+		if mode == modeLocRIBDumpOrder04 {
+			markerBody := collectorMarkerOK04 + "\n"
+			if !valid {
+				markerBody = "fail: " + modeErr.Error() + "\n"
+			}
+			if err := writeMarkerAtomic04(marker, markerBody); err != nil {
+				return fmt.Errorf("write collector marker: %w", err)
+			}
+		} else if err := os.WriteFile(marker, []byte("1\n"), 0o600); err != nil {
 			return fmt.Errorf("write collector marker: %w", err)
+		}
+		if modeErr != nil {
+			return modeErr
 		}
 		if !valid {
 			return fmt.Errorf("no valid %s PDU received", mode)
