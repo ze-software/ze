@@ -20,15 +20,22 @@ const (
 	ReplayTransitionPolicyRestored  = "policy-restored"
 )
 
+// CacheDeliveryTracker tracks which cache consumers owe acknowledgements for
+// retained UPDATEs before delivery starts and clears any refused deliveries.
+type CacheDeliveryTracker interface {
+	NoteCacheDelivery(id uint64, name string, present bool)
+	NoteCacheDeliveries(ids []uint64, names []string)
+}
+
 // RawMessage represents a BGP message sent or received.
 // Contains raw wire bytes for on-demand parsing based on format config.
 type RawMessage struct {
 	// CacheDelivery belongs to this specific received and retained UPDATE.
 	// The dispatcher records candidates before a handler can acknowledge,
 	// then removes any refused delivery before it returns the accepted count.
-	CacheDelivery      interface{ NoteCacheDelivery(uint64, string, bool) } `json:"-"`
-	Type               msgtype.MessageType                                  // UPDATE, OPEN, NOTIFICATION, etc.
-	RawBytes           []byte                                               // Original wire bytes (without marker/header)
+	CacheDelivery      CacheDeliveryTracker `json:"-"`
+	Type               msgtype.MessageType  // UPDATE, OPEN, NOTIFICATION, etc.
+	RawBytes           []byte               // Original wire bytes (without marker/header)
 	Timestamp          time.Time
 	MessageID          uint64                    // Unique ID for all message types
 	AttrsWire          *attribute.AttributesWire // Lazy attribute parsing (nil if not UPDATE or parse failed)

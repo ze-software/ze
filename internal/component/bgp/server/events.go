@@ -84,6 +84,136 @@ func rpcDirToDir(d rpc.MessageDirection) events.Direction {
 	}
 }
 
+type cacheDeliveryScratch struct {
+	ids   []uint64
+	names []string
+}
+
+var cacheDeliveryScratchPool = sync.Pool{ //nolint:gochecknoglobals // Reusable scratch avoids per-UPDATE slice escapes on interface dispatch.
+	New: func() any {
+		return &cacheDeliveryScratch{
+			ids:   make([]uint64, 0, 64),
+			names: make([]string, 0, 8),
+		}
+	},
+}
+
+func getCacheDeliveryScratch() *cacheDeliveryScratch {
+	if s, ok := cacheDeliveryScratchPool.Get().(*cacheDeliveryScratch); ok && s != nil {
+		s.ids = s.ids[:0]
+		s.names = s.names[:0]
+		return s
+	}
+	return &cacheDeliveryScratch{
+		ids:   make([]uint64, 0, 64),
+		names: make([]string, 0, 8),
+	}
+}
+
+func putCacheDeliveryScratch(s *cacheDeliveryScratch) {
+	if s == nil {
+		return
+	}
+	clear(s.names)
+	s.ids = s.ids[:0]
+	s.names = s.names[:0]
+	cacheDeliveryScratchPool.Put(s)
+}
+
+type sameCacheTracker interface {
+	SameCacheTracker(other bgptypes.CacheDeliveryTracker) bool
+}
+
+// reserveSingleCacheDeliveries reserves every cache consumer in procs for one
+// retained UPDATE under a single cache mutex acquisition.
+func reserveSingleCacheDeliveries(tracker bgptypes.CacheDeliveryTracker, id uint64, procs []*process.Process) {
+	if tracker == nil {
+		return
+	}
+	var first string
+	count := 0
+	for _, proc := range procs {
+		if !proc.IsCacheConsumer() {
+			continue
+		}
+		if count == 0 {
+			first = proc.Name()
+		}
+		count++
+	}
+	if count == 0 {
+		return
+	}
+	if count == 1 {
+		tracker.NoteCacheDelivery(id, first, true)
+		return
+	}
+	scratch := getCacheDeliveryScratch()
+	scratch.ids = append(scratch.ids, id)
+	for _, proc := range procs {
+		if proc.IsCacheConsumer() {
+			scratch.names = append(scratch.names, proc.Name())
+		}
+	}
+	tracker.NoteCacheDeliveries(scratch.ids, scratch.names)
+	putCacheDeliveryScratch(scratch)
+}
+
+// reserveBatchCacheDeliveries reserves every cache consumer in procs for all
+// retained UPDATEs in msgs, grouping contiguous messages sharing the same
+// CacheDeliveryTracker into one lock acquisition per tracker.
+func reserveBatchCacheDeliveries(msgs []bgptypes.RawMessage, procs []*process.Process) {
+	var first string
+	consumerCount := 0
+	for _, proc := range procs {
+		if !proc.IsCacheConsumer() {
+			continue
+		}
+		if consumerCount == 0 {
+			first = proc.Name()
+		}
+		consumerCount++
+	}
+	if consumerCount == 0 {
+		return
+	}
+	var scratch *cacheDeliveryScratch
+	i := 0
+	for i < len(msgs) {
+		tracker := msgs[i].CacheDelivery
+		if tracker == nil {
+			i++
+			continue
+		}
+		j := i + 1
+		if checker, ok := tracker.(sameCacheTracker); ok {
+			for j < len(msgs) && msgs[j].CacheDelivery != nil && checker.SameCacheTracker(msgs[j].CacheDelivery) {
+				j++
+			}
+		}
+		if j-i == 1 && consumerCount == 1 {
+			tracker.NoteCacheDelivery(msgs[i].MessageID, first, true)
+			i = j
+			continue
+		}
+		if scratch == nil {
+			scratch = getCacheDeliveryScratch()
+			for _, proc := range procs {
+				if proc.IsCacheConsumer() {
+					scratch.names = append(scratch.names, proc.Name())
+				}
+			}
+		}
+		scratch.ids = scratch.ids[:0]
+		for k := i; k < j; k++ {
+			scratch.ids = append(scratch.ids, msgs[k].MessageID)
+		}
+		tracker.NoteCacheDeliveries(scratch.ids, scratch.names)
+		i = j
+	}
+	putCacheDeliveryScratch(scratch)
+}
+
 // monitorFormatKey is the format+encoding cache key for CLI monitors (always json+parsed).
 const monitorFormatKey = "parsed+json"
 
@@ -263,6 +393,9 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 	}
 
 	// Enqueue to long-lived per-process delivery goroutines and collect results.
+	// Reserve all cache-consumer recipients in one cache mutex acquisition
+	// before any handler can acknowledge; clear only refused deliveries below.
+	reserveSingleCacheDeliveries(msg.CacheDelivery, msg.MessageID, procs)
 	results := make(chan process.EventResult, len(procs))
 	sent := 0
 
@@ -272,6 +405,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			projected := selectedRefreshPeer(peer, proc.Name(), msg.Direction)
 			deliveryPeer = &projected
 		}
+		tracked := msg.CacheDelivery != nil && proc.IsCacheConsumer()
 		var delivery process.EventDelivery
 		if proc.HasStructuredHandler() {
 			se := getStructuredEvent(deliveryPeer, &msg)
@@ -289,13 +423,12 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			}
 			output, err := envelopeCache.wrap(deliveryPeer, &msg, proc, output)
 			if err != nil {
+				if tracked {
+					msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), false)
+				}
 				continue
 			}
 			delivery = process.EventDelivery{Output: output, Result: results}
-		}
-		tracked := msg.CacheDelivery != nil && proc.IsCacheConsumer()
-		if tracked {
-			msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), true)
 		}
 		if !proc.Deliver(delivery) {
 			if tracked {
@@ -312,7 +445,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 	var cacheCount int
 	for range sent {
 		r := <-results
-		if msg.CacheDelivery != nil && !r.CacheConsumer {
+		if msg.CacheDelivery != nil && r.Err != nil && !r.CacheConsumer {
 			msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, r.ProcName, false)
 		}
 		if r.Err != nil && s.Context().Err() == nil {
@@ -430,6 +563,12 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 		}
 	}
 
+	// Reserve all cache-consumer recipients for every retained UPDATE in the
+	// batch before delivering any event so handlers cannot race ahead of
+	// reservation and the cache mutex is acquired once per tracker instead of
+	// once per (message, consumer).
+	reserveBatchCacheDeliveries(msgs, procs)
+
 	for i := range msgs {
 		msg := &msgs[i]
 		if msg.Direction != rpc.DirectionSent {
@@ -456,6 +595,8 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 
 		cacheCount := 0
 		for _, proc := range procs {
+			consumer := proc.IsCacheConsumer()
+			tracked := msg.CacheDelivery != nil && consumer
 			var delivery process.EventDelivery
 			if proc.HasStructuredHandler() {
 				se := getStructuredEvent(peer, &snapshotMsg)
@@ -464,14 +605,12 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 				output, _ := fmtCache.get(proc.FormatCacheKey())
 				output, err := envelopeCache.wrap(peer, msg, proc, output)
 				if err != nil {
+					if tracked {
+						msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), false)
+					}
 					continue
 				}
 				delivery = process.EventDelivery{Output: output}
-			}
-			consumer := proc.IsCacheConsumer()
-			tracked := msg.CacheDelivery != nil && consumer
-			if tracked {
-				msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), true)
 			}
 			if proc.Deliver(delivery) {
 				if consumer {

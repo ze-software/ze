@@ -27,6 +27,55 @@ func (p cacheDeliveryProbe) NoteCacheDelivery(_ uint64, name string, reserved bo
 	}
 }
 
+func (p cacheDeliveryProbe) NoteCacheDeliveries(ids []uint64, names []string) {
+	for _, id := range ids {
+		for _, name := range names {
+			p.NoteCacheDelivery(id, name, true)
+		}
+	}
+}
+
+type countingCacheDeliveryProbe struct {
+	singleCalls int
+	batchCalls  int
+	reserved    map[uint64]map[string]bool
+}
+
+func newCountingCacheDeliveryProbe() *countingCacheDeliveryProbe {
+	return &countingCacheDeliveryProbe{reserved: make(map[uint64]map[string]bool)}
+}
+
+func (p *countingCacheDeliveryProbe) NoteCacheDelivery(id uint64, name string, reserved bool) {
+	p.singleCalls++
+	if reserved {
+		if p.reserved[id] == nil {
+			p.reserved[id] = make(map[string]bool)
+		}
+		p.reserved[id][name] = true
+		return
+	}
+	if set := p.reserved[id]; set != nil {
+		delete(set, name)
+	}
+}
+
+func (p *countingCacheDeliveryProbe) NoteCacheDeliveries(ids []uint64, names []string) {
+	p.batchCalls++
+	for _, id := range ids {
+		if p.reserved[id] == nil {
+			p.reserved[id] = make(map[string]bool)
+		}
+		for _, name := range names {
+			p.reserved[id][name] = true
+		}
+	}
+}
+
+func (p *countingCacheDeliveryProbe) SameCacheTracker(other bgptypes.CacheDeliveryTracker) bool {
+	o, ok := other.(*countingCacheDeliveryProbe)
+	return ok && o == p
+}
+
 // VALIDATES: both delivery routes name a retained UPDATE's actual cache
 // recipients. A subscribed consumer excluded by the graph and an ordinary
 // subscriber that received the same UPDATE neither owe an acknowledgement.
@@ -54,6 +103,60 @@ func TestDoctorCacheDeliveryRecipients(t *testing.T) {
 			require.Equal(t, 1, onMessageReceived(srv, encoder, peer, msg))
 		}
 		require.Equal(t, cacheDeliveryProbe{"owed": true}, names)
+	}
+}
+
+// VALIDATES: onMessageReceived reserves all cache consumers for an UPDATE in
+// one NoteCacheDeliveries call, and onMessageBatchReceived reserves all
+// cache consumers across an entire batch sharing one tracker in one call,
+// without per-consumer lock trips or spurious clears for non-cache observers.
+// PREVENTS: N_consumers (or N_msgs * N_consumers) global cache write-lock
+// acquisitions per received UPDATE batch.
+func TestDoctorCacheDeliveryBatchesReservations(t *testing.T) {
+	srv := newTestServer(t)
+	peer := testPeerInfo()
+	consumers := []string{"rib", "rs", "rr"}
+	for _, name := range append(consumers, "observer") {
+		proc, conn := newTestProcWithConn(t, name)
+		proc.SetCacheConsumer(name != "observer")
+		srv.Subscriptions().Add(proc, &pluginserver.Subscription{
+			Namespace: events.LookupNamespaceID(bgpevents.Namespace),
+			EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirReceived,
+		})
+		go mockPluginResponder(t.Context(), conn, 0)
+	}
+	attachForDelivery(t, srv, peer, "rib", "rs", "rr", "observer")
+	encoder := format.NewJSONEncoder("test")
+
+	singleProbe := newCountingCacheDeliveryProbe()
+	singleMsg := bgptypes.RawMessage{
+		MessageID:     11,
+		Type:          msgtype.TypeUPDATE,
+		Direction:     rpc.DirectionReceived,
+		RawBytes:      []byte{0, 0, 0, 0},
+		CacheDelivery: singleProbe,
+	}
+	require.Equal(t, 3, onMessageReceived(srv, encoder, peer, singleMsg))
+	require.Equal(t, 1, singleProbe.batchCalls, "single UPDATE must batch all cache consumers into one reservation call")
+	require.Zero(t, singleProbe.singleCalls, "healthy single UPDATE with multiple consumers must not make per-consumer calls")
+	require.Equal(t, map[string]bool{"rib": true, "rs": true, "rr": true}, singleProbe.reserved[11])
+
+	batchProbe := newCountingCacheDeliveryProbe()
+	msgs := make([]bgptypes.RawMessage, 4)
+	for i := range msgs {
+		msgs[i] = bgptypes.RawMessage{
+			MessageID:     uint64(21 + i),
+			Type:          msgtype.TypeUPDATE,
+			Direction:     rpc.DirectionReceived,
+			RawBytes:      []byte{0, 0, 0, 0},
+			CacheDelivery: batchProbe,
+		}
+	}
+	require.Equal(t, []int{3, 3, 3, 3}, onMessageBatchReceived(srv, encoder, peer, msgs))
+	require.Equal(t, 1, batchProbe.batchCalls, "batch sharing one tracker must reserve all messages and consumers in one call")
+	require.Zero(t, batchProbe.singleCalls, "healthy batch delivery must not make per-consumer calls")
+	for _, msg := range msgs {
+		require.Equal(t, map[string]bool{"rib": true, "rs": true, "rr": true}, batchProbe.reserved[msg.MessageID])
 	}
 }
 

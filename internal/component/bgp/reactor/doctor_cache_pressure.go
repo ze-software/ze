@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -73,6 +74,16 @@ func (idx *cacheRecipientIndex) forgetOverflow(id uint64) {
 	}
 }
 
+func (c *RecentUpdateCache) reserveRecipientLocked(e *cacheEntry, id uint64, name string) {
+	if id <= c.consumerFloor[name] {
+		return
+	}
+	if _, unordered := c.unorderedBit[name]; !unordered && id <= c.pluginLastAck[name] {
+		return
+	}
+	c.recipients.mark(e, id, name, true)
+}
+
 // NoteCacheDelivery reserves this name before the dispatcher hands the event
 // to its handler. A refused delivery clears the reservation before Activate.
 // A doctor reader never sees reservations before delivery has finished.
@@ -90,14 +101,47 @@ func (c *RecentUpdateCache) NoteCacheDelivery(id uint64, name string, present bo
 		return
 	}
 	if present {
-		if id <= c.consumerFloor[name] {
-			return
+		c.reserveRecipientLocked(e, id, name)
+		return
+	}
+	c.recipients.mark(e, id, name, false)
+}
+
+// NoteCacheDeliveries reserves every eligible name for each retained UPDATE in
+// ids under a single cache mutex acquisition, matching repeated
+// NoteCacheDelivery(id, name, true) calls without per-consumer lock contention.
+func (c *RecentUpdateCache) NoteCacheDeliveries(ids []uint64, names []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if len(names) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, id := range ids {
+		e, ok := c.entries.Get(id)
+		if !ok {
+			continue
 		}
-		if _, unordered := c.unorderedBit[name]; !unordered && id <= c.pluginLastAck[name] {
-			return
+		if e.aborted {
+			continue
+		}
+		if !e.pending {
+			continue
+		}
+		for _, name := range names {
+			c.reserveRecipientLocked(e, id, name)
 		}
 	}
-	c.recipients.mark(e, id, name, present)
+}
+
+// SameCacheTracker reports whether other refers to this exact cache instance
+// without performing a potentially panicking interface equality check on
+// non-comparable test doubles.
+func (c *RecentUpdateCache) SameCacheTracker(other types.CacheDeliveryTracker) bool {
+	o, ok := other.(*RecentUpdateCache)
+	return ok && o == c
 }
 
 func (c *RecentUpdateCache) unregisterCacheRecipient(name string) bool {
