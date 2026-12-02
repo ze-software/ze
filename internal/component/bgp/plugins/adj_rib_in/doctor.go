@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -473,4 +475,33 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	}
 
 	return findings
+}
+
+func (r *AdjRIBInManager) reportInternalDefect(subject, detail string, err error) {
+	if r == nil {
+		return
+	}
+	if r.issues == nil {
+		return
+	}
+	var tb textbuf.Buffer
+	tb.Str("bgp-adj-rib-in: ").Str(detail)
+	if err != nil {
+		tb.Str(": ").Err(err)
+	}
+	msg := tb.String()
+	if len(msg) > rpc.ReportMessageMax {
+		msg = msg[:rpc.ReportMessageMax]
+	}
+	if len(subject) > rpc.ReportSubjectMax {
+		subject = subject[:rpc.ReportSubjectMax]
+	}
+	reportErr := r.issues.RaiseError(diagnostic.CodeDoctorInternalDefect, subject, msg, fixShowDoctor, func(cbErr error) {
+		logger().Warn("bgp-adj-rib-in: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, "error", cbErr)
+	})
+	if reportErr != nil {
+		logger().Warn("bgp-adj-rib-in: could not enqueue internal defect report",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, issuequeue.Outcome(reportErr))
+	}
 }

@@ -36,6 +36,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/seqmap"
@@ -518,7 +519,8 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		}
 		event, err := bgp.ParseEvent([]byte(jsonStr))
 		if err != nil {
-			logger().Warn("parse error", "error", err, "line", jsonStr[:min(100, len(jsonStr))])
+			logger().Warn("parse error", "code", diagnostic.CodeDoctorInternalDefect, "error", err, "line", jsonStr[:min(100, len(jsonStr))])
+			r.reportInternalDefect("event-parse", "failed to parse BGP event JSON", err)
 			return nil
 		}
 		r.dispatch(event)
@@ -650,7 +652,8 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	}
 	peerAddr, err := parsePeerAddress(se.PeerAddress)
 	if err != nil {
-		logger().Warn("received structured event dropped", "error", err)
+		logger().Warn("received structured event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("received-structured/"+se.PeerAddress, "received structured event dropped due to invalid peer address", err)
 		return
 	}
 
@@ -848,7 +851,8 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 	}
 	peerAddr, err := parsePeerAddress(se.PeerAddress)
 	if err != nil {
-		logger().Warn("state structured event dropped", "error", err)
+		logger().Warn("state structured event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("state-structured/"+se.PeerAddress, "state structured event dropped due to invalid peer address", err)
 		return
 	}
 
@@ -1048,7 +1052,8 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	}
 	peerAddr, err := parsePeerAddress(event.GetPeerAddress())
 	if err != nil {
-		logger().Warn("received event dropped", "error", err)
+		logger().Warn("received event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("received-event/"+event.GetPeerAddress(), "received event dropped due to invalid peer address", err)
 		return
 	}
 
@@ -1058,7 +1063,8 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	}
 	peer, err := validationPeerFromEvent(event)
 	if err != nil {
-		logger().Warn("received event dropped", "peer", event.GetPeerAddress(), "error", err)
+		logger().Warn("received event dropped", "code", diagnostic.CodeDoctorInternalDefect, "peer", event.GetPeerAddress(), "error", err)
+		r.reportInternalDefect("received-event/"+event.GetPeerAddress(), "received event dropped due to invalid validation peer", err)
 		return
 	}
 
@@ -1254,7 +1260,8 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 	}
 	peerAddr, err := parsePeerAddress(event.GetPeerAddress())
 	if err != nil {
-		logger().Warn("state event dropped", "error", err)
+		logger().Warn("state event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("state-event/"+event.GetPeerAddress(), "state event dropped due to invalid peer address", err)
 		return
 	}
 

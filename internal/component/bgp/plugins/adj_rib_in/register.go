@@ -83,6 +83,13 @@ func init() {
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
-		panic("BUG: adj-rib-in: registration failed: " + err.Error())
+		registry.RecordSetup(reg.Name, registry.SetupFailedHard,
+			"plugin registration failed: "+err.Error()+"; run ze show plugin list")
+		logger().Error("bgp-adj-rib-in: registration failed",
+			"code", "doctor-plugin-setup-failed",
+			"error", err,
+			"fix", "ze show plugin list",
+		)
+		return
 	}
 }

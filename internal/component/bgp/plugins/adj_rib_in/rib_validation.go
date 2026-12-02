@@ -319,7 +319,7 @@ func (r *AdjRIBInManager) sweepExpiredEarlyDecisions() {
 					continue
 				}
 			}
-			logger().Warn("early validation decision expired without matching route",
+			logger().Info("early validation decision expired without matching route",
 				"key", key, "action", ed.action, "age", now.Sub(ed.receivedAt))
 			delete(r.earlyDecisions, key)
 		}

@@ -111,6 +111,7 @@ func checkRPKICacheServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 		Code:     codeRPKIUnreachable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured RPKI cache servers are reachable",
+		Fix:      fixShowRPKI,
 	}}
 }
 

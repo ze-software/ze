@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
-	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 var errGRSourceCommandRefused = errors.New("GR source command was refused")
@@ -26,9 +26,17 @@ func sourceCommandSubject(command string, args []string) string {
 func (gp *grPlugin) reportValidationCleanupFailure(subject string, cause error) {
 	failure := opererr.Wrap(cause, "GR received-validation cleanup was not completed",
 		"Original metadata cleanup, replay settlement or final source output is incomplete", "Resolve the reported subscriber failure, then request reload")
+	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
+	boundedMsg := fitReportText(failure.Error(), rpc.ReportMessageMax)
+	reportErr := gp.issues.RaiseError(codeDoctorBGPGRRIBCommandFailed, boundedSubject, boundedMsg, fixShowDoctor, func(cbErr error) {
+		logger().Warn("gr: failed to report validation cleanup failure to daemon",
+			"code", codeDoctorBGPGRRIBCommandFailed,
+			"fix", fixShowDoctor,
+			"command", subject,
+			"error", cbErr)
+	})
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
-		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("command", subject))...)
-	report.RaiseError("bgp-gr", diagnostic.CodeDoctorRecentEvents, subject, failure.Error())
+		failure.LogAttrs(slog.String("code", codeDoctorBGPGRRIBCommandFailed), slog.String("command", subject), issuequeue.Outcome(reportErr))...)
 }
 
 // prepareValidationCleanup closes metadata/replay admission and joins the

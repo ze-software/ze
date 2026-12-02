@@ -156,5 +156,6 @@ func rolelessDiagnostic(message string) rpc.DoctorCheckDiagnostic {
 		Code:     doctorPeerNoRoleCode,
 		Severity: string(diagnostic.SeverityWarning),
 		Message:  message,
+		Fix:      "set bgp peer <peer> role import <role>",
 	}
 }

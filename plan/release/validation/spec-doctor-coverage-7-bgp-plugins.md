@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P2 |
 | Subsystem | daemon |
@@ -11,7 +11,7 @@
 | Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix` and the doctor-coverage gate (landed in commits ce58dddf53 and fc96556110), and its `doctor-recent-events` check (`internal/component/doctor/checks_recent_events.go`). What this spec once took from the plugin-infra child 12 has landed, and that spec is closed (removed in `2aad3e85eb`), so no AC here waits on it: the raise route a forked plugin uses, `sdk.Plugin.RaiseIssue` and `ClearIssue` (`pkg/plugin/sdk/report.go`) over `rpc.MethodReportIssue` (`rpc report-issue` in `internal/core/ipc/yang/ze-plugin-engine.yang`, the `engineOps` entry `opReportIssue`; commit `d19b10fa01`); the event-code registration `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read; the codes `doctor-internal-defect`, `doctor-plugin-setup-failed`, `doctor-plugin-stopped` and `doctor-plugin-external-unsupported`; the `RunsInProcessOnly` registration field with its `plugin-external-in-process` check; and `registry.RecordSetup` with its `plugin-setup` check. `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`: the `config-plugin-verify` declaration of its `hub-runtime` check (its AC-34, for AC-76 here) and the route field on `DoctorCheckContext` (its AC-1 and A-2, for the local halves of AC-4 and AC-25). `plan/release/validation/spec-doctor-coverage-15-system.md` AC-19 adds `doctor-bgp-irr-stale-data` to the existing `filter_irr` runtime check `bgp-filter-irr-stored-copies`, the check AC-42 and AC-43 here extend too. The former BMP warning prerequisite is fulfilled by `fa74dc4c00` (A-5). |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -630,7 +630,6 @@ Each of P2 to P9 follows the same order: write the check's unit test against a f
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `plan/journal/error-answered-with-another-errors-code.md` | 2026-11-10 | `RunRouteServer` logs `rr plugin failed` |
-| `plan/journal/help-text-describes-superseded-behaviour.md` | 2026-11-10 | BMP `statistics-timeout` YANG description |
 
 ## Key Design Decisions
 

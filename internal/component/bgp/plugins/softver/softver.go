@@ -19,6 +19,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/softver/yang"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -148,10 +150,13 @@ func RunSoftverPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-softver", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	// A reload's config-verify answer carries the candidate's declaration,
 	// which the engine installs when the reload applies
 	// (sdk.Plugin.DeclareCapabilitiesFrom).
-	p.DeclareCapabilitiesFrom(softverCapabilities)
+	p.DeclareCapabilitiesFrom(softverCapabilityExtractor(issues))
 	// softver reads no other leaf, so an accepted reload leaves it nothing to
 	// apply.
 	p.DeclareAppliesNothing("reads only the software-version capability leaves, whose declaration the engine installs")
@@ -197,14 +202,40 @@ func parseSoftverSetting(raw any) (softverSetting, error) {
 	return softverSetting{enabled: mode != modeDisable && mode != modeRefuse, encoding: encoding}, nil
 }
 
+func softverCapabilityExtractor(issues *issuequeue.Queue) sdk.CapabilityExtractor {
+	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+		return extractSoftverCapabilitiesWithIssues(data, issues)
+	})
+}
+
+func reportSoftverInternalDefect(issues *issuequeue.Queue, subject, message string) {
+	if issues == nil {
+		return
+	}
+	reportErr := issues.RaiseError(diagnostic.CodeDoctorInternalDefect, subject, message, "ze show doctor", func(cbErr error) {
+		Logger.Warn("bgp-softver: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, "error", cbErr)
+	})
+	if reportErr != nil {
+		Logger.Warn("bgp-softver: could not enqueue internal defect report",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, issuequeue.Outcome(reportErr))
+	}
+}
+
 // extractSoftverCapabilities parses bgp config JSON and returns per-peer
 // software-version capabilities. Handles both standalone peers (bgp.peer) and
 // grouped peers (bgp.group.<name>.peer). A container on the peer replaces the
 // group's whole, so mode and encoding both come from the one that governs.
 func extractSoftverCapabilities(jsonStr string) ([]sdk.CapabilityDecl, error) {
+	return extractSoftverCapabilitiesWithIssues(jsonStr, nil)
+}
+
+func extractSoftverCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Queue) ([]sdk.CapabilityDecl, error) {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
+	// refuse-by-default: guards softverCapabilityExtractor -- invalid BGP config JSON declares no software-version capabilities after logging and raising doctor-internal-defect
 	if !ok {
-		Logger.Warn("invalid JSON in bgp config")
+		Logger.Warn("invalid JSON in bgp config", "code", diagnostic.CodeDoctorInternalDefect)
+		reportSoftverInternalDefect(issues, "bgp-config-json", "bgp-softver: received invalid JSON in bgp config section while building software-version capabilities")
 		return nil, nil
 	}
 

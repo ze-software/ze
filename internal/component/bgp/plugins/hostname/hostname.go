@@ -18,6 +18,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/hostname/yang"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -51,11 +53,13 @@ func (c *fqdnConfig) encodeValue() string {
 
 	// draft-walton-bgp-hostname: Max 255 bytes each (1-octet length field)
 	if len(host) > 255 {
-		Logger.Warn("hostname exceeds 255 bytes, truncating", "len", len(host))
+		Logger.Warn("hostname exceeds 255 bytes, truncating",
+			"code", diagnostic.CodeDoctorInternalDefect, "len", len(host))
 		host = host[:255]
 	}
 	if len(domain) > 255 {
-		Logger.Warn("domain exceeds 255 bytes, truncating", "len", len(domain))
+		Logger.Warn("domain exceeds 255 bytes, truncating",
+			"code", diagnostic.CodeDoctorInternalDefect, "len", len(domain))
 		domain = domain[:255]
 	}
 
@@ -93,10 +97,13 @@ func runHostnamePlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-hostname", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	// A reload's config-verify answer carries the candidate's per-peer
 	// hostname/domain declaration, which the engine installs when the reload
 	// applies (sdk.Plugin.DeclareCapabilitiesFrom).
-	p.DeclareCapabilitiesFrom(hostnameCapabilities)
+	p.DeclareCapabilitiesFrom(hostnameCapabilityExtractor(issues))
 	// hostname reads no other leaf, so an accepted reload leaves it nothing
 	// to apply.
 	p.DeclareAppliesNothing("reads only the hostname capability leaves, whose declaration the engine installs")
@@ -137,13 +144,39 @@ func parseFQDNFromCapability(capMap map[string]any) *fqdnConfig {
 	return cfg
 }
 
+func hostnameCapabilityExtractor(issues *issuequeue.Queue) sdk.CapabilityExtractor {
+	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+		return extractHostnameCapabilitiesWithIssues(data, issues), nil
+	})
+}
+
+func reportHostnameInternalDefect(issues *issuequeue.Queue, subject, message string) {
+	if issues == nil {
+		return
+	}
+	reportErr := issues.RaiseError(diagnostic.CodeDoctorInternalDefect, subject, message, "ze show doctor", func(cbErr error) {
+		Logger.Warn("bgp-hostname: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, "error", cbErr)
+	})
+	if reportErr != nil {
+		Logger.Warn("bgp-hostname: could not enqueue internal defect report",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, issuequeue.Outcome(reportErr))
+	}
+}
+
 // extractHostnameCapabilities parses bgp config JSON and returns per-peer FQDN capabilities.
 // Handles both standalone peers (bgp.peer) and grouped peers (bgp.group.<name>.peer).
 // draft-walton-bgp-hostname: FQDN capability code is 73.
 func extractHostnameCapabilities(jsonStr string) []sdk.CapabilityDecl {
+	return extractHostnameCapabilitiesWithIssues(jsonStr, nil)
+}
+
+func extractHostnameCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Queue) []sdk.CapabilityDecl {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
+	// refuse-by-default: guards hostnameCapabilityExtractor -- invalid BGP config JSON declares no FQDN capabilities after logging and raising doctor-internal-defect
 	if !ok {
-		Logger.Warn("invalid JSON in bgp config")
+		Logger.Warn("invalid JSON in bgp config", "code", diagnostic.CodeDoctorInternalDefect)
+		reportHostnameInternalDefect(issues, "bgp-config-json", "bgp-hostname: received invalid JSON in bgp config section while building FQDN capabilities")
 		return nil
 	}
 

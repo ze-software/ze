@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -215,19 +216,22 @@ func (r *AdjRIBInManager) validationNLRILocked(peer receivedPeer, key compactRou
 	wire, err := hex.DecodeString(route.NLRIHex)
 	if err != nil {
 		logger().Error("validation change not announced: the stored route's NLRI is not hex, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
-			"peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "error", err)
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "error", err)
+		r.reportInternalDefect("validation-nlri-hex/"+peer.address.String(), "stored route NLRI is not valid hex", err)
 		return "", false
 	}
 	change := ribevents.ValidationRoute{Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, PathID: key.PathID, NLRI: string(wire)}
 	resolved, ok := validationRouteKey(change)
 	if !ok {
 		logger().Error("validation change not announced: the stored route's NLRI does not parse as a store key, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
-			"peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", route.NLRIHex)
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", route.NLRIHex)
+		r.reportInternalDefect("validation-nlri-key/"+peer.address.String(), "stored route NLRI does not parse as a store key", nil)
 		return "", false
 	}
 	if resolved != key {
 		logger().Error("validation change not announced: the stored route's NLRI does not name its own store key, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
-			"peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", route.NLRIHex)
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peer.address, "peer-owner", peer.owner, "family", key.Fam, "route", key.routeName(), "nlri", route.NLRIHex)
+		r.reportInternalDefect("validation-nlri-mismatch/"+peer.address.String(), "stored route NLRI does not name its own store key", nil)
 		return "", false
 	}
 	return change.NLRI, true

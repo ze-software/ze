@@ -235,6 +235,13 @@ func TestBGPPluginRuntimeChecksAnswerBothTransports(t *testing.T) {
 			}},
 		},
 		{
+			plugin: "bgp-watchdog",
+			checks: []expectedRuntimeDoctorCheck{{
+				name:  "bgp-watchdog-runtime",
+				codes: []string{"doctor-bgp-session-ready-failed"},
+			}},
+		},
+		{
 			plugin: "bgp-role",
 			checks: []expectedRuntimeDoctorCheck{{
 				name: "bgp-role-runtime",

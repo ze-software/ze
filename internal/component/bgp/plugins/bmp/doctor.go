@@ -105,19 +105,21 @@ func checkBMPCollectors(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 		Code:     codeBMPUnreachable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured BMP collectors are reachable",
+		Fix:      fixShowBMPCollectors,
 	}}
 }
 
 // bmpLocRIBIdentityDoctorCheck checks that Loc-RIB monitoring has the local BGP
 // router-id and ASN required by RFC 9069 Section 5.1 (AC-31).
 var bmpLocRIBIdentityDoctorCheck = diagnostic.DoctorCheck{
-	Name:      "bgp-bmp-loc-rib-identity",
-	Phase:     diagnostic.DoctorPhasePostConfig,
-	Order:     2215,
-	Component: bmpPluginName,
-	Platforms: []string{diagnostic.DoctorPlatformAny},
-	Codes:     []string{codeDoctorBMPLocRIBNoIdentity},
-	Check:     checkBMPLocRIBIdentity,
+	Name:         "bgp-bmp-loc-rib-identity",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2215,
+	Component:    bmpPluginName,
+	Dependencies: []string{"bmp-loc-rib"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeDoctorBMPLocRIBNoIdentity},
+	Check:        checkBMPLocRIBIdentity,
 }
 
 // checkBMPLocRIBIdentity warns when bgp/bmp/sender/loc-rib is true while

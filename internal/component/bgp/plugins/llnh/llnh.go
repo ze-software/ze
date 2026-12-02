@@ -21,6 +21,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/llnh/yang"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -68,6 +70,9 @@ func runLLNHPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-llnh", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	// The same refusal at the two points a configuration arrives. config-verify
 	// runs inside the commit transaction, so the operator meets the refusal at
 	// the prompt. Stage 2 runs at startup, where the refusal stops the daemon
@@ -79,7 +84,7 @@ func runLLNHPlugin(conn net.Conn) int {
 	// reload's config-verify answer carries the candidate's declaration
 	// (sdk.Plugin.DeclareCapabilitiesFrom).
 	p.OnConfigure(refuseLinkLocalCapabilityWithoutAddressSections)
-	p.DeclareCapabilitiesFrom(llnhCapabilities)
+	p.DeclareCapabilitiesFrom(llnhCapabilityExtractor(issues))
 	// llnh reads no other leaf, so an accepted reload leaves it nothing to
 	// apply.
 	p.DeclareAppliesNothing("reads only the link-local next-hop capability leaves, whose declaration the engine installs")
@@ -230,6 +235,26 @@ func sessionLinkLocal(m map[string]any) string {
 	return linkLocal
 }
 
+func llnhCapabilityExtractor(issues *issuequeue.Queue) sdk.CapabilityExtractor {
+	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+		return extractLLNHCapabilitiesWithIssues(data, issues), nil
+	})
+}
+
+func reportLLNHInternalDefect(issues *issuequeue.Queue, subject, message string) {
+	if issues == nil {
+		return
+	}
+	reportErr := issues.RaiseError(diagnostic.CodeDoctorInternalDefect, subject, message, "ze show doctor", func(cbErr error) {
+		logger().Warn("bgp-llnh: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, "error", cbErr)
+	})
+	if reportErr != nil {
+		logger().Warn("bgp-llnh: could not enqueue internal defect report",
+			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, issuequeue.Outcome(reportErr))
+	}
+}
+
 // extractLLNHCapabilities parses bgp config JSON and returns per-peer capabilities.
 // Handles both standalone peers (bgp.peer) and grouped peers (bgp.group.<name>.peer).
 // draft-ietf-idr-linklocal-capability: capability code 77, empty payload.
@@ -237,9 +262,15 @@ func sessionLinkLocal(m map[string]any) string {
 // Caller MUST run refuseLinkLocalCapabilityWithoutAddress over the same section
 // first: this function declares the capability for every peer that enables it.
 func extractLLNHCapabilities(jsonStr string) []sdk.CapabilityDecl {
+	return extractLLNHCapabilitiesWithIssues(jsonStr, nil)
+}
+
+func extractLLNHCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Queue) []sdk.CapabilityDecl {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
+	// refuse-by-default: guards llnhCapabilityExtractor -- invalid BGP config JSON declares no LLNH capabilities after logging and raising doctor-internal-defect
 	if !ok {
-		logger().Warn("invalid JSON in bgp config")
+		logger().Warn("invalid JSON in bgp config", "code", diagnostic.CodeDoctorInternalDefect)
+		reportLLNHInternalDefect(issues, "bgp-config-json", "bgp-llnh: received invalid JSON in bgp config section while building LLNH capabilities")
 		return nil
 	}
 
@@ -251,7 +282,10 @@ func extractLLNHCapabilities(jsonStr string) []sdk.CapabilityDecl {
 			// The caller's refusal pass returns this same error before this
 			// function runs, so this branch means that contract was broken.
 			// Declaring capability 77 would guess; declaring nothing is said here.
-			logger().Error("link-local-nexthop capability not declared", "peer", peerAddr, "error", err)
+			logger().Error("link-local-nexthop capability not declared",
+				"code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "error", err)
+			reportLLNHInternalDefect(issues, "llnh-capability/"+peerAddr,
+				textbuf.New().Str("bgp-llnh: link-local-nexthop capability not declared for peer ").Str(peerAddr).Str(": ").Err(err).String())
 			return
 		}
 		if !enabled {

@@ -26,7 +26,6 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -95,7 +94,7 @@ func (gp *grPlugin) recordEarlierRetained(source grSource, previous []grSource, 
 		if !said {
 			earlier = previous
 			if len(previous) > 0 {
-				reportEarlierConnectionsUnknown(source, len(previous))
+				gp.reportEarlierConnectionsUnknown(source, len(previous))
 			}
 		}
 	}
@@ -115,15 +114,15 @@ func (gp *grPlugin) recordEarlierRetained(source grSource, previous []grSource, 
 // retain-routes answer lacked the earlier-connection list, a defect between
 // two Ze plugins and not a configuration error. It enters the same bounded
 // recent-event report as a refused source command (validation_cleanup.go).
-func reportEarlierConnectionsUnknown(source grSource, connections int) {
+func (gp *grPlugin) reportEarlierConnectionsUnknown(source grSource, connections int) {
 	failure := opererr.New("The route store did not name the earlier connections that still own retained routes of this peer",
 		"GR keeps purging every earlier connection of the peer, so no stale route outlives its timer, but a purge of a connection that owns no route is refused and reported",
 		"Report this as a Ze defect, then request reload")
 	subject := "request bgp rib source retain-routes owner " + textbuf.StringUint(source.owner) + " connection " + textbuf.StringUint(source.connectionID)
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
-		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("peer", source.peer()),
+		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorInternalDefect), slog.String("peer", source.peer()),
 			slog.Int("connections", connections), slog.String("command", subject))...)
-	report.RaiseError("bgp-gr", diagnostic.CodeDoctorRecentEvents, subject, failure.Error())
+	gp.reportInternalDefect(subject, failure.Error(), nil)
 }
 
 // earlierConnections reads the earlier-connection list from a retain-routes
