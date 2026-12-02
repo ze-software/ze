@@ -37,7 +37,7 @@ func TestRFC3101NSSABorderRouterSetsEBit(t *testing.T) {
 	// in its backbone router-LSA with no Type-5 or Type-7 originated and no translation.
 	nssaDB := newTestDB(&fakeClock{now: time.Unix(0, 0)})
 	nssaDB.SetTopology(nssaBorderTopology(types.AreaTypeNSSA))
-	nssaDB.OriginateFromTopology(router, false)
+	nssaDB.OriginateFromTopology(router, false, false)
 	if nssaDB.SelfIsASBR(router) {
 		t.Fatalf("fixture error: the NSSA border router originates an external LSA")
 	}
@@ -49,7 +49,7 @@ func TestRFC3101NSSABorderRouterSetsEBit(t *testing.T) {
 	// external LSA, is not an NSSA border router and leaves the E-bit clear.
 	normalDB := newTestDB(&fakeClock{now: time.Unix(0, 0)})
 	normalDB.SetTopology(nssaBorderTopology(types.AreaTypeNormal))
-	normalDB.OriginateFromTopology(router, false)
+	normalDB.OriginateFromTopology(router, false, false)
 	if routerLSAEBit(t, normalDB, router) {
 		t.Fatalf("ABR with no NSSA and no external set the E-bit")
 	}

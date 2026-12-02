@@ -22,6 +22,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -179,7 +181,6 @@ type defaultInformationConfig struct {
 type maxMetricConfig struct {
 	RouterLSAAlways bool
 	OnStartupSec    uint32 // RFC 6987 stub-router seconds after startup (0 = disabled)
-	OnShutdownSec   uint32 // RFC 6987 stub-router seconds during graceful shutdown (0 = disabled)
 }
 
 // grSupport is the RFC 3623 Appendix B.1 RestartSupport level. It is a uint8 (not a string)
@@ -471,6 +472,10 @@ type ospfConfig struct {
 	DefaultInformation defaultInformationConfig
 	Timers             timerConfig
 	MaxMetric          maxMetricConfig
+	// DrainOnShutdownSec is the stop-drain wait in seconds (0 disables). Placed right
+	// after MaxMetric so it occupies the 4 bytes freed by removing OnShutdownSec from
+	// maxMetricConfig, keeping ospfConfig at its by-value copy budget.
+	DrainOnShutdownSec uint32
 	// RouterInformation is the RFC 7770 Router Information LSA advertisement policy
 	// (enable + flooding scope). Applies to both address families; a top-level container
 	// inherits into the OSPFv3 sub-config unless that sub-config sets its own.
@@ -735,9 +740,11 @@ func parseOSPFConfig(sections []configSection, source routerIDSource) (ospfConfi
 	// 100000/10000 in the OSPFv3 Router-LSA, with no configuration that makes them agree.
 	if cfg.V6 != nil {
 		cfg.V6.ReferenceBandwidth = cfg.ReferenceBandwidth
+		cfg.V6.DrainOnShutdownSec = cfg.DrainOnShutdownSec
 	}
 	for i := range cfg.V6Extra {
 		cfg.V6Extra[i].cfg.ReferenceBandwidth = cfg.ReferenceBandwidth
+		cfg.V6Extra[i].cfg.DrainOnShutdownSec = cfg.DrainOnShutdownSec
 	}
 	return cfg, nil
 }
@@ -750,6 +757,9 @@ func applyTree(cfg *ospfConfig, tree map[string]any) error {
 		}
 		cfg.RouterID = rid
 		cfg.routerIDFromConfig = true
+	}
+	if v, ok := configUint32(tree["drain-on-shutdown"]); ok {
+		cfg.DrainOnShutdownSec = v
 	}
 	if v, ok := configUint32(tree["reference-bandwidth"]); ok && v > 0 {
 		cfg.ReferenceBandwidth = v
@@ -907,6 +917,15 @@ func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 	}
 	if cfg.RouterID == (types.RouterID{}) {
 		return ErrRouterIDRequired
+	}
+	if cfg.DrainOnShutdownSec > ospfDrainBudgetSeconds {
+		var what, why, fix textbuf.Buffer
+		what.Str("ospf drain-on-shutdown ").Uint32(cfg.DrainOnShutdownSec).
+			Str(" s exceeds the OSPF drain budget of ").Int(ospfDrainBudgetSeconds).Str(" s")
+		why.Str("the OSPF stop drain cannot wait longer than the plugin's declared drain budget of ").
+			Int(ospfDrainBudgetSeconds).Str(" s")
+		fix.Str("set ospf drain-on-shutdown ").Int(ospfDrainBudgetSeconds)
+		return opererr.New(what.String(), why.String(), fix.String())
 	}
 	// RFC 3623 sec 2.1 / Appendix B.1: the grace period (RestartInterval) must be 1..1800 s
 	// (SHOULD NOT exceed LSRefreshTime, R-12). The YANG `range "1..1800"` is the primary
@@ -1118,9 +1137,6 @@ func parseMaxMetric(m map[string]any) maxMetricConfig {
 		cfg.RouterLSAAlways = configBool(routerLSA["always"], false)
 		if v, ok := configUint32(routerLSA["on-startup"]); ok {
 			cfg.OnStartupSec = v
-		}
-		if v, ok := configUint32(routerLSA["on-shutdown"]); ok {
-			cfg.OnShutdownSec = v
 		}
 	}
 	return cfg

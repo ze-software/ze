@@ -53,7 +53,7 @@ func rfc3101V6BorderEngine(t *testing.T, area1 areaType) (*engine, types.RouterI
 	}
 	e.mu.Unlock()
 	e.lsdb.SetSelfRouterID(router)
-	if n := e.v6OriginateSelf(router, false); n == 0 {
+	if n := e.v6OriginateSelf(router, false, false); n == 0 {
 		t.Fatal("v6OriginateSelf originated nothing")
 	}
 	return e, router

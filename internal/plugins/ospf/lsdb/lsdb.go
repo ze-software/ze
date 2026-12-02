@@ -85,7 +85,13 @@ type LSDB struct {
 	// side effect. It runs outside mu and is independent of opaque delivery.
 	receiveValidator ReceiveValidator
 
-	retransmit  map[NeighborKey]map[types.LSAKey]*retransmitEntry
+	retransmit map[NeighborKey]map[types.LSAKey]*retransmitEntry
+	// graceQueued records the last self-originated Grace-LSA header queued for
+	// retransmission to each neighbor key. Guarded by mu. Replaced by a later flood
+	// of the same key to that neighbor and NOT cleared by clearRetransmit,
+	// removeFromAllRetransmit, or ReleaseLink so the restart-kind drain can verify
+	// that this origination was queued even if an LSAck or teardown raced.
+	graceQueued map[NeighborKey]map[types.LSAKey]packet.LSAHeader
 	delayedAck  map[string]map[types.LSAKey]packet.LSAHeader
 	arrival     map[types.AreaID]map[types.LSAKey]time.Time
 	linkArrival map[string]map[types.LSAKey]time.Time
@@ -135,6 +141,7 @@ func New(now func() time.Time) *LSDB {
 		now:              now,
 		timers:           defaultTimers(),
 		retransmit:       make(map[NeighborKey]map[types.LSAKey]*retransmitEntry),
+		graceQueued:      make(map[NeighborKey]map[types.LSAKey]packet.LSAHeader),
 		delayedAck:       make(map[string]map[types.LSAKey]packet.LSAHeader),
 		arrival:          make(map[types.AreaID]map[types.LSAKey]time.Time),
 		linkArrival:      make(map[string]map[types.LSAKey]time.Time),

@@ -37,21 +37,21 @@ func TestOSPFASBRBitFromExternal(t *testing.T) {
 	db.SetTopology(originTopology)
 	router := rid("1.1.1.1")
 
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if routerLSAEBit(t, db, router) {
 		t.Fatalf("E-bit set with no external originated")
 	}
 
 	_, _, _ = db.OriginateExternal(router, ip4("10.50.0.0"), ip4("255.255.255.0"), types.OptionE, true, 20, ip4("0.0.0.0"), 0)
 	clock.now = clock.now.Add(6 * time.Second) // past MinLSInterval (5s)
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if !routerLSAEBit(t, db, router) {
 		t.Fatalf("E-bit not set after external originated (AC-6 set)")
 	}
 
 	db.PurgeExternal(router, ip4("10.50.0.0"))
 	clock.now = clock.now.Add(6 * time.Second)
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if routerLSAEBit(t, db, router) {
 		t.Fatalf("E-bit not cleared after last external withdrawn (AC-6 clear)")
 	}
@@ -70,7 +70,7 @@ func TestOSPFASBRBitFromNSSAType7(t *testing.T) {
 	router := rid("1.1.1.1")
 	nssa := area("0.0.0.1")
 
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if db.SelfIsASBR(router) {
 		t.Fatalf("SelfIsASBR true with nothing originated")
 	}
@@ -88,7 +88,7 @@ func TestOSPFASBRBitFromNSSAType7(t *testing.T) {
 		t.Fatalf("SelfIsASBR false after a Type 7 NSSA-LSA was originated")
 	}
 	clock.now = clock.now.Add(6 * time.Second) // past MinLSInterval (5s)
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	// Once this router originates a Type-7 it is an ASBR, so its Router-LSA sets the E-bit.
 	if !routerLSAEBit(t, db, router) {
 		t.Fatalf("E-bit not set after Type 7 originated (Type-7 originator is an ASBR)")
@@ -101,7 +101,7 @@ func TestOSPFASBRBitFromNSSAType7(t *testing.T) {
 		t.Fatalf("SelfIsASBR true after the last Type 7 was withdrawn")
 	}
 	clock.now = clock.now.Add(6 * time.Second)
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if routerLSAEBit(t, db, router) {
 		t.Fatalf("E-bit not cleared after last Type 7 withdrawn")
 	}

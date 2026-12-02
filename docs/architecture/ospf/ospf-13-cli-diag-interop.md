@@ -43,10 +43,15 @@ views and the FRR interop scenarios. Nothing here originates protocol state.
 - **Config JSON in a test needs the nested list key and the explicit key leaf.**
   `areas:{area:{"0.0.0.0":{area-id:"0.0.0.0"}}}` parses. A flat
   `areas:{"0.0.0.0":{}}` parses to zero areas.
-- **`max-metric router-lsa on-startup` and `on-shutdown` are parsed and armed
-  nowhere.** Origination reads the always form only, so the summary
-  `stub-router.active` field is faithful. The timed windows are an unimplemented
-  engine feature.
+- **`max-metric router-lsa on-startup` is parsed and armed nowhere.**
+  `max-metric router-lsa on-shutdown` was removed and replaced by top-level
+  `ospf drain-on-shutdown`. Origination reads `max-metric router-lsa always`
+  and active stop-drain state (`engine.draining`), so the `show ospf`
+  `stub-router.active` field is true for both and `drain-on-shutdown-seconds`
+  reports the configured drain wait. Only the `on-startup` timed window remains
+  an unimplemented engine feature.
+  <!-- source: internal/plugins/ospf/show_summary.go -- stubRouterView, processSummary -->
+  <!-- source: internal/plugins/ospf/instance.go -- originateSelfLSAs -->
 - **SSE frames are split on newlines defensively.** A valid JSON payload holding
   an embedded newline would otherwise split the `data:` frame.
 - The daemon CLI test and the FRR interop scenarios need Linux with raw sockets,

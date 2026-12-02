@@ -75,6 +75,25 @@ the adjacency at Full for the grace period.
   transport receive/egress still uses the kernel index.
   <!-- source: internal/plugins/ospf/instance.go -- interfaceRuntimeConfigLocked, lsdbTopology -->
   <!-- source: internal/plugins/ospf/gr_preserve.go -- grInterfaceID -->
+- **Restart-kind daemon drain prepares planned GR and waits for Grace-LSA
+  acknowledgements without originating MaxLinkMetric.** On drain kind `restart`,
+  each active engine with the restarter role enabled maps `in-place` to reason 1
+  (software restart) and `reboot` to reason 2 (software reload/upgrade) (RFC
+  3623 Appendix A, Section 3.1 policy (c)) and calls `prepareRestart`.
+  `grOriginateGraceLSAs` returns one `graceOriginationResult` per walked
+  non-passive interface (including refused originations, while `graceLSAs`
+  counts installed entries only) with the installed instance header and the
+  pre-flood Full neighbor snapshot. `buildGraceWaitSet` admits a Full
+  `(interface, router-id)` pair only when its interface installed a new instance
+  and `LSDB.GraceQueued` holds that exact instance (`SameInstance`), logging
+  unadmitted pairs; `waitGraceAcks` waits (RFC 3623 Section 2.1) until every
+  pair is acknowledged (`!RetransmitPending` while still Full), loses its Full
+  adjacency (logged as adjacency lost, never counted acknowledged), or the drain
+  deadline ends (logging unacknowledged pairs). Engines without the restarter
+  role run stop drain instead.
+  <!-- source: internal/plugins/ospf/drain.go -- drainOSPFRestart, graceReasonForCause, buildGraceWaitSet, waitGraceAcks -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- graceOriginationResult, grOriginateGraceLSAs, prepareRestart -->
+  <!-- source: internal/plugins/ospf/gr_preserve.go -- v6OriginateGraceLSA -->
 
 ## Traps
 

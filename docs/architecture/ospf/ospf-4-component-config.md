@@ -172,6 +172,30 @@ lifecycle callbacks, transport enrollment and config validation.
   <!-- source: internal/plugins/ospf/issues.go -- issueQueue, internalDefectRaiseFailed, ipsecEntryLeftRaiseFailed -->
   <!-- source: internal/plugins/ospf/events.go -- warnEmitRefused -->
   <!-- source: internal/plugins/ospf/bfd_client.go -- warnBFDReleaseRefused -->
+- **Stop drain is configured by `ospf drain-on-shutdown` and steers both transit
+  and injected prefixes before exit.** The leaf `ospf drain-on-shutdown`
+  (uint32 seconds, default `0`) replaces the removed `max-metric router-lsa
+  on-shutdown` leaf and applies to OSPFv2 and every OSPFv3 address family.
+  `validateConfigAF` refuses values above `ospfDrainBudgetSeconds`
+  (`rpc.DrainCeilingSeconds`) with an operator error naming the leaf, value,
+  limit, and fix. The plugin registers `OnDrain` with `DrainBudget:
+  ospfDrainBudgetSeconds`. On kind `stop` (or `restart` when the restarter role
+  is disabled), `wait == 0` replies immediately; otherwise `activateStopDrain`
+  sets `engine.draining`, re-originates self-LSAs with RFC 6987 `MaxLinkMetric`
+  (`0xffff`) on non-stub links plus `MaxMetricStub` (`0xffff` on OSPFv2 type-3
+  stub links including loopback and PtMP host stubs, and on OSPFv3
+  Router-referencing Intra-Area-Prefix-LSAs while leaving DR Network-referencing
+  Intra-Area-Prefix-LSAs untouched), and replays injected externals via
+  `reconcileExternalImports` with `drainExternalMetric` (`0xfffffe` for E2,
+  `0x7fffff` for E1 across `injectExternalLocked`, `v6InjectExternal`,
+  `originateDefaultExternal`, and both `applyNSSADefaults` closures, leaving
+  `translateNSSA` untouched). Active drain state feeds every subsequent
+  self-origination and external reconciliation during the wait.
+  <!-- source: internal/plugins/ospf/drain.go -- drainOSPF, drainOSPFStop, activateStopDrain, drainExternalMetric -->
+  <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
+  <!-- source: internal/plugins/ospf/config.go -- validateConfigAF -->
+  <!-- source: internal/plugins/ospf/lsdb/origination.go -- OriginInput, routerLinks -->
+  <!-- source: internal/plugins/ospf/origination_v6.go -- v6OriginateSelf, v6InterfacePrefixes -->
 
 ## Constraints on callers
 

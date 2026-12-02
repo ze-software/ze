@@ -84,7 +84,7 @@ func TestPrepareRestartRetainsFIB(t *testing.T) {
 	if e.gr.suppressInstall() {
 		t.Fatalf("install must not be suppressed before a graceful restart is prepared")
 	}
-	if err := e.gr.prepareRestart(grReasonReload); err != nil {
+	if _, err := e.gr.prepareRestart(grReasonReload); err != nil {
 		t.Fatalf("prepareRestart: %v", err)
 	}
 
@@ -198,11 +198,13 @@ func TestUnplannedGraceLSAPerActiveInterface(t *testing.T) {
 	// each installed and flooded through the standard link-scope Link State Update path; the
 	// passive interface originates none (RFC 3623 sec 5).
 	got := map[string]bool{}
-	for _, name := range ifs {
-		got[name] = true
+	for _, res := range ifs {
+		if res.Installed {
+			got[res.Interface] = true
+		}
 	}
 	if len(ifs) != 2 || !got["eth0"] || !got["eth1"] || got["passive0"] {
-		t.Fatalf("grOriginateGraceLSAs touched %v, want exactly {eth0, eth1} (passive excluded)", ifs)
+		t.Fatalf("grOriginateGraceLSAs touched %+v, want exactly {eth0, eth1} (passive excluded)", ifs)
 	}
 	for _, iface := range []string{"eth0", "eth1"} {
 		if n := countGraceLSAs(e.lsdb.LinkLSAs(iface)); n != 1 {

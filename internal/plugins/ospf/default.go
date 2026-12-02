@@ -44,6 +44,7 @@ func (e *engine) defaultRoute() (netip.Prefix, family.Family) {
 // originated the OSPFv2 Type 5 would put its default on the wire in a form that reaches no
 // router past the first hop.
 func (e *engine) originateDefaultExternal(router types.RouterID, type2 bool, metric, tag uint32) (bool, error) {
+	metric = e.drainExternalMetric(type2, metric)
 	_, canType5 := e.externalScope()
 	if !canType5 {
 		return e.purgeDefaultExternal(router), nil

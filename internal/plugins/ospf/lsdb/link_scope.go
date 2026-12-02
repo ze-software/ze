@@ -298,8 +298,12 @@ func (d *LSDB) floodLink(ifaceName string, area types.AreaID, key types.LSAKey) 
 		if lsa.Header.Type.IsOpaque() && !nbr.OpaqueCapable {
 			continue
 		}
-		if d.queueRetransmit(area, NeighborKey{Interface: iface.Name, RouterID: nbr.RouterID}, lsa.Header, raw) {
+		nbrKey := NeighborKey{Interface: iface.Name, RouterID: nbr.RouterID}
+		if d.queueRetransmit(area, nbrKey, lsa.Header, raw) {
 			queued = true
+			if isGraceLSA(key) {
+				d.recordSelfGraceQueued(nbrKey, key, lsa.Header)
+			}
 		}
 	}
 	if restartGrace {
@@ -317,6 +321,26 @@ func (d *LSDB) floodLink(ifaceName string, area types.AreaID, key types.LSAKey) 
 	}
 	// RFC 2328 Section 13.3 (5).
 	d.sendLSUpdate(iface.Name, floodDestination(iface), area, []packet.LSA{floodCopy(lsa, iface.TransmitDelay)})
+}
+
+// recordSelfGraceQueued records h as the last self-originated Grace-LSA instance queued
+// for nbr under key. Reading d.selfRouter under d.mu excludes a neighbor's Grace-LSA
+// that Tick aged to MaxAge and flooded through floodLink.
+func (d *LSDB) recordSelfGraceQueued(nbr NeighborKey, key types.LSAKey, h packet.LSAHeader) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.selfRouter == (types.RouterID{}) {
+		return
+	}
+	if key.AdvertisingRouter != d.selfRouter {
+		return
+	}
+	byKey := d.graceQueued[nbr]
+	if byKey == nil {
+		byKey = make(map[types.LSAKey]packet.LSAHeader)
+		d.graceQueued[nbr] = byKey
+	}
+	byKey[key] = h
 }
 
 // isGraceLSA reports whether key names a Grace-LSA: the OSPFv2 Type-9 opaque LSA of opaque
@@ -426,12 +450,21 @@ func (d *LSDB) handleSelfLinkReceived(iface string, lsa packet.LSA) bool {
 }
 
 // FlushStaleLinkSelfLSAs removes self Link-LSAs no longer present in the regenerated keep set.
+// Grace-LSAs (OSPFv2 Opaque Type 3 and OSPFv3 LSTypeGraceV6) are excluded: their lifecycle is
+// owned by the Graceful Restart restarter (prepareRestart / exitRestart), not by link-LSA
+// self-origination, so a maintenance origination pass must not delete an in-flight Grace-LSA.
 func (d *LSDB) FlushStaleLinkSelfLSAs(router types.RouterID, keep map[LinkLSARef]struct{}) int {
 	d.mu.RLock()
 	var stale []LinkLSARef
 	for iface, own := range d.linkOwn {
 		for key := range own {
-			if key.AdvertisingRouter != router || !key.Type.LinkLocal() {
+			if key.AdvertisingRouter != router {
+				continue
+			}
+			if !key.Type.LinkLocal() {
+				continue
+			}
+			if isGraceLSA(key) {
 				continue
 			}
 			ref := LinkLSARef{Interface: iface, Key: key}

@@ -72,7 +72,7 @@ func TestRFC3623PreparedRestartKeepsRoutesSPFNoLongerComputes(t *testing.T) {
 		t.Fatalf("%s: SPF did not install the neighbor's stub before the restart; the setup is void", rfc3623WiredRoute)
 	}
 
-	if err := e.gr.prepareRestart(grReasonReload); err != nil {
+	if _, err := e.gr.prepareRestart(grReasonReload); err != nil {
 		t.Fatalf("prepareRestart: %v", err)
 	}
 	withdrawn := bgplsReachabilityRouter(peer, toSelf)

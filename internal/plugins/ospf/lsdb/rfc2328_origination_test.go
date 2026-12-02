@@ -144,7 +144,7 @@ func TestBackboneRouterLSAHasVBitWhenVLFull(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	db := newTestDB(clock)
 	db.SetTopology(virtualLinkTopology)
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count == 0 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count == 0 {
 		t.Fatalf("originated count = 0")
 	}
 	backbone := decodeAreaRouter(t, db, area("0.0.0.0"))
@@ -170,7 +170,7 @@ func TestVirtualLinkBackboneOnly(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	db := newTestDB(clock)
 	db.SetTopology(virtualLinkTopology)
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count == 0 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count == 0 {
 		t.Fatalf("originated count = 0")
 	}
 	transit := decodeAreaRouter(t, db, area("0.0.0.1"))
@@ -271,7 +271,7 @@ func TestOSPFOriginateOnAdjacencyFull(t *testing.T) {
 	tx := &txRecorder{}
 	db.SetTx(tx.Send)
 	db.SetTopology(originTopology)
-	count := db.OriginateFromTopology(rid("1.1.1.1"), false)
+	count := db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	if count != 2 {
 		t.Fatalf("originated count = %d", count)
 	}
@@ -324,7 +324,7 @@ func TestOSPFOriginateFromTopologySetsABRFlag(t *testing.T) {
 		})
 		return ifs
 	})
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count == 0 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count == 0 {
 		t.Fatalf("originated count = 0")
 	}
 	lsa, ok := db.LookupLSA(area("0.0.0.0"), types.LSAKey{Type: types.LSTypeRouter, LinkStateID: types.LinkStateID(rid("1.1.1.1")), AdvertisingRouter: rid("1.1.1.1")})
@@ -345,14 +345,14 @@ func TestOSPFOriginateFlushesLostDRNetworkLSA(t *testing.T) {
 	db := newTestDB(clock)
 	current := originTopology()
 	db.SetTopology(func() []InterfaceInfo { return current })
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count != 2 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count != 2 {
 		t.Fatalf("originated count = %d", count)
 	}
 	key := types.LSAKey{Type: types.LSTypeNetwork, LinkStateID: types.LinkStateID(ip4("10.0.0.1")), AdvertisingRouter: rid("1.1.1.1")}
 	clock.Add(5 * time.Second)
 	current[0].DR = rid("2.2.2.2")
 	current[0].State = "dr-other"
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count != 2 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count != 2 {
 		t.Fatalf("reoriginate+flush count = %d", count)
 	}
 	h, ok := db.Lookup(area("0.0.0.0"), key)
@@ -369,7 +369,7 @@ func TestOSPFOriginateDownActiveInterfaceKeepsEmptyArea(t *testing.T) {
 	db := newTestDB(clock)
 	current := originTopology()[:1]
 	db.SetTopology(func() []InterfaceInfo { return current })
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count != 2 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count != 2 {
 		t.Fatalf("originated count = %d", count)
 	}
 
@@ -379,7 +379,7 @@ func TestOSPFOriginateDownActiveInterfaceKeepsEmptyArea(t *testing.T) {
 	clock.Add(5 * time.Second)
 	current[0].State = InterfaceStateDown
 	current[0].Passive = false
-	if count := db.OriginateFromTopology(rid("1.1.1.1"), false); count != 2 {
+	if count := db.OriginateFromTopology(rid("1.1.1.1"), false, false); count != 2 {
 		t.Fatalf("reoriginate+flush count = %d", count)
 	}
 

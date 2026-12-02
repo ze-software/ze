@@ -173,7 +173,7 @@ func TestOSPFv2NoLinkLSA(t *testing.T) {
 			NetworkMask: netip.MustParseAddr("255.255.255.0").As4(),
 		}}
 	})
-	db.OriginateFromTopology(self, false)
+	db.OriginateFromTopology(self, false, false)
 	if links := db.Snapshot().Links; len(links) != 0 {
 		t.Fatalf("OSPFv2 originated link-scope LSAs: %+v", links)
 	}

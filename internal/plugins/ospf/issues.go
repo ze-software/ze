@@ -3,6 +3,7 @@
 // Related: events.go -- warnEmitRefused raises through issueQueue
 // Related: bfd_client.go -- warnBFDReleaseRefused raises through issueQueue
 // Related: ipsec_install.go -- warnRemoval raises through issueQueue
+// Related: drain.go -- raiseDrainGraceIncomplete raises through issueQueue
 //
 // OSPF raises a transient problem on the daemon's report bus through the SDK
 // (report-issue), so the raise reaches the daemon whether OSPF runs in it or
@@ -45,5 +46,15 @@ func ipsecEntryLeftRaiseFailed(log *slog.Logger, subject, fix string) func(error
 	return func(err error) {
 		log.Warn("ospf could not raise an IPsec entry left in the kernel on the daemon's report bus, so ze doctor does not list it",
 			"code", codeOSPFv3IPsecEntryLeft, "entry", subject, "error", err, "fix", fix)
+	}
+}
+
+// drainGraceIncompleteRaiseFailed is the failed callback of a codeOSPFDrainGraceIncomplete
+// raise: the daemon did not take it, so ze doctor does not list the incomplete planned
+// graceful restart drain, and only this line and the drain's own WARN line hold it.
+func drainGraceIncompleteRaiseFailed(log *slog.Logger, subject, fix string) func(error) {
+	return func(err error) {
+		log.Warn("ospf could not raise a graceful restart drain issue on the daemon's report bus, so ze doctor does not list it",
+			"code", codeOSPFDrainGraceIncomplete, "subject", subject, "error", err, "fix", fix)
 	}
 }

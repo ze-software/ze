@@ -36,11 +36,11 @@
     "rid": "RFC3623-A-3",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go::TestRFC3623OriginatedGraceLSATLVOctets",
-    "unit-sha": "1f4215610c14c97d",
+    "unit-sha": "a26dd24d229d749b",
     "claim-sha": "bac3f4be42771463",
     "route": "revert",
     "producer": "internal/plugins/ospf/packet/grace_lsa.go::EncodeGraceLSA",
     "producer-sha": "a11b0fe464a2ccf3",
-    "break": "body of EncodeGraceLSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of EncodeGraceLSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

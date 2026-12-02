@@ -77,7 +77,7 @@ func TestOSPFv3PtMPRouterLSALinks(t *testing.T) {
 
 func TestOSPFv3PtMPHostRoute(t *testing.T) {
 	router := types.RouterID{172, 30, 0, 2}
-	prefixes := v6InterfacePrefixes([]ospflsdb.InterfaceInfo{v6PtMPInterface(types.BackboneArea, router, types.RouterID{172, 30, 0, 1})})
+	prefixes := v6InterfacePrefixes([]ospflsdb.InterfaceInfo{v6PtMPInterface(types.BackboneArea, router, types.RouterID{172, 30, 0, 1})}, false)
 	if len(prefixes) != 1 {
 		t.Fatalf("PtMP prefixes = %d, want 1 (/128 host route only, no subnet)", len(prefixes))
 	}

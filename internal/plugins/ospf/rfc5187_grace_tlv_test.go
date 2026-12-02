@@ -62,7 +62,7 @@ func TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs(t *testing.T) {
 			router := ospftypes.RouterID{10, 0, 0, 1}
 			e.lsdb.SetSelfRouterID(router)
 			info := &ospflsdb.InterfaceInfo{Name: "eth0", InterfaceID: 5}
-			if !e.v6OriginateGraceLSA(router, info, tc.period, tc.reason, false) {
+			if _, ok := e.v6OriginateGraceLSA(router, info, tc.period, tc.reason, false); !ok {
 				t.Fatal("v6OriginateGraceLSA installed nothing")
 			}
 			raw := installedV6GraceLSA(t, e, "eth0")

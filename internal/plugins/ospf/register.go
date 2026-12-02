@@ -267,6 +267,18 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 			"ipsec dataplane policy list what that backend holds.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospfv3-ipsec-entry-left"},
 	},
+	{
+		Code:  codeOSPFDrainGraceIncomplete,
+		Title: "OSPF planned graceful restart Grace-LSA drain incomplete",
+		Description: "During a restart-kind drain with the OSPF graceful-restart restarter enabled, " +
+			"OSPF could not prepare the planned restart, could not queue a Grace-LSA for a Full neighbor, " +
+			"lost the adjacency before the Grace-LSA was acknowledged, or reached the drain deadline with " +
+			"one or more Grace-LSAs still unacknowledged (RFC 3623 Section 2.1). A neighbor that did not " +
+			"acknowledge a Grace-LSA may terminate graceful restart early when this router restarts. " +
+			"Inspect OSPF graceful-restart state and neighbor adjacencies with `ze show ospf graceful-restart` " +
+			"and `ze show ospf neighbor`.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-drain-grace-incomplete"},
+	},
 }
 
 func registerOSPFDiagnosticCodes() {
@@ -278,6 +290,9 @@ func registerOSPFDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFv3IPsecEntryLeft}); err != nil {
 		panic("BUG: register OSPFv3 IPsec entry event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFDrainGraceIncomplete}); err != nil {
+		panic("BUG: register OSPF drain grace event: " + err.Error())
 	}
 }
 
@@ -847,12 +862,20 @@ func runOSPFEngine(conn net.Conn) int {
 		}
 	})
 
+	p.OnDrain(func(drainCtx context.Context, input rpc.DrainInput) error {
+		cfgMu.Lock()
+		waitSec := active.cfg.DrainOnShutdownSec
+		cfgMu.Unlock()
+		return drainOSPF(drainCtx, input, collectDrainEngines(instances, v6set), waitSec)
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{Namespace, policy.RootName},
 		VerifyBudget: 1,
 		ApplyBudget:  1,
+		DrainBudget:  ospfDrainBudgetSeconds,
 		Commands:     commandDecls(),
 		Sends:        ospfSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{{

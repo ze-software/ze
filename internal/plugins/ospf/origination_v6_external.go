@@ -61,7 +61,7 @@ func (e *engine) v6InjectExternal(prefix netip.Prefix, source string, ext ospfre
 	}
 	e.mu.Unlock()
 
-	type2, metric, tag := ext.Type2, ext.Metric, ext.Tag
+	type2, metric, tag := ext.Type2, e.drainExternalMetric(ext.Type2, ext.Metric), ext.Tag
 	nssas, canType5 := e.externalScopeV6()
 	areas := make([]types.AreaID, 0, len(nssas))
 	propagate := externalPropagate(cfg, source, canType5)

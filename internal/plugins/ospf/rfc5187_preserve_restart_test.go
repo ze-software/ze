@@ -60,7 +60,7 @@ func rfc5187RestartPairOn(t *testing.T, iface string) (*engine, *fakeV6Backend, 
 	before.mu.Lock()
 	lsid := lsidToUint32(before.redistV6[prefix])
 	before.mu.Unlock()
-	if err := before.gr.prepareRestart(grReasonReload); err != nil {
+	if _, err := before.gr.prepareRestart(grReasonReload); err != nil {
 		t.Fatalf("prepareRestart: %v", err)
 	}
 

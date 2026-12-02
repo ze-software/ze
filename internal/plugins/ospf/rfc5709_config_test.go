@@ -301,15 +301,16 @@ func TestVirtualLinkTimerBoundaries(t *testing.T) {
 	}
 }
 
-// VALIDATES: spec-ospf-13 -- the RFC 6987 `max-metric router-lsa` leaves (always,
-// on-startup, on-shutdown durations) resolve into maxMetricConfig.
+// VALIDATES: spec-ospf-13 / Q-6 -- the RFC 6987 `max-metric router-lsa` leaves (always,
+// on-startup duration) resolve into maxMetricConfig, and top-level `drain-on-shutdown`
+// resolves into ospfConfig.DrainOnShutdownSec.
 func TestOSPFMaxMetricConfig(t *testing.T) {
-	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","max-metric":{"router-lsa":{"always":"true","on-startup":"300","on-shutdown":"60"}}}}`), nil)
+	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","drain-on-shutdown":"60","max-metric":{"router-lsa":{"always":"true","on-startup":"300"}}}}`), nil)
 	if err != nil {
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}
-	if !cfg.MaxMetric.RouterLSAAlways || cfg.MaxMetric.OnStartupSec != 300 || cfg.MaxMetric.OnShutdownSec != 60 {
-		t.Fatalf("max-metric = %+v", cfg.MaxMetric)
+	if !cfg.MaxMetric.RouterLSAAlways || cfg.MaxMetric.OnStartupSec != 300 || cfg.DrainOnShutdownSec != 60 {
+		t.Fatalf("max-metric = %+v, drain-on-shutdown = %d", cfg.MaxMetric, cfg.DrainOnShutdownSec)
 	}
 }
 
@@ -742,7 +743,7 @@ func TestExtConfigEnableLeaf(t *testing.T) {
 	eng.lsdb.SetTopology(func() []ospflsdb.InterfaceInfo {
 		return []ospflsdb.InterfaceInfo{extStubIface("eth0", [4]byte{10, 0, 0, 1}, [4]byte{255, 255, 255, 0})}
 	})
-	eng.lsdb.OriginateFromTopology(router, false)
+	eng.lsdb.OriginateFromTopology(router, false, false)
 	for _, o := range eng.extPrefixOnOriginate(router) {
 		if !o.Withdraw {
 			t.Fatalf("extended-prefix disabled but an Extended Prefix LSA was originated")

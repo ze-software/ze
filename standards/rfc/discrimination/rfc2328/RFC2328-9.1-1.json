@@ -3,22 +3,22 @@
     "rid": "RFC2328-9.1-1",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DROriginatesNetworkLSA",
-    "unit-sha": "018fc10e4faed9da",
+    "unit-sha": "113319f16b9469e2",
     "claim-sha": "12e6bf8e2abb74e8",
     "route": "revert",
     "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateNetwork",
     "producer-sha": "0c9722d968292cd3",
-    "break": "body of OriginateNetwork replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of OriginateNetwork replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2328-9.1-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NonDROriginatesNoNetworkLSA",
-    "unit-sha": "872d141799813016",
+    "unit-sha": "4555374dfd39c6c9",
     "claim-sha": "be30a574d1f92479",
     "route": "revert",
     "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
-    "producer-sha": "9f6f03e809d01e57",
+    "producer-sha": "6dbc026b81dc844e",
     "break": "body of OriginateFromTopology replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

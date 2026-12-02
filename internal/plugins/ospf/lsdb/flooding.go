@@ -25,9 +25,14 @@ const (
 	NeighborStateLoading  = "loading"
 	NeighborStateFull     = "full"
 
-	MaxRetransmitPerNeighbor = 16384
-	MaxDelayedAcksPerIface   = 4096
+	MaxDelayedAcksPerIface = 4096
 )
+
+// MaxRetransmitPerNeighbor bounds one neighbor's retransmission list against a
+// hostile flood of distinct keys. It is a var (not a const) so the capacity-rejection
+// path -- which only fires at 16384 entries -- can be exercised via the public API in
+// a test by lowering it; production never mutates it.
+var MaxRetransmitPerNeighbor = 16384
 
 // TxFunc sends a fully encoded OSPF packet payload on an interface.
 type TxFunc func(interfaceName string, dst netip.Addr, payload []byte) error
@@ -522,7 +527,13 @@ func (d *LSDB) clearRetransmit(nbr NeighborKey, area types.AreaID, h packet.LSAH
 		return false
 	}
 	entry := lst[h.Key()]
-	if entry == nil || entry.area != area || !sameInstance(h, entry.lsa) {
+	if entry == nil {
+		return false
+	}
+	if entry.area != area {
+		return false
+	}
+	if !SameInstance(h, entry.lsa) {
 		return false
 	}
 	delete(lst, h.Key())
@@ -532,7 +543,39 @@ func (d *LSDB) clearRetransmit(nbr NeighborKey, area types.AreaID, h packet.LSAH
 	return true
 }
 
-func sameInstance(a, b packet.LSAHeader) bool {
+// RetransmitPending reports whether key is currently queued for retransmission to nbr.
+// Safe for concurrent use. An interface teardown (ReleaseLink) or a newer received LSA
+// (removeFromAllRetransmit) also clears retransmit entries without an LSAck, so callers
+// waiting for acknowledgement MUST pair this with a neighbor-liveness check.
+func (d *LSDB) RetransmitPending(nbr NeighborKey, key types.LSAKey) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	lst := d.retransmit[nbr]
+	if lst == nil {
+		return false
+	}
+	return lst[key] != nil
+}
+
+// GraceQueued returns the last self-originated Grace-LSA header queued for nbr under
+// key, and whether one was recorded. The record is not cleared by acknowledgement or
+// ReleaseLink, so a caller can check whether a specific originated instance was queued
+// even when an LSAck or interface teardown raced ahead of the check.
+// Safe for concurrent use.
+func (d *LSDB) GraceQueued(nbr NeighborKey, key types.LSAKey) (packet.LSAHeader, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	byKey := d.graceQueued[nbr]
+	if byKey == nil {
+		return packet.LSAHeader{}, false
+	}
+	h, ok := byKey[key]
+	return h, ok
+}
+
+// SameInstance reports whether a and b identify the same LSA instance (key, sequence
+// number, checksum, and length per RFC 2328 Section 13.1).
+func SameInstance(a, b packet.LSAHeader) bool {
 	return a.Key() == b.Key() && a.Sequence == b.Sequence && a.Checksum == b.Checksum && a.Length == b.Length
 }
 

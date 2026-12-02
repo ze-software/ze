@@ -53,7 +53,7 @@ func originateThreeAreaBorder(t *testing.T, kind string) *LSDB {
 	router := rid("1.1.1.1")
 	db := newTestDB(&fakeClock{now: time.Unix(0, 0)})
 	db.SetTopology(threeAreaBorderTopology(kind))
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if db.SelfIsASBR(router) {
 		t.Fatal("fixture error: the border router originates an external LSA")
 	}

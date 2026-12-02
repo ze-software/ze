@@ -21,19 +21,43 @@ import (
 // errGRRestarterDisabled is returned by prepareRestart when the restarter is not configured.
 var errGRRestarterDisabled = errors.New("ospf: graceful-restart restarter is disabled")
 
+// graceOriginationResult is the per-interface outcome of one Grace-LSA origination pass
+// (grOriginateGraceLSAs). Every non-passive named interface walked produces one entry,
+// refused ones included; Installed is true only when a new instance was installed and
+// flooded, in which case Header carries that instance's key, sequence, checksum, and length.
+// FullNeighbors snapshots the neighbors Full on Interface at origination time so the drain
+// wait set still sees a pair whose interface tore down between the flood and the set build.
+type graceOriginationResult struct {
+	Interface     string
+	Header        ospfpacket.LSAHeader
+	Installed     bool
+	FullNeighbors []ospftypes.RouterID
+}
+
+// countInstalledGraceLSAs returns the number of interfaces where grOriginateGraceLSAs
+// installed a new Grace-LSA instance.
+func countInstalledGraceLSAs(results []graceOriginationResult) int {
+	n := 0
+	for i := range results {
+		if results[i].Installed {
+			n++
+		}
+	}
+	return n
+}
+
 // prepareRestart begins a planned graceful restart (RFC 3623 sec 2.1): it runs SPF so the FIB is
 // up to date, leaves it in place (the engine stop skips RemoveAll via gracefulStop), records the
 // pre-restart Full adjacencies + the OSPFv3 preservation maps, persists the NVS restart fact,
-// and originates one Grace-LSA per interface (LS age 0). The engine then stops; on resume,
-// resumeFromNVS enters in-restart mode. It refuses when the restarter is disabled (AC-25).
-//
-//nolint:unparam // RFC 3623 sec A / RFC 5187 sec 2.2 grace reason code: it is persisted in restartFact.Reason and encoded into the Grace-LSA by grOriginateGraceLSAs. Only grReasonReload has a caller today, but grReasonSoftwareRestart/RedundantCP are protocol-valid; dropping the parameter would hardcode a wire field
-func (m *grManager) prepareRestart(reason uint8) error {
+// and originates one Grace-LSA per interface (LS age 0). It returns the per-interface
+// origination result so the restart-kind drain can build its acknowledgement wait set from
+// the exact instances installed. It refuses when the restarter is disabled (AC-25).
+func (m *grManager) prepareRestart(reason uint8) ([]graceOriginationResult, error) {
 	m.mu.Lock()
 	cfg := m.cfg
 	m.mu.Unlock()
 	if !cfg.restarterEnabled() {
-		return errGRRestarterDisabled
+		return nil, errGRRestarterDisabled
 	}
 	// RFC 3623 Section 2.1
 	m.e.grRefreshFIB()
@@ -49,7 +73,7 @@ func (m *grManager) prepareRestart(reason uint8) error {
 		PrefixLSIDs:  m.e.capturePrefixLSIDs(),
 	}
 	if err := m.persistFact(fact); err != nil {
-		return fmt.Errorf("ospf: persist graceful restart: %w", err)
+		return nil, fmt.Errorf("persist graceful restart: %w", err)
 	}
 
 	// Retain the FIB across the ensuing stop, and suppress route churn from now on.
@@ -59,11 +83,11 @@ func (m *grManager) prepareRestart(reason uint8) error {
 
 	// Originate one Grace-LSA per interface (LS age 0). The LSDB reliably retransmits the
 	// same instance; it is never re-originated, so LS age is not reset (RFC 3623 sec A, R-5).
-	ifs := m.e.grOriginateGraceLSAs(cfg.RestartInterval, reason, false)
+	results := m.e.grOriginateGraceLSAs(cfg.RestartInterval, reason, false)
 	m.mu.Lock()
-	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated").Set(float64(len(ifs)))
+	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated").Set(float64(countInstalledGraceLSAs(results)))
 	m.mu.Unlock()
-	return nil
+	return results, nil
 }
 
 // grRefreshFIB brings the forwarding table up to date before prepareRestart raises the graceful
@@ -98,7 +122,7 @@ type grPrepareResult struct {
 // (not errored) so the CLI prints a clean refusal rather than a transport-level error.
 func (e *engine) grPrepare() grPrepareResult {
 	res := grPrepareResult{Action: cmdGRPrepare, Family: e.grFamilyLabel()}
-	if err := e.gr.prepareRestart(grReasonReload); err != nil {
+	if _, err := e.gr.prepareRestart(grReasonReload); err != nil {
 		res.Error = err.Error()
 		return res
 	}
@@ -128,9 +152,9 @@ func (m *grManager) maybeUnplannedRestart() {
 	// Enter in-restart FIRST so origination is suppressed, then flood the Grace-LSAs before
 	// interfaces start emitting Hellos (RFC 3623 sec 5).
 	m.enterRestart(graceEnd, reason, m.e.currentFullNeighbors())
-	ifs := m.e.grOriginateGraceLSAs(cfg.RestartInterval, reason, false)
+	results := m.e.grOriginateGraceLSAs(cfg.RestartInterval, reason, false)
 	m.mu.Lock()
-	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated").Set(float64(len(ifs)))
+	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated").Set(float64(countInstalledGraceLSAs(results)))
 	m.mu.Unlock()
 }
 
@@ -345,16 +369,17 @@ func (m *grManager) clearFact() {
 	}
 }
 
-// grOriginateGraceLSAs originates (or, when withdraw, MaxAge-flushes) one Grace-LSA per active
-// OSPF interface and returns the interface names touched. IPv4 rides the ext-1 opaque
-// link-store origination (Opaque Type 3 / ID 0); IPv6 rides the native link-scope origination
-// (LS Type 0x000B, LS ID = Interface ID). This is the ONLY per-family fork in the restarter.
-func (e *engine) grOriginateGraceLSAs(period uint16, reason uint8, withdraw bool) []string {
+// grOriginateGraceLSAs originates (or, when withdraw, MaxAge-flushes) one Grace-LSA per
+// active non-passive named OSPF interface and returns one result per walked interface,
+// including refused originations. IPv4 rides the ext-1 opaque link-store origination
+// (Opaque Type 3 / ID 0); IPv6 rides the native link-scope origination (LS Type 0x000B,
+// LS ID = Interface ID). This is the ONLY per-family fork in the restarter.
+func (e *engine) grOriginateGraceLSAs(period uint16, reason uint8, withdraw bool) []graceOriginationResult {
 	router := e.currentRouterID()
 	if router == (ospftypes.RouterID{}) {
 		return nil
 	}
-	var ifs []string
+	var results []graceOriginationResult
 	v6 := e.dispatch != nil && e.dispatch.codec.IsV6()
 	topo := e.lsdbTopology()
 	for i := range topo {
@@ -362,26 +387,40 @@ func (e *engine) grOriginateGraceLSAs(period uint16, reason uint8, withdraw bool
 		if info.Passive || info.Name == "" {
 			continue
 		}
-		if v6 {
-			if !e.v6OriginateGraceLSA(router, info, uint32(period), reason, withdraw) {
-				continue
+		var fullNeighbors []ospftypes.RouterID
+		for _, nbr := range info.Neighbors {
+			if nbr.State == ospflsdb.NeighborStateFull {
+				fullNeighbors = append(fullNeighbors, nbr.RouterID)
 			}
+		}
+		var (
+			hdr ospfpacket.LSAHeader
+			ok  bool
+		)
+		if v6 {
+			hdr, ok = e.v6OriginateGraceLSA(router, info, uint32(period), reason, withdraw)
 		} else {
 			body := grV4Body(uint32(period), reason, info.Address, grSharedMedia(info.NetworkType))
-			e.lsdb.OriginateOpaque(ospflsdb.OpaqueOriginateInput{
+			hdr, ok = e.lsdb.OriginateOpaque(ospflsdb.OpaqueOriginateInput{
 				Router:     router,
 				OpaqueType: ospfpacket.GraceOpaqueType,
 				OpaqueID:   0,
 				Scope:      ospftypes.LSTypeOpaqueLink,
+				Area:       info.AreaID,
 				Interface:  info.Name,
 				Options:    ospftypes.OptionO,
 				Body:       body,
 				Withdraw:   withdraw,
 			})
 		}
-		ifs = append(ifs, info.Name)
+		results = append(results, graceOriginationResult{
+			Interface:     info.Name,
+			Header:        hdr,
+			Installed:     ok,
+			FullNeighbors: fullNeighbors,
+		})
 	}
-	return ifs
+	return results
 }
 
 // currentRouterID returns the engine's configured Router ID under the engine lock.

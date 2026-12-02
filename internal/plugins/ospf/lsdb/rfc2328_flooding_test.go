@@ -325,7 +325,7 @@ func TestRFC2328SingleRouterLSACarriesEveryLink(t *testing.T) {
 	db := newTestDB(clock)
 	db.SetTopology(twoInterfacesOneArea)
 	a := area("0.0.0.0")
-	db.OriginateFromTopology(rid("1.1.1.1"), false)
+	db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	var routerLSAs []packet.LSAHeader
 	for _, h := range db.Summary(a) {
 		if h.Type == types.LSTypeRouter && h.AdvertisingRouter == rid("1.1.1.1") {
@@ -360,7 +360,7 @@ func TestRFC2328RouterLSAExcludesOtherAreaLinks(t *testing.T) {
 		ifs[1].AreaID = area("0.0.0.1")
 		return ifs
 	})
-	db.OriginateFromTopology(rid("1.1.1.1"), false)
+	db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	lsa, ok := db.LookupLSA(area("0.0.0.0"), types.LSAKey{Type: types.LSTypeRouter, LinkStateID: types.LinkStateID(rid("1.1.1.1")), AdvertisingRouter: rid("1.1.1.1")})
 	if !ok {
 		t.Fatal("no backbone router-LSA")
@@ -390,7 +390,7 @@ func TestRFC2328DROriginatesNetworkLSA(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	db := newTestDB(clock)
 	db.SetTopology(floodTopology)
-	db.OriginateFromTopology(rid("1.1.1.1"), false)
+	db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	key := types.LSAKey{Type: types.LSTypeNetwork, LinkStateID: types.LinkStateID(ip4("10.0.1.1")), AdvertisingRouter: rid("1.1.1.1")}
 	lsa, ok := db.LookupLSA(area("0.0.0.0"), key)
 	if !ok {
@@ -410,7 +410,7 @@ func TestRFC2328NonDROriginatesNoNetworkLSA(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	db := newTestDB(clock)
 	db.SetTopology(floodTopology)
-	db.OriginateFromTopology(rid("1.1.1.1"), false)
+	db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	key := types.LSAKey{Type: types.LSTypeNetwork, LinkStateID: types.LinkStateID(ip4("10.0.0.1")), AdvertisingRouter: rid("1.1.1.1")}
 	if h, ok := db.Lookup(area("0.0.0.0"), key); ok {
 		t.Fatalf("Backup originated a network-LSA for eth0: %+v", h)

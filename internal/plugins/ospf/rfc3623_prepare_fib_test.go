@@ -99,7 +99,7 @@ func rfc3623RouteInstalled(t *testing.T) bool {
 func TestRFC3623PrepareInstallsPendingSPFAndKeepsIt(t *testing.T) {
 	e := rfc3623PendingEngine(t)
 
-	if err := e.gr.prepareRestart(grReasonReload); err != nil {
+	if _, err := e.gr.prepareRestart(grReasonReload); err != nil {
 		t.Fatalf("prepareRestart: %v", err)
 	}
 

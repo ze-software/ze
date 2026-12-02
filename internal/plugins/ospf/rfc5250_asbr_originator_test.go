@@ -82,7 +82,7 @@ func TestRFC5250TwoRoutersType11OriginatorReachable(t *testing.T) {
 	routerA := types.RouterID{10, 0, 0, 2}
 	carryRouterLSA := func() {
 		t.Helper()
-		a.OriginateFromTopology(routerA, false)
+		a.OriginateFromTopology(routerA, false, false)
 		key := types.LSAKey{Type: types.LSTypeRouter, LinkStateID: types.LinkStateID(routerA), AdvertisingRouter: routerA}
 		lsa, ok := a.LookupLSA(types.BackboneArea, key)
 		if !ok {

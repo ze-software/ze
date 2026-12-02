@@ -24,7 +24,7 @@ func extEngineWithTopology(t *testing.T, topo []ospflsdb.InterfaceInfo) (*engine
 	// topology change is not rate-limited (tests shorten timers instead of sleeping).
 	eng.lsdb.SetTimers(ospflsdb.TimerConfig{MinLSInterval: time.Nanosecond})
 	eng.lsdb.SetTopology(func() []ospflsdb.InterfaceInfo { return topo })
-	eng.lsdb.OriginateFromTopology(router, false)
+	eng.lsdb.OriginateFromTopology(router, false, false)
 	return eng, router
 }
 

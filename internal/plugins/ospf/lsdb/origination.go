@@ -42,13 +42,17 @@ type OriginInput struct {
 	VirtualLinkEndpoint bool
 	NSSATranslator      bool // RFC 3101 Nt-bit: this router translates Type 7 -> Type 5 here
 	MaxMetric           bool
-	Interfaces          []InterfaceInfo
+	// MaxMetricStub raises every type 3 stub link (subnet stubs, loopback host
+	// stubs, and PtMP 255.255.255.255 host stubs) to 0xffff during a stop drain
+	// (owner decision Q-8). MaxMetric alone keeps RFC 6987 Section 2 stub costs.
+	MaxMetricStub bool
+	Interfaces    []InterfaceInfo
 }
 
 // OriginateFromTopology regenerates this router's Router-LSA for every active
 // area in the topology snapshot and Network-LSAs for segments where this router
 // is DR.
-func (d *LSDB) OriginateFromTopology(router types.RouterID, maxMetric bool) int {
+func (d *LSDB) OriginateFromTopology(router types.RouterID, maxMetric, maxMetricStub bool) int {
 	ifs := d.topologySnapshot()
 	byArea := make(map[types.AreaID][]InterfaceInfo)
 	unavailableAreas := make(map[types.AreaID]bool)
@@ -102,7 +106,7 @@ func (d *LSDB) OriginateFromTopology(router types.RouterID, maxMetric bool) int 
 		// area (an area a Full virtual link runs through), never in the backbone Router-LSA
 		// that carries the Type-4 virtual link record.
 		vle := fullTransitAreas[area]
-		if _, ok := d.OriginateRouter(OriginInput{AreaID: area, RouterID: router, Options: opts, ABR: abr, ASBR: eBit, VirtualLinkEndpoint: vle, NSSATranslator: nt, MaxMetric: maxMetric, Interfaces: byArea[area]}); ok {
+		if _, ok := d.OriginateRouter(OriginInput{AreaID: area, RouterID: router, Options: opts, ABR: abr, ASBR: eBit, VirtualLinkEndpoint: vle, NSSATranslator: nt, MaxMetric: maxMetric, MaxMetricStub: maxMetricStub, Interfaces: byArea[area]}); ok {
 			count++
 		}
 		desiredNetworks := make(map[types.LSAKey]struct{})
@@ -244,8 +248,12 @@ func routerLinks(in OriginInput) []packet.RouterLink {
 		// RFC 2328 Section 12.4.1: "The Link ID should be set to the IP interface
 		// address, the Link Data set to the mask 0xffffffff (indicating a host
 		// route), and the cost set to 0."
+		// Owner decision Q-8 (spec-daemon-drain-before-stop): during a stop drain
+		// (MaxMetricStub), raise every type 3 stub link to 0xffff so stub networks
+		// reached through this router move to alternates too. MaxMetric alone
+		// (RFC 6987 Section 2) leaves stub costs unchanged.
 		if iface.NetworkType == types.NetworkLoopback {
-			links = appendIPv4StubLinks(links, iface, true, 0)
+			links = appendIPv4StubLinks(links, iface, true, stubMetric(0, in.MaxMetricStub))
 			continue
 		}
 		// RFC 2328 App A.4.2: a virtual link is a Type-4 link record with Link ID = the
@@ -276,7 +284,7 @@ func routerLinks(in OriginInput) []packet.RouterLink {
 				m := metric
 				// RFC 6987 router-wide max-metric OR RFC 5443 §2 per-interface LDP-sync
 				// cost-out raises the p2p link to LSInfinity; the connected-subnet stub
-				// (below) keeps the configured cost either way.
+				// (below) keeps the configured cost unless MaxMetricStub (Q-8 drain) is set.
 				if in.MaxMetric || iface.LDPSyncMaxMetric {
 					m = LSInfinity
 				}
@@ -293,8 +301,9 @@ func routerLinks(in OriginInput) []packet.RouterLink {
 		// PtMP advertises a host route (its own interface address, mask 255.255.255.255,
 		// cost 0) instead of a subnet stub so other routers can reach the interface; it
 		// never advertises a transit/subnet prefix (RFC 2328 sec 12.4.1.4).
+		// Owner decision Q-8: MaxMetricStub raises this host stub to 0xffff while draining.
 		if isPtMP {
-			links = appendIPv4StubLinks(links, iface, true, 0)
+			links = appendIPv4StubLinks(links, iface, true, stubMetric(0, in.MaxMetricStub))
 			continue
 		}
 		// RFC 6138 Section 4: "the Router-LSA is not updated with a 'Link Type 2' (link
@@ -321,9 +330,20 @@ func routerLinks(in OriginInput) []packet.RouterLink {
 			}
 			links = append(links, packet.RouterLink{LinkID: types.LinkStateID(drAddr), LinkData: local, Type: packet.RouterLinkTypeTransit, Metric: m})
 		}
-		links = appendIPv4StubLinks(links, iface, false, metric)
+		// Owner decision Q-8: MaxMetricStub raises broadcast/NBMA/P2P subnet stubs to
+		// 0xffff during a stop drain; MaxMetric alone (RFC 6987 Section 2) keeps cost.
+		links = appendIPv4StubLinks(links, iface, false, stubMetric(metric, in.MaxMetricStub))
 	}
 	return links
+}
+
+// stubMetric returns 0xffff during a stop drain (Q-8, maxMetricStub) and the configured
+// stub cost otherwise.
+func stubMetric(configured types.Metric, maxMetricStub bool) types.Metric {
+	if maxMetricStub {
+		return LSInfinity
+	}
+	return configured
 }
 
 // appendIPv4StubLinks adds the primary and each distinct secondary stub without

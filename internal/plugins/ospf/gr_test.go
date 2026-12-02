@@ -73,7 +73,7 @@ func TestGRDisabledNoGraceLSA(t *testing.T) {
 	if e.gr.cfg.restarterEnabled() {
 		t.Fatalf("default config must not enable the restarter")
 	}
-	if err := e.gr.prepareRestart(grReasonReload); err == nil {
+	if _, err := e.gr.prepareRestart(grReasonReload); err == nil {
 		t.Fatalf("prepareRestart should refuse when the restarter is disabled")
 	}
 	if e.gr.inRestart() {

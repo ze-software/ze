@@ -72,7 +72,7 @@ func TestOSPFPtMPNoNetworkLSA(t *testing.T) {
 	tx := &txRecorder{}
 	db.SetTx(tx.Send)
 	db.SetTopology(func() []InterfaceInfo { return []InterfaceInfo{ptmpInterface()} })
-	db.OriginateFromTopology(rid("1.1.1.1"), false)
+	db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	for _, hdr := range db.Summary(area("0.0.0.0")) {
 		if hdr.Type == types.LSTypeNetwork {
 			t.Fatalf("PtMP originated a Network-LSA %+v; want none", hdr)
@@ -93,7 +93,7 @@ func TestOSPFNBMANetworkLSA(t *testing.T) {
 		Neighbors: []NeighborInfo{{RouterID: rid("2.2.2.2"), Address: naddr4("10.0.0.2"), State: NeighborStateFull}},
 	}
 	db.SetTopology(func() []InterfaceInfo { return []InterfaceInfo{nbma} })
-	db.OriginateFromTopology(rid("1.1.1.1"), false)
+	db.OriginateFromTopology(rid("1.1.1.1"), false, false)
 	key := types.LSAKey{Type: types.LSTypeNetwork, LinkStateID: types.LinkStateID(ip4("10.0.0.1")), AdvertisingRouter: rid("1.1.1.1")}
 	lsa, ok := db.LookupLSA(area("0.0.0.0"), key)
 	if !ok {

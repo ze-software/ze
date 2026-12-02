@@ -67,8 +67,8 @@ func TestRFC3623SharedMediaGraceLSACarriesInterfaceAddress(t *testing.T) {
 		"eth2": ospftypes.NetworkPointToMultipoint,
 	}
 	e := rfc3623RunningEngine(t, shared)
-	if ifs := e.grOriginateGraceLSAs(120, grReasonReload, false); len(ifs) != len(shared) {
-		t.Fatalf("grOriginateGraceLSAs touched %v, want %d interfaces", ifs, len(shared))
+	if ifs := e.grOriginateGraceLSAs(120, grReasonReload, false); countInstalledGraceLSAs(ifs) != len(shared) {
+		t.Fatalf("grOriginateGraceLSAs touched %+v, want %d interfaces", ifs, len(shared))
 	}
 	for name, networkType := range shared {
 		if !rfc3623OriginatedGrace(t, e, name).HasInterfaceAddr {

@@ -111,12 +111,13 @@ func (e *engine) grInterfaceID(name string) uint32 {
 
 // v6OriginateGraceLSA originates (or MaxAge-flushes) the OSPFv3 native Grace-LSA (LS Type
 // 0x000B, LS ID = Interface ID) on one interface, reusing the v6OriginateLinkLSA link-scope
-// origination pattern (RFC 5187 sec 2.1/2.2). Returns false when the interface has no usable
-// Interface ID.
-func (e *engine) v6OriginateGraceLSA(router ospftypes.RouterID, info *ospflsdb.InterfaceInfo, period uint32, reason uint8, withdraw bool) bool {
+// origination pattern (RFC 5187 sec 2.1/2.2). Returns the header OriginateLinkSelf returned
+// and whether a new instance was installed (false when the interface has no usable Interface
+// ID, the body is unchanged, or MinLSInterval refused).
+func (e *engine) v6OriginateGraceLSA(router ospftypes.RouterID, info *ospflsdb.InterfaceInfo, period uint32, reason uint8, withdraw bool) (packet.LSAHeader, bool) {
 	ifaceID := info.InterfaceID
 	if ifaceID == 0 {
-		return false
+		return packet.LSAHeader{}, false
 	}
 	body := ospfv3packet.GraceLSA{GracePeriod: period, Reason: reason}
 	bodyBytes := make([]byte, body.EncodedLen())
@@ -126,11 +127,10 @@ func (e *engine) v6OriginateGraceLSA(router ospftypes.RouterID, info *ospflsdb.I
 		LinkStateID:       v6SummaryLSID(ifaceID),
 		AdvertisingRouter: router,
 	}
-	_, ok := e.lsdb.OriginateLinkSelf(info.Name, info.AreaID, key, bodyBytes, func(seq ospftypes.LSSequenceNumber, purge bool) packet.LSA {
+	return e.lsdb.OriginateLinkSelf(info.Name, info.AreaID, key, bodyBytes, func(seq ospftypes.LSSequenceNumber, purge bool) packet.LSA {
 		return v6SelfLSA(ospfv3packet.LSA{
 			Header: v6OriginHeader(ospfv3types.LSTypeGrace, ospfv3types.LinkStateID(key.LinkStateID), router, seq, purge || withdraw),
 			Grace:  &body,
 		})
 	})
-	return ok
 }

@@ -25,14 +25,15 @@ type areaSummaryView struct {
 	InterfaceCount int    `json:"interface-count"`
 }
 
-// stubRouterView reflects the RFC 6987 max-metric router-lsa configuration. Active is
-// true when the router is unconditionally a stub router (`always`); the time-bounded
-// on-startup/on-shutdown windows are surfaced as their configured durations.
+// stubRouterView reflects the RFC 6987 max-metric router-lsa configuration and active
+// stop-drain state. Active is true when the router is unconditionally a stub router
+// (`always`) or while the stop drain holds MaxLinkMetric; on-startup and
+// drain-on-shutdown are surfaced as their configured durations.
 type stubRouterView struct {
-	Always     bool   `json:"always"`
-	OnStartup  uint32 `json:"on-startup-seconds,omitempty"`
-	OnShutdown uint32 `json:"on-shutdown-seconds,omitempty"`
-	Active     bool   `json:"active"`
+	Always          bool   `json:"always"`
+	OnStartup       uint32 `json:"on-startup-seconds,omitempty"`
+	DrainOnShutdown uint32 `json:"drain-on-shutdown-seconds,omitempty"`
+	Active          bool   `json:"active"`
 }
 
 // processSummary renders the `show ospf` process summary from the resolved config.
@@ -40,6 +41,7 @@ func (e *engine) processSummary() processSummaryView {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cfg := e.cfg
+	draining := e.draining.Load()
 
 	attached := make(map[types.AreaID]int, len(cfg.Areas))
 	for _, ic := range cfg.Interfaces {
@@ -65,10 +67,10 @@ func (e *engine) processSummary() processSummaryView {
 		AreaCount: len(cfg.Areas),
 		Areas:     areas,
 		StubRouter: stubRouterView{
-			Always:     cfg.MaxMetric.RouterLSAAlways,
-			OnStartup:  cfg.MaxMetric.OnStartupSec,
-			OnShutdown: cfg.MaxMetric.OnShutdownSec,
-			Active:     cfg.MaxMetric.RouterLSAAlways,
+			Always:          cfg.MaxMetric.RouterLSAAlways,
+			OnStartup:       cfg.MaxMetric.OnStartupSec,
+			DrainOnShutdown: cfg.DrainOnShutdownSec,
+			Active:          cfg.MaxMetric.RouterLSAAlways || draining,
 		},
 	}
 }

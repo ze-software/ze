@@ -25,23 +25,23 @@
     "rid": "RFC3101-3.1-1",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go::TestRFC3101NSSABorderRouterSetsEBit",
-    "unit-sha": "e06450e383ec4cee",
+    "unit-sha": "8e09965694f14ffb",
     "claim-sha": "bdb1bd9aba8d8ce5",
     "route": "revert",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC3101-3.1-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go::TestRFC3101NSSABorderRouterSetsEBit",
-    "unit-sha": "e06450e383ec4cee",
+    "unit-sha": "8e09965694f14ffb",
     "claim-sha": "638bf2706f50f4aa",
     "route": "revert",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC3101-3.1-1",

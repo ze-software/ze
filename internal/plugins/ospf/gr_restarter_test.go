@@ -8,9 +8,12 @@
 package ospf
 
 import (
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/metrics"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	ospfpacket "github.com/ze-software/ze/internal/plugins/ospf/packet"
 	ospftypes "github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -114,7 +117,7 @@ func TestRestarterExitActions(t *testing.T) {
 // TestGRDisabledPrepareRefused mirrors AC-25 on the restarter path.
 func TestGRDisabledPrepareRefused(t *testing.T) {
 	e := newEngine(nil)
-	if err := e.gr.prepareRestart(grReasonReload); err == nil {
+	if _, err := e.gr.prepareRestart(grReasonReload); err == nil {
 		t.Fatalf("prepareRestart must refuse when disabled")
 	}
 }
@@ -154,7 +157,7 @@ func TestGraceLSAv6Originated(t *testing.T) {
 	router := ospftypes.RouterID{10, 0, 0, 1}
 	e.lsdb.SetSelfRouterID(router)
 	info := &ospflsdb.InterfaceInfo{Name: "eth0", InterfaceID: 5}
-	if !e.v6OriginateGraceLSA(router, info, 120, grReasonReload, false) {
+	if _, ok := e.v6OriginateGraceLSA(router, info, 120, grReasonReload, false); !ok {
 		t.Fatalf("v6OriginateGraceLSA returned false")
 	}
 	lsas := e.lsdb.LinkLSAs("eth0")
@@ -176,10 +179,10 @@ func TestGraceLSAAgeNotResetOnRetransmit(t *testing.T) {
 	router := ospftypes.RouterID{10, 0, 0, 1}
 	e.lsdb.SetSelfRouterID(router)
 	info := &ospflsdb.InterfaceInfo{Name: "eth0", InterfaceID: 5}
-	if !e.v6OriginateGraceLSA(router, info, 120, grReasonReload, false) {
+	if _, ok := e.v6OriginateGraceLSA(router, info, 120, grReasonReload, false); !ok {
 		t.Fatalf("first origination should install a new instance")
 	}
-	if e.v6OriginateGraceLSA(router, info, 120, grReasonReload, false) {
+	if _, ok := e.v6OriginateGraceLSA(router, info, 120, grReasonReload, false); ok {
 		t.Fatalf("re-originating the same Grace-LSA must NOT create a newer instance (no LS-age reset)")
 	}
 }
@@ -202,5 +205,152 @@ func TestRestarterReElectsSelfDR(t *testing.T) {
 	}
 	if e.gr.shouldReElectSelfDR(true, false) {
 		t.Fatalf("Hello does not list self as DR -> no re-election")
+	}
+}
+
+type grGaugeRegistry struct {
+	metrics.NopRegistry
+	mu     sync.Mutex
+	values map[string]float64
+}
+
+func newGRGaugeRegistry() *grGaugeRegistry {
+	return &grGaugeRegistry{values: make(map[string]float64)}
+}
+
+func (r *grGaugeRegistry) GaugeVec(name, _ string, _ []string) metrics.GaugeVec {
+	return grGaugeVec{reg: r, name: name}
+}
+
+func (r *grGaugeRegistry) get(name string, labels ...string) float64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.values[name+"|"+strings.Join(labels, ",")]
+}
+
+type grGaugeVec struct {
+	reg  *grGaugeRegistry
+	name string
+}
+
+func (v grGaugeVec) With(labels ...string) metrics.Gauge {
+	return grGauge{reg: v.reg, key: v.name + "|" + strings.Join(labels, ",")}
+}
+
+func (grGaugeVec) Delete(...string) bool { return false }
+
+type grGauge struct {
+	reg *grGaugeRegistry
+	key string
+}
+
+func (g grGauge) Set(val float64) {
+	g.reg.mu.Lock()
+	g.reg.values[g.key] = val
+	g.reg.mu.Unlock()
+}
+
+func (g grGauge) Add(delta float64) {
+	g.reg.mu.Lock()
+	g.reg.values[g.key] += delta
+	g.reg.mu.Unlock()
+}
+
+func (g grGauge) Inc() { g.Add(1) }
+func (g grGauge) Dec() { g.Add(-1) }
+
+// TestGraceOriginationResult validates spec-daemon-drain-before-stop AC-25 (a):
+// grOriginateGraceLSAs / prepareRestart returns one graceOriginationResult per
+// non-passive named interface walked (including refused originations, excluding
+// passive interfaces), installed entries carry the exact LSA header installed in
+// the link-scope LSDB, and the graceLSAs metric counts installed entries only.
+func TestGraceOriginationResult(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	for _, v6 := range []bool{false, true} {
+		name := "v4"
+		familyLabel := "ipv4"
+		if v6 {
+			name = "v6"
+			familyLabel = "ipv6"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := grEnableEngine(t, v6, now)
+			reg := newGRGaugeRegistry()
+			e.gr.setGRMetrics(reg)
+
+			rid := ospftypes.RouterID{10, 0, 0, 1}
+			e.mu.Lock()
+			e.cfg.RouterID = rid
+			e.running["eth0"] = interfaceConfig{Name: "eth0", AreaID: ospftypes.BackboneArea, Enabled: true, NetworkType: ospftypes.NetworkPointToPoint}
+			e.running["eth1"] = interfaceConfig{Name: "eth1", AreaID: ospftypes.BackboneArea, Enabled: true, NetworkType: ospftypes.NetworkPointToPoint}
+			e.running["lo0"] = interfaceConfig{Name: "lo0", AreaID: ospftypes.BackboneArea, Enabled: true, Passive: true, NetworkType: ospftypes.NetworkLoopback}
+			e.mu.Unlock()
+			e.lsdb.SetSelfRouterID(rid)
+			if v6 {
+				e.restoreInterfaceIDs(map[string]uint32{"eth0": 5, "eth1": 6})
+			}
+
+			// Pre-originate an identical Grace-LSA on eth0 so prepareRestart's origination
+			// on eth0 is refused (unchanged body) while eth1 installs a fresh instance.
+			if v6 {
+				info := &ospflsdb.InterfaceInfo{Name: "eth0", AreaID: ospftypes.BackboneArea, InterfaceID: 5}
+				if _, ok := e.v6OriginateGraceLSA(rid, info, 120, grReasonReload, false); !ok {
+					t.Fatalf("pre-originate v6 Grace-LSA on eth0 failed")
+				}
+			} else {
+				body := grV4Body(120, grReasonReload, [4]byte{}, false)
+				if _, ok := e.lsdb.OriginateOpaque(ospflsdb.OpaqueOriginateInput{
+					Router:     rid,
+					OpaqueType: ospfpacket.GraceOpaqueType,
+					OpaqueID:   0,
+					Scope:      ospftypes.LSTypeOpaqueLink,
+					Area:       ospftypes.BackboneArea,
+					Interface:  "eth0",
+					Options:    ospftypes.OptionO,
+					Body:       body,
+				}); !ok {
+					t.Fatalf("pre-originate v4 Grace-LSA on eth0 failed")
+				}
+			}
+
+			results, err := e.gr.prepareRestart(grReasonReload)
+			if err != nil {
+				t.Fatalf("prepareRestart: %v", err)
+			}
+			if len(results) != 2 {
+				t.Fatalf("prepareRestart returned %d results (%+v), want 2 (eth0 refused + eth1 installed, lo0 excluded)", len(results), results)
+			}
+			byIface := make(map[string]graceOriginationResult, len(results))
+			for _, res := range results {
+				byIface[res.Interface] = res
+			}
+			if _, ok := byIface["lo0"]; ok {
+				t.Fatalf("passive interface lo0 must not appear in graceOriginationResult")
+			}
+			eth0, ok := byIface["eth0"]
+			if !ok {
+				t.Fatalf("refused interface eth0 missing from results: %+v", results)
+			}
+			if eth0.Installed {
+				t.Errorf("eth0.Installed = true, want false (unchanged body refused)")
+			}
+			eth1, ok := byIface["eth1"]
+			if !ok {
+				t.Fatalf("installed interface eth1 missing from results: %+v", results)
+			}
+			if !eth1.Installed {
+				t.Fatalf("eth1.Installed = false, want true")
+			}
+			stored, found := e.lsdb.LookupLink("eth1", eth1.Header.Key())
+			if !found {
+				t.Fatalf("eth1 Grace-LSA key %+v not found in link LSDB", eth1.Header.Key())
+			}
+			if !ospflsdb.SameInstance(stored, eth1.Header) {
+				t.Errorf("stored Grace-LSA %+v != result header %+v", stored, eth1.Header)
+			}
+			if got := reg.get("ze_ospf_gr_grace_lsas", familyLabel, "originated"); got != 1 {
+				t.Errorf("ze_ospf_gr_grace_lsas{%s,originated} = %v, want 1 (installed entries only)", familyLabel, got)
+			}
+		})
 	}
 }

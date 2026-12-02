@@ -76,7 +76,7 @@ func v6IntraAreaPrefixKey(router types.RouterID) types.LSAKey {
 // not matter. After regenerating the current set it MaxAge-flushes stale area-scope
 // LSAs and releases stale self Link-LSAs, so withdrawn reachability does not linger.
 // It returns the number of LSAs (re)originated; an unchanged topology re-originates nothing.
-func (e *engine) v6OriginateSelf(router types.RouterID, maxMetric bool) int {
+func (e *engine) v6OriginateSelf(router types.RouterID, maxMetric, maxMetricStub bool) int {
 	if e.lsdb == nil || router == (types.RouterID{}) {
 		return 0
 	}
@@ -131,10 +131,15 @@ func (e *engine) v6OriginateSelf(router types.RouterID, maxMetric bool) int {
 		}
 		keep[ospflsdb.SelfLSARef{Area: area, Key: v6RouterKey(router)}] = struct{}{}
 
-		prefixes := v6InterfacePrefixes(ifaces)
+		prefixes := v6InterfacePrefixes(ifaces, maxMetricStub)
 		for _, link := range cfg.VirtualLinks {
 			if link.TransitArea == area {
 				prefixes = v6AddVirtualEndpoint(prefixes, ifaces)
+				if maxMetricStub {
+					for i := range prefixes {
+						prefixes[i].Field16 = v6MaxLinkMetric
+					}
+				}
 				break
 			}
 		}
@@ -381,7 +386,11 @@ func v6TransitLink(iface ospflsdb.InterfaceInfo, metric uint16) (ospfv3packet.Ro
 // v6InterfacePrefixes collects the area interfaces' global IPv6 prefixes as OSPFv3 prefix
 // records, the 16-bit field carrying the interface metric (RFC 5340 App A.4.10).
 // Duplicate prefixes (the same subnet on multiple interfaces) are advertised once.
-func v6InterfacePrefixes(ifaces []ospflsdb.InterfaceInfo) []ospfv3packet.Prefix {
+// Owner decision Q-8 (spec-daemon-drain-before-stop): when maxMetricStub is true during a
+// stop drain, every prefix in the Router-referencing Intra-Area-Prefix-LSA takes 0xffff so
+// locally attached prefixes move to alternates too; maxMetric alone (RFC 6987 Section 2)
+// keeps each prefix's configured cost.
+func v6InterfacePrefixes(ifaces []ospflsdb.InterfaceInfo, maxMetricStub bool) []ospfv3packet.Prefix {
 	seen := make(map[string]struct{})
 	var out []ospfv3packet.Prefix
 	for idx := range ifaces {
@@ -392,6 +401,9 @@ func v6InterfacePrefixes(ifaces []ospflsdb.InterfaceInfo) []ospfv3packet.Prefix 
 		metric := iface.Cost
 		if metric == 0 {
 			metric = 1
+		}
+		if maxMetricStub {
+			metric = v6MaxLinkMetric
 		}
 		// RFC 5340 App A.4.10/A.4.1: a point-to-multipoint interface advertises its own
 		// global address as a /128 host route with the LA-bit, not the subnet prefix, so
@@ -406,11 +418,18 @@ func v6InterfacePrefixes(ifaces []ospflsdb.InterfaceInfo) []ospfv3packet.Prefix 
 					continue
 				}
 				seen[pfx.String()] = struct{}{}
+				if maxMetricStub {
+					p.Field16 = v6MaxLinkMetric
+				}
 				out = append(out, p)
 			}
 			continue
 		}
-		for _, pfx := range interfaceIPv6Prefixes(iface.Name) {
+		pfxs := iface.IPv6Prefixes
+		if pfxs == nil {
+			pfxs = interfaceIPv6Prefixes(iface.Name)
+		}
+		for _, pfx := range pfxs {
 			if _, ok := seen[pfx.String()]; ok {
 				continue
 			}

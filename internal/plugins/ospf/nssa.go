@@ -118,7 +118,7 @@ func (e *engine) applyNSSADefaults() {
 			scope[n.area] = n
 		}
 		originate = func(area types.AreaID, type2 bool, metric, tag uint32, propagate bool) bool {
-			return e.v6OriginateNSSALSA(area, self, v6NSSADefaultLSID, ospfv3packet.Prefix{}, type2, metric, scope[area].fa, scope[area].hasFA, tag, propagate)
+			return e.v6OriginateNSSALSA(area, self, v6NSSADefaultLSID, ospfv3packet.Prefix{}, type2, e.drainExternalMetric(type2, metric), scope[area].fa, scope[area].hasFA, tag, propagate)
 		}
 		purge = func(area types.AreaID) bool {
 			return db.PurgeNSSAKey(area, v6NSSAKey(self, v6NSSADefaultLSID))
@@ -132,7 +132,7 @@ func (e *engine) applyNSSADefaults() {
 			faByArea[n.area] = n.fa
 		}
 		originate = func(area types.AreaID, type2 bool, metric, tag uint32, propagate bool) bool {
-			_, c := db.OriginateNSSA(area, self, [4]byte{}, [4]byte{}, type2, metric, faByArea[area], tag, propagate)
+			_, c := db.OriginateNSSA(area, self, [4]byte{}, [4]byte{}, type2, e.drainExternalMetric(type2, metric), faByArea[area], tag, propagate)
 			return c
 		}
 		purge = func(area types.AreaID) bool {

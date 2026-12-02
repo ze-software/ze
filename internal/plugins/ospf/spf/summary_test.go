@@ -30,7 +30,7 @@ func TestOSPFABRBitSet(t *testing.T) {
 			{Name: "a1", AreaID: area1, Address: testIP(t, "10.1.0.1"), NetworkMask: testIP(t, "255.255.255.0"), NetworkType: types.NetworkBroadcast, State: ospflsdb.InterfaceStateDR},
 		}
 	})
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	lsa, ok := db.LookupLSA(backbone, types.LSAKey{Type: types.LSTypeRouter, LinkStateID: types.LinkStateID(router), AdvertisingRouter: router})
 	require.True(t, ok)
 	body, err := lsa.DecodeRouter()
@@ -44,7 +44,7 @@ func TestOSPFABRBitSet(t *testing.T) {
 			{Name: "a2", AreaID: areaID(t, "0.0.0.2"), Address: testIP(t, "10.2.0.1"), NetworkMask: testIP(t, "255.255.255.0"), NetworkType: types.NetworkBroadcast, State: ospflsdb.InterfaceStateDR},
 		}
 	})
-	db2.OriginateFromTopology(router, false)
+	db2.OriginateFromTopology(router, false, false)
 	lsa, ok = db2.LookupLSA(area1, types.LSAKey{Type: types.LSTypeRouter, LinkStateID: types.LinkStateID(router), AdvertisingRouter: router})
 	require.True(t, ok)
 	body, err = lsa.DecodeRouter()
@@ -58,7 +58,7 @@ func TestOSPFABRBitSet(t *testing.T) {
 			{Name: "a1", AreaID: area1, Address: testIP(t, "10.1.0.1"), NetworkMask: testIP(t, "255.255.255.0"), NetworkType: types.NetworkBroadcast, State: ospflsdb.InterfaceStateDR},
 		}
 	})
-	db3.OriginateFromTopology(router, false)
+	db3.OriginateFromTopology(router, false, false)
 	lsa, ok = db3.LookupLSA(area1, types.LSAKey{Type: types.LSTypeRouter, LinkStateID: types.LinkStateID(router), AdvertisingRouter: router})
 	require.True(t, ok)
 	body, err = lsa.DecodeRouter()

@@ -206,7 +206,7 @@ func TestExtPrefixWithdrawOnPrefixGone(t *testing.T) {
 	// the stub link, so re-run must withdraw the same Opaque ID.
 	down := []ospflsdb.InterfaceInfo{{Name: "eth0", AreaID: types.BackboneArea, Address: [4]byte{10, 0, 0, 1}, NetworkMask: [4]byte{255, 255, 255, 0}, State: ospflsdb.InterfaceStateDown}}
 	eng.lsdb.SetTopology(func() []ospflsdb.InterfaceInfo { return down })
-	eng.lsdb.OriginateFromTopology(router, false)
+	eng.lsdb.OriginateFromTopology(router, false, false)
 	second := eng.extPrefixOnOriginate(router)
 	withdrawn := false
 	for _, o := range second {

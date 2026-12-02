@@ -41,6 +41,12 @@ type engine struct {
 	// IPv6-unicast instance keeps the IPv6-base wire bytes (no AF-bit). Atomic because the
 	// config-apply path writes it while the interface send goroutine reads it.
 	multiAF atomic.Bool
+	// draining is true once the OSPF stop drain has activated for this engine. Every
+	// Router-LSA, OSPFv3 Router-referencing Intra-Area-Prefix-LSA, and injected external
+	// origination reads it so re-originations during the drain wait keep MaxLinkMetric and
+	// raised injected-prefix metrics. Atomic because the drain handler writes it while
+	// origination, external reconciliation, and `show ospf` read it.
+	draining atomic.Bool
 	// mAFBitMismatch counts neighbors not brought to Full for a missing AF-bit on a
 	// non-default AF (RFC 5838 §2.5), by AF. No-op until setMetrics wires a registry.
 	mAFBitMismatch metrics.CounterVec
@@ -1467,14 +1473,17 @@ func (e *engine) originateSelfLSAs() {
 	if e.lsdb == nil || cfg.RouterID == (types.RouterID{}) {
 		return
 	}
+	draining := e.draining.Load()
+	// RFC 6987 Section 2: "router X announces its router-LSA to the neighbors with the cost of all non-stub links (links of the types other than 3) being set to MaxLinkMetric (defined in Section 3)."
+	maxMetric := cfg.MaxMetric.RouterLSAAlways || draining
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
 		// OSPFv3 self-LSAs are address-free and split prefixes into a separate
 		// Intra-Area-Prefix-LSA, so the IPv6 family originates through the OSPFv3
 		// builder instead of the OSPFv2 lsdb.OriginateFromTopology path.
-		e.v6OriginateSelf(cfg.RouterID, cfg.MaxMetric.RouterLSAAlways)
+		e.v6OriginateSelf(cfg.RouterID, maxMetric, draining)
 		return
 	}
-	e.lsdb.OriginateFromTopology(cfg.RouterID, cfg.MaxMetric.RouterLSAAlways)
+	e.lsdb.OriginateFromTopology(cfg.RouterID, maxMetric, draining)
 	// RFC 5250 §3: when opaque capability is enabled, drive each registered consumer's
 	// opaque LSA origination on the same self-LSA pass. Skipped when disabled so a router
 	// without the `opaque` leaf neither advertises the O-bit nor originates opaque LSAs.

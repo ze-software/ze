@@ -63,7 +63,7 @@ func (e *engine) injectExternalLocked(prefix netip.Prefix, source string, ext os
 	if !prefix.IsValid() || !prefix.Addr().Is4() {
 		return fmt.Errorf("ospf: external prefix %q is not IPv4", prefix)
 	}
-	type2, metric, tag := ext.Type2, ext.Metric, ext.Tag
+	type2, metric, tag := ext.Type2, e.drainExternalMetric(ext.Type2, ext.Metric), ext.Tag
 	prefix = prefix.Masked()
 	network := prefix.Addr().As4()
 	mask := maskBytes(prefix.Bits())

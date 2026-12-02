@@ -90,7 +90,7 @@ func TestExtLinkReoriginatesOnTopologyChange(t *testing.T) {
 	// one withdrawn.
 	newTopo := []ospflsdb.InterfaceInfo{extP2PIface([4]byte{10, 0, 0, 1}, types.RouterID{3, 3, 3, 3}, "10.0.0.3")}
 	eng.lsdb.SetTopology(func() []ospflsdb.InterfaceInfo { return newTopo })
-	eng.lsdb.OriginateFromTopology(router, false)
+	eng.lsdb.OriginateFromTopology(router, false, false)
 	second := eng.extLinkOnOriginate(router)
 
 	withdrew, originated := false, false

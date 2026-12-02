@@ -24436,6 +24436,14 @@
         "source": "config"
       },
       {
+        "description": "The unit is seconds, and 0 disables the stop drain. Before the daemon\nstops, OSPF originates its Router-LSA with MaxLinkMetric (0xffff, RFC 6987) across OSPFv2\nand OSPFv3, raises OSPFv2 stub links and OSPFv3 Router-referencing Intra-Area-Prefix-LSA\nprefixes to 0xffff, and raises injected external LSAs (Type 5 and Type 7, including defaults)\nto 0xfffffe for type 2 and 0x7fffff for type 1, then waits this many seconds (bounded by the\ndaemon drain ceiling) so neighbors move transit and injected traffic away before adjacencies\ndrop. Values above the OSPF drain budget are refused at commit. A value above 0 also raises\nthe stub-router bit in the Router Information LSA of RFC 7770 and is reported as\n`drain-on-shutdown-seconds` in `show ospf`.",
+        "kind": "leaf",
+        "name": "drain-on-shutdown",
+        "short-help": "Advertise max-metric and raised injected-prefix costs for N seconds before stop (0 disables).",
+        "source": "config",
+        "type": "uint32"
+      },
+      {
         "description": "RFC 7684 defines the Extended Link Opaque LSA, which is Opaque Type 8.\nThe LSA associates attributes with the links of this router, one LSA for each\npoint-to-point link and each transit link, which mirrors the Router-LSA link. The leaf\nneeds opaque true.\n\nThe LSA is a container that a link-attribute application fills with sub-TLVs, for example\nSegment Routing. It is off by default until such a producer needs it. Ze decodes and\nshows a received Extended Link LSA whatever this leaf holds.",
         "kind": "leaf",
         "name": "extended-link",
@@ -25163,14 +25171,6 @@
                 "type": "boolean"
               },
               {
-                "description": "The unit is seconds, the range is 0 to 86400, and 0 is the\ndefault. RFC 6987 defines the MaxLinkMetric advertisement and defines no shutdown timer for\nit. Ze stores this value and reports it as `on-shutdown-seconds` in `show ospf`. Ze raises\nthe stub-router bit in the Router Information LSA of RFC 7770 when the value is more than 0.\nZe starts no timed window: only `always` makes Ze originate the Router-LSA with\nMaxLinkMetric.",
-                "kind": "leaf",
-                "name": "on-shutdown",
-                "short-help": "Advertise as a stub router for N seconds during a graceful shutdown (0 disables).",
-                "source": "config",
-                "type": "uint32"
-              },
-              {
                 "description": "The unit is seconds, the range is 0 to 86400, and 0 is the\ndefault. RFC 6987 defines the MaxLinkMetric advertisement and defines no startup timer for\nit. Ze stores this value and reports it as `on-startup-seconds` in `show ospf`. Ze raises the\nstub-router bit in the Router Information LSA of RFC 7770 when the value is more than 0. Ze\nstarts no timed window: only `always` makes Ze originate the Router-LSA with\nMaxLinkMetric.",
                 "kind": "leaf",
                 "name": "on-startup",
@@ -25179,7 +25179,7 @@
                 "type": "uint32"
               }
             ],
-            "description": "RFC 6987 section 2 has the stub router announce its Router-LSA with\nthe cost of all non-stub links set to MaxLinkMetric. Section 3 defines MaxLinkMetric as the\n16-bit value 0xffff. A stub link keeps its cost, so a directly connected prefix of this\nrouter stays reachable. The `always` leaf originates that Router-LSA. The `on-startup` and\n`on-shutdown` leaves are stored and reported by `show ospf`, and they originate nothing. Any\nof the three set to a value other than the default raises the stub-router bit in the Router\nInformation LSA of RFC 7770.",
+            "description": "RFC 6987 section 2 has the stub router announce its Router-LSA with\nthe cost of all non-stub links set to MaxLinkMetric. Section 3 defines MaxLinkMetric as the\n16-bit value 0xffff. A stub link keeps its cost, so a directly connected prefix of this\nrouter stays reachable. The `always` leaf originates that Router-LSA. The `on-startup` leaf\nis stored and reported by `show ospf`, and it originates nothing. Either of the two set to a\nvalue other than the default, or `ospf drain-on-shutdown` above 0, raises the stub-router\nbit in the Router Information LSA of RFC 7770.",
             "kind": "container",
             "name": "router-lsa",
             "short-help": "Stub-router control of the Router-LSA link costs.",

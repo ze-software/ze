@@ -56,8 +56,8 @@ func TestRFC3623OriginatedGraceLSATLVOctets(t *testing.T) {
 		"eth0": ospftypes.NetworkPointToPoint,
 		"eth1": ospftypes.NetworkBroadcast,
 	})
-	if ifs := e.grOriginateGraceLSAs(120, grReasonReload, false); len(ifs) != 2 {
-		t.Fatalf("grOriginateGraceLSAs touched %v, want 2 interfaces", ifs)
+	if ifs := e.grOriginateGraceLSAs(120, grReasonReload, false); countInstalledGraceLSAs(ifs) != 2 {
+		t.Fatalf("grOriginateGraceLSAs touched %+v, want 2 interfaces", ifs)
 	}
 	mandatory := []byte{
 		0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x78,

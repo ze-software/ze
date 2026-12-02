@@ -39,14 +39,14 @@ func TestRFC5250Type11OriginatorAdvertisesASBR(t *testing.T) {
 	}
 	reoriginate := func() {
 		clock.now = clock.now.Add(6 * time.Second) // Past MinLSInterval (5s).
-		db.OriginateFromTopology(router, false)
+		db.OriginateFromTopology(router, false, false)
 	}
 
 	// RFC requirement: RFC5250-5-3 negative -- a router that originates no AS-scope opaque LSA
 	// does not advertise itself an ASBR: its Router-LSA E-bit stays clear with nothing
 	// originated, with a Type-10 (area-scope) opaque LSA originated, and again once its only
 	// Type-11 LSA is withdrawn.
-	db.OriginateFromTopology(router, false)
+	db.OriginateFromTopology(router, false, false)
 	if routerLSAEBit(t, db, router) {
 		t.Fatal("Router-LSA E-bit set with no external or opaque LSA originated")
 	}

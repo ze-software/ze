@@ -128,7 +128,7 @@ func (e *engine) deriveRICapabilities(scope OpaqueScope, area types.AreaID, ifac
 	// Router-LSA the router originates) are properties of the whole router, so every scope
 	// carries them.
 	mm := cfg.MaxMetric
-	caps.StubRouter = mm.RouterLSAAlways || mm.OnStartupSec > 0 || mm.OnShutdownSec > 0
+	caps.StubRouter = mm.RouterLSAAlways || mm.OnStartupSec > 0 || cfg.DrainOnShutdownSec > 0
 	// RFC 7770 Section 2.4: "Additionally, the TLV MUST accurately reflect the OSPF router's
 	// capabilities in the scope advertised." TE is held per interface, so the TE bit follows
 	// the flooding scope of the LSA it is written into.

@@ -23,6 +23,19 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   per transmission, and a retransmission never leaves younger than it is.
   <!-- source: internal/plugins/ospf/lsdb/flooding.go -- floodCopy, floodExcept, RetransmitTick -->
   <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink -->
+- **Self-originated Grace-LSA queue evidence outlives acks and link teardown.**
+  When `floodLink` queues a self-originated Grace-LSA (checked against
+  `d.selfRouter` under `d.mu`, excluding peer Grace-LSAs aged to MaxAge by
+  `Tick`) onto a neighbor's retransmit list, `recordSelfGraceQueued` records the
+  instance header in `graceQueued[nbr][key]`. Neither `ReceiveAck` nor
+  `ReleaseLink` clears `graceQueued`, so restart-kind drain can verify via
+  `GraceQueued` and `SameInstance` whether a specific originated instance was
+  queued for each `(interface, neighbor)` pair even when an LSAck or interface
+  teardown raced ahead of the wait-set build, and poll completion with
+  `RetransmitPending`.
+  <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- LSDB -->
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink, recordSelfGraceQueued -->
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- RetransmitPending, GraceQueued, SameInstance -->
 - **Application validation precedes every LS Update disposition.** A malformed
   understood extension LSA is neither stored, acknowledged nor reflooded, even
   when self-originated or MaxAge. Valid companion LSAs continue through the
@@ -121,3 +134,9 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
 - Any store that the aging tick walks must also be walked by the self-refresh
   pass. The two iterate the same set, or self-LSAs expire silently.
   <!-- source: internal/plugins/ospf/lsdb/aging.go -- Tick, RefreshSelf -->
+- `RetransmitPending` returning false does NOT by itself prove an LSAck arrived:
+  interface teardown (`ReleaseLink`) and newer-instance replacement also clear
+  the retransmit list. Callers waiting for acknowledgement MUST pair
+  `RetransmitPending` with a neighbor-liveness check (`hasFullNeighbor`) and
+  confirm queue admission via `GraceQueued` + `SameInstance`.
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- RetransmitPending, GraceQueued -->
