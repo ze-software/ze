@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 8 |
 | Recorded audit verdicts | 3 |
 | Fault test records | 8 |
-| Summary | `rfc/short/rfc5701.md` |
-| Requirement table | `rfc/requirements/rfc5701.md` |
-| RFC text | `rfc/full/rfc5701.txt` |
+| Summary | `standards/rfc/short/rfc5701.md` |
+| Requirement table | `standards/rfc/requirements/rfc5701.md` |
+| RFC text | `standards/rfc/full/rfc5701.txt` |
 
 ## Automatic checks
 
@@ -218,9 +218,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc5701.txt |
+| Source | standards/rfc/full/rfc5701.txt |
 | Source fingerprint | a247b10290a694aa |
-| Record | rfc/extraction/rfc5701.json |
+| Record | standards/rfc/extraction/rfc5701.json |
 | Mapped sentences | 0 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

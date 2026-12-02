@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc7535.md` |
-| Requirement table | `rfc/requirements/rfc7535.md` |
-| RFC text | `rfc/full/rfc7535.txt` |
+| Summary | `standards/rfc/short/rfc7535.md` |
+| Requirement table | `standards/rfc/requirements/rfc7535.md` |
+| RFC text | `standards/rfc/full/rfc7535.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: AS112 Redirection Using DNAME (EMPTY.AS112.ARPA): an Informational RFC with no RFC 2119 key-words section, so it states no MUST-level obligation. Its one former MUST row quoted "DNAME support on AS112 nodes themselves is never required under this proposal", which requires nothing, and was retired 2026-11-19 (rfc/corrections/rfc7535.md). ze fills the AS112 node role (internal/plugins/as112): it serves the empty zone, announces the DNAME-redirection anycast prefixes and implements no DNAME record processing, the DNAME records living in the redirecting zones. The 3.1/3.2/4 SHOULDs and MAYs (address/zone configuration, DNSSEC signing) are operator/zone-admin guidance, not gated.
+Included in automatic checks: AS112 Redirection Using DNAME (EMPTY.AS112.ARPA): an Informational RFC with no RFC 2119 key-words section, so it states no MUST-level obligation. Its one former MUST row quoted "DNAME support on AS112 nodes themselves is never required under this proposal", which requires nothing, and was retired 2026-11-19 (standards/rfc/corrections/rfc7535.md). ze fills the AS112 node role (internal/plugins/as112): it serves the empty zone, announces the DNAME-redirection anycast prefixes and implements no DNAME record processing, the DNAME records living in the redirecting zones. The 3.1/3.2/4 SHOULDs and MAYs (address/zone configuration, DNSSEC signing) are operator/zone-admin guidance, not gated.
 
 ## Published support status
 
@@ -164,9 +164,9 @@ RFC 7535 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | walk agent of session 57690576 (ze-work, rfc7535 re-walk of section 6) |
 | Signed off | 2026-11-20 |
 | Register | prose |
-| Source | rfc/full/rfc7535.txt |
+| Source | standards/rfc/full/rfc7535.txt |
 | Source fingerprint | c4c8927061eec869 |
-| Record | rfc/extraction/rfc7535.json |
+| Record | standards/rfc/extraction/rfc7535.json |
 | Mapped sentences | 0 |
 | Declined as scope | 6 |
 | Relocated to a spec, which Ze OWES | 0 |

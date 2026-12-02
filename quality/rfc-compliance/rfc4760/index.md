@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 6 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 6 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 21 | 21 of 33 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 7 | of 6 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 33 |
 | Recorded audit verdicts | 7 |
 | Fault test records | 21 |
-| Summary | `rfc/short/rfc4760.md` |
-| Requirement table | `rfc/requirements/rfc4760.md` |
-| RFC text | `rfc/full/rfc4760.txt` |
+| Summary | `standards/rfc/short/rfc4760.md` |
+| Requirement table | `standards/rfc/requirements/rfc4760.md` |
+| RFC text | `standards/rfc/full/rfc4760.txt` |
 
 ## Automatic checks
 
@@ -239,7 +240,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute. (Section 7)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/rib/rib_test.go::TestHandleState_PeerDown moved. Independent rejudgment 2026-11-24 against RFC 4760 Section 7 (rfc/full/rfc4760.txt): "If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute." Verified changes since 9ab57ae45c (ba0f3a3a7d): TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes and TestHandleState_PeerDown migrated peer-table keying from IP address to PeerOwner ID with DestinationSession; both still assert the offender's PeerRIB is deleted on peer-down while a bystander neighbor's routes remain untouched. All message and reactor units (TestRFC4760IncorrectMPAttributeResetsTheSession, TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB, TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes, TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes, and all three CorrectMPReach negatives) are unchanged and prove both the reset trigger and route deletion. Verdict stands: enforced.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2026-11-24 against RFC 4760 Section 7 (rfc/full/rfc4760.txt): "If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute." Verified changes since 9ab57ae45c (ba0f3a3a7d): TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes and TestHandleState_PeerDown migrated peer-table keying from IP address to PeerOwner ID with DestinationSession; both still assert the offender's PeerRIB is deleted on peer-down while a bystander neighbor's routes remain untouched. All message and reactor units (TestRFC4760IncorrectMPAttributeResetsTheSession, TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB, TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes, TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes, and all three CorrectMPReach negatives) are unchanged and prove both the reset trigger and route deletion. Verdict stands: enforced.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -283,9 +284,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. capa
 | Reviewer | ze-work agent, spec-fixit-rfc-drain-quota-never-armed WP-1 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4760.txt |
+| Source | standards/rfc/full/rfc4760.txt |
 | Source fingerprint | 7b28975d269770a5 |
-| Record | rfc/extraction/rfc4760.json |
+| Record | standards/rfc/extraction/rfc4760.json |
 | Mapped sentences | 6 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

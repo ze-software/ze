@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 12 |
 | Recorded audit verdicts | 2 |
 | Fault test records | 12 |
-| Summary | `rfc/short/rfc9774.md` |
-| Requirement table | `rfc/requirements/rfc9774.md` |
-| RFC text | `rfc/full/rfc9774.txt` |
+| Summary | `standards/rfc/short/rfc9774.md` |
+| Requirement table | `standards/rfc/requirements/rfc9774.md` |
+| RFC text | `standards/rfc/full/rfc9774.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Owner decision 2026-10-18, "Implement RFC 9774", lifting the 2026-10-08 enrolment freeze for this RFC only. Two MUST-level requirements, both in Section 3, both met and proven in both polarities. RFC9774-3-2 (treat-as-withdraw on receipt of an AS_SET or AS_CONFED_SET in AS_PATH or AS4_PATH) is enforced by validateASPathAttr (internal/component/bgp/message/rfc7606.go) and validateAS4PathAttr (internal/component/bgp/message/rfc7607.go), which share ASPathSetSegment (internal/component/bgp/message/rfc9774.go). RFC9774-3-1 (never advertise an UPDATE containing either set) is enforced by Session.transmittedPathHoldsSet and Session.writeUpdateAsWithdrawal (internal/component/bgp/reactor/session_rfc9774.go), called from Session.writeUpdateBody, the one UPDATE writer. The two MUST-level sites of Sections 5.2 and 6.1 bind route aggregation, which Ze does not implement, and are excluded as feature-out-of-scope in rfc/extraction/rfc9774.json. Enrolled 2026-10-19.
+Included in automatic checks: Owner decision 2026-10-18, "Implement RFC 9774", lifting the 2026-10-08 enrolment freeze for this RFC only. Two MUST-level requirements, both in Section 3, both met and proven in both polarities. RFC9774-3-2 (treat-as-withdraw on receipt of an AS_SET or AS_CONFED_SET in AS_PATH or AS4_PATH) is enforced by validateASPathAttr (internal/component/bgp/message/rfc7606.go) and validateAS4PathAttr (internal/component/bgp/message/rfc7607.go), which share ASPathSetSegment (internal/component/bgp/message/rfc9774.go). RFC9774-3-1 (never advertise an UPDATE containing either set) is enforced by Session.transmittedPathHoldsSet and Session.writeUpdateAsWithdrawal (internal/component/bgp/reactor/session_rfc9774.go), called from Session.writeUpdateBody, the one UPDATE writer. The two MUST-level sites of Sections 5.2 and 6.1 bind route aggregation, which Ze does not implement, and are excluded as feature-out-of-scope in standards/rfc/extraction/rfc9774.json. Enrolled 2026-10-19.
 
 ## Published support status
 
@@ -210,9 +210,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Reviewer | ze-implement agent, spec-bgp-rfc9774-as-set-deprecation |
 | Signed off | 2026-10-19 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc9774.txt |
+| Source | standards/rfc/full/rfc9774.txt |
 | Source fingerprint | 1c7ab2a8ddf3a013 |
-| Record | rfc/extraction/rfc9774.json |
+| Record | standards/rfc/extraction/rfc9774.json |
 | Mapped sentences | 3 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

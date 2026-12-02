@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/openconfig-gnmi-authentication.md` |
-| Requirement table | `rfc/requirements/openconfig-gnmi-authentication.md` |
-| RFC text | `rfc/full/openconfig-gnmi-authentication.txt` |
+| Summary | `standards/rfc/short/openconfig-gnmi-authentication.md` |
+| Requirement table | `standards/rfc/requirements/openconfig-gnmi-authentication.md` |
+| RFC text | `standards/rfc/full/openconfig-gnmi-authentication.txt` |
 
 ## Automatic checks
 
@@ -393,9 +393,9 @@ No test carries OPENCONFIG-GNMI-AUTHENTICATION-x-23, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-11-29 |
 | Register | prose |
-| Source | rfc/full/openconfig-gnmi-authentication.txt |
+| Source | standards/rfc/full/openconfig-gnmi-authentication.txt |
 | Source fingerprint | 307f04ebf0f9ed94 |
-| Record | rfc/extraction/openconfig-gnmi-authentication.json |
+| Record | standards/rfc/extraction/openconfig-gnmi-authentication.json |
 | Mapped sentences | 3 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

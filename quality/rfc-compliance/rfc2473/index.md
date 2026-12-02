@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 2 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 2 |
-| Summary | `rfc/short/rfc2473.md` |
-| Requirement table | `rfc/requirements/rfc2473.md` |
-| RFC text | `rfc/full/rfc2473.txt` |
+| Summary | `standards/rfc/short/rfc2473.md` |
+| Requirement table | `standards/rfc/requirements/rfc2473.md` |
+| RFC text | `standards/rfc/full/rfc2473.txt` |
 
 ## Automatic checks
 
@@ -300,9 +300,9 @@ No test carries RFC2473-8-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-27 |
 | Register | prose |
-| Source | rfc/full/rfc2473.txt |
+| Source | standards/rfc/full/rfc2473.txt |
 | Source fingerprint | 59956643eb9ece1a |
-| Record | rfc/extraction/rfc2473.json |
+| Record | standards/rfc/extraction/rfc2473.json |
 | Mapped sentences | 7 |
 | Declined as scope | 5 |
 | Relocated to a spec, which Ze OWES | 0 |

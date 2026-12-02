@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 1 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 1 |
-| Summary | `rfc/short/rfc5998.md` |
-| Requirement table | `rfc/requirements/rfc5998.md` |
-| RFC text | `rfc/full/rfc5998.txt` |
+| Summary | `standards/rfc/short/rfc5998.md` |
+| Requirement table | `standards/rfc/requirements/rfc5998.md` |
+| RFC text | `standards/rfc/full/rfc5998.txt` |
 
 ## Automatic checks
 
@@ -238,9 +238,9 @@ No test carries RFC5998-4-1, so there is no linked test.
 | Reviewer | claude (ze-rfc phase-1 agent, session 45f03892) |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5998.txt |
+| Source | standards/rfc/full/rfc5998.txt |
 | Source fingerprint | 372e7f2780fe73e7 |
-| Record | rfc/extraction/rfc5998.json |
+| Record | standards/rfc/extraction/rfc5998.json |
 | Mapped sentences | 6 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

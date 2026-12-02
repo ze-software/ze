@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 2 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc7166.md` |
-| Requirement table | `rfc/requirements/rfc7166.md` |
-| RFC text | `rfc/full/rfc7166.txt` |
+| Summary | `standards/rfc/short/rfc7166.md` |
+| Requirement table | `standards/rfc/requirements/rfc7166.md` |
+| RFC text | `standards/rfc/full/rfc7166.txt` |
 
 ## Automatic checks
 
@@ -382,9 +382,9 @@ No test carries RFC7166-4.6-7, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7166.txt |
+| Source | standards/rfc/full/rfc7166.txt |
 | Source fingerprint | 619d0a7d4824469d |
-| Record | rfc/extraction/rfc7166.json |
+| Record | standards/rfc/extraction/rfc7166.json |
 | Mapped sentences | 17 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

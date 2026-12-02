@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 50 |
 | Recorded audit verdicts | 18 |
 | Fault test records | 50 |
-| Summary | `rfc/short/rfc5282.md` |
-| Requirement table | `rfc/requirements/rfc5282.md` |
-| RFC text | `rfc/full/rfc5282.txt` |
+| Summary | `standards/rfc/short/rfc5282.md` |
+| Requirement table | `standards/rfc/requirements/rfc5282.md` |
+| RFC text | `standards/rfc/full/rfc5282.txt` |
 
 ## Automatic checks
 
@@ -419,9 +419,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Reviewer | claude-opus-5 (ipsecwalk), spec-rfcgate-6-supported-extraction-signoff |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc5282.txt |
+| Source | standards/rfc/full/rfc5282.txt |
 | Source fingerprint | e4b60d44518cbcd7 |
-| Record | rfc/extraction/rfc5282.json |
+| Record | standards/rfc/extraction/rfc5282.json |
 | Mapped sentences | 16 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

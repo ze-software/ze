@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc5382.md` |
-| Requirement table | `rfc/requirements/rfc5382.md` |
-| RFC text | `rfc/full/rfc5382.txt` |
+| Summary | `standards/rfc/short/rfc5382.md` |
+| Requirement table | `standards/rfc/requirements/rfc5382.md` |
+| RFC text | `standards/rfc/full/rfc5382.txt` |
 
 ## Automatic checks
 
@@ -297,9 +297,9 @@ No test carries RFC5382-7.3-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5382.txt |
+| Source | standards/rfc/full/rfc5382.txt |
 | Source fingerprint | 45e5af46d41ae22a |
-| Record | rfc/extraction/rfc5382.json |
+| Record | standards/rfc/extraction/rfc5382.json |
 | Mapped sentences | 11 |
 | Declined as scope | 12 |
 | Relocated to a spec, which Ze OWES | 0 |

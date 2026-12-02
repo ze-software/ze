@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc1570.md` |
-| Requirement table | `rfc/requirements/rfc1570.md` |
-| RFC text | `rfc/full/rfc1570.txt` |
+| Summary | `standards/rfc/short/rfc1570.md` |
+| Requirement table | `standards/rfc/requirements/rfc1570.md` |
+| RFC text | `standards/rfc/full/rfc1570.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at rfc/full/rfc1570.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in rfc/extraction/rfc1570.json (walked 2026-10-26), and none is gated. Ze's PPP implements none of the LCP codes or options this document adds (internal/component/l2tp/ppp/lcp_options.go carries options 1, 2, 3, 5, 7 and 8 only), so an Identification or Time-Remaining packet is answered as an unknown code under RFC 1661.
+Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at standards/rfc/full/rfc1570.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in standards/rfc/extraction/rfc1570.json (walked 2026-10-26), and none is gated. Ze's PPP implements none of the LCP codes or options this document adds (internal/component/l2tp/ppp/lcp_options.go carries options 1, 2, 3, 5, 7 and 8 only), so an Identification or Time-Remaining packet is answered as an unknown code under RFC 1661.
 
 ## Published support status
 
@@ -412,9 +412,9 @@ No test carries RFC1570-2.4.1-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc1570.txt |
+| Source | standards/rfc/full/rfc1570.txt |
 | Source fingerprint | 36be6506cdb1a944 |
-| Record | rfc/extraction/rfc1570.json |
+| Record | standards/rfc/extraction/rfc1570.json |
 | Mapped sentences | 22 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

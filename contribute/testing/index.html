@@ -920,7 +920,7 @@ work, so they never share a verdict.</p>
 write this checkout. A journal row or a spec edit that one of them made while
 your lint runs used to void the match, and the tree was linted a second time. Go
 source, <code>.golangci.yml</code>, <code>go.mod</code>, <code>go.sum</code> and <code>vendor/modules.txt</code> each void a
-share. A file under <code>.claude/</code>, <code>ai/</code>, <code>backups/</code>, <code>docs/</code>, <code>plan/</code>, <code>rfc/</code> or
+share. A file under <code>.claude/</code>, <code>ai/</code>, <code>backups/</code>, <code>docs/</code>, <code>plan/</code>, <code>standards/rfc/</code> or
 <code>website/</code> does not.</p>
 <p>That list is declared once, as <code>lintIgnores</code> beside <code>job.LintLabel</code>
 (<code>internal/le/job/treehash.go</code>), and it EXCLUDES rather than includes. An input
@@ -1086,7 +1086,7 @@ confirm the test flips to red, and revert.</p>
 <code>./le rfc record ... route revert producer &lt;path&gt;::&lt;Func&gt;</code> disables
 the named function, runs ONE <code>.ci</code> or ONE interop scenario, requires the red, and
 puts the producer back byte for byte. What it writes is a
-<code>rfc/discrimination/&lt;stem&gt;/&lt;requirement-id&gt;.json</code> record that <code>./le rfc check</code> re-verifies on every
+<code>standards/rfc/discrimination/&lt;stem&gt;/&lt;requirement-id&gt;.json</code> record that <code>./le rfc check</code> re-verifies on every
 run, so the red is remembered rather than done once and forgotten. An untagged
 <code>.ci</code> still owes the walk by hand.</p>
 <p>When a behavior genuinely cannot be made to fail under mutation because it is
@@ -1274,7 +1274,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

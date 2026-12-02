@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 23 |
 | Recorded audit verdicts | 5 |
 | Fault test records | 21 |
-| Summary | `rfc/short/draft-ietf-sidrops-aspa-verification.md` |
-| Requirement table | `rfc/requirements/draft-ietf-sidrops-aspa-verification.md` |
-| RFC text | `rfc/drafts/draft-ietf-sidrops-aspa-verification.txt` |
+| Summary | `standards/rfc/short/draft-ietf-sidrops-aspa-verification.md` |
+| Requirement table | `standards/rfc/requirements/draft-ietf-sidrops-aspa-verification.md` |
+| RFC text | `standards/rfc/drafts/draft-ietf-sidrops-aspa-verification.txt` |
 
 ## Automatic checks
 
@@ -311,9 +311,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | Main integration; independent source-mapping review: SourceIdentityReview |
 | Signed off | 2026-09-22 |
 | Register | rfc2119 |
-| Source | rfc/drafts/draft-ietf-sidrops-aspa-verification.txt |
+| Source | standards/rfc/drafts/draft-ietf-sidrops-aspa-verification.txt |
 | Source fingerprint | b90c021fcc40be45 |
-| Record | rfc/extraction/draft-ietf-sidrops-aspa-verification.json |
+| Record | standards/rfc/extraction/draft-ietf-sidrops-aspa-verification.json |
 | Mapped sentences | 4 |
 | Declined as scope | 6 |
 | Relocated to a spec, which Ze OWES | 0 |

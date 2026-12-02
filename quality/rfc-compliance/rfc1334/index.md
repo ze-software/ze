@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 37 |
 | Recorded audit verdicts | 11 |
 | Fault test records | 37 |
-| Summary | `rfc/short/rfc1334.md` |
-| Requirement table | `rfc/requirements/rfc1334.md` |
-| RFC text | `rfc/full/rfc1334.txt` |
+| Summary | `standards/rfc/short/rfc1334.md` |
+| Requirement table | `standards/rfc/requirements/rfc1334.md` |
+| RFC text | `standards/rfc/full/rfc1334.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: PAP and LCP authentication are implemented by the shared PPP authenticator and PPPoE client. PAP Authenticate-Request retries, changing Identifiers, matching reply validation and post-authentication reanswers are implemented with regression tests, and each of their tags carries a discrimination record in `rfc/discrimination/rfc1334/` (2026-10-09).
+Included in automatic checks: PAP and LCP authentication are implemented by the shared PPP authenticator and PPPoE client. PAP Authenticate-Request retries, changing Identifiers, matching reply validation and post-authentication reanswers are implemented with regression tests, and each of their tags carries a discrimination record in `standards/rfc/discrimination/rfc1334/` (2026-10-09).
 
 ## Published support status
 
@@ -210,7 +210,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Read
 
 The Password Authentication Protocol (PAP) provides a simple method for the peer to establish its identity using a 2-way handshake.  This is done only upon initial link establishment. (§2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDoesNotRerunAuth moved. Read against RFC 1334 Section 2, 'This is done only upon initial link establishment'. Positive TestRenegotiationConfigureRequestOmitsAuthProtocol (pap case) requires the first Configure-Request to carry exactly c023 and the renegotiated one on the established session to carry no Authentication-Protocol; positive TestRenegotiationDoesNotRerunAuth requires EventSessionParamsChanged within 5s with authTimeout at 20s, so a session waiting for a PAP request fails it, and requires an empty auth channel afterwards. Negative TestRenegotiationBeforeEstablishmentRerunsAuth fixes the boundary: a renegotiation during the first PAP round is still initial establishment, so Ze must request c023 again, accept a fresh Authenticate-Request, and send EventLCPDown before the one EventSessionUp; a mutant that skips PAP on every renegotiation fails it. The {superseded: dropped} reason holds: RFC 1994 covers CHAP only and carries no PAP timing.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Read against RFC 1334 Section 2, 'This is done only upon initial link establishment'. Positive TestRenegotiationConfigureRequestOmitsAuthProtocol (pap case) requires the first Configure-Request to carry exactly c023 and the renegotiated one on the established session to carry no Authentication-Protocol; positive TestRenegotiationDoesNotRerunAuth requires EventSessionParamsChanged within 5s with authTimeout at 20s, so a session waiting for a PAP request fails it, and requires an empty auth channel afterwards. Negative TestRenegotiationBeforeEstablishmentRerunsAuth fixes the boundary: a renegotiation during the first PAP round is still initial establishment, so Ze must request c023 again, accept a fresh Authenticate-Request, and send EventLCPDown before the one EventSessionUp; a mutant that skips PAP on every renegotiation fails it. The {superseded: dropped} reason holds: RFC 1994 covers CHAP only and carries no PAP timing.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -348,9 +348,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc1334.txt |
+| Source | standards/rfc/full/rfc1334.txt |
 | Source fingerprint | 34483221567656af |
-| Record | rfc/extraction/rfc1334.json |
+| Record | standards/rfc/extraction/rfc1334.json |
 | Mapped sentences | 13 |
 | Declined as scope | 18 |
 | Relocated to a spec, which Ze OWES | 0 |

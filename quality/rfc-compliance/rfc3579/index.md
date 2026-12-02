@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 48 |
 | Recorded audit verdicts | 18 |
 | Fault test records | 48 |
-| Summary | `rfc/short/rfc3579.md` |
-| Requirement table | `rfc/requirements/rfc3579.md` |
-| RFC text | `rfc/full/rfc3579.txt` |
+| Summary | `standards/rfc/short/rfc3579.md` |
+| Requirement table | `standards/rfc/requirements/rfc3579.md` |
+| RFC text | `standards/rfc/full/rfc3579.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: RADIUS/EAP, ze in the NAS (RADIUS client) role: 31 MUST-level requirements. Ze runs the conversation this document describes, for operator login. `internal/component/radius/dict.go` declares EAP-Message at 79, `SignMessageAuthenticator` (`internal/component/radius/packet.go`) signs every EAP-bearing Access-Request beside the two verifiers that were there first, and `authenticateEAP` (`internal/component/radius/authenticator_eap.go`) answers each Access-Challenge instead of rejecting it. The obligations addressed to the RADIUS authentication server, to a RADIUS proxy and to a security server are excluded in `rfc/extraction/rfc3579.json` as `binds-another-role`: ze binds an ephemeral UDP socket in `NewClient` and `(*Client).readLoop` dispatches a datagram only against a waiter `(*Client).Exchange` registered for its own outstanding request, so no Access-Request receive path exists anywhere in the tree.
+Included in automatic checks: RADIUS/EAP, ze in the NAS (RADIUS client) role: 31 MUST-level requirements. Ze runs the conversation this document describes, for operator login. `internal/component/radius/dict.go` declares EAP-Message at 79, `SignMessageAuthenticator` (`internal/component/radius/packet.go`) signs every EAP-bearing Access-Request beside the two verifiers that were there first, and `authenticateEAP` (`internal/component/radius/authenticator_eap.go`) answers each Access-Challenge instead of rejecting it. The obligations addressed to the RADIUS authentication server, to a RADIUS proxy and to a security server are excluded in `standards/rfc/extraction/rfc3579.json` as `binds-another-role`: ze binds an ephemeral UDP socket in `NewClient` and `(*Client).readLoop` dispatches a datagram only against a waiter `(*Client).Exchange` registered for its own outstanding request, so no Access-Request receive path exists anywhere in the tree.
 
 ## Published support status
 
@@ -331,7 +331,7 @@ No test carries RFC3579-2.2-2, so there is no linked test.
 
 The NAS MUST make its access control decision based solely on the RADIUS Packet Type (Access-Accept/Access-Reject). (§2.6.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes, internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode moved. Access-Reject carrying EAP-Success denies (TestRadiusAdminEapDecisionFollowsTheRadiusCode) and Access-Accept carrying EAP-Failure at the identity round grants (TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes); both directions, fixture chosen so an early return on eapErr would go red
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Access-Reject carrying EAP-Success denies (TestRadiusAdminEapDecisionFollowsTheRadiusCode) and Access-Accept carrying EAP-Failure at the identity round grants (TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes); both directions, fixture chosen so an early return on eapErr would go red
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -342,7 +342,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The access control decision MUST NOT be based on the contents of the EAP packet encapsulated in one or more EAP-Message attributes, if present. (§2.6.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes, internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode moved. same pair as 2.6.3-1 read from the prohibition side: EAP content contradicting the code in either direction does not change the decision
+Audit verdict: enforced (the tests do what the requirement demands), fresh. same pair as 2.6.3-1 read from the prohibition side: EAP content contradicting the code in either direction does not change the decision
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -404,7 +404,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 Multiple EAP packets MUST NOT be encoded within EAP-Message attributes contained within a single Access-Challenge, Access-Accept, Access-Reject or Access-Request packet. (§3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapOneEAPPacketPerRadiusPacket moved. every sent Access-Request's EAP Length equals the whole run's octets, so a second packet riding along goes red; decoder refuses two separated runs in an Access-Challenge
+Audit verdict: enforced (the tests do what the requirement demands), fresh. every sent Access-Request's EAP Length equals the whole run's octets, so a second packet riding along goes red; decoder refuses two separated runs in an Access-Challenge
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -415,7 +415,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Therefore the Message-Authenticator attribute MUST be used to protect all Access-Request, Access-Challenge, Access-Accept, and Access-Reject packets containing an EAP-Message attribute. (§3.1, restated §3.2, §3.3 Note 1 and §4.3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestEAPRequestWithoutMessageAuthenticatorIsSigned, internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage moved. Rejudged 2026-10-28; negative renamed TestEAPRequestWithoutMessageAuthenticatorIsSigned. Forbidden: an EAP-bearing Access-Request on the wire without Message-Authenticator. encodeRequest now inserts it itself: the test builds an EAP request with none and requires it at offset HeaderLen+2 with a non-zero HMAC (red if insertMessageAuthenticatorFirst is skipped; revert recorded), and refuses a caller-supplied second one. Positive TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage has the mock server verify the HMAC. Ze sends only Access-Requests, so the Challenge/Accept/Reject clauses bind the server; Ze's receive side discards an unsigned EAP answer (RFC3579 3.1 verdict path).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged 2026-10-28; negative renamed TestEAPRequestWithoutMessageAuthenticatorIsSigned. Forbidden: an EAP-bearing Access-Request on the wire without Message-Authenticator. encodeRequest now inserts it itself: the test builds an EAP request with none and requires it at offset HeaderLen+2 with a non-zero HMAC (red if insertMessageAuthenticatorFirst is skipped; revert recorded), and refuses a caller-supplied second one. Positive TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage has the mock server verify the HMAC. Ze sends only Access-Requests, so the Challenge/Accept/Reject clauses bind the server; Ze's receive side discards an unsigned EAP answer (RFC3579 3.1 verdict path).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -426,7 +426,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 A NAS supporting the EAP-Message attribute MUST calculate the correct value of the Message-Authenticator and MUST silently discard the packet if it does not match the value sent. (§3.1, restated for any RADIUS client receiving an Access-Accept, Access-Reject or Access-Challenge at §3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge, internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapVerifiedChallengeIsAccepted moved. a forged challenge is discarded (retransmission observed, error is not a rejection); a verified challenge advances the conversation to a different second request
+Audit verdict: enforced (the tests do what the requirement demands), fresh. a forged challenge is discarded (retransmission observed, error is not a rejection); a verified challenge advances the conversation to a different second request
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -448,7 +448,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sign
 
 The EAP-Message and Message-Authenticator attributes specified in this document MUST NOT be present in an Accounting-Request. (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestAccountingRequestRefusesEAPAttributes, internal/component/radius/authenticator_eap_test.go::TestAccountingRequestRefusesEAPAttributes#2 moved. encodeRequest refuses an Accounting-Request carrying EAP-Message or Message-Authenticator, and the control without either encodes
+Audit verdict: enforced (the tests do what the requirement demands), fresh. encodeRequest refuses an Accounting-Request carrying EAP-Message or Message-Authenticator, and the control without either encodes
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -459,7 +459,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 An Access-Request that contains either a User-Password or CHAP-Password or ARAP-Password or one or more EAP-Message attributes MUST NOT contain more than one type of those four attributes. (§3.3 Note 1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/radius/authenticator_eap_test.go::TestAccessRequestRefusesTwoCredentialTypes, internal/component/radius/authenticator_eap_test.go::TestRFC3579EachCredentialTypeAloneEncodes, internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage moved. Rejudged 2026-10-28 after BlastRADIUS: the two encodeRequest tests no longer pass a Message-Authenticator placeholder because encodeRequest adds one to every Access-Request. TestAccessRequestRefusesTwoCredentialTypes still drives all six pairs of User-Password, CHAP-Password, ARAP-Password, EAP-Message and requires an error naming both types and zero octets; TestRFC3579EachCredentialTypeAloneEncodes encodes each alone, so the refusal is the pair's; TestRFC3579ARAPBesideEAPIsRefusedAtExchange shows no datagram reaches the server. Producer client.go oneCredentialType via encodeRequest.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged 2026-10-28 after BlastRADIUS: the two encodeRequest tests no longer pass a Message-Authenticator placeholder because encodeRequest adds one to every Access-Request. TestAccessRequestRefusesTwoCredentialTypes still drives all six pairs of User-Password, CHAP-Password, ARAP-Password, EAP-Message and requires an error naming both types and zero octets; TestRFC3579EachCredentialTypeAloneEncodes encodes each alone, so the refusal is the pair's; TestRFC3579ARAPBesideEAPIsRefusedAtExchange shows no datagram reaches the server. Producer client.go oneCredentialType via encodeRequest.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -573,9 +573,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-09-27 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc3579.txt |
+| Source | standards/rfc/full/rfc3579.txt |
 | Source fingerprint | af4e5a944b99ad93 |
-| Record | rfc/extraction/rfc3579.json |
+| Record | standards/rfc/extraction/rfc3579.json |
 | Mapped sentences | 30 |
 | Declined as scope | 26 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 26 |
 | Recorded audit verdicts | 5 |
 | Fault test records | 13 |
-| Summary | `rfc/short/rfc5549.md` |
-| Requirement table | `rfc/requirements/rfc5549.md` |
-| RFC text | `rfc/full/rfc5549.txt` |
+| Summary | `standards/rfc/short/rfc5549.md` |
+| Requirement table | `standards/rfc/requirements/rfc5549.md` |
+| RFC text | `standards/rfc/full/rfc5549.txt` |
 
 ## Automatic checks
 
@@ -230,7 +230,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 When a next hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop moved. Forbidden: a route reflector changing the encoding of a next hop it passes along unchanged. Red on it: require.Equal(mpReach, attrs[14]) and the next-hop byte compare in TestReactorForwardRRPreservesExtendedNextHop, which reflects a 16-byte IPv6 next hop for IPv4 NLRI through the reactor forward path. Single-polarity marker on the row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: a route reflector changing the encoding of a next hop it passes along unchanged. Red on it: require.Equal(mpReach, attrs[14]) and the next-hop byte compare in TestReactorForwardRRPreservesExtendedNextHop, which reflects a 16-byte IPv6 next hop for IPv4 NLRI through the reactor forward path. Single-polarity marker on the row.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -259,9 +259,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 5, rfc5549 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5549.txt |
+| Source | standards/rfc/full/rfc5549.txt |
 | Source fingerprint | a4896c55c7192c94 |
-| Record | rfc/extraction/rfc5549.json |
+| Record | standards/rfc/extraction/rfc5549.json |
 | Mapped sentences | 5 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

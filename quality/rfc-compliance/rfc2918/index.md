@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 27 |
 | Recorded audit verdicts | 7 |
 | Fault test records | 18 |
-| Summary | `rfc/short/rfc2918.md` |
-| Requirement table | `rfc/requirements/rfc2918.md` |
-| RFC text | `rfc/full/rfc2918.txt` |
+| Summary | `standards/rfc/short/rfc2918.md` |
+| Requirement table | `standards/rfc/requirements/rfc2918.md` |
+| RFC text | `standards/rfc/full/rfc2918.txt` |
 
 ## Automatic checks
 
@@ -277,9 +277,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Reviewer | ze-work agent, spec-fixit-rfc-drain-quota-never-armed WP-1 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc2918.txt |
+| Source | standards/rfc/full/rfc2918.txt |
 | Source fingerprint | 705e36a852d934fb |
-| Record | rfc/extraction/rfc2918.json |
+| Record | standards/rfc/extraction/rfc2918.json |
 | Mapped sentences | 2 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

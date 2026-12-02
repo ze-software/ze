@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc5635.md` |
-| Requirement table | `rfc/requirements/rfc5635.md` |
-| RFC text | `rfc/full/rfc5635.txt` |
+| Summary | `standards/rfc/short/rfc5635.md` |
+| Requirement table | `standards/rfc/requirements/rfc5635.md` |
+| RFC text | `standards/rfc/full/rfc5635.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: One MUST-level sentence (§3.2, customer-triggered RTBH): an operator who lets customers trigger blackholing MUST only accept announcements for prefixes the customer is authorized to advertise. RFC5635-3.2-1 restates the first condition RFC 7999 Section 3.3 states for the same customer-triggered blackhole, and Ze answers both through one producer (internal/component/bgp/plugins/rib/rib_blackhole.go::blackholeRouteType, which honours the blackhole only when coveredByAuthorized finds the prefix inside the peer's `blackhole prefixes`). The row is therefore a `{rollup}` onto RFC7999-3.3-1 and gates nothing of its own. The one SHOULD NOT (§4.1, source-based RTBH from peers or customers) is not gated. The walk is recorded in rfc/extraction/rfc5635.json at register rfc2119, its one site mapped. Enrolled 2026-10-26.
+Included in automatic checks: One MUST-level sentence (§3.2, customer-triggered RTBH): an operator who lets customers trigger blackholing MUST only accept announcements for prefixes the customer is authorized to advertise. RFC5635-3.2-1 restates the first condition RFC 7999 Section 3.3 states for the same customer-triggered blackhole, and Ze answers both through one producer (internal/component/bgp/plugins/rib/rib_blackhole.go::blackholeRouteType, which honours the blackhole only when coveredByAuthorized finds the prefix inside the peer's `blackhole prefixes`). The row is therefore a `{rollup}` onto RFC7999-3.3-1 and gates nothing of its own. The one SHOULD NOT (§4.1, source-based RTBH from peers or customers) is not gated. The walk is recorded in standards/rfc/extraction/rfc5635.json at register rfc2119, its one site mapped. Enrolled 2026-10-26.
 
 ## Published support status
 
@@ -170,9 +170,9 @@ No test carries RFC5635-3.2-1, so there is no linked test.
 | Reviewer | claude (spec-rfc-profile-declared-membership phase 1) |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5635.txt |
+| Source | standards/rfc/full/rfc5635.txt |
 | Source fingerprint | d5c6de8647891bec |
-| Record | rfc/extraction/rfc5635.json |
+| Record | standards/rfc/extraction/rfc5635.json |
 | Mapped sentences | 1 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

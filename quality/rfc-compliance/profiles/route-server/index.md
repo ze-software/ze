@@ -54,59 +54,59 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | route-server: required by rfc/short/rfc4271.md |
+| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | route-server: required by standards/rfc/short/rfc4271.md |
 
 ### Level 4
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 1997](../../rfc1997/) | BGP Communities Attribute | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: required by rfc/short/rfc1997.md |
-| [RFC 2545](../../rfc2545/) | Use of BGP-4 Multiprotocol Extensions for IPv6 Inter-Domain Routing | Ze verified 3, Not built 2 | Ze MUST verified 3, Not assessed 2, Not built 2 | route-server: required by rfc/short/rfc2545.md |
-| [RFC 5492](../../rfc5492/) | Capabilities Advertisement with BGP-4 | Ze verified 8 | Ze MUST verified 8, Not owed 1, Not assessed 7 | route-server: required by rfc/short/rfc5492.md |
-| [RFC 6608](../../rfc6608/) | Subcodes for BGP Finite State Machine Error | Ze verified 3 | Ze MUST verified 3 | route-server: required by rfc/short/rfc6608.md |
-| [RFC 8212](../../rfc8212/) | Default External BGP (EBGP) Route Propagation Behavior without Policies | Ze verified 2 | Ze MUST verified 2, Not assessed 1 | route-server: required by rfc/short/rfc8212.md |
-| [RFC 9687](../../rfc9687/) | Border Gateway Protocol 4 (BGP-4) Send Hold Timer | Ze verified 13 | Ze MUST verified 13, Not assessed 7 | route-server: required by rfc/short/rfc9687.md |
+| [RFC 1997](../../rfc1997/) | BGP Communities Attribute | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: required by standards/rfc/short/rfc1997.md |
+| [RFC 2545](../../rfc2545/) | Use of BGP-4 Multiprotocol Extensions for IPv6 Inter-Domain Routing | Ze verified 3, Not built 2 | Ze MUST verified 3, Not assessed 2, Not built 2 | route-server: required by standards/rfc/short/rfc2545.md |
+| [RFC 5492](../../rfc5492/) | Capabilities Advertisement with BGP-4 | Ze verified 8 | Ze MUST verified 8, Not owed 1, Not assessed 7 | route-server: required by standards/rfc/short/rfc5492.md |
+| [RFC 6608](../../rfc6608/) | Subcodes for BGP Finite State Machine Error | Ze verified 3 | Ze MUST verified 3 | route-server: required by standards/rfc/short/rfc6608.md |
+| [RFC 8212](../../rfc8212/) | Default External BGP (EBGP) Route Propagation Behavior without Policies | Ze verified 2 | Ze MUST verified 2, Not assessed 1 | route-server: required by standards/rfc/short/rfc8212.md |
+| [RFC 9687](../../rfc9687/) | Border Gateway Protocol 4 (BGP-4) Send Hold Timer | Ze verified 13 | Ze MUST verified 13, Not assessed 7 | route-server: required by standards/rfc/short/rfc9687.md |
 
 ### Level 5
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4760](../../rfc4760/) | Multiprotocol Extensions for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 10 | route-server: required by rfc/short/rfc4760.md |
+| [RFC 4760](../../rfc4760/) | Multiprotocol Extensions for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 10 | route-server: required by standards/rfc/short/rfc4760.md |
 
 ### Level 6
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 6793](../../rfc6793/) (cycle with rfc5668) | BGP Support for Four-Octet Autonomous System (AS) Number Space | Ze verified 30 | Ze MUST verified 30, Not assessed 6 | route-server: required by rfc/short/rfc6793.md |
-| [RFC 7911](../../rfc7911/) | Advertisement of Multiple Paths in BGP | Ze verified 9 | Ze MUST verified 9, Not assessed 4 | route-server: required by rfc/short/rfc7911.md |
-| [RFC 7947](../../rfc7947/) | Internet Exchange BGP Route Server | Ze verified 3 | Ze MUST verified 3, SHOULD verified 5 | route-server: required by rfc/short/rfc7947.md |
+| [RFC 6793](../../rfc6793/) (cycle with rfc5668) | BGP Support for Four-Octet Autonomous System (AS) Number Space | Ze verified 30 | Ze MUST verified 30, Not assessed 6 | route-server: required by standards/rfc/short/rfc6793.md |
+| [RFC 7911](../../rfc7911/) | Advertisement of Multiple Paths in BGP | Ze verified 9 | Ze MUST verified 9, Not assessed 4 | route-server: required by standards/rfc/short/rfc7911.md |
+| [RFC 7947](../../rfc7947/) | Internet Exchange BGP Route Server | Ze verified 3 | Ze MUST verified 3, SHOULD verified 5 | route-server: required by standards/rfc/short/rfc7947.md |
 
 ### Level 7
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 6286](../../rfc6286/) | Autonomous-System-Wide Unique BGP Identifier for BGP-4 | Ze verified 4 | Ze MUST verified 4, SHOULD verified 1 | route-server: required by rfc/short/rfc6286.md |
-| [RFC 6811](../../rfc6811/) | BGP Prefix Origin Validation | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: required by rfc/short/rfc6811.md |
-| [RFC 7606](../../rfc7606/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc8277, rfc8950) | Revised Error Handling for BGP UPDATE Messages | Ze verified 52 | Ze MUST verified 52, Not owed 1, Not assessed 4 | route-server: required by rfc/short/rfc7606.md |
-| [RFC 7948](../../rfc7948/) | Internet Exchange BGP Route Server Operations | no rows | Not assessed 11 | route-server: required by rfc/short/rfc7948.md |
+| [RFC 6286](../../rfc6286/) | Autonomous-System-Wide Unique BGP Identifier for BGP-4 | Ze verified 4 | Ze MUST verified 4, SHOULD verified 1 | route-server: required by standards/rfc/short/rfc6286.md |
+| [RFC 6811](../../rfc6811/) | BGP Prefix Origin Validation | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: required by standards/rfc/short/rfc6811.md |
+| [RFC 7606](../../rfc7606/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc8277, rfc8950) | Revised Error Handling for BGP UPDATE Messages | Ze verified 52 | Ze MUST verified 52, Not owed 1, Not assessed 4 | route-server: required by standards/rfc/short/rfc7606.md |
+| [RFC 7948](../../rfc7948/) | Internet Exchange BGP Route Server Operations | no rows | Not assessed 11 | route-server: required by standards/rfc/short/rfc7948.md |
 
 ### Level 8
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 7454](../../rfc7454/) | BGP Operations and Security | no rows | Not assessed 64 | route-server: required by rfc/short/rfc7454.md |
-| [RFC 7607](../../rfc7607/) | Codification of AS 0 Processing | Ze verified 5 | Ze MUST verified 5 | route-server: required by rfc/short/rfc7607.md |
-| [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 | route-server: required by rfc/short/rfc7999.md |
-| [RFC 8092](../../rfc8092/) | BGP Large Communities Attribute | Ze verified 7 | Ze MUST verified 7, Not assessed 4 | route-server: required by rfc/short/rfc8092.md |
-| [RFC 8893](../../rfc8893/) | Resource Public Key Infrastructure (RPKI) Origin Validation for BGP Export | Ze verified 4 | Ze MUST verified 4, Not assessed 2 | route-server: required by rfc/short/rfc8893.md |
-| [RFC 9234](../../rfc9234/) | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | Ze verified 16, Not built 2 | Ze MUST verified 16, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 2 | route-server: required by rfc/short/rfc9234.md |
-| [RFC 9774](../../rfc9774/) | Deprecation of AS_SET and AS_CONFED_SET in BGP | Ze verified 3 | Ze MUST verified 3 | route-server: required by rfc/short/rfc9774.md |
+| [RFC 7454](../../rfc7454/) | BGP Operations and Security | no rows | Not assessed 64 | route-server: required by standards/rfc/short/rfc7454.md |
+| [RFC 7607](../../rfc7607/) | Codification of AS 0 Processing | Ze verified 5 | Ze MUST verified 5 | route-server: required by standards/rfc/short/rfc7607.md |
+| [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 | route-server: required by standards/rfc/short/rfc7999.md |
+| [RFC 8092](../../rfc8092/) | BGP Large Communities Attribute | Ze verified 7 | Ze MUST verified 7, Not assessed 4 | route-server: required by standards/rfc/short/rfc8092.md |
+| [RFC 8893](../../rfc8893/) | Resource Public Key Infrastructure (RPKI) Origin Validation for BGP Export | Ze verified 4 | Ze MUST verified 4, Not assessed 2 | route-server: required by standards/rfc/short/rfc8893.md |
+| [RFC 9234](../../rfc9234/) | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | Ze verified 16, Not built 2 | Ze MUST verified 16, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 2 | route-server: required by standards/rfc/short/rfc9234.md |
+| [RFC 9774](../../rfc9774/) | Deprecation of AS_SET and AS_CONFED_SET in BGP | Ze verified 3 | Ze MUST verified 3 | route-server: required by standards/rfc/short/rfc9774.md |
 
 ### Level 9
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 8210](../../rfc8210/) | The Resource Public Key Infrastructure (RPKI) to Router Protocol, Version 1 | Ze verified 35, Not built 20 | Ze MUST verified 35, SHOULD verified 6, Not owed 4, Not assessed 19, Not built 22 | route-server: required by rfc/short/rfc8210.md |
+| [RFC 8210](../../rfc8210/) | The Resource Public Key Infrastructure (RPKI) to Router Protocol, Version 1 | Ze verified 35, Not built 20 | Ze MUST verified 35, SHOULD verified 6, Not owed 4, Not assessed 19, Not built 22 | route-server: required by standards/rfc/short/rfc8210.md |
 
 ## Optional (not counted)
 
@@ -150,16 +150,16 @@ The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and S
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 2385](../../rfc2385/) | Protection of BGP Sessions via the TCP MD5 Signature Option | Ze verified 8 | Ze MUST verified 8, Not assessed 1 | route-server: optional in rfc/short/rfc2385.md |
-| [RFC 9582](../../rfc9582/) | A Profile for Route Origin Authorizations (ROAs) | Not built 16 | Not assessed 6, Not built 16 | route-server: optional in rfc/short/rfc9582.md |
-| [RFC 9072](../../rfc9072/) | Extended Optional Parameters Length for BGP OPEN Message | Ze verified 9 | Ze MUST verified 9, SHOULD verified 1, Not assessed 2 | route-server: optional in rfc/short/rfc9072.md |
-| [RFC 4360](../../rfc4360/) | BGP Extended Communities Attribute | Ze verified 3 | Ze MUST verified 3, Not owed 2, Not assessed 4 | route-server: optional in rfc/short/rfc4360.md |
-| [RFC 5082](../../rfc5082/) | The Generalized TTL Security Mechanism (GTSM) | Ze verified 4 | Ze MUST verified 4, SHOULD verified 1, Not assessed 5 | route-server: optional in rfc/short/rfc5082.md |
-| [RFC 2918](../../rfc2918/) | Route Refresh Capability for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 4 | route-server: optional in rfc/short/rfc2918.md |
-| [RFC 4486](../../rfc4486/) | Subcodes for BGP Cease NOTIFICATION Message | Ze verified 1 | Ze MUST verified 1, SHOULD verified 1, Not assessed 9 | route-server: optional in rfc/short/rfc4486.md |
-| [RFC 4724](../../rfc4724/) | Graceful Restart Mechanism for BGP | Ze verified 26 | Ze MUST verified 26, SHOULD verified 1, Not assessed 4 | route-server: optional in rfc/short/rfc4724.md |
-| [RFC 8203](../../rfc8203/) | BGP Administrative Shutdown Communication | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: optional in rfc/short/rfc8203.md |
-| [RFC 8950](../../rfc8950/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc7606, rfc8277) | Advertising IPv4 Network Layer Reachability Information (NLRI) with an IPv6 Next Hop | Ze verified 6 | Ze MUST verified 6, Not assessed 2 | route-server: optional in rfc/short/rfc8950.md |
-| [RFC 9003](../../rfc9003/) | Extended BGP Administrative Shutdown Communication | Ze verified 4 | Ze MUST verified 4, Not assessed 7 | route-server: optional in rfc/short/rfc9003.md |
-| [RFC 7313](../../rfc7313/) | Enhanced Route Refresh Capability for BGP-4 | Ze verified 11 | Ze MUST verified 11, Not assessed 6 | route-server: optional in rfc/short/rfc7313.md |
-| [RFC 8654](../../rfc8654/) | Extended Message Support for BGP | Ze verified 11 | Ze MUST verified 11, SHOULD verified 1, Not owed 1, Not assessed 3 | route-server: optional in rfc/short/rfc8654.md |
+| [RFC 2385](../../rfc2385/) | Protection of BGP Sessions via the TCP MD5 Signature Option | Ze verified 8 | Ze MUST verified 8, Not assessed 1 | route-server: optional in standards/rfc/short/rfc2385.md |
+| [RFC 9582](../../rfc9582/) | A Profile for Route Origin Authorizations (ROAs) | Not built 16 | Not assessed 6, Not built 16 | route-server: optional in standards/rfc/short/rfc9582.md |
+| [RFC 9072](../../rfc9072/) | Extended Optional Parameters Length for BGP OPEN Message | Ze verified 9 | Ze MUST verified 9, SHOULD verified 1, Not assessed 2 | route-server: optional in standards/rfc/short/rfc9072.md |
+| [RFC 4360](../../rfc4360/) | BGP Extended Communities Attribute | Ze verified 3 | Ze MUST verified 3, Not owed 2, Not assessed 4 | route-server: optional in standards/rfc/short/rfc4360.md |
+| [RFC 5082](../../rfc5082/) | The Generalized TTL Security Mechanism (GTSM) | Ze verified 4 | Ze MUST verified 4, SHOULD verified 1, Not assessed 5 | route-server: optional in standards/rfc/short/rfc5082.md |
+| [RFC 2918](../../rfc2918/) | Route Refresh Capability for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 4 | route-server: optional in standards/rfc/short/rfc2918.md |
+| [RFC 4486](../../rfc4486/) | Subcodes for BGP Cease NOTIFICATION Message | Ze verified 1 | Ze MUST verified 1, SHOULD verified 1, Not assessed 9 | route-server: optional in standards/rfc/short/rfc4486.md |
+| [RFC 4724](../../rfc4724/) | Graceful Restart Mechanism for BGP | Ze verified 26 | Ze MUST verified 26, SHOULD verified 1, Not assessed 4 | route-server: optional in standards/rfc/short/rfc4724.md |
+| [RFC 8203](../../rfc8203/) | BGP Administrative Shutdown Communication | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: optional in standards/rfc/short/rfc8203.md |
+| [RFC 8950](../../rfc8950/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc7606, rfc8277) | Advertising IPv4 Network Layer Reachability Information (NLRI) with an IPv6 Next Hop | Ze verified 6 | Ze MUST verified 6, Not assessed 2 | route-server: optional in standards/rfc/short/rfc8950.md |
+| [RFC 9003](../../rfc9003/) | Extended BGP Administrative Shutdown Communication | Ze verified 4 | Ze MUST verified 4, Not assessed 7 | route-server: optional in standards/rfc/short/rfc9003.md |
+| [RFC 7313](../../rfc7313/) | Enhanced Route Refresh Capability for BGP-4 | Ze verified 11 | Ze MUST verified 11, Not assessed 6 | route-server: optional in standards/rfc/short/rfc7313.md |
+| [RFC 8654](../../rfc8654/) | Extended Message Support for BGP | Ze verified 11 | Ze MUST verified 11, SHOULD verified 1, Not owed 1, Not assessed 3 | route-server: optional in standards/rfc/short/rfc8654.md |

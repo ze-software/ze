@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc8707.md` |
-| Requirement table | `rfc/requirements/rfc8707.md` |
-| RFC text | `rfc/full/rfc8707.txt` |
+| Summary | `standards/rfc/short/rfc8707.md` |
+| Requirement table | `standards/rfc/requirements/rfc8707.md` |
+| RFC text | `standards/rfc/full/rfc8707.txt` |
 
 ## Automatic checks
 
@@ -202,9 +202,9 @@ No test carries RFC8707-2-6, so there is no linked test.
 | Reviewer | Main integration; independent source-mapping review: OAuthMappingReview |
 | Signed off | 2026-09-22 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc8707.txt |
+| Source | standards/rfc/full/rfc8707.txt |
 | Source fingerprint | 3b04fcfbb0d22e5a |
-| Record | rfc/extraction/rfc8707.json |
+| Record | standards/rfc/extraction/rfc8707.json |
 | Mapped sentences | 2 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

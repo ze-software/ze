@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 1 |
 | Fault test records | 4 |
-| Summary | `rfc/short/rfc4754.md` |
-| Requirement table | `rfc/requirements/rfc4754.md` |
-| RFC text | `rfc/full/rfc4754.txt` |
+| Summary | `standards/rfc/short/rfc4754.md` |
+| Requirement table | `standards/rfc/requirements/rfc4754.md` |
+| RFC text | `standards/rfc/full/rfc4754.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: ENROLLED by owner decision, 2026-10-30: Thomas brought RFC 4754 into scope, so it moved from the optional to the required tier of the vpn-endpoint and vpn-concentrator profiles. The extraction sign-off is rfc/extraction/rfc4754.json over rfc/full/rfc4754.txt. The single MUST-level requirement, RFC4754-7-1 (the Section 7 r-and-s signature encoding), is met on the receive side by `internal/component/ike/engine/auth_ecdsa.go::verifyECDSAAuth`, which `verifyRemoteAuth` reaches for AUTH methods 9, 10 and 11, and is proven by TestRFC4754SignatureIsRConcatS in both polarities (rfc/discrimination/rfc4754/RFC4754-7-1.json). The send side is met by `auth_ecdsa.go::signECDSAAuth`, which `computeX509Auth` reaches through `auth_legacy.go::computeLegacySignatureAuth` when the peer sent no SIGNATURE_HASH_ALGORITHMS notify (Thomas approved signing with these methods on 2026-10-31): TestRFC8247LegacySignatureWithoutNotify and TestRFC4754SignerPadsRAndS prove the r-and-s encoding Ze emits, and the `x509-legacy-ecdsa-p256-signature`, `-p384-` and `-p521-` interop scenarios prove strongSwan 6.1.0 with RFC 7427 disabled verifies it.
+Included in automatic checks: ENROLLED by owner decision, 2026-10-30: Thomas brought RFC 4754 into scope, so it moved from the optional to the required tier of the vpn-endpoint and vpn-concentrator profiles. The extraction sign-off is standards/rfc/extraction/rfc4754.json over standards/rfc/full/rfc4754.txt. The single MUST-level requirement, RFC4754-7-1 (the Section 7 r-and-s signature encoding), is met on the receive side by `internal/component/ike/engine/auth_ecdsa.go::verifyECDSAAuth`, which `verifyRemoteAuth` reaches for AUTH methods 9, 10 and 11, and is proven by TestRFC4754SignatureIsRConcatS in both polarities (standards/rfc/discrimination/rfc4754/RFC4754-7-1.json). The send side is met by `auth_ecdsa.go::signECDSAAuth`, which `computeX509Auth` reaches through `auth_legacy.go::computeLegacySignatureAuth` when the peer sent no SIGNATURE_HASH_ALGORITHMS notify (Thomas approved signing with these methods on 2026-10-31): TestRFC8247LegacySignatureWithoutNotify and TestRFC4754SignerPadsRAndS prove the r-and-s encoding Ze emits, and the `x509-legacy-ecdsa-p256-signature`, `-p384-` and `-p521-` interop scenarios prove strongSwan 6.1.0 with RFC 7427 disabled verifies it.
 
 ## Published support status
 
@@ -183,9 +183,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4754.txt |
+| Source | standards/rfc/full/rfc4754.txt |
 | Source fingerprint | fc7087d50dadf19f |
-| Record | rfc/extraction/rfc4754.json |
+| Record | standards/rfc/extraction/rfc4754.json |
 | Mapped sentences | 1 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

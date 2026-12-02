@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 9 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 9 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 26 | 26 of 26 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 10 | of 9 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 26 |
 | Recorded audit verdicts | 10 |
 | Fault test records | 26 |
-| Summary | `rfc/short/rfc7440.md` |
-| Requirement table | `rfc/requirements/rfc7440.md` |
-| RFC text | `rfc/full/rfc7440.txt` |
+| Summary | `standards/rfc/short/rfc7440.md` |
+| Requirement table | `standards/rfc/requirements/rfc7440.md` |
+| RFC text | `standards/rfc/full/rfc7440.txt` |
 
 ## Automatic checks
 
@@ -180,7 +181,7 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 Note that all fields except "opc" MUST be ASCII strings followed by a single-byte NULL character. (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQ, internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQInvalid moved. Re-judged 2026-10-31: TestRFC7440FieldsAreNULTerminatedASCIIStrings now requests blksize, tsize and windowsize 16 and requires the OACK to be exactly six non-empty printable-ASCII fields each ending in one NUL (blksize 1024, tsize 700, windowsize 16): a missing or doubled NUL, a non-ASCII octet, or an extra or missing field is red. Its request half is unchanged: the Section 3 example parses into foobar, octet, windowsize; an unterminated #blocks leaves windowsize unrecognised (parseRRQ breaks on valEnd < 0); a filename with no NUL is refused. TestTFTPParseRRQ/Invalid changed only in claim comments. Client TestRFC7440ClientRequestFieldsAreNULTerminatedASCII unchanged.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31: TestRFC7440FieldsAreNULTerminatedASCIIStrings now requests blksize, tsize and windowsize 16 and requires the OACK to be exactly six non-empty printable-ASCII fields each ending in one NUL (blksize 1024, tsize 700, windowsize 16): a missing or doubled NUL, a non-ASCII octet, or an extra or missing field is red. Its request half is unchanged: the Section 3 example parses into foobar, octet, windowsize; an unterminated #blocks leaves windowsize unrecognised (parseRRQ breaks on valEnd < 0); a filename with no NUL is refused. TestTFTPParseRRQ/Invalid changed only in claim comments. Client TestRFC7440ClientRequestFieldsAreNULTerminatedASCII unchanged.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -299,9 +300,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7440.txt |
+| Source | standards/rfc/full/rfc7440.txt |
 | Source fingerprint | a7ede16e34257a1a |
-| Record | rfc/extraction/rfc7440.json |
+| Record | standards/rfc/extraction/rfc7440.json |
 | Mapped sentences | 9 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

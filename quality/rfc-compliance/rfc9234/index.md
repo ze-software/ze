@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 73 |
 | Recorded audit verdicts | 17 |
 | Fault test records | 48 |
-| Summary | `rfc/short/rfc9234.md` |
-| Requirement table | `rfc/requirements/rfc9234.md` |
-| RFC text | `rfc/full/rfc9234.txt` |
+| Summary | `standards/rfc/short/rfc9234.md` |
+| Requirement table | `standards/rfc/requirements/rfc9234.md` |
+| RFC text | `standards/rfc/full/rfc9234.txt` |
 
 ## Automatic checks
 
@@ -455,9 +455,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 3, rfc9234 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc9234.txt |
+| Source | standards/rfc/full/rfc9234.txt |
 | Source fingerprint | 34079d5254c6a473 |
-| Record | rfc/extraction/rfc9234.json |
+| Record | standards/rfc/extraction/rfc9234.json |
 | Mapped sentences | 19 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

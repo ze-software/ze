@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 14 |
 | Recorded audit verdicts | 1 |
 | Fault test records | 14 |
-| Summary | `rfc/short/rfc3032.md` |
-| Requirement table | `rfc/requirements/rfc3032.md` |
-| RFC text | `rfc/full/rfc3032.txt` |
+| Summary | `standards/rfc/short/rfc3032.md` |
+| Requirement table | `standards/rfc/requirements/rfc3032.md` |
+| RFC text | `standards/rfc/full/rfc3032.txt` |
 
 ## Automatic checks
 
@@ -379,9 +379,9 @@ No test carries RFC3032-3.6-2, so there is no linked test.
 | Reviewer | ze-work agent, spec-rfcgate-6, rfc3032 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc3032.txt |
+| Source | standards/rfc/full/rfc3032.txt |
 | Source fingerprint | 4907c7ce709476f7 |
-| Record | rfc/extraction/rfc3032.json |
+| Record | standards/rfc/extraction/rfc3032.json |
 | Mapped sentences | 16 |
 | Declined as scope | 21 |
 | Relocated to a spec, which Ze OWES | 0 |

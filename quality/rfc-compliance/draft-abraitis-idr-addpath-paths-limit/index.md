@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 29 |
 | Recorded audit verdicts | 7 |
 | Fault test records | 17 |
-| Summary | `rfc/short/draft-abraitis-idr-addpath-paths-limit.md` |
-| Requirement table | `rfc/requirements/draft-abraitis-idr-addpath-paths-limit.md` |
-| RFC text | `rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt` |
+| Summary | `standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md` |
+| Requirement table | `standards/rfc/requirements/draft-abraitis-idr-addpath-paths-limit.md` |
+| RFC text | `standards/rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt` |
 
 ## Automatic checks
 
@@ -267,9 +267,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | Reviewer | ze-work agent, spec-rfcgate-6, draft-abraitis-idr-addpath-paths-limit |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt |
+| Source | standards/rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt |
 | Source fingerprint | 87330146d8f7b5c0 |
-| Record | rfc/extraction/draft-abraitis-idr-addpath-paths-limit.json |
+| Record | standards/rfc/extraction/draft-abraitis-idr-addpath-paths-limit.json |
 | Mapped sentences | 4 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

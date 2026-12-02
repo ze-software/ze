@@ -262,20 +262,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>584</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc7296.md</code></td>
+<td><code>standards/rfc/short/rfc7296.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc7296.md</code></td>
+<td><code>standards/rfc/requirements/rfc7296.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc7296.txt</code></td>
+<td><code>standards/rfc/full/rfc7296.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Internet Key Exchange Protocol Version 2 / IKEv2 (RFC 7296): Enrolled with every gated row carrying a positive and a negative `RFC requirement:` tag or an annotation saying why not; `./le rfc check` prints the current row, tag and annotation counts. A tag is its author&#39;s claim, not a proof: the independent verdicts in rfc/audit/rfc7296.json say which rows are judged enforced, and the rows judged weak or unimplemented there are open findings, so this enrolment does not claim every row is met. The 2026-08 pilot grew the summary from 23 rows and implemented what was absent: COOKIE (engine/cookie.go), the authenticated and out-of-SA error notifications (engine/notify_error.go), traffic-selector narrowing (engine/ts_narrow.go), per-SPI Child SA Delete (engine/delete.go), Message ID exhaustion (engine/msgid.go), and dual ESP form reception (dataplane/espform_linux.go). One obligation set is extracted and stays gated in its destination spec instead of here: IPComp (plan/spec-ipsec-ipcomp.md). The Configuration payload IRAS obligations that owner ruling D-1 had moved to plan/immediate/spec-ipsec-remote-access.md came back with the responder that discharges them (spec-ike-virtual-ip-assignment): RFC7296-1.7-3, RFC7296-2.19-5 to RFC7296-2.19-8, RFC7296-3.15.1-8 to RFC7296-3.15.1-10, RFC7296-3.15.4-1, RFC7296-4-6 and RFC7296-4-7. Ze takes no IRAC role, which Section 4 permits. The Section 3.2 extraction walk added the two Critical-bit SENDER obligations the summary never carried, RFC7296-3.2-5 (zero asks the recipient to skip an unrecognized payload) and RFC7296-3.2-6 (one asks it to reject the whole message). The same walk added two more the summary never carried, RFC7296-1.3.3-2 (a CREATE_CHILD_SA that replaces an ESP or AH SA carries the REKEY_SA notification) and RFC7296-4-5 (the four-message IKE_SA_INIT and IKE_AUTH exchange establishes two SAs). rfc/extraction/rfc7296.json is signed off (2026-08-02): 261 sites in 104 sections, all classified, so the bound is a recorded walk of the source rather than the 222 extracted rows alone. The sites still relocated-to-spec carry the IPComp obligations owner ruling D-1 moved to plan/spec-ipsec-ipcomp.md, and the requirements are unsourced-ids read from indicative prose that carries no keyword</p>
+<p>Included in automatic checks: Internet Key Exchange Protocol Version 2 / IKEv2 (RFC 7296): Enrolled with every gated row carrying a positive and a negative `RFC requirement:` tag or an annotation saying why not; `./le rfc check` prints the current row, tag and annotation counts. A tag is its author&#39;s claim, not a proof: the independent verdicts in standards/rfc/audit/rfc7296.json say which rows are judged enforced, and the rows judged weak or unimplemented there are open findings, so this enrolment does not claim every row is met. The 2026-08 pilot grew the summary from 23 rows and implemented what was absent: COOKIE (engine/cookie.go), the authenticated and out-of-SA error notifications (engine/notify_error.go), traffic-selector narrowing (engine/ts_narrow.go), per-SPI Child SA Delete (engine/delete.go), Message ID exhaustion (engine/msgid.go), and dual ESP form reception (dataplane/espform_linux.go). One obligation set is extracted and stays gated in its destination spec instead of here: IPComp (plan/spec-ipsec-ipcomp.md). The Configuration payload IRAS obligations that owner ruling D-1 had moved to plan/immediate/spec-ipsec-remote-access.md came back with the responder that discharges them (spec-ike-virtual-ip-assignment): RFC7296-1.7-3, RFC7296-2.19-5 to RFC7296-2.19-8, RFC7296-3.15.1-8 to RFC7296-3.15.1-10, RFC7296-3.15.4-1, RFC7296-4-6 and RFC7296-4-7. Ze takes no IRAC role, which Section 4 permits. The Section 3.2 extraction walk added the two Critical-bit SENDER obligations the summary never carried, RFC7296-3.2-5 (zero asks the recipient to skip an unrecognized payload) and RFC7296-3.2-6 (one asks it to reject the whole message). The same walk added two more the summary never carried, RFC7296-1.3.3-2 (a CREATE_CHILD_SA that replaces an ESP or AH SA carries the REKEY_SA notification) and RFC7296-4-5 (the four-message IKE_SA_INIT and IKE_AUTH exchange establishes two SAs). standards/rfc/extraction/rfc7296.json is signed off (2026-08-02): 261 sites in 104 sections, all classified, so the bound is a recorded walk of the source rather than the 222 extracted rows alone. The sites still relocated-to-spec carry the IPComp obligations owner ruling D-1 moved to plan/spec-ipsec-ipcomp.md, and the requirements are unsourced-ids read from indicative prose that carries no keyword</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> IKEv2</p>
@@ -3179,7 +3179,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-1.3.3-3"><code>RFC7296-1.3.3-3</code></a></h3>
 <p>The initiator sends SA offer(s) in the SA payload, a nonce in the Ni payload, optionally a Diffie-Hellman value in the KEi payload, and the proposed Traffic Selectors for the proposed Child SA in the TSi and TSr payloads. (§1.3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestRekeyWithoutTrafficSelectorsIsRefused, internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestRekeyWithoutTrafficSelectorsIsRefused#2 moved. Positive: TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors decrypts ze&#39;s initiateChildRekey request at the peer: exactly one SA, one Ni, one TSi and one TSr with selectors, KEi present with pfs enable and absent with pfs disable (the optional clause both ways). Negative (receive side): TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused removes SA, Ni, TSi or TSr one at a time from a peer request: each refused with errMalformedRequest and INVALID_SYNTAX, nothing installed; the complete request is answered. TestRekeyWithoutTrafficSelectorsIsRefused (moved from 2.9-1) adds the no-TS request refusal and its answered twin.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Positive: TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors decrypts ze&#39;s initiateChildRekey request at the peer: exactly one SA, one Ni, one TSi and one TSr with selectors, KEi present with pfs enable and absent with pfs disable (the optional clause both ways). Negative (receive side): TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused removes SA, Ni, TSi or TSr one at a time from a peer request: each refused with errMalformedRequest and INVALID_SYNTAX, nothing installed; the complete request is answered. TestRekeyWithoutTrafficSelectorsIsRefused (moved from 2.9-1) adds the no-TS request refusal and its answered twin.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3809,7 +3809,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.8-2"><code>RFC7296-2.8-2</code></a></h3>
 <p>A difference between IKEv1 and IKEv2 is that in IKEv1 SA lifetimes were negotiated. In IKEv2, each end of the SA is responsible for enforcing its own lifetime policy on the SA and rekeying the SA when necessary. (§2.8)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestSALifetimeTime moved. no lifetime transform or attribute reaches the wire (TestLifetimesNotNegotiatedOnWire); lifetime state derives from the local value (TestSALifetimeTime)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. no lifetime transform or attribute reaches the wire (TestLifetimesNotNegotiatedOnWire); lifetime state derives from the local value (TestSALifetimeTime)</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -9136,13 +9136,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc7296.txt</td>
+<td>standards/rfc/full/rfc7296.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>a6f1a101b818977b</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc7296.json</td>
+<td>standards/rfc/extraction/rfc7296.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>240</td>
@@ -9944,7 +9944,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

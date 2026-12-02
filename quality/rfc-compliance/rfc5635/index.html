@@ -259,20 +259,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc5635.md</code></td>
+<td><code>standards/rfc/short/rfc5635.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc5635.md</code></td>
+<td><code>standards/rfc/requirements/rfc5635.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc5635.txt</code></td>
+<td><code>standards/rfc/full/rfc5635.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: One MUST-level sentence (§3.2, customer-triggered RTBH): an operator who lets customers trigger blackholing MUST only accept announcements for prefixes the customer is authorized to advertise. RFC5635-3.2-1 restates the first condition RFC 7999 Section 3.3 states for the same customer-triggered blackhole, and Ze answers both through one producer (internal/component/bgp/plugins/rib/rib_blackhole.go::blackholeRouteType, which honours the blackhole only when coveredByAuthorized finds the prefix inside the peer&#39;s `blackhole prefixes`). The row is therefore a `{rollup}` onto RFC7999-3.3-1 and gates nothing of its own. The one SHOULD NOT (§4.1, source-based RTBH from peers or customers) is not gated. The walk is recorded in rfc/extraction/rfc5635.json at register rfc2119, its one site mapped. Enrolled 2026-10-26.</p>
+<p>Included in automatic checks: One MUST-level sentence (§3.2, customer-triggered RTBH): an operator who lets customers trigger blackholing MUST only accept announcements for prefixes the customer is authorized to advertise. RFC5635-3.2-1 restates the first condition RFC 7999 Section 3.3 states for the same customer-triggered blackhole, and Ze answers both through one producer (internal/component/bgp/plugins/rib/rib_blackhole.go::blackholeRouteType, which honours the blackhole only when coveredByAuthorized finds the prefix inside the peer&#39;s `blackhole prefixes`). The row is therefore a `{rollup}` onto RFC7999-3.3-1 and gates nothing of its own. The one SHOULD NOT (§4.1, source-based RTBH from peers or customers) is not gated. The walk is recorded in standards/rfc/extraction/rfc5635.json at register rfc2119, its one site mapped. Enrolled 2026-10-26.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> RTBH filtering with uRPF</p>
@@ -445,13 +445,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc5635.txt</td>
+<td>standards/rfc/full/rfc5635.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>d5c6de8647891bec</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc5635.json</td>
+<td>standards/rfc/extraction/rfc5635.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>1</td>
@@ -614,7 +614,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

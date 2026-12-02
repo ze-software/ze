@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 39 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 39 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 80 | 80 of 99 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 43 | of 39 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 99 |
 | Recorded audit verdicts | 43 |
 | Fault test records | 80 |
-| Summary | `rfc/short/rfc7854.md` |
-| Requirement table | `rfc/requirements/rfc7854.md` |
-| RFC text | `rfc/full/rfc7854.txt` |
+| Summary | `standards/rfc/short/rfc7854.md` |
+| Requirement table | `standards/rfc/requirements/rfc7854.md` |
+| RFC text | `standards/rfc/full/rfc7854.txt` |
 
 ## Automatic checks
 
@@ -376,7 +377,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rece
 
 It MAY periodically send Stats Reports or even new Initiation messages, according to configuration. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports, internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport moved. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none
+Audit verdict: enforced (the tests do what the requirement demands), fresh. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -704,9 +705,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Loc-
 | Reviewer | claude |
 | Signed off | 2026-09-29 |
 | Register | prose |
-| Source | rfc/full/rfc7854.txt |
+| Source | standards/rfc/full/rfc7854.txt |
 | Source fingerprint | b32c6bf7d6b5d67a |
-| Record | rfc/extraction/rfc7854.json |
+| Record | standards/rfc/extraction/rfc7854.json |
 | Mapped sentences | 24 |
 | Declined as scope | 15 |
 | Relocated to a spec, which Ze OWES | 0 |
