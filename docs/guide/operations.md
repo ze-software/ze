@@ -333,6 +333,45 @@ the drain has begun the stop is final: a plugin that exits is not restarted.
 <!-- source: cmd/ze/hub/drain.go -- stopSignals, runStopDrain, requestRestartStop, requestRebootStop -->
 <!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run -->
 
+#### Draining before stop
+
+Each routing protocol enables stop drain with its own `drain-on-shutdown` leaf
+(all default to `0` seconds, so stops stay fast until configured, and commit
+verification refuses values above the 60 s daemon drain ceiling):
+
+- `bgp drain-on-shutdown <seconds>`: tags covered routes with RFC 8326
+  `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` on iBGP copies) and
+  replays `bgp-rib` before Cease 6/2; stays silent on `request restart`,
+  `ze signal restart`, `request reboot`, and `ze signal reboot`.
+- `ospf drain-on-shutdown <seconds>`: advertises RFC 6987 `MaxLinkMetric`
+  (`0xffff`) across OSPFv2/OSPFv3 plus raised external (`0xfffffe` E2,
+  `0x7fffff` E1) and stub (`0xffff`) metrics; on `restart`/`reboot` with the
+  restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1
+  `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements.
+- `isis drain-on-shutdown <seconds>`: sets RFC 3787 overload in LSP 0 plus
+  raised IP reachability metrics (`0x7f000000` wide, `63` narrow) on both
+  `stop` and `restart`.
+
+`systemctl stop ze` and `systemctl restart ze` both send `SIGTERM` and therefore
+run the stop drain before stopping the daemon; use `request restart` or
+`ze signal restart` when you want BGP graceful restart without draining. When
+BGP graceful restart is combined with an IGP `drain-on-shutdown` wait during
+`request restart` or `request reboot`, size BGP's graceful-restart `restart-time`
+above the longest IGP drain wait plus teardown and start time, because BGP
+sessions are already dropped silently before the IGP drain runs.
+
+For systemd deployments, `ze install systemd` writes `TimeoutStopSec=90` (60 s
+drain ceiling plus 30 s teardown margin) and `KillMode=mixed` so `SIGTERM` goes
+to `ze` alone rather than killing external plugins mid-drain. `ze doctor`
+verifies the effective unit settings (`systemctl show -p TimeoutStopUSec -p KillMode ze`)
+and warns under `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or
+`KillMode` is not `mixed`.
+<!-- source: internal/plugins/systemd/unit.go -- stopTimeoutSeconds, stopKillMode, buildUnitFile -->
+<!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- leaf drain-on-shutdown -->
+
 ### Exit Codes (signal command)
 
 | Code | Meaning |

@@ -767,6 +767,7 @@ each wire method to its registered handler.
 | `ze-plugin-callback:enrich-show` | `OnEnrichShow` | `EnrichShowInput` | `EnrichShowOutput` | Add data to show output |
 | `ze-plugin-callback:post-startup` | `OnAllPluginsReady` | None | None | Signal that all plugins are ready |
 | No wire method (DirectBridge only) | `OnStructuredEvent` | `[]any` of `*rpc.StructuredEvent` | None | Deliver structured events without JSON |
+| `ze-plugin-callback:drain` | `OnDrain` | `rpc.DrainInput` | `rpc.DrainOutput` | Pre-stop routing drain before daemon teardown (`kind`: `stop` or `restart`, optional `restart-cause`: `in-place` or `reboot`, and `deadline`). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind `drain` in state `stopping` is refused by the event loop |
 | `ze-plugin-callback:bye` | `OnBye` | `ByeInput` | None | Notify the plugin of its live removal or a subsystem stop. A daemon stop sends none: it closes the connection |
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigComplete, operation callback registration -->
 <!-- source: pkg/plugin/rpc/types.go -- ConfigCompleteInput, ConfigCompleteOutput -->

@@ -716,6 +716,29 @@ address. A session whose events named it nothing is selected by no name.
 <!-- source: internal/component/bgp/plugins/llnh/register.go -- bgp-llnh registration -->
 <!-- source: internal/component/bgp/plugins/bmp/register.go -- bgp-bmp registration -->
 
+### Stop Drain (`drain-on-shutdown`)
+
+Before daemon teardown closes plugin connections, the hub runs one parallel stop
+drain (`ze-plugin-callback:drain`) across every plugin that declared Stage-1
+`DrainBudget` and `OnDrain` (bounded by the 60 s daemon ceiling). The SDK runs
+each drain handler on a dedicated per-connection drain worker so operational
+`show` commands stay responsive throughout the wait. Every route-producing
+protocol registered with `redistevents.RegisterProtocol` declares whether it is
+`drained by <plugin>` (verified against Stage-1 handlers at startup) or carries
+no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
+`bmp`).
+
+| Plugin | Config Leaf (default `0`) | Behaviour on `stop` | Behaviour on `restart` |
+|--------|---------------------------|---------------------|------------------------|
+| `bgp` | `bgp drain-on-shutdown <seconds>` | Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP) at `Session.writeUpdateBody`, replays `bgp-rib` `ribOut`, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; `send-community` suppression honoured) | Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart |
+| `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements; otherwise drains as on `stop` |
+| `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
+
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
+<!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
+<!-- source: internal/core/redistevents/registry.go -- RegisterProtocol, DrainedBy, NoDrain -->
+
 ### Infrastructure
 
 | Plugin | Description | Process Binding |

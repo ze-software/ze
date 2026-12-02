@@ -1056,7 +1056,7 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 | `system subsystem list` | List available subsystems |
 | `system version software` | Ze version |
 | `system version api` | IPC protocol version |
-| `request shutdown` | Gracefully shutdown |
+| `request shutdown` | Gracefully shutdown: fence config reloads, run parallel `ze-plugin-callback:drain` across drain-registered plugins, then tear down and send BGP Cease |
 | `request restart` | Restart the daemon in place after the accepted response; keep the host running |
 | `show status` | Show process status |
 | `request reload` | Reload the configuration |
@@ -1298,6 +1298,18 @@ request subscribe rib event route
 **Barrier semantics:** All plugins must complete each stage before any proceed to next.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- startup RPCs -->
 <!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- callback RPCs -->
+
+**Stop drain registration and callback:** Plugins opting into the daemon's
+pre-stop drain declare `drain-budget` (seconds, bounded by `rpc.DrainCeilingSeconds`,
+60 s) and `drain-handler` in Stage 1 `declare-registration`. Before daemon
+teardown closes any connection, the engine sends one `ze-plugin-callback:drain`
+RPC (`rpc.DrainInput` with `kind`, optional `restart-cause`, and `deadline`) in
+parallel to each drain-registered plugin; the SDK runs `OnDrain` on a dedicated
+per-connection drain worker so command RPCs continue to be answered during the
+wait.
+<!-- source: pkg/plugin/rpc/drain.go -- MethodDrain, DrainInput, DrainOutput, DrainCeilingSeconds -->
+<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl -->
+<!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run -->
 
 **Timeout:** 5s per stage (configurable via `timeout` in plugin config).
 

@@ -147,4 +147,26 @@ configured plugins that are not running.
 <!-- source: pkg/plugin/rpc/enums.go -- FailurePolicy -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- (*Server).applyFailurePolicy -->
 
+## Stop Drain Registration
+
+A plugin participates in Ze's pre-stop routing drain by setting `DrainBudget`
+(in seconds, up to `rpc.DrainCeilingSeconds`, 60 s) in its Stage-1 registration
+and registering an `OnDrain` callback through the SDK. Stage-1 validation
+refuses a negative budget, a budget above the ceiling, or a budget declared
+without an `OnDrain` handler, and also refuses any loaded plugin named by a
+`redistevents.DrainedBy` disposition that omitted either `OnDrain` or a
+positive `DrainBudget`.
+
+When the daemon stops or restarts, the plugin server fans out one
+`ze-plugin-callback:drain` RPC in parallel through long-lived per-generation
+drain callers, passing the stop kind (`stop` or `restart`), optional restart
+cause (`in-place` or `reboot`), and the hub deadline. Inside each plugin, the
+SDK runs `OnDrain` on a dedicated long-lived per-connection drain worker so the
+main event loop continues answering operational `show` commands during the wait.
+
+<!-- source: pkg/plugin/sdk/sdk_drain.go -- OnDrain -->
+<!-- source: pkg/plugin/rpc/drain.go -- MethodDrain, DrainInput, DrainOutput, DrainCeilingSeconds -->
+<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl, refuseUndrainedByProtocol -->
+<!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run, drainCaller -->
+
 <!-- source: internal/component/plugin/process/manager.go -- pluginMetrics -->

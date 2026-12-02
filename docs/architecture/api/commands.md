@@ -1181,14 +1181,27 @@ A mandatory `type empty` flag leaf renders as an unbracketed keyword (such as
 ### Process Lifecycle Commands
 
 ```
-request shutdown         # Graceful shutdown
-request restart          # Graceful daemon restart; host stays running
-request reboot           # Graceful shutdown + OS reboot (requires root on Linux)
+request shutdown         # Graceful shutdown: hub config fence, stop drain, then teardown and BGP Cease
+request restart          # Graceful daemon restart; silent BGP GR drop, drain kind restart (in-place); host stays running
+request reboot           # Graceful reboot: silent BGP GR drop, drain kind restart (reboot), OS reboot (requires root on Linux)
 request reload           # Reload configuration
-request halt             # Goroutine dump, then graceful shutdown (stop drain included)
+request halt             # Goroutine dump, then graceful shutdown (hub config fence and stop drain included)
 show status              # Get process status
 ```
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request lifecycle commands -->
+
+`request shutdown` (`ze-system-api:daemon-shutdown`) and `request halt`
+(`ze-system-api:daemon-quit`) write their accepted reply first (`shutdown
+initiated` / `quit initiated`, with `request halt` logging all goroutine stacks
+at warning level before stopping) and then route through the hub's shutdown
+function rather than stopping the BGP reactor directly. The hub closes its
+config reload fence (`commitReloads.close()`), runs the parallel stop drain
+(`ze-plugin-callback:drain`, kind `stop`) across every drain-registered plugin
+(BGP RFC 8326 `GRACEFUL_SHUTDOWN`, OSPF RFC 6987 `MaxLinkMetric` + raised
+external/stub metrics, IS-IS RFC 3787 overload + raised prefix metrics), and
+only then enters teardown where BGP sends Cease 6/2.
+<!-- source: internal/component/plugin/server/system.go -- handleDaemonShutdown, handleDaemonQuit -->
+<!-- source: cmd/ze/hub/drain.go -- runStopDrain -->
 
 `request restart` uses the shared dispatcher, authorization and accounting on
 every command surface. When BGP graceful restart is enabled, Ze first saves
@@ -1874,7 +1887,7 @@ source-based command and help contracts read the same declarations as runtime.
 ### Process Lifecycle Commands
 
 ```
-request shutdown         # Gracefully shutdown
+request shutdown         # Gracefully shutdown (stop drain, then teardown and BGP Cease)
 request restart          # Restart the daemon in place; keep the host running
 request reboot           # Gracefully shutdown then reboot the system
 show status              # Show process status

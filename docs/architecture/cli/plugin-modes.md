@@ -477,8 +477,18 @@ active state before replacement. A compatible administrator unit and its drop-in
 A previously inactive service remains inactive. An active service is stopped
 and started around replacement. A failed replacement restores the prior binary
 and resumes a service that was previously active.
-A fresh unit uses the existing service installer. Without a service manager,
+A fresh unit uses the existing service installer. Generated `ze.service` units
+set `TimeoutStopSec=90` (derived from `rpc.DrainCeilingSeconds +
+rpc.DrainTeardownMarginSeconds`: 60 s drain ceiling plus 30 s teardown margin)
+and `KillMode=mixed` so systemd sends `SIGTERM` to `ze` alone rather than
+killing external plugins before the drain runs, while still sending `SIGKILL`
+to the whole cgroup on timeout. `ze doctor` inspects the effective unit values
+(`systemctl show -p TimeoutStopUSec -p KillMode ze`) and warns under
+`doctor-service-stop` if `TimeoutStopUSec` is below 90 s or `KillMode` is not
+`mixed`. Without a service manager,
 or with `--no-service`, installation prints the foreground start command.
+<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile, stopTimeoutSeconds, stopKillMode -->
+<!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Available, nativeService.Preflight, nativeService.Stop, nativeService.installSelected, nativeStoppedService.Restore -->
 <!-- source: internal/plugins/local/native_replace.go -- captureNativeReplacement, nativeReplacement.restore, nativeRuntime.recoverInstall -->
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.selectedService, nativeRuntime.install -->

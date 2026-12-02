@@ -580,6 +580,24 @@ one.
 | PeeringDB prefix integration | Yes | No | No | No | No | No | No | No | No | No | No |
 | Propagation benchmark tool | Yes | No | No | No | No | No | No | No | No | No | No |
 | Update groups | Auto | No | No | Explicit | No | No | No | No | No | No | No |
+| Daemon-wide routing drain on SIGTERM/stop (BGP, OSPF, IS-IS) | Yes | No | No | No | No | No | ? | ? | ? | ? | ? |
+
+**Daemon-wide routing drain on SIGTERM/stop:** Ze runs an opt-in pre-stop drain
+phase across BGP (`bgp drain-on-shutdown`, RFC 8326 `GRACEFUL_SHUTDOWN` plus
+iBGP `LOCAL_PREF 0`), OSPF (`ospf drain-on-shutdown`, RFC 6987 `MaxLinkMetric`
+plus raised external and stub metrics, or RFC 3623 Grace-LSAs on `restart`),
+and IS-IS (`isis drain-on-shutdown`, RFC 3787 overload bit plus raised IP
+reachability metrics) before tearing down sessions, bounded by a 60 s daemon
+ceiling with second-signal abort and systemd `TimeoutStopSec=90` /
+`KillMode=mixed`. All waits default to `0`. Open-source routing peers checked
+(FRR, BIRD 2/3, OpenBGPd, GoBGP) tear sessions down immediately on `SIGTERM`
+rather than running a coordinated stop-time drain (FRR removed its 2005 OSPF
+shutdown wait in 2023). The remaining columns read `?` because they were not
+checked for stop-time drain.
+<!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopSignals -->
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain -->
+<!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
 
 **IPv6 Router Advertisement sender:** Ze sends Router Advertisements on an
 interface unit (RFC 4861), so a separate radvd is not needed for SLAAC, a

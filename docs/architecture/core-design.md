@@ -756,7 +756,7 @@ flowchart TB
 ```
 
 **Key principles:**
-- **Engine** supervises startup/shutdown order. No BGP knowledge. Starts PluginManager, then Subsystems.
+- **Engine** supervises startup/shutdown order. No BGP knowledge. Starts PluginManager, then Subsystems. On daemon stop, the hub fences config reloads (`commitReloads.close()`), fans out one parallel `ze-plugin-callback:drain` RPC across every plugin that declared a Stage-1 `drain-budget` (up to the 60 s daemon ceiling counted from stop start), and only then stops gNMI, API listeners, plugin connections (`apiServer.Stop()`), and `Engine.Stop` under its own context. <!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopSignals --> <!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run -->
 - **Bus** is a content-agnostic pub/sub backbone for cross-component signaling. Carries opaque `[]byte` payloads (JSON for FIB pipeline, nil for simple notifications). Topics are hierarchical with `/` separators; subscriptions match on prefixes.
 - **ConfigProvider** is the config authority. Populated from the YANG-parsed tree via `SetRoot()`, with the PLUGIN-FACING lowering (`Tree.ToPluginMap`), at boot and at every reload. A failed reload replays the provider snapshot into the plugin server, so a root lowered with `Tree.ToMap` would reach a plugin without the entry order of a list evaluated in order. Subsystems and plugins read from it.
 <!-- source: cmd/ze/hub/main_reload.go -- lowerForPlugins, applyLoadedTreeToProvider, rollbackReload -->

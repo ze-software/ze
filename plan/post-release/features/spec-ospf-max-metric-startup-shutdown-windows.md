@@ -600,6 +600,10 @@ All questions were answered by Thomas on 2026-10-13 and are unfolded into the de
 - A startup window tied to BGP convergence ("until BGP is established") is not offered; no YANG leaf promises it.
 - OSPFv3 uses MaxLinkMetric (`0xffff`), as `always` does today; the R-bit alternative of RFC 6987 Section 2.1 is not used.
 
+## Append-Only Note (2026-12-02): Q-1 and Q-6 Completed by `spec-daemon-drain-before-stop`
+- `plan/release/fixes/spec-daemon-drain-before-stop.md` answered Q-1, performed the Q-6 rename (`ospf max-metric router-lsa on-shutdown` deleted and replaced by `ospf drain-on-shutdown` in `internal/plugins/ospf/yang/ze-ospf-conf.yang`, `config.go`, `ri.go`, and `show_summary.go`), and implemented OSPF stop drain in `internal/plugins/ospf/drain.go` (OSPFv2/OSPFv3 `MaxLinkMetric`, Q-8 raised external and stub metrics, and RFC 3623/5187 `restart`-kind Grace-LSA acknowledgement wait).
+- Only the `ospf max-metric router-lsa on-startup` startup window remains for this spec; Phase 4's Q-6 rename and interim `drain-on-shutdown` refusal / `doctor-ospf-drain-on-shutdown-unsupported` check are no longer needed and should be skipped when this spec is implemented.
+
 ## RFC Documentation (Scope: protocol)
 
 Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
