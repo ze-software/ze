@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	l2tpauthradius "github.com/ze-software/ze/internal/component/l2tp/plugins/authradius"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -221,9 +223,15 @@ func TestDoReloadRadiusRemovalLateBindFailurePreservesAccounting(t *testing.T) {
 
 	up := func(t *testing.T, id uint16) *radius.Packet {
 		t.Helper()
-		_, emitErr := server.Emit(l2tpevents.Namespace, l2tpevents.SessionIPAssignedEvent, &l2tpevents.SessionIPAssignedPayload{
-			SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, 81, id),
-			TunnelID:     81, SessionID: id, Username: "alice", PeerAddr: "192.0.2.81",
+		_, emitErr := subevents.SessionIPAssigned.Emit(server, &subevents.SessionIPAssignedPayload{
+			Session: subscriber.Session{
+				AccessType: subscriber.AccessL2TP,
+				ID:         subscriber.SessionID(subscriber.AccessL2TP, 81, id),
+				TunnelID:   81,
+				SessionID:  id,
+				Username:   "alice",
+			},
+			Address: netip.MustParseAddr("192.0.2.81"),
 		})
 		require.NoError(t, emitErr)
 		return nextReloadAccounting(t, packets, radius.AcctStatusStart)
@@ -253,8 +261,14 @@ func TestDoReloadRadiusRemovalLateBindFailurePreservesAccounting(t *testing.T) {
 
 	// A failed candidate must leave this session able to produce its eventual
 	// User-Request Stop with the same Acct-Session-Id as its original Start.
-	_, err = server.Emit(l2tpevents.Namespace, l2tpevents.SessionDownEvent, &l2tpevents.SessionDownPayload{
-		TunnelID: 81, SessionID: 1, Cause: l2tpevents.TerminateCauseUserRequest,
+	_, err = subevents.SessionDown.Emit(server, &subevents.SessionDownPayload{
+		Session: subscriber.Session{
+			AccessType: subscriber.AccessL2TP,
+			ID:         subscriber.SessionID(subscriber.AccessL2TP, 81, 1),
+			TunnelID:   81,
+			SessionID:  1,
+		},
+		Cause: l2tpevents.TerminateCauseUserRequest,
 	})
 	require.NoError(t, err)
 	stop := nextReloadAccounting(t, packets, radius.AcctStatusStop)
@@ -295,8 +309,14 @@ func TestDoReloadRadiusRemovalLateBindFailurePreservesAccounting(t *testing.T) {
 	defer finishPending(false) //nolint:errcheck // Cleanup; the completion outcome is asserted below.
 	require.NoError(t, server.ReloadConfig(pendingCtx, removed))
 	require.NoError(t, finishPending(false))
-	_, err = server.Emit(l2tpevents.Namespace, l2tpevents.SessionDownEvent, &l2tpevents.SessionDownPayload{
-		TunnelID: 81, SessionID: 5, Cause: l2tpevents.TerminateCauseUserRequest,
+	_, err = subevents.SessionDown.Emit(server, &subevents.SessionDownPayload{
+		Session: subscriber.Session{
+			AccessType: subscriber.AccessL2TP,
+			ID:         subscriber.SessionID(subscriber.AccessL2TP, 81, 5),
+			TunnelID:   81,
+			SessionID:  5,
+		},
+		Cause: l2tpevents.TerminateCauseUserRequest,
 	})
 	require.NoError(t, err)
 	stop = nextReloadAccounting(t, packets, radius.AcctStatusStop)

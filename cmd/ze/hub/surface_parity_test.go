@@ -490,6 +490,9 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 	for _, e := range command.ListLocal() {
 		if command.HasLocalData(e.Path) {
 			add(command.CommandRegistration{Path: e.Path, Kind: command.KindLocalData, DaemonPath: e.Meta.DaemonPath})
+			if e.Meta.DaemonPath != "" && yangPaths[strings.ToLower(e.Meta.DaemonPath)] {
+				add(command.CommandRegistration{Path: e.Meta.DaemonPath, Kind: command.KindBuiltin})
+			}
 		}
 	}
 	for _, e := range command.ListLocal() {

@@ -6,6 +6,7 @@ package hub
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 // reloadDriver builds the smallest server runReload will drive all the way to
@@ -44,8 +46,34 @@ type failAcquireStorage struct {
 	storage.Storage
 }
 
-func (s failAcquireStorage) AcquireLock(string) (storage.WriteGuard, error) {
-	return nil, assert.AnError
+type failActivePointerGuard struct {
+	storage.WriteGuard
+	activeKey string
+}
+
+func (s failAcquireStorage) AcquireLock(path string) (storage.WriteGuard, error) {
+	guard, err := s.Storage.AcquireLock(path)
+	if err != nil {
+		return nil, err
+	}
+	return failActivePointerGuard{
+		WriteGuard: guard,
+		activeKey:  zefs.KeyConfigActive.Key(filepath.Base(path)),
+	}, nil
+}
+
+func (g failActivePointerGuard) WriteFile(name string, data []byte, mode fs.FileMode) error {
+	if name == g.activeKey {
+		return assert.AnError
+	}
+	return g.WriteGuard.WriteFile(name, data, mode)
+}
+
+func (g failActivePointerGuard) WriteKey(key string, data []byte) error {
+	if key == g.activeKey {
+		return assert.AnError
+	}
+	return g.WriteGuard.WriteKey(key, data)
 }
 
 type rollbackFailReconfigurable struct {

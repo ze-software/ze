@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opid"
 )
 
 // VALIDATES: successful API local authentication binds the generation-scoped
@@ -204,7 +207,7 @@ func TestAPIDispatchErrorTranslatesNilErrorDenialResponse(t *testing.T) {
 	}, nil, command), "an ordinary error response must not be reclassified")
 }
 
-// VALIDATES: API execute wiring preserves request context and remote address into dispatcher context.
+// VALIDATES: API execute wiring preserves request context values, cancellation, op ID, and remote address into dispatcher context.
 // PREVENTS: REST/gRPC metadata reaching APIEngine but being dropped before Dispatcher.Dispatch().
 func TestAPIExecutorPropagatesRequestContextAndRemoteAddr(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
@@ -212,16 +215,27 @@ func TestAPIExecutorPropagatesRequestContextAndRemoteAddr(t *testing.T) {
 
 	type ctxKey struct{}
 
+	requestCtx, cancel := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "trace-id"))
+	defer cancel()
+
 	var seen *pluginserver.CommandContext
+	var liveBeforeCancel bool
+	var canceledInHandler bool
 	if err := server.Dispatcher().Register("test api", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		seen = ctx
+		liveBeforeCancel = ctx.Context().Err() == nil
+		cancel()
+		select {
+		case <-ctx.Context().Done():
+			canceledInHandler = true
+		default:
+		}
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"result": "ok"}}, nil
 	}, "test api"); err != nil {
 		t.Fatal(err)
 	}
 
 	exec := serverDispatcher(server, "")
-	requestCtx := context.WithValue(context.Background(), ctxKey{}, "trace-id")
 
 	// exec.JSON dispatches then flattens the typed response to the JSON string
 	// text surfaces render -- the same path the two old hub adapters produced.
@@ -236,53 +250,140 @@ func TestAPIExecutorPropagatesRequestContextAndRemoteAddr(t *testing.T) {
 	require.NotNil(t, seen)
 	assert.Equal(t, "alice", seen.Username)
 	assert.Equal(t, "198.51.100.10:4444", seen.RemoteAddr)
-	assert.Same(t, requestCtx, seen.Context())
 	assert.Equal(t, "trace-id", seen.Context().Value(ctxKey{}))
+	assert.NotEmpty(t, opid.From(seen.Context()))
+	assert.True(t, liveBeforeCancel, "request context must be live before cancel")
+	assert.True(t, canceledInHandler, "request context cancellation must propagate into the handler")
 }
 
 // VALIDATES: serverDispatcher does NOT pin a text surface's dispatch to the
-// never-canceled context.Background(); it leaves RequestContext nil so
-// CommandContext.Context() falls back to the server context (which cancels on
-// daemon shutdown), while a genuine per-request context (REST/gRPC) IS threaded.
+// never-canceled context.Background() or context.TODO(); those dispatches
+// inherit the server context (which cancels on daemon shutdown), while a
+// genuine per-request context (REST/gRPC) carries its values and cancels with
+// the request.
 // PREVENTS: in-flight web/mcp/lg/ssh/cli commands surviving daemon shutdown
 // because Background never cancels (regression from the envelope unification).
 func TestServerDispatcherContextThreading(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
+	require.NoError(t, server.Start())
+	t.Cleanup(server.Stop)
 
-	var seen *pluginserver.CommandContext
-	if err := server.Dispatcher().Register("test ctx", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
-		seen = ctx
+	type probe struct {
+		started          chan struct{}
+		finished         chan struct{}
+		liveBeforeCancel bool
+		opID             string
+		cancelErr        error
+	}
+
+	var mu sync.Mutex
+	var current *probe
+	if err := server.Dispatcher().Register("test ctx wait", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+		mu.Lock()
+		p := current
+		mu.Unlock()
+		hctx := ctx.Context()
+		p.liveBeforeCancel = hctx.Err() == nil
+		p.opID = opid.From(hctx)
+		close(p.started)
+		<-hctx.Done()
+		p.cancelErr = hctx.Err()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "test ctx"); err != nil {
+	}, "test ctx wait"); err != nil {
+		t.Fatal(err)
+	}
+
+	type ctxKey struct{}
+	var reqSeen *pluginserver.CommandContext
+	var reqLiveBeforeCancel bool
+	var reqCancelErr error
+	reqCtx, cancelReq := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "trace"))
+	defer cancelReq()
+	if err := server.Dispatcher().Register("test ctx req", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+		reqSeen = ctx
+		hctx := ctx.Context()
+		reqLiveBeforeCancel = hctx.Err() == nil
+		cancelReq()
+		<-hctx.Done()
+		reqCancelErr = hctx.Err()
+		return &plugin.Response{Status: plugin.StatusDone}, nil
+	}, "test ctx req"); err != nil {
 		t.Fatal(err)
 	}
 
 	d := serverDispatcher(server, "web")
 
-	// Text surface: passes Background -> RequestContext must stay nil so the
-	// dispatch inherits the server context (cancels on shutdown).
-	_, err = d(context.Background(), plugin.CallerIdentity{}, "test ctx")
-	require.NoError(t, err)
-	require.NotNil(t, seen)
-	assert.Nil(t, seen.RequestContext, "context.Background() must not be threaded as the request context")
+	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		server.Stop()
+		wg.Wait()
+	})
+
+	startWait := func(ctx context.Context) *probe {
+		p := &probe{
+			started:  make(chan struct{}),
+			finished: make(chan struct{}),
+		}
+		mu.Lock()
+		current = p
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer close(p.finished)
+			_, _ = d(ctx, plugin.CallerIdentity{}, "test ctx wait")
+		}()
+		select {
+		case <-p.started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("in-flight dispatch did not start")
+		}
+		return p
+	}
+
+	// Text surface: passes Background -> dispatch inherits the server context
+	// (enriched with an op ID) and cancels when the server stops.
+	bgProbe := startWait(context.Background())
+	assert.NotEmpty(t, bgProbe.opID)
+	assert.True(t, bgProbe.liveBeforeCancel, "context.Background() dispatch must be live while running")
 
 	// context.TODO() is the other never-canceling placeholder and must be
 	// treated identically (server-context fallback, not a pinned request ctx).
-	seen = nil
-	_, err = d(context.TODO(), plugin.CallerIdentity{}, "test ctx")
-	require.NoError(t, err)
-	require.NotNil(t, seen)
-	assert.Nil(t, seen.RequestContext, "context.TODO() must not be threaded as the request context")
+	todoProbe := startWait(context.TODO())
+	assert.NotEmpty(t, todoProbe.opID)
+	assert.True(t, todoProbe.liveBeforeCancel, "context.TODO() dispatch must be live while running")
 
-	// API surface: a real per-request context is threaded through unchanged.
-	seen = nil
-	type ctxKey struct{}
-	reqCtx := context.WithValue(context.Background(), ctxKey{}, "trace")
-	_, err = d(reqCtx, plugin.CallerIdentity{}, "test ctx")
+	// API surface: a real per-request context carries its values and cancels
+	// independently when the request's cancel fires.
+	_, err = d(reqCtx, plugin.CallerIdentity{}, "test ctx req")
 	require.NoError(t, err)
-	require.NotNil(t, seen)
-	assert.Same(t, reqCtx, seen.RequestContext, "a genuine per-request context must be threaded")
+	require.NotNil(t, reqSeen)
+	assert.Equal(t, "trace", reqSeen.Context().Value(ctxKey{}))
+	assert.NotEmpty(t, opid.From(reqSeen.Context()))
+	assert.True(t, reqLiveBeforeCancel, "request context must be live before cancel")
+	assert.ErrorIs(t, reqCancelErr, context.Canceled, "a genuine per-request context must cancel with the request")
+
+	select {
+	case <-bgProbe.finished:
+		t.Fatal("request cancellation must not cancel context.Background() server-bound dispatch")
+	default:
+	}
+	select {
+	case <-todoProbe.finished:
+		t.Fatal("request cancellation must not cancel context.TODO() server-bound dispatch")
+	default:
+	}
+
+	server.Stop()
+	for name, p := range map[string]*probe{"Background": bgProbe, "TODO": todoProbe} {
+		select {
+		case <-p.finished:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("context.%s() dispatch did not cancel when server stopped", name)
+		}
+		assert.ErrorIs(t, p.cancelErr, context.Canceled, "context.%s() dispatch must cancel when server stops", name)
+	}
 }
 
 // VALIDATES: API streaming uses pluginserver streaming handlers with caller metadata and accounting.

@@ -90,8 +90,25 @@ func completionTree(args []string) (*command.Node, []string, error) {
 	if len(args) == 0 {
 		return nil, nil, nil
 	}
-	// A registered root wins over a verb of the same spelling, as it does in
-	// dispatch (`ze resolve` is both).
+	// A canonical verb roots a tree of its own, so completion walks that tree
+	// relative to the verb. The set is command.Verbs rather than a list written
+	// here, so a verb added to the vocabulary completes without a second edit.
+	// When a registered root shares the verb's spelling (`ze resolve` is both),
+	// its sub-verbs supplement the verb tree rather than shadowing it.
+	if command.IsVerb(args[0]) {
+		tree, err := cli.BuildVerbCommandTree(args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		rootTree, found, err := rootCommandTree(args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		if found {
+			mergeMissingChildren(tree, rootTree)
+		}
+		return tree, args[1:], nil
+	}
 	tree, found, err := rootCommandTree(args[0])
 	if err != nil {
 		return nil, nil, err
@@ -99,14 +116,30 @@ func completionTree(args []string) (*command.Node, []string, error) {
 	if found {
 		return tree, args[1:], nil
 	}
-	// A canonical verb roots a tree of its own, so completion walks that tree
-	// relative to the verb. The set is command.Verbs rather than a list written
-	// here, so a verb added to the vocabulary completes without a second edit.
-	if command.IsVerb(args[0]) {
-		tree, err := cli.BuildVerbCommandTree(args[0])
-		return tree, args[1:], err
-	}
 	return nil, nil, nil
+}
+
+// mergeMissingChildren copies any top-level sub-verb children from src that
+// dst does not already hold, so a root sharing a canonical verb's spelling
+// adds its own sub-verbs without replacing the verb's YANG command tree.
+func mergeMissingChildren(dst, src *command.Node) {
+	if dst == nil {
+		return
+	}
+	if src == nil {
+		return
+	}
+	if len(src.Children) == 0 {
+		return
+	}
+	if dst.Children == nil {
+		dst.Children = make(map[string]*command.Node, len(src.Children))
+	}
+	for name, child := range src.Children {
+		if _, exists := dst.Children[name]; !exists {
+			dst.Children[name] = child
+		}
+	}
 }
 
 // rootCommandTree builds the tree of the registered root command name; found
