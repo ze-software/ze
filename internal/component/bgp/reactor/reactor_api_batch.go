@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -162,9 +163,15 @@ type announceTarget struct {
 	source             *Peer
 	sourceGeneration   uint64
 	sourceState        PeerState
+	sender             plugin.Sender
 	// exportGeneration stamps the write with the generation of the chain a caller
 	// ran ahead of it (fwdItem.exportGeneration).
 	exportGeneration uint64
+	// checkExportGeneration requires sendBatchUpdatePreFiltered and
+	// sendOwnRouteWithdrawal to recheck exportGeneration under writeMu before
+	// emitting any wire bytes, returning errExportGenerationChanged on mismatch
+	// so the stale rail re-decides outside writeMu (D-5, AC-11).
+	checkExportGeneration bool
 }
 
 // nlriUnitLen is how many NLRIs of one batch a single UPDATE carries toward one
@@ -364,7 +371,18 @@ func (target announceTarget) sendOwnRouteWithdrawal(ctx context.Context, update 
 		return false, err
 	}
 	owner.ownRouteWithdrawal = true
-	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdatePreFiltered)
+	write := (*Session).writeUpdatePreFiltered
+	if target.checkExportGeneration {
+		write = func(session *Session, chunk *message.Update) error {
+			// Under writeMu: refuse an obsolete stale-rail withdrawal before
+			// emitting any wire bytes (D-5, AC-11).
+			if target.peer != nil && owner.exportGeneration != target.peer.exportGeneration.Load() {
+				return errExportGenerationChanged
+			}
+			return session.writeUpdatePreFiltered(chunk)
+		}
+	}
+	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
 	return err == nil && owner.ownRouteWithdrawn, err
 }
 
@@ -393,23 +411,37 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 	}
 	var sendErr error
 	if target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
+		if target.checkExportGeneration && target.peer != nil {
+			if owner.exportGeneration != target.peer.exportGeneration.Load() {
+				return errExportGenerationChanged
+			}
+		}
 		if batch.Replay {
 			owner.meta = map[string]any{metaKeyReplay: true}
 		}
 		sendErr = target.queueBatchBodyPreFiltered(ctx, update, body, maxSize, addPath, &owner)
 	} else {
-		if len(owner.policyRemovals) == 0 {
+		if len(owner.policyRemovals) == 0 && !target.checkExportGeneration {
 			return target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdatePreFiltered)
 		}
 		write := func(session *Session, chunk *message.Update) error {
 			// sendUpdateCounted holds writeMu and has checked the owner's fences.
+			// Recheck exportGeneration BEFORE emitting any wire bytes or removals
+			// so an obsolete stale-rail decision never reaches the wire (D-5, AC-11).
+			if target.checkExportGeneration && target.peer != nil {
+				if owner.exportGeneration != target.peer.exportGeneration.Load() {
+					return errExportGenerationChanged
+				}
+			}
 			// Claim the group even on a failed partial write: it MUST NOT be
 			// offered again by the build-failure cleanup below.
 			// RFC 4271 Section 9.1.3.
-			err := session.writePolicyRemovals(&owner)
-			owner.policyRemovals = nil
-			if err != nil {
-				return err
+			if len(owner.policyRemovals) != 0 {
+				err := session.writePolicyRemovals(&owner)
+				owner.policyRemovals = nil
+				if err != nil {
+					return err
+				}
 			}
 			return session.writeUpdatePreFiltered(chunk)
 		}
@@ -753,7 +785,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 				partial = true
 			}
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
@@ -786,26 +818,64 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 		// LLGR stale readvertise (RFC 9494): a peer whose export chain holds a
 		// readvertise-opted plugin filter (staleRailToward) takes the stale rail,
 		// which runs those filters, and the whole chain ahead of them for a route
-		// older than the peer's current policy (staleChainFor), so the
-		// route is kept+marked for LLGR-capable peers,
+		// older than the peer's current policy or a pending denial restoration W
+		// (staleChainForBatch), so the route is kept+marked for LLGR-capable peers,
 		// depreferenced for non-LLGR iBGP, or withdrawn for non-LLGR eBGP.
+		// When the destination holds no opted-in stale rail, full export policy
+		// still runs once over the recorded original pre-policy input (AC-5).
 		// Rare (GR-expiry) path; the common Stale==0 path is untouched.
-		if peerBatch.Stale > 0 && a.staleRailToward(peer) {
-			sent, failErr := a.sendStaleReadvertise(ctx, target, peerBatch, nextHop, isIBGP, nc)
-			acceptedCount += sent
-			switch {
-			case failErr != nil:
-				// The readvertise could not be carried out: a filter crashed,
-				// or its modifications could not be built. Either way the peer
-				// decided nothing and the family IS negotiated, so
-				// ErrNoPeersAcceptedFamily would state a cause that is untrue
-				// (ai/rules/cli.md) and would be downgraded to a warning on
-				// that basis. failErr names which one it was.
-				lastErr = retainAnnounceError(lastErr, failErr)
-			case sent == 0:
-				lastErr = retainAnnounceError(lastErr, route.ErrNoPeersAcceptedFamily)
+		if peerBatch.Stale > 0 {
+			if a.staleRailToward(peer) {
+				sent, failErr := a.sendStaleReadvertise(ctx, target, peerBatch, nextHop, isIBGP, nc)
+				acceptedCount += sent
+				switch {
+				case failErr != nil:
+					// The readvertise could not be carried out: a filter crashed,
+					// or its modifications could not be built. Either way the peer
+					// decided nothing and the family IS negotiated, so
+					// ErrNoPeersAcceptedFamily would state a cause that is untrue
+					// (ai/rules/cli.md) and would be downgraded to a warning on
+					// that basis. failErr names which one it was.
+					lastErr = retainAnnounceError(lastErr, failErr)
+				case sent == 0:
+					lastErr = retainAnnounceError(lastErr, route.ErrNoPeersAcceptedFamily)
+				}
+				continue
 			}
-			continue
+			if peerBatch.PrePolicy.Rail == wireu.PrePolicyRailForward && peerBatch.InitialReplay == 0 {
+				sent, failErr := a.sendStaleForwardWithoutOptedRail(ctx, target, peerBatch, nextHop, isIBGP, nc)
+				acceptedCount += sent
+				switch {
+				case failErr != nil:
+					lastErr = retainAnnounceError(lastErr, failErr)
+				case sent == 0:
+					lastErr = retainAnnounceError(lastErr, route.ErrNoPeersAcceptedFamily)
+				}
+				continue
+			}
+			if peerBatch.PrePolicy.Rail == wireu.PrePolicyRailAnnounce {
+				// No opted-in stale rail on this destination: run the ordinary
+				// full export path once over the recorded pre-policy input.
+				// RFC 2918 Section 4.
+				peerBatch.Stale = 0
+				_, hasRawMP, rawMPErr := replayInputMPNextHop(&peerBatch)
+				if rawMPErr != nil {
+					lastErr = retainAnnounceError(lastErr, rawMPErr)
+					continue
+				}
+				peerBatch.NextHop = replayInputNextHop(&peerBatch)
+				peerBatch.Wire = replayInputWire(&peerBatch)
+				if !hasRawMP {
+					nh, nhErr := peer.resolveNextHop(target.session, peerBatch.NextHop, peerBatch.Family)
+					if nhErr != nil && peerBatch.Family.NeedsNextHop() {
+						peer.recordRefusal(routeNextHopFailed, len(peerBatch.NLRIs), refusalDetail{fix: staticNextHopFix})
+						lastErr = retainAnnounceError(lastErr, nhErr)
+						continue
+					}
+					nextHop = nh
+				}
+				partial = true
+			}
 		}
 
 		facts := announceFactsFor(peer, peerBatch.Family, nextHop, isIBGP, nc)
@@ -2704,12 +2774,129 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 	return sent, nil
 }
 
-// sendStaleReadvertiseUnit runs the readvertise egress filters over ONE built
-// UPDATE and carries out what they decided. attrBuf and nlriBuf are the caller's
-// pooled build buffers, reused by every unit of the batch.
+// sendStaleForwardWithoutOptedRail evaluates a received-rail stale batch on a
+// destination that carries no readvertise-opted plugin filter, running the
+// ordinary full forwarding transformation once over the recorded pre-policy
+// input with the same pre-write exportGeneration check and bounded retry cap.
+func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, nextHop netip.Addr, isIBGP bool, nc *NegotiatedCapabilities) (sent int, failErr error) {
+	peer := target.peer
+	facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc)
+	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, facts.extended))
+	unitLen := nlriUnitLen(len(batch.NLRIs), facts.groupUpdates)
+
+	for off := 0; ; off += unitLen {
+		if err := ctx.Err(); err != nil {
+			return sent, err
+		}
+		end := min(off+unitLen, len(batch.NLRIs))
+		unit := batch
+		unit.NLRIs = batch.NLRIs[off:end]
+
+		unitSent, unitErr := a.sendStaleForwardUnitWithoutOpted(ctx, target, unit, facts, maxMsgSize)
+		if unitErr != nil {
+			return sent, unitErr
+		}
+		if unitSent {
+			sent++
+		}
+		if end >= len(batch.NLRIs) {
+			break
+		}
+	}
+	return sent, nil
+}
+
+// sendStaleForwardUnitWithoutOpted runs one received-rail stale unit through
+// full ordinary forwarding policy (without an opted stale pass) under the
+// bounded pre-write generation retry loop.
+func (a *reactorAPIAdapter) sendStaleForwardUnitWithoutOpted(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int) (bool, error) {
+	peer := target.peer
+	for range staleExportRetryMax {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		chain := staleChainForBatch(peer, &batch)
+		chain.judgeAll = true
+		target.exportGeneration = chain.generation
+		target.checkExportGeneration = true
+		outcome, finalBody, removals, err := a.evaluateStaleForwardWholeChain(peer, chain, &batch, target.sender, batch.Stale, false)
+		if err != nil {
+			return false, err
+		}
+		sent, err := a.applyStaleOutcome(ctx, target, &batch, facts, maxMsgSize, chain, outcome, finalBody, removals, false)
+		if errors.Is(err, errExportGenerationChanged) {
+			continue
+		}
+		return sent, err
+	}
+	routesLogger().Warn("stale re-advertise withheld: export policy changed repeatedly before write admission",
+		"code", codeDoctorBGPRouteNotSent,
+		"fix", peerShowFix(peer.Settings().Address.String()),
+		"peer", peer.Settings().Address,
+		"attempts", staleExportRetryMax,
+		"action", "route withheld fail-closed; retry refresh once policy reloads settle")
+	return false, errStaleReadvertiseRetryExhausted
+}
+
+// sendStaleReadvertiseUnit runs the readvertise egress filters over ONE unit
+// and carries out what they decided. attrBuf and nlriBuf are the caller's
+// pooled build buffers, reused by every unit of the batch. When a concurrent
+// export policy reload advances Peer.exportGeneration before writeMu admission
+// (errExportGenerationChanged), the unit re-reads staleChainForBatch and
+// re-decides outside writeMu up to staleExportRetryMax attempts before failing
+// closed (D-5, AC-11).
 func (a *reactorAPIAdapter) sendStaleReadvertiseUnit(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, attrBuf, nlriBuf []byte) (sent bool, failErr error) {
 	peer := target.peer
-	update, skippedPrepend, buildErr := a.buildBatchAnnounceOutcome(attrBuf, nlriBuf, batch, facts)
+	for range staleExportRetryMax {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		unitSent, unitErr := a.sendStaleReadvertiseAttempt(ctx, target, batch, facts, maxMsgSize, attrBuf, nlriBuf)
+		if errors.Is(unitErr, errExportGenerationChanged) {
+			continue
+		}
+		return unitSent, unitErr
+	}
+	routesLogger().Warn("stale re-advertise withheld: export policy changed repeatedly before write admission",
+		"code", codeDoctorBGPRouteNotSent,
+		"fix", peerShowFix(peer.Settings().Address.String()),
+		"peer", peer.Settings().Address,
+		"attempts", staleExportRetryMax,
+		"action", "route withheld fail-closed; retry refresh once policy reloads settle")
+	return false, errStaleReadvertiseRetryExhausted
+}
+
+// sendStaleReadvertiseAttempt executes one decision-and-write attempt for a
+// stale readvertise unit. Policy evaluation runs outside writeMu; the final
+// prefiltered writer rechecks target.exportGeneration under writeMu and returns
+// errExportGenerationChanged without emitting bytes when superseded (D-5, AC-11).
+func (a *reactorAPIAdapter) sendStaleReadvertiseAttempt(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, attrBuf, nlriBuf []byte) (bool, error) {
+	peer := target.peer
+	// By analogy with RFC 2918 Section 4 (runStaleChain): whole-chain stale
+	// evaluation reads the producer's original pre-policy input, and a pending
+	// denial restoration W always forces judgeAll even at unchanged generation.
+	chain := staleChainForBatch(peer, &batch)
+	target.exportGeneration = chain.generation
+	target.checkExportGeneration = true
+
+	if chain.judgeAll && batch.PrePolicy.Rail == wireu.PrePolicyRailForward {
+		outcome, finalBody, removals, err := a.evaluateStaleForwardWholeChain(peer, chain, &batch, target.sender, batch.Stale, true)
+		if err != nil {
+			return false, err
+		}
+		return a.applyStaleOutcome(ctx, target, &batch, facts, maxMsgSize, chain, outcome, finalBody, removals, false)
+	}
+
+	var (
+		update         *message.Update
+		skippedPrepend bool
+		buildErr       error
+	)
+	if chain.judgeAll && batch.PrePolicy.Rail == wireu.PrePolicyRailAnnounce {
+		update, skippedPrepend, buildErr = a.buildStaleOriginatedPrePolicy(peer, target.session, &batch, facts, attrBuf, nlriBuf)
+	} else {
+		update, skippedPrepend, buildErr = a.buildBatchAnnounceOutcome(attrBuf, nlriBuf, batch, facts)
+	}
 	if skippedPrepend {
 		peer.recordRefusal(prependSkipped, len(batch.NLRIs), refusalDetail{})
 	}
@@ -2746,13 +2933,39 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseUnit(ctx context.Context, target
 		RSClient: peer.Settings().RSClient,
 		IsIBGP:   peer.IsIBGP(),
 	}
-	// By analogy with RFC 2918 Section 4 (runStaleChain).
-	chain := staleChainFor(peer, batch.SentOwnerMessage)
-	outcome, modified, removals := a.decideStaleReadvertise(dest, chain, body, batch.Stale)
-	// The write's receipt must not read as current if this chain is replaced
-	// before the writer runs (Session.noteExportWrite).
-	target.exportGeneration = chain.generation
+	var meta map[string]any
+	if chain.judgeAll && len(batch.PrePolicyMeta) != 0 {
+		var metaErr error
+		meta, metaErr = staleExportMetadata(batch.PrePolicyMeta, batch.Stale, false)
+		if metaErr != nil {
+			return false, metaErr
+		}
+	} else {
+		meta = map[string]any{metaStaleKey: batch.Stale}
+	}
+	outcome, modified, removals := a.decideStaleReadvertiseWithMeta(dest, chain, body, meta)
+	if modified != nil {
+		body = modified
+	}
+	return a.applyStaleOutcome(ctx, target, &batch, facts, maxMsgSize, chain, outcome, body, removals, true)
+}
 
+// applyStaleOutcome realizes one stale readvertise decision through the
+// prefiltered writer, preserving the generation fence, pending-W no-withdrawal
+// rule, and next-hop scope normalization.
+func (a *reactorAPIAdapter) applyStaleOutcome(
+	ctx context.Context,
+	target announceTarget,
+	batch *bgptypes.NLRIBatch,
+	facts announceFacts,
+	maxMsgSize int,
+	chain staleChain,
+	outcome staleOutcome,
+	body []byte,
+	removals [][]byte,
+	normalizeNextHop bool,
+) (bool, error) {
+	peer := target.peer
 	switch outcome {
 	case staleFilterFailed:
 		// A filter could not answer, so no decision exists for this peer.
@@ -2767,82 +2980,90 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseUnit(ctx context.Context, target
 	case staleSuppress:
 		return false, nil // filter suppressed the route for this peer
 	case staleWithdraw:
-		// Non-LLGR eBGP peer, or a policy that rejects what the peer already holds:
-		// send a withdrawal for the same NLRIs.
-		wdAttr := getBuildBuf()
-		wdNlri := getBuildBuf()
-		defer putBuildBuf(wdAttr)
-		defer putBuildBuf(wdNlri)
-
-		// The withdrawal is THIS speaker's, not the operator's, so it names no
-		// attributes: RFC 9494 asks Ze to remove a stale route from a peer that
-		// cannot hold one, and the route's own attribute block describes the route
-		// this UPDATE is taking away. Clearing it here is what keeps
-		// buildBatchWithdrawUpdate's rule -- carry what the caller named -- true for
-		// a caller that named nothing (ai/rules/principles.md). A non-unicast family
-		// still gets the mandatory ORIGIN and AS_PATH that rail owes every
-		// withdrawal of its own.
-		bare := batch
-		bare.Wire = nil
-		bare.Attrs = nil
-		bare.NextHop = bgptypes.RouteNextHop{}
-		wd := a.buildBatchWithdrawUpdate(wdAttr.Buf, wdNlri.Buf, bare, announceFacts{addPath: facts.addPath})
-		if wd == nil {
-			// Same reasoning as the announce build above, under the withdraw
-			// rail's own cause (already logged); nothing was sent.
-			return false, errWithdrawTooLarge
+		if chain.pendingRestore {
+			// W names an already-absent route; a continued denial emits no withdrawal.
+			return false, nil
 		}
-		if chain.unowned {
-			// RFC 4271 Section 9.1.3
-			return target.sendOwnRouteWithdrawal(ctx, wd, maxMsgSize, facts.addPath, &batch)
-		}
-		err := target.sendBatchUpdatePreFiltered(ctx, wd, nil, maxMsgSize, facts.addPath, &batch, nil)
-		return err == nil, err
+		return a.sendStaleWithdrawal(ctx, target, *batch, facts, maxMsgSize, chain)
 	case staleModify, staleKeep:
-		if modified != nil {
-			body = modified
-		}
-		// Policy has decided. Retain the ordinary export gate's non-policy
-		// next-hop normalization without calling any export member again.
-		exportFacts := peer.forwardFacts()
-		var pending peerForwardFacts
-		if exportFacts == nil {
-			peer.captureOriginatedFacts(&pending)
-			exportFacts = &pending
-		}
-		normalized, fail := a.r.normalizeOrdinaryNextHop(peer, exportFacts, body)
-		if fail.failed() {
-			target.peer.recordForwardModifyFailure(fail, len(batch.NLRIs))
-		}
-		a.r.recordModifyFailureAddr(fail, modifySiteExportChain, exportFacts.addr)
-		if fail.failed() {
-			// RFC 4271 Section 9.1.3: the failed surviving body cannot keep
-			// source keys that the accepted policy result already excluded.
-			if err := target.sendStalePolicyRemovals(ctx, removals, maxMsgSize, facts.addPath, &batch); err != nil {
-				return false, errors.Join(errStaleReadvertiseBuildFailed, err)
+		if normalizeNextHop {
+			// Policy has decided. Retain the ordinary export gate's non-policy
+			// next-hop normalization without calling any export member again.
+			exportFacts := peer.forwardFacts()
+			var pending peerForwardFacts
+			if exportFacts == nil {
+				peer.captureOriginatedFacts(&pending)
+				exportFacts = &pending
 			}
-			return false, errStaleReadvertiseBuildFailed
-		}
-		if normalized != nil {
-			body = normalized
+			normalized, fail := a.r.normalizeOrdinaryNextHop(peer, exportFacts, body)
+			if fail.failed() {
+				target.peer.recordForwardModifyFailure(fail, len(batch.NLRIs))
+			}
+			a.r.recordModifyFailureAddr(fail, modifySiteExportChain, exportFacts.addr)
+			if fail.failed() {
+				// RFC 4271 Section 9.1.3: the failed surviving body cannot keep
+				// source keys that the accepted policy result already excluded.
+				if err := target.sendStalePolicyRemovals(ctx, removals, maxMsgSize, facts.addPath, batch); err != nil {
+					return false, errors.Join(errStaleReadvertiseBuildFailed, err)
+				}
+				return false, errStaleReadvertiseBuildFailed
+			}
+			if normalized != nil {
+				body = normalized
+			}
 		}
 		sections, parseErr := wire.ParseUpdateSections(body)
 		if parseErr != nil {
 			// RFC 4271 Section 9.1.3.
-			if err := target.sendStalePolicyRemovals(ctx, removals, maxMsgSize, facts.addPath, &batch); err != nil {
+			if err := target.sendStalePolicyRemovals(ctx, removals, maxMsgSize, facts.addPath, batch); err != nil {
 				return false, errors.Join(parseErr, err)
 			}
 			return false, parseErr
 		}
-		// Reuse the builder's UPDATE object; every section borrows the final
-		// body through the synchronous writer or overflow ownership transfer.
-		*update = message.Update{WithdrawnRoutes: sections.Withdrawn(body),
+		upd := message.Update{WithdrawnRoutes: sections.Withdrawn(body),
 			PathAttributes: sections.Attrs(body), NLRI: sections.NLRI(body)}
-		err := target.sendBatchUpdatePreFiltered(ctx, update, body, maxMsgSize, facts.addPath, &batch, removals)
+		err := target.sendBatchUpdatePreFiltered(ctx, &upd, body, maxMsgSize, facts.addPath, batch, removals)
 		return err == nil, err
 	default:
 		panic("BUG: invalid stale readvertise outcome")
 	}
+}
+
+// sendStaleWithdrawal builds and writes a bare withdrawal for a stale route
+// excluded by policy or non-LLGR rules under the caller's ownership and
+// exportGeneration fences.
+func (a *reactorAPIAdapter) sendStaleWithdrawal(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, chain staleChain) (bool, error) {
+	// Non-LLGR eBGP peer, or a policy that rejects what the peer already holds:
+	// send a withdrawal for the same NLRIs.
+	wdAttr := getBuildBuf()
+	wdNlri := getBuildBuf()
+	defer putBuildBuf(wdAttr)
+	defer putBuildBuf(wdNlri)
+
+	// The withdrawal is THIS speaker's, not the operator's, so it names no
+	// attributes: RFC 9494 asks Ze to remove a stale route from a peer that
+	// cannot hold one, and the route's own attribute block describes the route
+	// this UPDATE is taking away. Clearing it here is what keeps
+	// buildBatchWithdrawUpdate's rule -- carry what the caller named -- true for
+	// a caller that named nothing (ai/rules/principles.md). A non-unicast family
+	// still gets the mandatory ORIGIN and AS_PATH that rail owes every
+	// withdrawal of its own.
+	bare := batch
+	bare.Wire = nil
+	bare.Attrs = nil
+	bare.NextHop = bgptypes.RouteNextHop{}
+	wd := a.buildBatchWithdrawUpdate(wdAttr.Buf, wdNlri.Buf, bare, announceFacts{addPath: facts.addPath})
+	if wd == nil {
+		// Same reasoning as the announce build above, under the withdraw
+		// rail's own cause (already logged); nothing was sent.
+		return false, errWithdrawTooLarge
+	}
+	if chain.unowned {
+		// RFC 4271 Section 9.1.3
+		return target.sendOwnRouteWithdrawal(ctx, wd, maxMsgSize, facts.addPath, &batch)
+	}
+	err := target.sendBatchUpdatePreFiltered(ctx, wd, nil, maxMsgSize, facts.addPath, &batch, nil)
+	return err == nil, err
 }
 
 // staleOutcome is the per-peer decision of the readvertise egress filters.
@@ -2877,8 +3098,14 @@ const (
 // Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST
 // be withdrawn from service by means of an UPDATE message (see 9.2)."
 func (a *reactorAPIAdapter) decideStaleReadvertise(dest filterapi.PeerFilterInfo, chain staleChain, body []byte, stale uint8) (staleOutcome, []byte, [][]byte) {
+	return a.decideStaleReadvertiseWithMeta(dest, chain, body, map[string]any{metaStaleKey: stale})
+}
+
+// decideStaleReadvertiseWithMeta is the shared body of decideStaleReadvertise
+// taking pre-validated export metadata (pre-policy metadata merged with stale).
+func (a *reactorAPIAdapter) decideStaleReadvertiseWithMeta(dest filterapi.PeerFilterInfo, chain staleChain, body []byte, meta map[string]any) (staleOutcome, []byte, [][]byte) {
 	// RFC 9494 Section 4.3
-	res, ran := a.r.runStaleChain(chain, dest, body, stale)
+	res, ran := a.r.runStaleChainWithMeta(chain, dest, body, meta)
 	if !ran {
 		return staleKeep, nil, nil
 	}

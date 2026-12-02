@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -1091,28 +1092,93 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 	}
 
 	// Step 3: run current export policy ONCE outside writeMu to build effective wire candidate.
-	forwardRail := batch.PrePolicy.Rail == wireu.PrePolicyRailForward && batch.Stale == 0 && ctrl.StaleLevel == 0
+	staleLevel := ctrl.StaleLevel
+	if staleLevel == 0 {
+		staleLevel = batch.Stale
+	}
 	var (
-		candidate []byte
-		denied    bool
+		candidate   []byte
+		denied      bool
+		forwardRail bool
 	)
-	if forwardRail {
-		plan, planErr := a.planForwardReplay(ctx, sel, peer, session, batch, sender, callerOwner, sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, sourceMessageID, sourcePathID, sourceAddPath)
-		if planErr != nil {
-			return planErr
+	if batch.PrePolicy.Rail == wireu.PrePolicyRailForward {
+		useForwardPlan := staleLevel == 0
+		useStaleForwardWhole := false
+		var staleChainSnap staleChain
+		if staleLevel > 0 {
+			staleChainSnap = staleChainFor(peer, batch.SentOwnerMessage)
+			if isRestore {
+				// W names an absent policy-withdrawn route with no prior
+				// passing judgment: always evaluate the whole chain even when
+				// exportPolicyFrom is zero or exportGeneration has not moved.
+				staleChainSnap.judgeAll = true
+				staleChainSnap.pendingRestore = true
+			}
+			if !a.r.readvertises(staleChainSnap) {
+				useForwardPlan = true
+			} else if staleChainSnap.judgeAll {
+				useStaleForwardWhole = true
+			}
 		}
-		denied = plan.denied
-		if plan.receivedPeer != nil {
-			receivedPeer = plan.receivedPeer
-			receivedGen = plan.receivedGeneration
-			sourceReceipt = plan.sourceReceipt
-			sourcePolicyEpoch = plan.sourcePolicyEpoch
-			sourceMessageID = plan.sourceMessageID
-		}
-		if len(plan.bodies) == 1 {
-			candidate = plan.bodies[0]
-		} else if len(plan.bodies) > 1 {
-			return errors.New("replay-action offer must produce one bounded UPDATE")
+		switch {
+		case useForwardPlan:
+			forwardRail = true
+			plan, planErr := a.planForwardReplay(ctx, sel, peer, session, batch, sender, callerOwner, sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, sourceMessageID, sourcePathID, sourceAddPath)
+			if planErr != nil {
+				return planErr
+			}
+			denied = plan.denied
+			if plan.receivedPeer != nil {
+				receivedPeer = plan.receivedPeer
+				receivedGen = plan.receivedGeneration
+				sourceReceipt = plan.sourceReceipt
+				sourcePolicyEpoch = plan.sourcePolicyEpoch
+				sourceMessageID = plan.sourceMessageID
+			}
+			if len(plan.bodies) == 1 {
+				candidate = plan.bodies[0]
+			} else if len(plan.bodies) > 1 {
+				return errors.New("replay-action offer must produce one bounded UPDATE")
+			}
+		case useStaleForwardWhole:
+			forwardRail = true
+			working := *batch
+			if !working.ReplaySource.Named() && sourceOwner != 0 && sourceConnID != 0 {
+				working.ReplaySource.Owner = sourceOwner
+				working.ReplaySource.ConnectionID = sourceConnID
+				working.ReplaySource.Message = sourceMessageID
+				working.ReplaySource.Path = sourcePathID
+				working.ReplaySource.AddPath = sourceAddPath
+			}
+			if working.ReplaySource.Peer == "" && sourceReceipt != 0 && sourceOwner != 0 {
+				if src := sourceReceipts.recoverySource(sourceReceipt, sourceOwner); src.ok {
+					working.ReplaySource.Peer = src.strAdr
+				}
+			}
+			if working.SourcePolicyEpoch == 0 {
+				working.SourcePolicyEpoch = sourcePolicyEpoch
+			}
+			outcome, finalBody, _, evalErr := a.evaluateStaleForwardWholeChain(peer, staleChainSnap, &working, sender, staleLevel, true)
+			if evalErr != nil {
+				return evalErr
+			}
+			exportGen = staleChainSnap.generation
+			switch outcome {
+			case staleFilterFailed, staleBuildFailed:
+				return errors.New("stale export policy evaluation failed")
+			case staleWithdraw, staleSuppress:
+				denied = true
+			case staleModify, staleKeep:
+				candidate = finalBody
+			default:
+				return errors.New("stale export policy evaluation failed")
+			}
+		default:
+			var planErr error
+			candidate, denied, exportGen, planErr = a.planOriginatedReplay(peer, session, batch, staleLevel, false, addPath)
+			if planErr != nil {
+				return planErr
+			}
 		}
 		if denied && !isRestore && len(candidate) == 0 {
 			var synthErr error
@@ -1126,7 +1192,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		}
 	} else {
 		var planErr error
-		candidate, denied, exportGen, planErr = a.planOriginatedReplay(peer, session, batch, ctrl.StaleLevel, addPath)
+		candidate, denied, exportGen, planErr = a.planOriginatedReplay(peer, session, batch, staleLevel, isRestore, addPath)
 		if planErr != nil {
 			return planErr
 		}
@@ -1569,7 +1635,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 			}
 			return err
 		}
-		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, nil)
+		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, true, nil)
 		if evalErr != nil {
 			return evalErr
 		}
@@ -1668,7 +1734,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 	if buildErr != nil {
 		return buildErr
 	}
-	candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, upd, ctrl.StaleLevel, 0, nil)
+	candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, upd, ctrl.StaleLevel, 0, true, nil)
 	if evalErr != nil {
 		return evalErr
 	}
@@ -2024,17 +2090,19 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 	session *Session,
 	batch *bgptypes.NLRIBatch,
 	staleLevel uint8,
-	addPath bool,
+	forceJudgeAll, addPath bool,
 ) ([]byte, bool, uint64, error) {
 	if staleLevel == 0 {
 		staleLevel = batch.Stale
 	}
 	// Decide whether to evaluate over pre-policy input or sent view:
 	// - Fresh (staleLevel == 0): always pre-policy input.
-	// - Stale (staleLevel > 0): opted-only rail with unchanged policy uses sent
-	//   view; no-opted-rail or whole-chain (judgeAll) uses pre-policy input!
+	// - Pending W (forceJudgeAll): always pre-policy input even at unchanged generation.
+	// - Held S stale (staleLevel > 0, !forceJudgeAll): opted-only rail with
+	//   unchanged policy uses sent view; no-opted-rail or whole-chain (judgeAll)
+	//   uses pre-policy input.
 	usePrePolicy := true
-	if staleLevel > 0 {
+	if staleLevel > 0 && !forceJudgeAll {
 		chain := staleChainFor(peer, batch.SentOwnerMessage)
 		opted := a.r.readvertises(chain)
 		if opted && !chain.judgeAll {
@@ -2043,9 +2111,15 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 	}
 
 	working := *batch
+	hasRawMP := false
 	if usePrePolicy {
-		if _, _, err := replayInputMPNextHop(&working); err != nil {
-			return nil, false, 0, err
+		// Clear Stale on the working copy so replayInput* read PrePolicy fields
+		// while staleLevel remains intact for evaluateOriginatedUpdatePlan.
+		working.Stale = 0
+		var mpErr error
+		_, hasRawMP, mpErr = replayInputMPNextHop(&working)
+		if mpErr != nil {
+			return nil, false, 0, mpErr
 		}
 		working.NextHop = replayInputNextHop(&working)
 		working.Wire = replayInputWire(&working)
@@ -2056,9 +2130,13 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 		return nil, false, 0, rpc.ErrTargetSessionRetired
 	}
 	isIBGP := peer.IsIBGP()
-	nh, nhErr := peer.resolveNextHop(session, working.NextHop, working.Family)
-	if nhErr != nil && working.Family.NeedsNextHop() {
-		return nil, false, 0, nhErr
+	var nh netip.Addr
+	if !hasRawMP {
+		var nhErr error
+		nh, nhErr = peer.resolveNextHop(session, working.NextHop, working.Family)
+		if nhErr != nil && working.Family.NeedsNextHop() {
+			return nil, false, 0, nhErr
+		}
 	}
 	facts := announceFactsFor(peer, working.Family, nh, isIBGP, nc)
 	facts.addPath = addPath
@@ -2078,7 +2156,7 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 	if upd == nil {
 		return nil, false, 0, errors.New("replay offer: failed to build UPDATE")
 	}
-	return a.evaluateOriginatedUpdatePlan(peer, session, upd, staleLevel, batch.SentOwnerMessage, working.PrePolicyMeta)
+	return a.evaluateOriginatedUpdatePlan(peer, session, upd, staleLevel, batch.SentOwnerMessage, forceJudgeAll, working.PrePolicyMeta)
 }
 
 func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
@@ -2087,7 +2165,8 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 	update *message.Update,
 	staleLevel uint8,
 	sentReceipt uint64,
-	_ map[string]any,
+	forceJudgeAll bool,
+	prePolicyMeta map[string]any,
 ) ([]byte, bool, uint64, error) {
 	handle := getBuildBuf()
 	defer putBuildBuf(handle)
@@ -2104,11 +2183,28 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 	// Stale rail evaluation when staleLevel > 0 and an opted-in chain exists.
 	if staleLevel > 0 {
 		chain := staleChainFor(peer, sentReceipt)
+		if forceJudgeAll {
+			chain.judgeAll = true
+			chain.pendingRestore = true
+		}
 		if a.r.readvertises(chain) {
 			facts, _ := peer.exportGateFacts()
-			res, ran := a.r.runStaleChain(chain, facts.filterInfo, body, staleLevel)
+			var meta map[string]any
+			if chain.judgeAll && len(prePolicyMeta) != 0 {
+				var metaErr error
+				meta, metaErr = staleExportMetadata(prePolicyMeta, staleLevel, false)
+				if metaErr != nil {
+					return nil, false, 0, metaErr
+				}
+			} else {
+				meta = map[string]any{metaStaleKey: staleLevel}
+			}
+			res, ran := a.r.runStaleChainWithMeta(chain, facts.filterInfo, body, meta)
 			if ran {
 				if res.failed {
+					return nil, false, 0, errors.New("stale export policy evaluation failed")
+				}
+				if res.outcome.Failed {
 					return nil, false, 0, errors.New("stale export policy evaluation failed")
 				}
 				if res.outcome.Action != policychain.OutcomeAccept {

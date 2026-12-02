@@ -7,8 +7,10 @@ package reactor
 
 import (
 	"errors"
+	"net/netip"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -231,6 +234,131 @@ func TestFilterDefinitionEventRaisesWatermark(t *testing.T) {
 		assert.Equal(t, before[addr].from, peer.exportPolicyFrom.Load(),
 			"%s runs no named member: its watermark must not move", addr)
 	}
+
+	t.Run("zero-unsolicited-updates-before-reoffer", func(t *testing.T) {
+		liveBus := newFakeEventBus()
+		f := newStaleChangeFixture(t, true, "med")
+		f.a.r.SetEventBus(liveBus)
+		f.a.r.subscribeFilterDefinitions()
+		t.Cleanup(f.a.r.releaseEventSubscriptions)
+		f.a.r.mu.Lock()
+		f.a.r.peers = make(map[netip.AddrPort]*Peer)
+		f.a.r.putPeerLocked(f.peer.settings.PeerKey(), f.peer)
+		f.a.r.mu.Unlock()
+
+		f.peer.settings.ExportPolicy = answerPolicyAt(t, "bgp export", routepolicy.FinalAccept, "stale", "passes")
+		owner := f.seedOwner(t)
+		f.batch.SentOwnerMessage = owner
+		f.batch.Replay = true
+		require.False(t, staleChainFor(f.peer, owner).judgeAll, "seeded route must start current")
+
+		genBefore := f.peer.exportGeneration.Load()
+		writtenBefore := len(f.conn.written())
+		_, emitErr := filterDefinitionChanged.Emit(liveBus, bgpevents.FilterDefinitionChanged{
+			Refs: []string{answerPlugin + ":passes"},
+		})
+		require.NoError(t, emitErr)
+		assert.Equal(t, writtenBefore, len(f.conn.written()),
+			"filter-definition-changed must emit zero unsolicited UPDATEs before an explicit reoffer")
+		assert.Equal(t, genBefore+1, f.peer.exportGeneration.Load())
+		assert.True(t, staleChainFor(f.peer, owner).judgeAll, "held route must now require whole-chain re-evaluation")
+
+		// Simulate the edited external filter denying the route on the later reoffer.
+		f.respond = func(in rpc.FilterUpdateInput) (rpc.FilterUpdateOutput, bool) {
+			if in.Filter == "passes" {
+				return rpc.FilterUpdateOutput{Action: rpc.FilterReject}, true
+			}
+			return rpc.FilterUpdateOutput{Action: rpc.FilterAccept}, true
+		}
+		sent, sendErr := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
+			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+		require.NoError(t, sendErr)
+		require.Equal(t, 1, sent)
+		assert.Equal(t, []string{"passes"}, f.calls, "later reoffer must evaluate the edited member")
+		bodies := updateBodies(t, f.conn.written()[writtenBefore:])
+		require.Len(t, bodies, 1)
+		assert.False(t, bodyIsReachable(bodies[0]), "later reoffer must withdraw the route under the edited filter")
+	})
+
+	t.Run("dynamic-peers-resolve-template-independently", func(t *testing.T) {
+		dynBus := newFakeEventBus()
+		dynR := newTestReactor(t)
+		dynR.SetEventBus(dynBus)
+		dynR.subscribeFilterDefinitions()
+		t.Cleanup(dynR.releaseEventSubscriptions)
+
+		dg := dynamicReloadGroup(t)
+		dg.Settings.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:AS$remote_as"}}, routepolicy.FinalAccept).
+			WithTemplated(externalCompileTemplated{})
+		dynR.dynamicGroups = []*DynamicGroupConfig{dg}
+
+		dynR.mu.Lock()
+		peerA, errA := dynR.createDynamicPeer(dg, netip.MustParseAddr("185.1.69.41"))
+		peerB, errB := dynR.createDynamicPeer(dg, netip.MustParseAddr("185.1.69.42"))
+		dynR.mu.Unlock()
+		require.NoError(t, errA)
+		require.NoError(t, errB)
+
+		resolveWithAS := func(peer *Peer, asn uint16) {
+			sess := NewSession(peer.settings)
+			sess.mu.Lock()
+			sess.peerOpen = &message.Open{MyAS: asn, BGPIdentifier: 0x0a0b0c0d}
+			sess.mu.Unlock()
+			peer.mu.Lock()
+			peer.session = sess
+			peer.mu.Unlock()
+			peer.resolveDynamicPeerSettings(sess)
+		}
+		resolveWithAS(peerA, 65010)
+		resolveWithAS(peerB, 65020)
+
+		require.True(t, peerA.ExportPolicy().NamesExternalFilter("bgp-filter-community", "AS65010"))
+		require.False(t, peerA.ExportPolicy().NamesExternalFilter("bgp-filter-community", "AS65020"))
+		require.True(t, peerB.ExportPolicy().NamesExternalFilter("bgp-filter-community", "AS65020"))
+		require.False(t, peerB.ExportPolicy().NamesExternalFilter("bgp-filter-community", "AS65010"))
+
+		genA, fromA := peerA.exportGeneration.Load(), peerA.exportPolicyFrom.Load()
+		genB, fromB := peerB.exportGeneration.Load(), peerB.exportPolicyFrom.Load()
+
+		_, emitErr := filterDefinitionChanged.Emit(dynBus, bgpevents.FilterDefinitionChanged{
+			Refs: []string{"bgp-filter-community:AS65010"},
+		})
+		require.NoError(t, emitErr)
+
+		assert.Equal(t, genA+1, peerA.exportGeneration.Load(), "matching dynamic peer must advance generation once")
+		assert.Greater(t, peerA.exportPolicyFrom.Load(), fromA, "matching dynamic peer must advance watermark")
+		assert.Equal(t, genB, peerB.exportGeneration.Load(), "sibling dynamic peer with another resolved AS must not move")
+		assert.Equal(t, fromB, peerB.exportPolicyFrom.Load(), "sibling dynamic peer watermark must not move")
+	})
+}
+
+// externalCompileTemplated compiles each resolved `<plugin>:<filter>` ref of a
+// dynamic peer template into a real *policychain.Chain so dynamic-peer
+// watermark matching exercises resolveDynamicPolicy and CompileResolved end to end.
+type externalCompileTemplated struct{}
+
+func (externalCompileTemplated) CompileResolved(resolved filterapi.Policy, _ filterapi.PeerFilterInfo) (filterapi.Policy, error) {
+	reg, err := routepolicy.NewRegistry()
+	if err != nil {
+		return resolved, err
+	}
+	refs := resolved.Filters()
+	members := make([]policychain.Member, 0, len(refs))
+	for _, ref := range refs {
+		if ref.Inactive {
+			continue
+		}
+		plug, filt, ok := strings.Cut(ref.Name, ":")
+		if !ok {
+			continue
+		}
+		members = append(members, policychain.Member{Name: filt, Plugin: plug})
+	}
+	chain, err := policychain.Compile("bgp export", reg, members, resolved.Final(), policychain.Bases{LocalPreference: 100})
+	if err != nil {
+		return resolved, err
+	}
+	return resolved.WithLibrary(chain), nil
 }
 
 // filterNoticeBound is how long the deadlock test lets the notice take. It is

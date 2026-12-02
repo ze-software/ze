@@ -1964,9 +1964,13 @@ or conflicting provenance writes nothing
 (`docs/architecture/api/process-protocol.md`, "Update-route command and
 admission results").
 
-Three replays are still built from the sent view on the announce rail: a route
-whose sent event recorded no input, a `forward` input replayed to a new session
-at peer-up, and a batch at a stale level, which the rail below owns.
+Two replays are still built from the sent view on the announce rail: a route
+whose sent event recorded no input, and a `forward` input replayed to a new
+session at peer-up. A batch at a stale level uses the sent view only on an
+opted-only pass for a held positive receipt S whose judgment is current; a
+whole-chain stale pass (superseded S or pending W) and a stale batch toward a
+destination with no opted-in rail run full current policy over the recorded
+pre-policy input.
 <!-- source: internal/component/bgp/reactor/replay_forward.go -- replaysForwardInput, replayForwardInput -->
 <!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayRoutesToPeers -->
 <!-- test: internal/component/bgp/reactor/replay_forward_test.go TestRefreshForwardedRouteKeepsRailOrder, TestRefreshReceivedAttributeProvenance, TestRefreshForwardWithoutProvenanceWritesNothing -->
@@ -1975,24 +1979,44 @@ at peer-up, and a batch at a stale level, which the rail below owns.
 <!-- test: internal/component/bgp/reactor/refresh_prepend_double_test.go TestOrdinaryRefreshDoesNotDoublePrepend -->
 <!-- test: internal/component/bgp/reactor/replay_input_test.go TestAnnounceReplayBuildsFromExportInput, TestAnnounceReplayReadsInputAtItsRecordedWidth, TestAnnounceReplayRestatesInputNextHop, TestAnnounceReplayRestatesRawMPNextHop -->
 
-Stale readvertisement runs only the destination's `readvertise` members, then
-uses the existing prefiltered writer for the resulting announce or withdrawal.
-The session does not rerun the full export chain. Direct and queued writes
-retain their existing ownership authority; skipping an already-run policy
-does not skip final origination admission or message sizing.
+For a held positive receipt S whose judgment is current, stale readvertisement
+runs only the destination's `readvertise` members over the sent body (preserving
+`llgr-egress` suppress and withdraw verdicts), then uses the existing
+prefiltered writer for the resulting announce or withdrawal without rerunning
+the full export chain. Direct and queued writes retain their existing ownership
+authority; skipping an already-run policy does not skip final origination
+admission or message sizing.
 
 A route sent before the destination's export policy last changed runs the whole
-chain and its final on this rail instead, because the policy that passed it is gone.
-RFC 2918 Section 4 says this of a received refresh and a stale pass is not one, so
-the rule is applied by analogy. The members that do not opt in run first and the opted
-members last, so a later member cannot undo the NO_EXPORT and LOCAL_PREF zero of
-RFC 9494 Section 4.6. A chain that rejects the route withdraws it (RFC 4271 Section
-9.1.3): holding back the readvertisement would leave the peer an unmarked copy until
-the purge. A withdrawal from a batch naming no sent owner, whichever answer produced it,
-has no expected owner and would remove whatever the key holds, a fresher route from
-another source included. So the writer sends it only for a key that holds this speaker's
-own route (`sendOwnRouteWithdrawal`, `adjOutWrite.allow`), and two originated routes under
-one key share that owner.
+chain and its final over the producer's original pre-policy input instead,
+because the policy that passed it is gone. Locally originated routes rebuild
+from their recorded pre-policy attributes, width, and legacy or raw MP next hop
+(`buildStaleOriginatedPrePolicy`); received routes run the shared source-aware
+general/route-server forwarding transformation (`evaluateStaleForwardWholeChain`)
+with the authenticated original source session, original MED/LOCAL_PREF and
+legacy or MP next hop, raw-override baseline comparison, trailing
+`next-hop:auto`, AS_PATH intent, and registered `pre-policy-meta` merged with
+`stale`. RFC 2918 Section 4 says this of a received refresh and a stale pass is
+not one, so the rule is applied by analogy. The ordinary members and effective
+final run once first and the opted `readvertise` members last, so a later member
+cannot undo the NO_EXPORT and LOCAL_PREF zero of RFC 9494 Section 4.6, followed
+by final judges and post-egress RPKI. A pending denial proof W names an absent
+route that carries no prior passing judgment, so `staleChainForBatch` and
+`replay_transition.go` always force whole-chain evaluation over the original
+input even when `exportPolicyFrom` is zero or `exportGeneration` has not
+advanced: when an opted rail applies, ordinary members and effective final run
+before opted members with existing stale final safeguards and one prefiltered
+write; when no opted rail applies, the ordinary full export path handles the
+reoffer, and a continued denial over W emits no withdrawal. A chain that rejects
+a held route withdraws it (RFC 4271 Section 9.1.3): holding back the
+readvertisement would leave the peer an unmarked copy until the purge. A
+withdrawal from a batch naming no sent owner, whichever answer produced it, has
+no expected owner and would remove whatever the key holds, a fresher route from
+another source included. So the writer sends it only for a key that holds this
+speaker's own route (`sendOwnRouteWithdrawal`, `adjOutWrite.allow`), and two
+originated routes under one key share that owner.
+<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, runStaleChainWithMeta, buildStaleOriginatedPrePolicy, evaluateStaleForwardWholeChain -->
+<!-- test: internal/component/bgp/reactor/stale_export_change_test.go TestStaleRailReadsPrePolicyOnWholeRun, TestStaleDenialWithdrawsHeldRoute, TestStaleDenialOnNewSessionSendsNothing -->
 
 Each `Peer` holds a message id watermark and a policy generation. A change of the
 export policy raises both in the `p.mu` hold that publishes the policy, and
@@ -2004,23 +2028,38 @@ reactor builds starts with a watermark, since the RIB's sent routes outlive a
 restarted peer, so a batch naming no owner always re-judges.
 
 A decision reads its chain and generation together (the forwarding facts,
-`staleChainFor`, or the facts one run of the egress gate reads, `Peer.egressGate`) and
+`staleChainForBatch`, or the facts one run of the egress gate reads, `Peer.egressGate`) and
 reaches the writer later with no lock across, so a reload can land between them and
-no barrier can see it. The writer therefore compares the decision's stamp with the
-current generation when it takes the receipt, and a write of an older decision raises
-the watermark past its own receipt. The cost is precision: a current decision written
-just before an older decision's receipt is re-judged too. A current decision's own
-write raises nothing. A managed write no export chain judged carries no stamp, which
-reads as generation zero: it raises the watermark once the peer's generation is above
-zero, and at generation zero, before any change, it matches and raises nothing. An
-explicit raw UPDATE (`Session.SendRawMessage`) holds no decision for a reload to
-supersede, because no export chain judged it, so the writer never compares it: an
-accountable one keeps its receipt, its Adj-RIB-Out ownership and its sent event, and
-leaves the watermark where the last change put it. Opaque raw bytes take no receipt
-and no ownership, so they reach no watermark either, and they keep their diagnostic
+no barrier can see it. On the stale readvertise rail, final admission under
+`writeMu` checks `owner.exportGeneration == peer.exportGeneration.Load()` before
+emitting bytes (`sendBatchUpdatePreFiltered`, `sendOwnRouteWithdrawal`): a
+mismatch returns `errExportGenerationChanged` with no wire output, and
+`sendStaleReadvertiseUnit` re-reads `staleChainForBatch` and re-decides outside
+`writeMu`, bounded by 8 attempts (`staleExportRetryMax`) and failing closed with
+a `code=doctor-bgp-route-not-sent` warning on a sustained reload storm.
+`Session.noteExportWrite` remains as the defense-in-depth receipt watermark guard
+across all rails: an already admitted write may flush after a later publication,
+and any write whose stamp is older than the current generation when it takes its
+receipt raises the watermark past its own receipt. The cost is precision: a
+current decision written just before an older decision's receipt is re-judged
+too. A current decision's own write raises nothing. A managed write no export
+chain judged carries no stamp, which reads as generation zero: it raises the
+watermark once the peer's generation is above zero, and at generation zero,
+before any change, it matches and raises nothing. An explicit raw UPDATE
+(`Session.SendRawMessage`) holds no decision for a reload to supersede, because
+no export chain judged it, so the writer never compares it: an accountable one
+keeps its receipt, its Adj-RIB-Out ownership and its sent event, and leaves the
+watermark where the last change put it. Opaque raw bytes take no receipt and no
+ownership, so they reach no watermark either, and they keep their diagnostic
 admission and retire the session after their flush.
-Message ids are one global counter, so this needs no new field on the plugin
-protocol and a forked RIB changes nothing.
+Message ids remain one global counter for actual writes. Accountable SENT events
+carry `pre-policy-*` input fields plus writer-owned `replay-transition` and
+`replay-prior-receipt` across both transports; bound replay controls carry W
+proof and cut or a fresh owner offer, phase, and transaction id T, returning a
+typed `replay-result` (candidate at `prepared`, actual receipt at joined
+`committed`) while `status`, `cancel`, and `ack` reconcile that transaction and
+optional `current-export-offer` queries a separate exporting role process.
+<!-- test: internal/component/bgp/reactor/stale_export_change_test.go TestStaleWriteRecheckedUnderWriteMu -->
 
 A change inside an external plugin's own data leaves the chain text, and so
 `SameDecisions`, unchanged, so only the plugin can say it happened. A filter
@@ -2128,8 +2167,12 @@ keep their default. Dynamic variable resolution retains the final.
 <!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->
 
 An API original retained by an opted-in selecting provider keeps its receipt.
-A direct one-shot API producer must reannounce if rejection removed its output,
-because consumed operations and sent state retain no original desired input.
+A successful accountable sent entry retains its original export input for its
+own held receipt. A rejected one-shot API route with no remaining receipt has
+no desired entry to replay, so its direct producer still reannounces; a
+policy-withdrawn route whose source remains live keeps a separate bounded
+pending-desire record until restoration, source withdrawal, replacement, or
+session retirement.
 Import-final rejection preserves received withdrawal sections, and export-final
 rejection preserves API withdrawals. Arbitrary filter-definition changes do not
 generally re-evaluate existing routes.

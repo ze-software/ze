@@ -6181,8 +6181,20 @@ full JSON transports. The engine captures it from that exact writer's Session;
 RIB rows retain it beside their sent message. This field grants no selected
 ownership. An old cleanup cannot borrow a replacement destination's session
 from current metadata. The existing constrained update-route request carries
-that original destination owner/session and the original sent-owner-message;
-its bound maintenance path joins synchronously after that destination's FIFO.
+that original destination owner/session and the original sent-owner-message S
+for held maintenance; its bound maintenance path joins synchronously after that
+destination's FIFO. Empty-slot reoffers of a previously policy-withdrawn route
+carry the authenticated denial proof W and its unchanged output cut; after any
+cut gap, only the current owner may originate a fresh offer. The same bound
+`update-route` request carries `replay-action` controls (`renew`, `offer`,
+`commit`, `status`, `cancel`, and `ack`) under one monotonic transaction ID T.
+A `prepared` `replay-result` owns zero completed counts and writes no wire
+bytes; `commit` joins physical output flush before reporting `committed` with
+the actual receipt or denial proof. A lost reply remains unknown until
+reconciled through `status(T)` or `cancel(T)`, while typed `failure-cause` 1
+(`rpc.ErrTargetSessionRetired`) proves definite non-delivery of that bound
+request to an ended session. Request deadlines, destination FIFO ordering, and
+operator command syntax stay unchanged.
 
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyOneMessage -->
 <!-- source: internal/component/bgp/server/events.go -- getStructuredEvent -->

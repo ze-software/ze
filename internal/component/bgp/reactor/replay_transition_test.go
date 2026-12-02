@@ -817,6 +817,8 @@ func TestRefreshDeniedDesiredSourceLifetime(t *testing.T) {
 // opted rail, opted-only stale, whole-chain stale (policy changed), and denial.
 func TestOwnerExcludedReofferUsesCurrentExportInput(t *testing.T) {
 	peer, api := setupReplayTestPeer(t, false, family.IPv4Unicast)
+	peer.settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
+	peer.refreshForwardFacts()
 	session := peer.currentSession()
 	sent := captureReplaySentEvents(session)
 	sender := boundOperatorSender(t, peer)
@@ -930,6 +932,7 @@ func TestOwnerExcludedReofferUsesCurrentExportInput(t *testing.T) {
 	peer.mu.Lock()
 	peer.noteExportPolicyChangeLocked()
 	peer.mu.Unlock()
+	peer.refreshForwardFacts()
 	lastSeenMED = 0
 	outWholeChain, err := api.AnnounceNLRIBatchResult(t.Context(), selector.All(), makeOffer(4, 1), sender)
 	require.NoError(t, err)
