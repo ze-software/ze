@@ -49,6 +49,31 @@ still fails.
 <!-- source: internal/component/plugin/conformance/conformance.go -- Run -->
 <!-- source: internal/component/plugin/declarations.go -- QueryDeclaration, canceledDeclarationQuery -->
 
+### Checking a configured plugin through the daemon
+
+`ze show plugin conformance run` runs only in the local shell because a daemon
+never executes an arbitrary command string supplied by a remote caller. To run
+the same checker remotely (over SSH, `ze cli`, REST, gRPC, MCP, or web) against
+an external bus endpoint already accepted in the running configuration, use
+`request plugin conformance`:
+
+```bash
+request plugin conformance name acme-monitor
+```
+
+The daemon looks up `acme-monitor` in the external endpoints published by the
+current accepted configuration generation, starts it in declare mode in the
+accepted configuration's directory, and runs the same `conformance.Run` check
+table. Unconfigured names, staged candidates, unpromoted disk edits, and
+endpoints removed by reload are refused without starting any program. Edit
+authorization is required; read-only callers are refused. Caller cancellation
+and daemon shutdown both stop and join the query's isolated process group
+without fabricating failed rows, while a completed failed check keeps its full
+`checks` rows alongside its error status.
+<!-- source: internal/component/plugin/conformance/request.go -- handleRequestConformance, completeAcceptedExternalPlugins -->
+<!-- source: internal/component/plugin/server/conformance_targets.go -- SetAcceptedExternalPlugins, AcceptedExternalPlugin -->
+<!-- source: internal/component/config/implied.go -- ExtractAcceptedExternalPlugins -->
+
 ### The report
 
 The report holds one row for each check, in the order the protocol reaches
