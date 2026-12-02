@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 8 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 8 |
-| Summary | `rfc/short/rfc8212.md` |
-| Requirement table | `rfc/requirements/rfc8212.md` |
-| RFC text | `rfc/full/rfc8212.txt` |
+| Summary | `standards/rfc/short/rfc8212.md` |
+| Requirement table | `standards/rfc/requirements/rfc8212.md` |
+| RFC text | `standards/rfc/full/rfc8212.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Two MUST-level requirements, both in Section 3 and both at SHALL NOT: an EBGP peer's received routes are not eligible for the Decision Process without an explicit Import Policy (RFC8212-3-1), and nothing is added to an EBGP peer's Adj-RIB-Out without an explicit Export Policy (RFC8212-3-2). Ze meets both: an absent policy rejects at exhaustion for an EBGP session and accepts for an IBGP one (internal/component/bgp/filterapi/policy.go::Policy.AcceptsAtEnd), read by internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChain and runEgressPolicyChain. The one MAY (RFC8212-3-3, a configuration option to deviate) is not gated, and Ze offers no such option. The walk is recorded in rfc/extraction/rfc8212.json at register rfc2119, both sites mapped. Enrolled 2026-10-26.
+Included in automatic checks: Two MUST-level requirements, both in Section 3 and both at SHALL NOT: an EBGP peer's received routes are not eligible for the Decision Process without an explicit Import Policy (RFC8212-3-1), and nothing is added to an EBGP peer's Adj-RIB-Out without an explicit Export Policy (RFC8212-3-2). Ze meets both: an absent policy rejects at exhaustion for an EBGP session and accepts for an IBGP one (internal/component/bgp/filterapi/policy.go::Policy.AcceptsAtEnd), read by internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChain and runEgressPolicyChain. The one MAY (RFC8212-3-3, a configuration option to deviate) is not gated, and Ze offers no such option. The walk is recorded in standards/rfc/extraction/rfc8212.json at register rfc2119, both sites mapped. Enrolled 2026-10-26.
 
 ## Published support status
 
@@ -197,9 +197,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude (spec-rfc-profile-declared-membership phase 1) |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc8212.txt |
+| Source | standards/rfc/full/rfc8212.txt |
 | Source fingerprint | 2049ae390841ef7d |
-| Record | rfc/extraction/rfc8212.json |
+| Record | standards/rfc/extraction/rfc8212.json |
 | Mapped sentences | 2 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

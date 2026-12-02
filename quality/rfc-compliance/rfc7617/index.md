@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc7617.md` |
-| Requirement table | `rfc/requirements/rfc7617.md` |
-| RFC text | `rfc/full/rfc7617.txt` |
+| Summary | `standards/rfc/short/rfc7617.md` |
+| Requirement table | `standards/rfc/requirements/rfc7617.md` |
+| RFC text | `standards/rfc/full/rfc7617.txt` |
 
 ## Automatic checks
 
@@ -243,9 +243,9 @@ No test carries RFC7617-2.1-2, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-11-29 |
 | Register | prose |
-| Source | rfc/full/rfc7617.txt |
+| Source | standards/rfc/full/rfc7617.txt |
 | Source fingerprint | 3db2eb2779c6bc61 |
-| Record | rfc/extraction/rfc7617.json |
+| Record | standards/rfc/extraction/rfc7617.json |
 | Mapped sentences | 5 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

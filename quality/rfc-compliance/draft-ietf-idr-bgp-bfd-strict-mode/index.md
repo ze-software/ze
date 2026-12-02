@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 15 |
 | Recorded audit verdicts | 4 |
 | Fault test records | 15 |
-| Summary | `rfc/short/draft-ietf-idr-bgp-bfd-strict-mode.md` |
-| Requirement table | `rfc/requirements/draft-ietf-idr-bgp-bfd-strict-mode.md` |
-| RFC text | `rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt` |
+| Summary | `standards/rfc/short/draft-ietf-idr-bgp-bfd-strict-mode.md` |
+| Requirement table | `standards/rfc/requirements/draft-ietf-idr-bgp-bfd-strict-mode.md` |
+| RFC text | `standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt` |
 
 ## Automatic checks
 
@@ -224,9 +224,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Draf
 | Reviewer | ze-implement (spec-bgp-bfd-strict) |
 | Signed off | 2026-09-08 |
 | Register | rfc2119 |
-| Source | rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt |
+| Source | standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt |
 | Source fingerprint | d68744366556d25a |
-| Record | rfc/extraction/draft-ietf-idr-bgp-bfd-strict-mode.json |
+| Record | standards/rfc/extraction/draft-ietf-idr-bgp-bfd-strict-mode.json |
 | Mapped sentences | 4 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc4364.md` |
-| Requirement table | `rfc/requirements/rfc4364.md` |
-| RFC text | `rfc/full/rfc4364.txt` |
+| Summary | `standards/rfc/short/rfc4364.md` |
+| Requirement table | `standards/rfc/requirements/rfc4364.md` |
+| RFC text | `standards/rfc/full/rfc4364.txt` |
 
 ## Automatic checks
 
@@ -261,9 +261,9 @@ No test carries RFC4364-13.1-2, so there is no linked test.
 | Reviewer | ze-work agent, spec-rfcgate-6, rfc4364 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc4364.txt |
+| Source | standards/rfc/full/rfc4364.txt |
 | Source fingerprint | 68e6a7bce4ad9d4b |
-| Record | rfc/extraction/rfc4364.json |
+| Record | standards/rfc/extraction/rfc4364.json |
 | Mapped sentences | 7 |
 | Declined as scope | 50 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -259,20 +259,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>14</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc2347.md</code></td>
+<td><code>standards/rfc/short/rfc2347.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc2347.md</code></td>
+<td><code>standards/rfc/requirements/rfc2347.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc2347.txt</code></td>
+<td><code>standards/rfc/full/rfc2347.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: TFTP Option Extension: three MUST-level rows, every one met and tested in both polarities. The two server-side rows run loopback OACK round-trips in rfc2347_option_negotiation_test.go and rfc2347_2348_transfer_test.go (producer: parseRRQ, handleRRQ and sendOACKAndWait, internal/plugins/tftpserver/handler.go): RFC2347-x-1 (the server MUST NOT include in the OACK any option not requested by the client) via TestRFC2347ServerOACKOnlyRequestedOptions; RFC2347-x-3 (an option not acknowledged is ignored as if never requested) via TestRFC2347ServerIgnoresUnacknowledgedOption on the server and TestRFC2347ClientUsesOnlyAcknowledgedOptions on the client. RFC2347-x-4 (the client MUST use the acknowledged options and MUST NOT use the others) is met by Ze&#39;s TFTP client, the tftp scheme of ze init --from (internal/core/fetch/tftp.go, internal/core/tftp/oack.go ParseOACK): TestRFC2347ClientUsesOnlyAcknowledgedOptions shows an OACK granting blksize alone gives 1024-octet blocks in lockstep, and a DATA answer that acknowledges nothing gives 512-octet blocks, not the 1468 requested. RFC2347-x-2, which quoted the first half of the x-4 sentence, was retired into x-4 on 2026-09-30 (rfc/corrections/rfc2347.md). The SHOULD x-6 (ERROR 8 for an unrequested option in an OACK) is met by the client, TestRFC2347ClientRejectsUnrequestedOption.</p>
+<p>Included in automatic checks: TFTP Option Extension: three MUST-level rows, every one met and tested in both polarities. The two server-side rows run loopback OACK round-trips in rfc2347_option_negotiation_test.go and rfc2347_2348_transfer_test.go (producer: parseRRQ, handleRRQ and sendOACKAndWait, internal/plugins/tftpserver/handler.go): RFC2347-x-1 (the server MUST NOT include in the OACK any option not requested by the client) via TestRFC2347ServerOACKOnlyRequestedOptions; RFC2347-x-3 (an option not acknowledged is ignored as if never requested) via TestRFC2347ServerIgnoresUnacknowledgedOption on the server and TestRFC2347ClientUsesOnlyAcknowledgedOptions on the client. RFC2347-x-4 (the client MUST use the acknowledged options and MUST NOT use the others) is met by Ze&#39;s TFTP client, the tftp scheme of ze init --from (internal/core/fetch/tftp.go, internal/core/tftp/oack.go ParseOACK): TestRFC2347ClientUsesOnlyAcknowledgedOptions shows an OACK granting blksize alone gives 1024-octet blocks in lockstep, and a DATA answer that acknowledges nothing gives 512-octet blocks, not the 1468 requested. RFC2347-x-2, which quoted the first half of the x-4 sentence, was retired into x-4 on 2026-09-30 (standards/rfc/corrections/rfc2347.md). The SHOULD x-6 (ERROR 8 for an unrequested option in an OACK) is met by the client, TestRFC2347ClientRejectsUnrequestedOption.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> TFTP option negotiation</p>
@@ -610,13 +610,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>prose</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc2347.txt</td>
+<td>standards/rfc/full/rfc2347.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>15ce2b209b116c40</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc2347.json</td>
+<td>standards/rfc/extraction/rfc2347.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>3</td>
@@ -700,7 +700,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

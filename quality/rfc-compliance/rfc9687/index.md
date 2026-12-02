@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 39 |
 | Recorded audit verdicts | 13 |
 | Fault test records | 30 |
-| Summary | `rfc/short/rfc9687.md` |
-| Requirement table | `rfc/requirements/rfc9687.md` |
-| RFC text | `rfc/full/rfc9687.txt` |
+| Summary | `standards/rfc/short/rfc9687.md` |
+| Requirement table | `standards/rfc/requirements/rfc9687.md` |
+| RFC text | `standards/rfc/full/rfc9687.txt` |
 
 ## Automatic checks
 
@@ -345,9 +345,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 7 pilot, rfc9687 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc9687.txt |
+| Source | standards/rfc/full/rfc9687.txt |
 | Source fingerprint | 4d3d8fc283139135 |
-| Record | rfc/extraction/rfc9687.json |
+| Record | standards/rfc/extraction/rfc9687.json |
 | Mapped sentences | 3 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

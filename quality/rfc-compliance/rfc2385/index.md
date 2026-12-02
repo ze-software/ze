@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 16 |
 | Recorded audit verdicts | 8 |
 | Fault test records | 16 |
-| Summary | `rfc/short/rfc2385.md` |
-| Requirement table | `rfc/requirements/rfc2385.md` |
-| RFC text | `rfc/full/rfc2385.txt` |
+| Summary | `standards/rfc/short/rfc2385.md` |
+| Requirement table | `standards/rfc/requirements/rfc2385.md` |
+| RFC text | `standards/rfc/full/rfc2385.txt` |
 
 ## Automatic checks
 
@@ -268,9 +268,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Coll
 | Reviewer | Original 2026-09-01 walk retained; MD5LinuxAuthor re-read RFC2385 Section 4.3 and RFC6691 Section 3.2 for the owner-authorized MSS retirement on 2026-10-02 |
 | Signed off | 2026-10-02 |
 | Register | prose |
-| Source | rfc/full/rfc2385.txt |
+| Source | standards/rfc/full/rfc2385.txt |
 | Source fingerprint | d4667cc1ab9fd8ab |
-| Record | rfc/extraction/rfc2385.json |
+| Record | standards/rfc/extraction/rfc2385.json |
 | Mapped sentences | 6 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

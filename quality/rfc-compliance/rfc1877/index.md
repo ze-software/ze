@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc1877.md` |
+| Summary | `standards/rfc/short/rfc1877.md` |
 | Requirement table | no requirements are listed, so no table is generated |
-| RFC text | `rfc/full/rfc1877.txt` |
+| RFC text | `standards/rfc/full/rfc1877.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: PPP IPCP Extensions for Name Server Addresses (DNS options). The document states no MUST-level requirement: its only RFC 2119 keyword is one SHOULD in Section 1, and rfc/extraction/rfc1877.json signs that zero off under manual-walk. The five rows this summary once declared were read from RFC 1661 and were retired on 2026-09-26 (rfc/corrections/rfc1877.md); the Configure-Ack and Configure-Reject echo rules they restated are gated as RFC1661-5.2-1, RFC1661-5.2-2, RFC1661-5.4-1 and RFC1661-5.4-2, where their tests now sit.
+Included in automatic checks: PPP IPCP Extensions for Name Server Addresses (DNS options). The document states no MUST-level requirement: its only RFC 2119 keyword is one SHOULD in Section 1, and standards/rfc/extraction/rfc1877.json signs that zero off under manual-walk. The five rows this summary once declared were read from RFC 1661 and were retired on 2026-09-26 (standards/rfc/corrections/rfc1877.md); the Configure-Ack and Configure-Reject echo rules they restated are gated as RFC1661-5.2-1, RFC1661-5.2-2, RFC1661-5.4-1 and RFC1661-5.4-2, where their tests now sit.
 
 ## Published support status
 
@@ -157,9 +157,9 @@ RFC 1877 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | ze-work agent, spec-fixit-rfc-drain-quota-never-armed WP-1 |
 | Signed off | 2026-08-31 |
 | Register | manual-walk |
-| Source | rfc/full/rfc1877.txt |
+| Source | standards/rfc/full/rfc1877.txt |
 | Source fingerprint | 868068cbe12bb56c |
-| Record | rfc/extraction/rfc1877.json |
+| Record | standards/rfc/extraction/rfc1877.json |
 | Mapped sentences | 0 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

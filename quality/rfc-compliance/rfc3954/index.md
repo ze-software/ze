@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 20 |
 | Recorded audit verdicts | 4 |
 | Fault test records | 20 |
-| Summary | `rfc/short/rfc3954.md` |
-| Requirement table | `rfc/requirements/rfc3954.md` |
-| RFC text | `rfc/full/rfc3954.txt` |
+| Summary | `standards/rfc/short/rfc3954.md` |
+| Requirement table | `standards/rfc/requirements/rfc3954.md` |
+| RFC text | `standards/rfc/full/rfc3954.txt` |
 
 ## Automatic checks
 
@@ -360,9 +360,9 @@ No test carries RFC3954-x-26, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc3954.txt |
+| Source | standards/rfc/full/rfc3954.txt |
 | Source fingerprint | 4274d093e24b4bad |
-| Record | rfc/extraction/rfc3954.json |
+| Record | standards/rfc/extraction/rfc3954.json |
 | Mapped sentences | 13 |
 | Declined as scope | 6 |
 | Relocated to a spec, which Ze OWES | 0 |

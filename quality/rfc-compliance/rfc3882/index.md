@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc3882.md` |
+| Summary | `standards/rfc/short/rfc3882.md` |
 | Requirement table | no requirements are listed, so no table is generated |
-| RFC text | `rfc/full/rfc3882.txt` |
+| RFC text | `standards/rfc/full/rfc3882.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): Configuring BGP to Block Denial-of-Service Attacks, IETF category Informational. A capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED / SHOULD / MAY scan over rfc/full/rfc3882.txt hits zero keywords, and the document invokes neither RFC 2119 nor BCP 14 anywhere, so it declares no key-words machinery for a reader to read its prose by. It describes an operator configuration recipe: per-border-router BGP communities that rewrite the next hop of an attacked prefix to a null or sinkhole tunnel interface. The four lower-case modal sentences the prose inventory finds are steps of that recipe ("R1 and R2 must be configured with the following", "The advertisement must contain the community value"), a description ("It might also be required"), and copyright boilerplate. The summary captures no requirement. The walk is recorded in rfc/extraction/rfc3882.json at register prose, all 4 sites excluded as not-a-requirement.
+Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): Configuring BGP to Block Denial-of-Service Attacks, IETF category Informational. A capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED / SHOULD / MAY scan over standards/rfc/full/rfc3882.txt hits zero keywords, and the document invokes neither RFC 2119 nor BCP 14 anywhere, so it declares no key-words machinery for a reader to read its prose by. It describes an operator configuration recipe: per-border-router BGP communities that rewrite the next hop of an attacked prefix to a null or sinkhole tunnel interface. The four lower-case modal sentences the prose inventory finds are steps of that recipe ("R1 and R2 must be configured with the following", "The advertisement must contain the community value"), a description ("It might also be required"), and copyright boilerplate. The summary captures no requirement. The walk is recorded in standards/rfc/extraction/rfc3882.json at register prose, all 4 sites excluded as not-a-requirement.
 
 ## Published support status
 
@@ -150,9 +150,9 @@ RFC 3882 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | claude (spec-rfc-profile-declared-membership phase 1) |
 | Signed off | 2026-10-26 |
 | Register | prose |
-| Source | rfc/full/rfc3882.txt |
+| Source | standards/rfc/full/rfc3882.txt |
 | Source fingerprint | 0686f642ef5a26e9 |
-| Record | rfc/extraction/rfc3882.json |
+| Record | standards/rfc/extraction/rfc3882.json |
 | Mapped sentences | 0 |
 | Declined as scope | 4 |
 | Relocated to a spec, which Ze OWES | 0 |

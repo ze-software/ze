@@ -258,20 +258,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>12</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc9774.md</code></td>
+<td><code>standards/rfc/short/rfc9774.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc9774.md</code></td>
+<td><code>standards/rfc/requirements/rfc9774.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc9774.txt</code></td>
+<td><code>standards/rfc/full/rfc9774.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Owner decision 2026-10-18, &#34;Implement RFC 9774&#34;, lifting the 2026-10-08 enrolment freeze for this RFC only. Two MUST-level requirements, both in Section 3, both met and proven in both polarities. RFC9774-3-2 (treat-as-withdraw on receipt of an AS_SET or AS_CONFED_SET in AS_PATH or AS4_PATH) is enforced by validateASPathAttr (internal/component/bgp/message/rfc7606.go) and validateAS4PathAttr (internal/component/bgp/message/rfc7607.go), which share ASPathSetSegment (internal/component/bgp/message/rfc9774.go). RFC9774-3-1 (never advertise an UPDATE containing either set) is enforced by Session.transmittedPathHoldsSet and Session.writeUpdateAsWithdrawal (internal/component/bgp/reactor/session_rfc9774.go), called from Session.writeUpdateBody, the one UPDATE writer. The two MUST-level sites of Sections 5.2 and 6.1 bind route aggregation, which Ze does not implement, and are excluded as feature-out-of-scope in rfc/extraction/rfc9774.json. Enrolled 2026-10-19.</p>
+<p>Included in automatic checks: Owner decision 2026-10-18, &#34;Implement RFC 9774&#34;, lifting the 2026-10-08 enrolment freeze for this RFC only. Two MUST-level requirements, both in Section 3, both met and proven in both polarities. RFC9774-3-2 (treat-as-withdraw on receipt of an AS_SET or AS_CONFED_SET in AS_PATH or AS4_PATH) is enforced by validateASPathAttr (internal/component/bgp/message/rfc7606.go) and validateAS4PathAttr (internal/component/bgp/message/rfc7607.go), which share ASPathSetSegment (internal/component/bgp/message/rfc9774.go). RFC9774-3-1 (never advertise an UPDATE containing either set) is enforced by Session.transmittedPathHoldsSet and Session.writeUpdateAsWithdrawal (internal/component/bgp/reactor/session_rfc9774.go), called from Session.writeUpdateBody, the one UPDATE writer. The two MUST-level sites of Sections 5.2 and 6.1 bind route aggregation, which Ze does not implement, and are excluded as feature-out-of-scope in standards/rfc/extraction/rfc9774.json. Enrolled 2026-10-19.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Deprecation of AS_SET and AS_CONFED_SET</p>
@@ -571,13 +571,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc9774.txt</td>
+<td>standards/rfc/full/rfc9774.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>1c7ab2a8ddf3a013</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc9774.json</td>
+<td>standards/rfc/extraction/rfc9774.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>3</td>
@@ -799,7 +799,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:28 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

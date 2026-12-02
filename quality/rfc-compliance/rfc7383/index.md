@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc7383.md` |
-| Requirement table | `rfc/requirements/rfc7383.md` |
-| RFC text | `rfc/full/rfc7383.txt` |
+| Summary | `standards/rfc/short/rfc7383.md` |
+| Requirement table | `standards/rfc/requirements/rfc7383.md` |
+| RFC text | `standards/rfc/full/rfc7383.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the vpn-endpoint and vpn-concentrator profiles. The extraction is COMPLETE: the source text is at rfc/full/rfc7383.txt and this summary declares all 25 MUST-level requirements its sites state. Ze implements none of it: internal/component/ike/wire/payload_notify.go names IKEV2_FRAGMENTATION_SUPPORTED (16430) for display only, ze never sends it, and no Encrypted Fragment payload (53) is built or reassembled.
+Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the vpn-endpoint and vpn-concentrator profiles. The extraction is COMPLETE: the source text is at standards/rfc/full/rfc7383.txt and this summary declares all 25 MUST-level requirements its sites state. Ze implements none of it: internal/component/ike/wire/payload_notify.go names IKEV2_FRAGMENTATION_SUPPORTED (16430) for display only, ze never sends it, and no Encrypted Fragment payload (53) is built or reassembled.
 
 ## Published support status
 
@@ -441,9 +441,9 @@ No test carries RFC7383-3-1, so there is no linked test.
 | Reviewer | claude (ze-rfc phase-1 agent, session 45f03892) |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7383.txt |
+| Source | standards/rfc/full/rfc7383.txt |
 | Source fingerprint | e5b43a1f70355e76 |
-| Record | rfc/extraction/rfc7383.json |
+| Record | standards/rfc/extraction/rfc7383.json |
 | Mapped sentences | 25 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

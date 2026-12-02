@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 11 |
 | Recorded audit verdicts | 4 |
 | Fault test records | 11 |
-| Summary | `rfc/short/rfc8893.md` |
-| Requirement table | `rfc/requirements/rfc8893.md` |
-| RFC text | `rfc/full/rfc8893.txt` |
+| Summary | `standards/rfc/short/rfc8893.md` |
+| Requirement table | `standards/rfc/requirements/rfc8893.md` |
+| RFC text | `standards/rfc/full/rfc8893.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Four MUST-level requirements, all recorded as `{gap}`. Ze performs RPKI origin validation on received routes only: the rpki plugin validates the origin AS of a route as received (internal/component/bgp/plugins/rpki/rpki.go::handleStructuredUpdate, rpkiOriginASFromASPath) and the reactor applies the decision before export (internal/component/bgp/reactor/forward_validation.go). No export or redistribution policy can read a validation state, and no validation runs on the effective origin AS after egress modification. RFC8893-1-1 and RFC8893-1-2 bind validation after egress policy; RFC8893-3-1 binds the same policy primitives on ingress, redistribution and egress; RFC8893-3-2 binds the effective origin AS on egress. The two SHOULDs of Section 4 are not gated. The walk is recorded in rfc/extraction/rfc8893.json at register rfc2119, all four sites mapped. Enrolled 2026-10-26.
+Included in automatic checks: Four MUST-level requirements, all recorded as `{gap}`. Ze performs RPKI origin validation on received routes only: the rpki plugin validates the origin AS of a route as received (internal/component/bgp/plugins/rpki/rpki.go::handleStructuredUpdate, rpkiOriginASFromASPath) and the reactor applies the decision before export (internal/component/bgp/reactor/forward_validation.go). No export or redistribution policy can read a validation state, and no validation runs on the effective origin AS after egress modification. RFC8893-1-1 and RFC8893-1-2 bind validation after egress policy; RFC8893-3-1 binds the same policy primitives on ingress, redistribution and egress; RFC8893-3-2 binds the effective origin AS on egress. The two SHOULDs of Section 4 are not gated. The walk is recorded in standards/rfc/extraction/rfc8893.json at register rfc2119, all four sites mapped. Enrolled 2026-10-26.
 
 ## Published support status
 
@@ -222,9 +222,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Reviewer | claude (spec-rfc-profile-declared-membership phase 1) |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc8893.txt |
+| Source | standards/rfc/full/rfc8893.txt |
 | Source fingerprint | 8ceba4ba1710413c |
-| Record | rfc/extraction/rfc8893.json |
+| Record | standards/rfc/extraction/rfc8893.json |
 | Mapped sentences | 4 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -82,13 +82,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 38 |
 | Recorded audit verdicts | 23 |
 | Fault test records | 38 |
-| Summary | `rfc/short/rfc8522.md` |
-| Requirement table | `rfc/requirements/rfc8522.md` |
-| RFC text | `rfc/full/rfc8522.txt` |
+| Summary | `standards/rfc/short/rfc8522.md` |
+| Requirement table | `standards/rfc/requirements/rfc8522.md` |
+| RFC text | `standards/rfc/full/rfc8522.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: The document cites neither RFC 2119 nor BCP 14 and uses no capitalised keyword, but it specifies an HTTP API with obligations in lower-case "must" and "mandatory" sentences, so it is walked at register prose and its server obligations are gated at MUST level. 18 gated rows: 16 sourced from a "must" site and two unsourced ("Implementation of the ping command is mandatory." in Section 3.1.1 and the same for "show route" in Section 3.2.1, which the modal inventory cannot see). All 18 gated rows and 5 advisory rows are implemented in Ze's looking glass HTTP server under /.well-known/looking-glass/v1/ (internal/component/lg/handler_rfc8522.go, server.go, auth.go) with strict JSend envelopes, HTTPS enforcement, per-IP rate limiting, mandatory ping/show-route/organizational commands, and optional traceroute/BGP commands. Site 2:1 binds the API client and is excluded as binds-another-role. The walk is recorded in rfc/extraction/rfc8522.json at register prose. Enrolled 2026-10-26.
+Included in automatic checks: The document cites neither RFC 2119 nor BCP 14 and uses no capitalised keyword, but it specifies an HTTP API with obligations in lower-case "must" and "mandatory" sentences, so it is walked at register prose and its server obligations are gated at MUST level. 18 gated rows: 16 sourced from a "must" site and two unsourced ("Implementation of the ping command is mandatory." in Section 3.1.1 and the same for "show route" in Section 3.2.1, which the modal inventory cannot see). All 18 gated rows and 5 advisory rows are implemented in Ze's looking glass HTTP server under /.well-known/looking-glass/v1/ (internal/component/lg/handler_rfc8522.go, server.go, auth.go) with strict JSend envelopes, HTTPS enforcement, per-IP rate limiting, mandatory ping/show-route/organizational commands, and optional traceroute/BGP commands. Site 2:1 binds the API client and is excluded as binds-another-role. The walk is recorded in standards/rfc/extraction/rfc8522.json at register prose. Enrolled 2026-10-26.
 
 ## Published support status
 
@@ -450,9 +450,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 | Reviewer | claude (spec-rfc-profile-declared-membership phase 1) |
 | Signed off | 2026-10-26 |
 | Register | prose |
-| Source | rfc/full/rfc8522.txt |
+| Source | standards/rfc/full/rfc8522.txt |
 | Source fingerprint | 4dc3cf63cfe82351 |
-| Record | rfc/extraction/rfc8522.json |
+| Record | standards/rfc/extraction/rfc8522.json |
 | Mapped sentences | 17 |
 | Declined as scope | 5 |
 | Relocated to a spec, which Ze OWES | 0 |

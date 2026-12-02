@@ -101,7 +101,7 @@
 <blockquote>
 <p>A BGP speaker MUST NOT include this attribute in UPDATE messages it sends to external peers, except in the case of BGP Confederations [RFC3065].</p>
 </blockquote>
-<p>That sentence gives the LOCAL_PREF wire check its purpose, including an exception which matters when deciding where it applies. Adding tests only for the examples we happen to think of can leave another required case undiscovered. Ze's <a href="https://github.com/ze-software/ze/blob/main/rfc/short/rfc4271.md" target="_blank" rel="noopener">requirement checklists</a> therefore start from the RFC's obligations and give each one an identifier. A test cites that identifier and states the particular behaviour it checks, so another reviewer can compare its assertions with the requirement.</p>
+<p>That sentence gives the LOCAL_PREF wire check its purpose, including an exception which matters when deciding where it applies. Adding tests only for the examples we happen to think of can leave another required case undiscovered. Ze's <a href="https://github.com/ze-software/ze/blob/main/standards/rfc/short/rfc4271.md" target="_blank" rel="noopener">requirement checklists</a> therefore start from the RFC's obligations and give each one an identifier. A test cites that identifier and states the particular behaviour it checks, so another reviewer can compare its assertions with the requirement.</p>
 <p>A test can agree perfectly with our checklist while both omit something required by the RFC. An obligation can appear in a table, a state machine or ordinary prose without using the word <code>MUST</code>. Some passages concern roles Ze does not perform, and others depend on another RFC, so the checklist itself needs review against the source text.</p>
 <p>We record which passages justify each requirement and why we exclude others. An <a href="https://github.com/ze-software/ze/blob/main/internal/le/rfc/signoff.go" target="_blank" rel="noopener">automated check</a> flags passages left unaccounted for and checklist requirements with no recorded basis. A reviewer still has to read the RFC and decide whether the interpretations and exclusions are justified.</p>
 <p>Recommendations remain distinct from mandatory obligations, because recording a recommendation as mandatory would misrepresent the RFC too. The records make those decisions available for someone else to challenge, but cannot reveal an obligation missed by both the tool and the reviewer.</p>
@@ -146,7 +146,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

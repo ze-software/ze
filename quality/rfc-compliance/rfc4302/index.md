@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 24 |
 | Recorded audit verdicts | 9 |
 | Fault test records | 24 |
-| Summary | `rfc/short/rfc4302.md` |
-| Requirement table | `rfc/requirements/rfc4302.md` |
-| RFC text | `rfc/full/rfc4302.txt` |
+| Summary | `standards/rfc/short/rfc4302.md` |
+| Requirement table | `standards/rfc/requirements/rfc4302.md` |
+| RFC text | `standards/rfc/full/rfc4302.txt` |
 
 ## Automatic checks
 
@@ -554,9 +554,9 @@ No test carries RFC4302-A2-2, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-27 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4302.txt |
+| Source | standards/rfc/full/rfc4302.txt |
 | Source fingerprint | 9966a2ddb94e62b7 |
-| Record | rfc/extraction/rfc4302.json |
+| Record | standards/rfc/extraction/rfc4302.json |
 | Mapped sentences | 33 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

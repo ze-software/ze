@@ -258,20 +258,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>37</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc1334.md</code></td>
+<td><code>standards/rfc/short/rfc1334.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc1334.md</code></td>
+<td><code>standards/rfc/requirements/rfc1334.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc1334.txt</code></td>
+<td><code>standards/rfc/full/rfc1334.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: PAP and LCP authentication are implemented by the shared PPP authenticator and PPPoE client. PAP Authenticate-Request retries, changing Identifiers, matching reply validation and post-authentication reanswers are implemented with regression tests, and each of their tags carries a discrimination record in `rfc/discrimination/rfc1334/` (2026-10-09).</p>
+<p>Included in automatic checks: PAP and LCP authentication are implemented by the shared PPP authenticator and PPPoE client. PAP Authenticate-Request retries, changing Identifiers, matching reply validation and post-authentication reanswers are implemented with regression tests, and each of their tags carries a discrimination record in `standards/rfc/discrimination/rfc1334/` (2026-10-09).</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> PAP</p>
@@ -666,7 +666,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1334-2-1"><code>RFC1334-2-1</code></a></h3>
 <p>The Password Authentication Protocol (PAP) provides a simple method for the peer to establish its identity using a 2-way handshake.  This is done only upon initial link establishment. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDoesNotRerunAuth moved. Read against RFC 1334 Section 2, &#39;This is done only upon initial link establishment&#39;. Positive TestRenegotiationConfigureRequestOmitsAuthProtocol (pap case) requires the first Configure-Request to carry exactly c023 and the renegotiated one on the established session to carry no Authentication-Protocol; positive TestRenegotiationDoesNotRerunAuth requires EventSessionParamsChanged within 5s with authTimeout at 20s, so a session waiting for a PAP request fails it, and requires an empty auth channel afterwards. Negative TestRenegotiationBeforeEstablishmentRerunsAuth fixes the boundary: a renegotiation during the first PAP round is still initial establishment, so Ze must request c023 again, accept a fresh Authenticate-Request, and send EventLCPDown before the one EventSessionUp; a mutant that skips PAP on every renegotiation fails it. The {superseded: dropped} reason holds: RFC 1994 covers CHAP only and carries no PAP timing.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Read against RFC 1334 Section 2, &#39;This is done only upon initial link establishment&#39;. Positive TestRenegotiationConfigureRequestOmitsAuthProtocol (pap case) requires the first Configure-Request to carry exactly c023 and the renegotiated one on the established session to carry no Authentication-Protocol; positive TestRenegotiationDoesNotRerunAuth requires EventSessionParamsChanged within 5s with authTimeout at 20s, so a session waiting for a PAP request fails it, and requires an empty auth channel afterwards. Negative TestRenegotiationBeforeEstablishmentRerunsAuth fixes the boundary: a renegotiation during the first PAP round is still initial establishment, so Ze must request c023 again, accept a fresh Authenticate-Request, and send EventLCPDown before the one EventSessionUp; a mutant that skips PAP on every renegotiation fails it. The {superseded: dropped} reason holds: RFC 1994 covers CHAP only and carries no PAP timing.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -935,13 +935,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc1334.txt</td>
+<td>standards/rfc/full/rfc1334.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>34483221567656af</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc1334.json</td>
+<td>standards/rfc/extraction/rfc1334.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>13</td>
@@ -1280,7 +1280,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

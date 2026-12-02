@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 27 |
 | Recorded audit verdicts | 7 |
 | Fault test records | 23 |
-| Summary | `rfc/short/rfc6396.md` |
-| Requirement table | `rfc/requirements/rfc6396.md` |
-| RFC text | `rfc/full/rfc6396.txt` |
+| Summary | `standards/rfc/short/rfc6396.md` |
+| Requirement table | `standards/rfc/requirements/rfc6396.md` |
+| RFC text | `standards/rfc/full/rfc6396.txt` |
 
 ## Automatic checks
 
@@ -340,9 +340,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | ze-work agent, spec-rfcgate-6, rfc6396 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc6396.txt |
+| Source | standards/rfc/full/rfc6396.txt |
 | Source fingerprint | e2d04c91ecd5e7f4 |
-| Record | rfc/extraction/rfc6396.json |
+| Record | standards/rfc/extraction/rfc6396.json |
 | Mapped sentences | 11 |
 | Declined as scope | 4 |
 | Relocated to a spec, which Ze OWES | 0 |

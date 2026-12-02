@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc6987.md` |
+| Summary | `standards/rfc/short/rfc6987.md` |
 | Requirement table | no requirements are listed, so no table is generated |
-| RFC text | `rfc/full/rfc6987.txt` |
+| RFC text | `standards/rfc/full/rfc6987.txt` |
 
 ## Automatic checks
 

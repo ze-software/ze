@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 5 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/draft-walton-bgp-hostname-capability.md` |
-| Requirement table | `rfc/requirements/draft-walton-bgp-hostname-capability.md` |
-| RFC text | `rfc/drafts/draft-walton-bgp-hostname-capability.txt` |
+| Summary | `standards/rfc/short/draft-walton-bgp-hostname-capability.md` |
+| Requirement table | `standards/rfc/requirements/draft-walton-bgp-hostname-capability.md` |
+| RFC text | `standards/rfc/drafts/draft-walton-bgp-hostname-capability.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: FQDN capability for BGP (code 73). The draft states NO MUST-level obligation: its only RFC 2119 keyword outside the Section 2 key-words paragraph is one SHOULD in Section 4, so the summary declares zero gated rows and rfc/extraction/draft-walton-bgp-hostname-capability.json signs off under 'manual-walk' with the register-reason that says why zero is a property of the document. Ze sends the capability from per-peer config (encodeValue, internal/component/bgp/plugins/hostname/hostname.go), encodes it with (*FQDN).WriteTo and parses a received one with parseFQDN (internal/core/bgp/capability/capability.go).
+Included in automatic checks: FQDN capability for BGP (code 73). The draft states NO MUST-level obligation: its only RFC 2119 keyword outside the Section 2 key-words paragraph is one SHOULD in Section 4, so the summary declares zero gated rows and standards/rfc/extraction/draft-walton-bgp-hostname-capability.json signs off under 'manual-walk' with the register-reason that says why zero is a property of the document. Ze sends the capability from per-peer config (encodeValue, internal/component/bgp/plugins/hostname/hostname.go), encodes it with (*FQDN).WriteTo and parses a received one with parseFQDN (internal/core/bgp/capability/capability.go).
 
 ## Published support status
 
@@ -173,9 +173,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | ze-work agent, spec-rfcgate-6 draft walk, draft-walton-bgp-hostname-capability |
 | Signed off | 2026-09-01 |
 | Register | manual-walk |
-| Source | rfc/drafts/draft-walton-bgp-hostname-capability.txt |
+| Source | standards/rfc/drafts/draft-walton-bgp-hostname-capability.txt |
 | Source fingerprint | 83f56181a3009274 |
-| Record | rfc/extraction/draft-walton-bgp-hostname-capability.json |
+| Record | standards/rfc/extraction/draft-walton-bgp-hostname-capability.json |
 | Mapped sentences | 0 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

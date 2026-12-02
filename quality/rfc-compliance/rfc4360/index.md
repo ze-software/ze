@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 10 |
 | Recorded audit verdicts | 2 |
 | Fault test records | 6 |
-| Summary | `rfc/short/rfc4360.md` |
-| Requirement table | `rfc/requirements/rfc4360.md` |
-| RFC text | `rfc/full/rfc4360.txt` |
+| Summary | `standards/rfc/short/rfc4360.md` |
+| Requirement table | `standards/rfc/requirements/rfc4360.md` |
+| RFC text | `standards/rfc/full/rfc4360.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: BGP Extended Communities: five MUST-level requirements. Three are tested with both polarities: RFC4360-2-1 (equal only when all 8 octets match) via ExtendedCommunity [8]byte equality, RFC4360-x-1 (length a multiple of 8) via ParseExtendedCommunities (wired at wire.go:412), and RFC4360-6-1 on the default configuration path, where the decision process (internal/component/bgp/plugins/rib/bestpath.go::comparePair) reads no Extended Community, as TestRFC4360ExtendedCommunitiesDoNotAlterBestPath asserts. An operator may still write explicit policy that steers selection from an Extended Community (filter_community_match matches one, filter_modify then sets local-preference); that configuration is the operator's, outside the default path, and does not make 6-1 partial. Two are not-applicable: RFC4360-7-1 and 7-2, IANA type-allocation rules under §7 IANA Considerations (binds IANA). A non-supporting speaker's pass-through is RFC 4271's rule (RFC4271-5-3), so no RFC 4360 row carries it (rfc/corrections/rfc4360.md). The 6-2 SHOULD, 6-3 SHOULD NOT and 6-4/6-5 MAYs are not gated.
+Included in automatic checks: BGP Extended Communities: five MUST-level requirements. Three are tested with both polarities: RFC4360-2-1 (equal only when all 8 octets match) via ExtendedCommunity [8]byte equality, RFC4360-x-1 (length a multiple of 8) via ParseExtendedCommunities (wired at wire.go:412), and RFC4360-6-1 on the default configuration path, where the decision process (internal/component/bgp/plugins/rib/bestpath.go::comparePair) reads no Extended Community, as TestRFC4360ExtendedCommunitiesDoNotAlterBestPath asserts. An operator may still write explicit policy that steers selection from an Extended Community (filter_community_match matches one, filter_modify then sets local-preference); that configuration is the operator's, outside the default path, and does not make 6-1 partial. Two are not-applicable: RFC4360-7-1 and 7-2, IANA type-allocation rules under §7 IANA Considerations (binds IANA). A non-supporting speaker's pass-through is RFC 4271's rule (RFC4271-5-3), so no RFC 4360 row carries it (standards/rfc/corrections/rfc4360.md). The 6-2 SHOULD, 6-3 SHOULD NOT and 6-4/6-5 MAYs are not gated.
 
 ## Published support status
 
@@ -235,9 +235,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 5, rfc4360 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc4360.txt |
+| Source | standards/rfc/full/rfc4360.txt |
 | Source fingerprint | 759f302ace542b9f |
-| Record | rfc/extraction/rfc4360.json |
+| Record | standards/rfc/extraction/rfc4360.json |
 | Mapped sentences | 3 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

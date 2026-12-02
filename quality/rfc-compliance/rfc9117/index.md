@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 8 |
 | Recorded audit verdicts | 2 |
 | Fault test records | 8 |
-| Summary | `rfc/short/rfc9117.md` |
-| Requirement table | `rfc/requirements/rfc9117.md` |
-| RFC text | `rfc/full/rfc9117.txt` |
+| Summary | `standards/rfc/short/rfc9117.md` |
+| Requirement table | `standards/rfc/requirements/rfc9117.md` |
+| RFC text | `standards/rfc/full/rfc9117.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Revised FlowSpec validation: two MUST-level requirements, both met by flowSpecAuthorized (internal/component/bgp/plugins/rib/rib_flowspec_validation.go) on the received-UPDATE rail. RFC9117-4.1-1 redefines step (b) of RFC 8955 Section 6 (the originator match, or an empty or confederation-only AS_PATH); RFC9117-4.2-1 replaces the RFC 8955 neighboring-AS rule with a comparison against the left-most AS of the best-match unicast route. Both are proven in both polarities by TestFlowSpecAuthorizationFromReceivedUpdates. Enrolled 2026-10-02 so the redefined rule has its own row: RFC8955-6-2, which quoted the replaced sentence, is retired under D-10 (rfc/corrections/rfc8955.md).
+Included in automatic checks: Revised FlowSpec validation: two MUST-level requirements, both met by flowSpecAuthorized (internal/component/bgp/plugins/rib/rib_flowspec_validation.go) on the received-UPDATE rail. RFC9117-4.1-1 redefines step (b) of RFC 8955 Section 6 (the originator match, or an empty or confederation-only AS_PATH); RFC9117-4.2-1 replaces the RFC 8955 neighboring-AS rule with a comparison against the left-most AS of the best-match unicast route. Both are proven in both polarities by TestFlowSpecAuthorizationFromReceivedUpdates. Enrolled 2026-10-02 so the redefined rule has its own row: RFC8955-6-2, which quoted the replaced sentence, is retired under D-10 (standards/rfc/corrections/rfc8955.md).
 
 ## Published support status
 
@@ -200,9 +200,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Reviewer | claude (BGP verdict-fix author c35) |
 | Signed off | 2026-10-02 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc9117.txt |
+| Source | standards/rfc/full/rfc9117.txt |
 | Source fingerprint | 76653fb7d70944f4 |
-| Record | rfc/extraction/rfc9117.json |
+| Record | standards/rfc/extraction/rfc9117.json |
 | Mapped sentences | 2 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

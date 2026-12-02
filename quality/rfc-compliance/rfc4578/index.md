@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 1 |
 | Fault test records | 4 |
-| Summary | `rfc/short/rfc4578.md` |
-| Requirement table | `rfc/requirements/rfc4578.md` |
-| RFC text | `rfc/full/rfc4578.txt` |
+| Summary | `standards/rfc/short/rfc4578.md` |
+| Requirement table | `standards/rfc/requirements/rfc4578.md` |
+| RFC text | `standards/rfc/full/rfc4578.txt` |
 
 ## Automatic checks
 
@@ -235,9 +235,9 @@ No test carries RFC4578-2.4-1, so there is no linked test.
 | Reviewer | ze-work agent, spec-rfcgate-6, rfc4578 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4578.txt |
+| Source | standards/rfc/full/rfc4578.txt |
 | Source fingerprint | 0c9586ab5658d5ee |
-| Record | rfc/extraction/rfc4578.json |
+| Record | standards/rfc/extraction/rfc4578.json |
 | Mapped sentences | 5 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

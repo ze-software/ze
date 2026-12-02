@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 24 |
 | Recorded audit verdicts | 9 |
 | Fault test records | 22 |
-| Summary | `rfc/short/rfc8671.md` |
-| Requirement table | `rfc/requirements/rfc8671.md` |
-| RFC text | `rfc/full/rfc8671.txt` |
+| Summary | `standards/rfc/short/rfc8671.md` |
+| Requirement table | `standards/rfc/requirements/rfc8671.md` |
+| RFC text | `standards/rfc/full/rfc8671.txt` |
 
 ## Automatic checks
 
@@ -269,7 +269,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 Statistics report messages are not specific to Adj-RIB-In or Adj-RIB-Out and MUST have the O flag set to zero. (§6.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC8671StatisticsReportOnTheWireClearsTheOFlag moved. Re-read 2026-09-27. Forbidden: a Statistics Report with O=1. TestRFC8671StatisticsReportOnTheWireClearsTheOFlag fails when the report sendStatisticsReports puts on the collector pipe carries PeerFlagO for a peer whose header holds O, and asserts L survives. Single polarity is declared on the row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-read 2026-09-27. Forbidden: a Statistics Report with O=1. TestRFC8671StatisticsReportOnTheWireClearsTheOFlag fails when the report sendStatisticsReports puts on the collector pipe carries PeerFlagO for a peer whose header holds O, and asserts L survives. Single polarity is declared on the row.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -305,9 +305,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 | Reviewer | ze-fix agent, unowned feature-out-of-scope exclusion on rfc8671 site 5.2:1, section 5.2 re-walked 2026-10-30 |
 | Signed off | 2026-10-30 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc8671.txt |
+| Source | standards/rfc/full/rfc8671.txt |
 | Source fingerprint | aed5ce37b74c3a4d |
-| Record | rfc/extraction/rfc8671.json |
+| Record | standards/rfc/extraction/rfc8671.json |
 | Mapped sentences | 9 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

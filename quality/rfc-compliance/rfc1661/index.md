@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 10 | of 77 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 66 | of 77 mandatory requirements reviewed | 3 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 66 | of 77 mandatory requirements reviewed | 3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 236 |
 | Recorded audit verdicts | 66 |
 | Fault test records | 178 |
-| Summary | `rfc/short/rfc1661.md` |
-| Requirement table | `rfc/requirements/rfc1661.md` |
-| RFC text | `rfc/full/rfc1661.txt` |
+| Summary | `standards/rfc/short/rfc1661.md` |
+| Requirement table | `standards/rfc/requirements/rfc1661.md` |
+| RFC text | `standards/rfc/full/rfc1661.txt` |
 
 ## Automatic checks
 
@@ -392,7 +392,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 Any non-LCP packets received during this phase MUST be silently discarded. (Section 3.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDiscardsNonLCPPackets, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationReopenedLinkRejectsUnsupportedProtocol moved. Positive TestRenegotiationDiscardsNonLCPPackets sends IPCP and IPv6CP Configure-Requests, IPv4 and IPv6 datagrams, a CHAP Response, a PAP Authenticate-Request and a CCP Configure-Request while the renegotiated LCP is in Ack-Sent, then the peer's Configure-Ack; readLifecyclePacket reads the very next frame strictly, so any reply to those frames (a Protocol-Reject for CCP or CHAP, an IPCP Ack/Nak) arrives first and fails it, and a session-down fails renegotiationEventsUntil. Initial and renegotiated Link Establishment share the producer (handleFrame: the ncpStarted guard, and rejectUnsupportedProtocol's LCP-Opened check), so the renegotiated route exercises the phase's discard. Negative TestRenegotiationReopenedLinkRejectsUnsupportedProtocol shows the discard is bound to the phase: once LCP reopens, CCP draws a Protocol-Reject naming 0x80fd, which a drop-everything stub fails. No discrimination record yet.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Positive TestRenegotiationDiscardsNonLCPPackets sends IPCP and IPv6CP Configure-Requests, IPv4 and IPv6 datagrams, a CHAP Response, a PAP Authenticate-Request and a CCP Configure-Request while the renegotiated LCP is in Ack-Sent, then the peer's Configure-Ack; readLifecyclePacket reads the very next frame strictly, so any reply to those frames (a Protocol-Reject for CCP or CHAP, an IPCP Ack/Nak) arrives first and fails it, and a session-down fails renegotiationEventsUntil. Initial and renegotiated Link Establishment share the producer (handleFrame: the ncpStarted guard, and rejectUnsupportedProtocol's LCP-Opened check), so the renegotiated route exercises the phase's discard. Negative TestRenegotiationReopenedLinkRejectsUnsupportedProtocol shows the discard is bound to the phase: once LCP reopens, CCP draws a Protocol-Reject naming 0x80fd, which a drop-everything stub fails. No discrimination record yet.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -403,7 +403,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The receipt of the LCP Configure-Request causes a return to the Link Establishment phase from the Network-Layer Protocol phase or Authentication phase. (Section 3.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress moved. Re-judged against RFC 1661 Section 3.4 and the Opened column of Section 4.1 (RCR+ tld,scr,sca/8; RCR- tld,scr,scn/6). The earlier question-4 finding is cleared: TestRFC1661RenegotiateOnConfigureRequestInOpened now carries an RFC1661-3.4-2 positive tag and asserts the exact Opened+RCR- edge (Req-Sent, actions exactly [tld, scr, scn]) beside Opened+RCR+ (Ack-Sent, [tld, scr, sca]); its claim states only what the body checks. Its discrimination record breaks ppp_fsm.go:430 (LCPDoTransition, Opened+RCR-) to stay Opened with [scn], which is the violation the earlier finding named: an unacceptable Configure-Request that does not return the link to Link Establishment. Every received Configure-Request raises RCR+ or RCR- (codeToEvent, session_run.go), and both events run through the same applyTransition, so the two session-level positives prove the tld/scr handling in both phases: TestRenegotiationBeforeEstablishmentRerunsAuth for the Authentication phase (CHAP-MD5 and PAP: new Configure-Request, Configure-Ack for Identifier 0x42, EventLCPDown, same Authentication-Protocol, fresh round) and TestRenegotiationRestartsNCPOnKeptAddress for the Network-Layer phase (same LCP restart, IPv4 release on the kept lifetime, new IPCP Configure-Request). The negative TestRFC1661EchoDoesNotRenegotiate asserts Opened+RXR stays Opened with neither tld nor scr (Section 4.1 RXR/Opened = ser/9), so the return is specific to a Configure-Request. Each tagged unit carries a recorded producer break in LCPDoTransition.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 1661 Section 3.4 and the Opened column of Section 4.1 (RCR+ tld,scr,sca/8; RCR- tld,scr,scn/6). The earlier question-4 finding is cleared: TestRFC1661RenegotiateOnConfigureRequestInOpened now carries an RFC1661-3.4-2 positive tag and asserts the exact Opened+RCR- edge (Req-Sent, actions exactly [tld, scr, scn]) beside Opened+RCR+ (Ack-Sent, [tld, scr, sca]); its claim states only what the body checks. Its discrimination record breaks ppp_fsm.go:430 (LCPDoTransition, Opened+RCR-) to stay Opened with [scn], which is the violation the earlier finding named: an unacceptable Configure-Request that does not return the link to Link Establishment. Every received Configure-Request raises RCR+ or RCR- (codeToEvent, session_run.go), and both events run through the same applyTransition, so the two session-level positives prove the tld/scr handling in both phases: TestRenegotiationBeforeEstablishmentRerunsAuth for the Authentication phase (CHAP-MD5 and PAP: new Configure-Request, Configure-Ack for Identifier 0x42, EventLCPDown, same Authentication-Protocol, fresh round) and TestRenegotiationRestartsNCPOnKeptAddress for the Network-Layer phase (same LCP restart, IPv4 release on the kept lifetime, new IPCP Configure-Request). The negative TestRFC1661EchoDoesNotRenegotiate asserts Opened+RXR stays Opened with neither tld nor scr (Section 4.1 RXR/Opened = ser/9), so the return is specific to a Configure-Request. Each tagged unit carries a recorded producer break in LCPDoTransition.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -416,7 +416,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 If an implementation desires that the peer authenticate with some specific authentication protocol, then it MUST request the use of that authentication protocol during Link Establishment phase. (Section 3.5)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationUnderReauthKeepsAuthProtocol moved. Re-judged for the two renegotiation tags. Positive TestRenegotiationUnderReauthKeepsAuthProtocol: with reauthInterval set, the renegotiated Configure-Request must carry Authentication-Protocol exactly c22305 and the next frame must be a CHAP Challenge with a new Identifier; TestRFC1661AuthProtocolRequestedDuringEstablishment pins 0xC223 in the first Configure-Request. Negative TestRenegotiationConfigureRequestOmitsAuthProtocol (CHAP-MD5 and PAP, no periodic re-authentication) requires the first request to name the configured protocol byte for byte and the renegotiated one to name none; TestRFC1661NoAuthProtocolWhenNotDesired requires no option for AuthMethodNone. Together they check the condition 'if an implementation desires', so a mutant that always or never sends the option fails one side.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged for the two renegotiation tags. Positive TestRenegotiationUnderReauthKeepsAuthProtocol: with reauthInterval set, the renegotiated Configure-Request must carry Authentication-Protocol exactly c22305 and the next frame must be a CHAP Challenge with a new Identifier; TestRFC1661AuthProtocolRequestedDuringEstablishment pins 0xC223 in the first Configure-Request. Negative TestRenegotiationConfigureRequestOmitsAuthProtocol (CHAP-MD5 and PAP, no periodic re-authentication) requires the first request to name the configured protocol byte for byte and the renegotiated one to name none; TestRFC1661NoAuthProtocolWhenNotDesired requires no option for AuthMethodNone. Together they check the condition 'if an implementation desires', so a mutant that always or never sends the option fails one side.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -458,7 +458,7 @@ No test carries RFC1661-3.5-4, so there is no linked test.
 
 Once PPP has finished the previous phases, each network-layer protocol (such as IP, IPX, or AppleTalk) MUST be separately configured by the appropriate Network Control Protocol (NCP). (Section 3.6)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress moved. Re-judged for the new tag. Positive TestRenegotiationRestartsNCPOnKeptAddress: after the renegotiated LCP reopens, the next frame must be an IPCP Configure-Request, the address handler must not be asked again (len(ips)==0), Ze must Configure-Ack the peer's IPCP request, and EventSessionIPAssigned must carry 192.0.2.1/192.0.2.2 on the first network lifetime; TestRFC1661NCPConfiguresEachFamilySeparately pins IPv4 to 0x8021 and IPv6 to 0x8057 Configure-Requests. Negative TestRFC1661NCPStatesAreIndependent is thin (it checks the two state fields, not the wire) but goes red on a shared NCP state, the 'separately' clause.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged for the new tag. Positive TestRenegotiationRestartsNCPOnKeptAddress: after the renegotiated LCP reopens, the next frame must be an IPCP Configure-Request, the address handler must not be asked again (len(ips)==0), Ze must Configure-Ack the peer's IPCP request, and EventSessionIPAssigned must carry 192.0.2.1/192.0.2.2 on the first network lifetime; TestRFC1661NCPConfiguresEachFamilySeparately pins IPv4 to 0x8021 and IPv6 to 0x8057 Configure-Requests. Negative TestRFC1661NCPStatesAreIndependent is thin (it checks the two state fields, not the wire) but goes red on a shared NCP state, the 'separately' clause.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -511,7 +511,7 @@ No test carries RFC1661-3.7-2, so there is no linked test.
 
 The implementation MUST be prepared to immediately renegotiate the Configuration Options. (Section 4.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationEmitsParamsChangedNotSessionUp moved. Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- ('These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.') after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP's Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client's Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- ('These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.') after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP's Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client's Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -1248,9 +1248,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc1661.txt |
+| Source | standards/rfc/full/rfc1661.txt |
 | Source fingerprint | 2547412836baf372 |
-| Record | rfc/extraction/rfc1661.json |
+| Record | standards/rfc/extraction/rfc1661.json |
 | Mapped sentences | 73 |
 | Declined as scope | 9 |
 | Relocated to a spec, which Ze OWES | 0 |

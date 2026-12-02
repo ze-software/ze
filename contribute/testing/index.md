@@ -738,7 +738,7 @@ The inputs are the ones a lint READS, and not the whole checkout. Nine sessions
 write this checkout. A journal row or a spec edit that one of them made while
 your lint runs used to void the match, and the tree was linted a second time. Go
 source, `.golangci.yml`, `go.mod`, `go.sum` and `vendor/modules.txt` each void a
-share. A file under `.claude/`, `ai/`, `backups/`, `docs/`, `plan/`, `rfc/` or
+share. A file under `.claude/`, `ai/`, `backups/`, `docs/`, `plan/`, `standards/rfc/` or
 `website/` does not.
 
 That list is declared once, as `lintIgnores` beside `job.LintLabel`
@@ -963,7 +963,7 @@ For an RFC-tagged carrier that walk now has a runner and a record.
 `./le rfc record ... route revert producer <path>::<Func>` disables
 the named function, runs ONE `.ci` or ONE interop scenario, requires the red, and
 puts the producer back byte for byte. What it writes is a
-`rfc/discrimination/<stem>/<requirement-id>.json` record that `./le rfc check` re-verifies on every
+`standards/rfc/discrimination/<stem>/<requirement-id>.json` record that `./le rfc check` re-verifies on every
 run, so the red is remembered rather than done once and forgotten. An untagged
 `.ci` still owes the walk by hand.
 

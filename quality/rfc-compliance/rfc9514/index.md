@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 42 |
 | Recorded audit verdicts | 17 |
 | Fault test records | 42 |
-| Summary | `rfc/short/rfc9514.md` |
-| Requirement table | `rfc/requirements/rfc9514.md` |
-| RFC text | `rfc/full/rfc9514.txt` |
+| Summary | `standards/rfc/short/rfc9514.md` |
+| Requirement table | `standards/rfc/requirements/rfc9514.md` |
+| RFC text | `standards/rfc/full/rfc9514.txt` |
 
 ## Automatic checks
 
@@ -432,9 +432,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc9514.txt |
+| Source | standards/rfc/full/rfc9514.txt |
 | Source fingerprint | 9d86d7c4371f0240 |
-| Record | rfc/extraction/rfc9514.json |
+| Record | standards/rfc/extraction/rfc9514.json |
 | Mapped sentences | 13 |
 | Declined as scope | 5 |
 | Relocated to a spec, which Ze OWES | 0 |

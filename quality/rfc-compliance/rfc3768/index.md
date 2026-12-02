@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 142 |
 | Recorded audit verdicts | 38 |
 | Fault test records | 86 |
-| Summary | `rfc/short/rfc3768.md` |
-| Requirement table | `rfc/requirements/rfc3768.md` |
-| RFC text | `rfc/full/rfc3768.txt` |
+| Summary | `standards/rfc/short/rfc3768.md` |
+| Requirement table | `standards/rfc/requirements/rfc3768.md` |
+| RFC text | `standards/rfc/full/rfc3768.txt` |
 
 ## Automatic checks
 
@@ -741,9 +741,9 @@ No test carries RFC3768-9.2-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc3768.txt |
+| Source | standards/rfc/full/rfc3768.txt |
 | Source fingerprint | 47afb9c05728468f |
-| Record | rfc/extraction/rfc3768.json |
+| Record | standards/rfc/extraction/rfc3768.json |
 | Mapped sentences | 26 |
 | Declined as scope | 8 |
 | Relocated to a spec, which Ze OWES | 0 |
@@ -873,7 +873,7 @@ RFC 3768 is obsoleted by RFC 9568.
 | [`RFC3768-7.2-2`](#rfc3768-7.2-2) Set the source MAC address to Virtual Router MAC Address (§7.2) | restated | RFC9568-7.2-2 | RFC 9568 Section 7.2 keeps the Virtual Router MAC as the source link-layer address |
 | [`RFC3768-7.2-3`](#rfc3768-7.2-3) Set the source IP address to interface primary IP address (§7.2) | restated | RFC9568-7.2-3 | RFC 9568 Section 7.2 keeps the interface primary IPv4 address and adds the IPv6 case, where the source is the interface link-local address |
 | [`RFC3768-7.2-4`](#rfc3768-7.2-4) Set the IP protocol to VRRP - Send the VRRP packet to the VRRP IP multicast group (§7.2) | restated | RFC9568-7.2-4 | RFC 9568 Section 7.2 keeps IP protocol 112 and adds the IPv6 destination group ff02::12 beside 224.0.0.18 |
-| [`RFC3768-8.1-1`](#rfc3768-8.1-1) If a VRRP router is acting as Master for virtual router(s) containing addresses it does not own, then it must determine which virtual router the packet was sent to when selecting the redirect source address. (§8.1; lowercase "must" in the RFC) | unextracted | §8.1.1 | RFC 9568 §8.1.1 restates it in the same words, and rfc/short/rfc9568.md declares no row for it |
+| [`RFC3768-8.1-1`](#rfc3768-8.1-1) If a VRRP router is acting as Master for virtual router(s) containing addresses it does not own, then it must determine which virtual router the packet was sent to when selecting the redirect source address. (§8.1; lowercase "must" in the RFC) | unextracted | §8.1.1 | RFC 9568 §8.1.1 restates it in the same words, and standards/rfc/short/rfc9568.md declares no row for it |
 | [`RFC3768-8.2-1`](#rfc3768-8.2-1) The Master virtual router MUST NOT respond with its physical MAC address. (§8.2) | restated | RFC9568-8.1.2-1 | RFC 9568 Section 8.1.2 keeps the prohibition for IPv4 ARP and adds the IPv6 Neighbor Discovery counterpart at RFC9568-8.2.2-1 |
 | [`RFC3768-8.2-4`](#rfc3768-8.2-4) When a host sends an ARP request for one of the virtual router IP addresses, the Master virtual router MUST respond to the ARP request with the virtual MAC address for the virtual router. (§8.2) | restated | RFC9568-8.1.2-6 | RFC 9568 Section 8.1.2 keeps the obligation, names the Master the Active Router, and states that the ARP response indicates the Virtual Router MAC address |
 | [`RFC3768-8.3-1`](#rfc3768-8.3-1) If Proxy ARP is to be used on a VRRP router, then the VRRP router must advertise the Virtual Router MAC address in the Proxy ARP message. (§8.3; lowercase "must" in the RFC) | restated | RFC9568-8.1.3-1 | RFC 9568 Section 8.1.3 keeps the Proxy ARP obligation and states it with an uppercase MUST |

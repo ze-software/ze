@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc5120.md` |
+| Summary | `standards/rfc/short/rfc5120.md` |
 | Requirement table | no requirements are listed, so no table is generated |
 | RFC text | this checkout does not carry the RFC's own text |
 
 ## Automatic checks
 
-Excluded from automatic checks (blocked, something outside the summary stops the extraction, and it is named in the reason): IS-IS multi-topology routing. Written 2026-09-01 so the public row is declared by a summary. It is not enrolled because there is no source text at rfc/full/rfc5120.txt: fetch https://www.rfc-editor.org/rfc/rfc5120.txt, then extract. Ze runs IS-IS single-topology dual-stack only and the row claims Unsupported, so no obligation here is gated.
+Excluded from automatic checks (blocked, something outside the summary stops the extraction, and it is named in the reason): IS-IS multi-topology routing. Written 2026-09-01 so the public row is declared by a summary. It is not enrolled because there is no source text at standards/rfc/full/rfc5120.txt: fetch https://www.rfc-editor.org/rfc/rfc5120.txt, then extract. Ze runs IS-IS single-topology dual-stack only and the row claims Unsupported, so no obligation here is gated.
 
 ## Published support status
 

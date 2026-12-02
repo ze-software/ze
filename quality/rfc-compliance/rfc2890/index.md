@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc2890.md` |
-| Requirement table | `rfc/requirements/rfc2890.md` |
-| RFC text | `rfc/full/rfc2890.txt` |
+| Summary | `standards/rfc/short/rfc2890.md` |
+| Requirement table | `standards/rfc/requirements/rfc2890.md` |
+| RFC text | `standards/rfc/full/rfc2890.txt` |
 
 ## Automatic checks
 
@@ -210,9 +210,9 @@ No test carries RFC2890-3-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc2890.txt |
+| Source | standards/rfc/full/rfc2890.txt |
 | Source fingerprint | a51de7afc69fbb42 |
-| Record | rfc/extraction/rfc2890.json |
+| Record | standards/rfc/extraction/rfc2890.json |
 | Mapped sentences | 3 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

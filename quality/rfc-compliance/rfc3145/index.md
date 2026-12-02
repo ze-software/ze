@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc3145.md` |
-| Requirement table | `rfc/requirements/rfc3145.md` |
-| RFC text | `rfc/full/rfc3145.txt` |
+| Summary | `standards/rfc/short/rfc3145.md` |
+| Requirement table | `standards/rfc/requirements/rfc3145.md` |
+| RFC text | `standards/rfc/full/rfc3145.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at rfc/full/rfc3145.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in rfc/extraction/rfc3145.json (walked 2026-10-26), and none is gated. Ze's L2TP stack defines no AVP 46 (internal/component/l2tp/avp.go) and sends none in a Call-Disconnect-Notify.
+Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at standards/rfc/full/rfc3145.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in standards/rfc/extraction/rfc3145.json (walked 2026-10-26), and none is gated. Ze's L2TP stack defines no AVP 46 (internal/component/l2tp/avp.go) and sends none in a Call-Disconnect-Notify.
 
 ## Published support status
 
@@ -266,9 +266,9 @@ No test carries RFC3145-3.3-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc3145.txt |
+| Source | standards/rfc/full/rfc3145.txt |
 | Source fingerprint | cc88e1c3c0d6320f |
-| Record | rfc/extraction/rfc3145.json |
+| Record | standards/rfc/extraction/rfc3145.json |
 | Mapped sentences | 8 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

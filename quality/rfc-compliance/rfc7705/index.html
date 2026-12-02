@@ -258,20 +258,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>20</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc7705.md</code></td>
+<td><code>standards/rfc/short/rfc7705.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc7705.md</code></td>
+<td><code>standards/rfc/requirements/rfc7705.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc7705.txt</code></td>
+<td><code>standards/rfc/full/rfc7705.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Autonomous System migration: the four de facto mechanisms a renumbering speaker runs, all four implemented, and all nine of this document&#39;s MUST-level requirements proven by a tagged test in both polarities. Section 3.3 &#34;Local AS&#34;, &#34;No Prepend Inbound&#34; and &#34;Replace Old AS&#34; reach the AS_PATH through `secondaryPrependAS` and `localASPrependFor` (internal/component/bgp/reactor/peer_forward_facts.go). Section 4.2 &#34;Internal BGP AS Migration&#34; is `setMigrationAS`, `isIBGPWith`, `peerASAccepted`, `openLocalAS` and `noteASMigrationRejection` (internal/component/bgp/reactor/session_as_migration.go). The extraction sign-off is rfc/extraction/rfc7705.json: eight derived sites, all mapped, none excluded.</p>
+<p>Included in automatic checks: Autonomous System migration: the four de facto mechanisms a renumbering speaker runs, all four implemented, and all nine of this document&#39;s MUST-level requirements proven by a tagged test in both polarities. Section 3.3 &#34;Local AS&#34;, &#34;No Prepend Inbound&#34; and &#34;Replace Old AS&#34; reach the AS_PATH through `secondaryPrependAS` and `localASPrependFor` (internal/component/bgp/reactor/peer_forward_facts.go). Section 4.2 &#34;Internal BGP AS Migration&#34; is `setMigrationAS`, `isIBGPWith`, `peerASAccepted`, `openLocalAS` and `noteASMigrationRejection` (internal/component/bgp/reactor/session_as_migration.go). The extraction sign-off is standards/rfc/extraction/rfc7705.json: eight derived sites, all mapped, none excluded.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> AS migration: Local AS, No Prepend Inbound, Replace Old AS, Internal BGP AS Migration</p>
@@ -759,7 +759,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7705-4.2-4"><code>RFC7705-4.2-4</code></a></h3>
 <p>In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456]. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics, internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics#2 moved. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7705 Section 4.2 (&#39;In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456].&#39;), session_as_migration.go (isIBGPWith), reactor_api_forward.go (iBGP non-client split-horizon gate), and TestRFC7705MigrationWireSemantics in rfc7705_live_behavior_test.go. Moving lowLiveSettings and the split-horizon subcase from NextHopMode=NextHopUnchanged to setExportNextHopUnchanged preserves unconfigured iBGP export policy on the live router (which now loads bgp-rr for RouteReflectorClient peers) and preserves FinalAccept in the negative fixture. Q1: compares native iBGP, migration-retained (remote=65000, migration=65010), and migration-legacy (remote=65010, migration=65010), asserting real ingress installs third-party AS_PATH and LOCAL_PREF 231 unchanged, live reflection transmits them without eBGP prepend plus exact ORIGINATOR_ID and CLUSTER_LIST, and non-client-to-non-client forwarding returns an error and emits zero wire bytes. Q2: treating either migration identity as eBGP fails ingress first-AS/LOCAL_PREF checks, adds eBGP AS prepend or omits RFC 4456 reflection attributes, or leaks bytes past the non-client split-horizon gate. Q3: FinalAccept on the negative fixture ensures suppression comes solely from iBGP split horizon, while third-party first AS and LOCAL_PREF 231 isolate iBGP ingress/egress semantics. Q4: covers ingress installation, reflection, and split horizon across both migration identities and native iBGP.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7705 Section 4.2 (&#39;In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456].&#39;), session_as_migration.go (isIBGPWith), reactor_api_forward.go (iBGP non-client split-horizon gate), and TestRFC7705MigrationWireSemantics in rfc7705_live_behavior_test.go. Moving lowLiveSettings and the split-horizon subcase from NextHopMode=NextHopUnchanged to setExportNextHopUnchanged preserves unconfigured iBGP export policy on the live router (which now loads bgp-rr for RouteReflectorClient peers) and preserves FinalAccept in the negative fixture. Q1: compares native iBGP, migration-retained (remote=65000, migration=65010), and migration-legacy (remote=65010, migration=65010), asserting real ingress installs third-party AS_PATH and LOCAL_PREF 231 unchanged, live reflection transmits them without eBGP prepend plus exact ORIGINATOR_ID and CLUSTER_LIST, and non-client-to-non-client forwarding returns an error and emits zero wire bytes. Q2: treating either migration identity as eBGP fails ingress first-AS/LOCAL_PREF checks, adds eBGP AS prepend or omits RFC 4456 reflection attributes, or leaks bytes past the non-client split-horizon gate. Q3: FinalAccept on the negative fixture ensures suppression comes solely from iBGP split horizon, while third-party first AS and LOCAL_PREF 231 isolate iBGP ingress/egress semantics. Q4: covers ingress installation, reflection, and split horizon across both migration identities and native iBGP.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -793,13 +793,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>prose</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc7705.txt</td>
+<td>standards/rfc/full/rfc7705.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>f7503ea9d187b305</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc7705.json</td>
+<td>standards/rfc/extraction/rfc7705.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>8</td>
@@ -1000,7 +1000,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc4818.md` |
-| Requirement table | `rfc/requirements/rfc4818.md` |
-| RFC text | `rfc/full/rfc4818.txt` |
+| Summary | `standards/rfc/short/rfc4818.md` |
+| Requirement table | `standards/rfc/requirements/rfc4818.md` |
+| RFC text | `standards/rfc/full/rfc4818.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at rfc/full/rfc4818.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in rfc/extraction/rfc4818.json (walked 2026-10-26), and none is gated. Ze reads no Delegated-IPv6-Prefix from an Access-Accept and writes none (internal/component/l2tp/plugins/authradius/extract.go extractAuthMetadata, handler.go buildAccessRequestAttrs, acct.go buildAcctPacket).
+Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at standards/rfc/full/rfc4818.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in standards/rfc/extraction/rfc4818.json (walked 2026-10-26), and none is gated. Ze reads no Delegated-IPv6-Prefix from an Access-Accept and writes none (internal/component/l2tp/plugins/authradius/extract.go extractAuthMetadata, handler.go buildAccessRequestAttrs, acct.go buildAcctPacket).
 
 ## Published support status
 
@@ -209,9 +209,9 @@ No test carries RFC4818-4-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4818.txt |
+| Source | standards/rfc/full/rfc4818.txt |
 | Source fingerprint | a7bff0b57f7a36e1 |
-| Record | rfc/extraction/rfc4818.json |
+| Record | standards/rfc/extraction/rfc4818.json |
 | Mapped sentences | 3 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

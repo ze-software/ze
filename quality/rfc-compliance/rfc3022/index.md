@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc3022.md` |
+| Summary | `standards/rfc/short/rfc3022.md` |
 | Requirement table | no requirements are listed, so no table is generated |
-| RFC text | `rfc/full/rfc3022.txt` |
+| RFC text | `standards/rfc/full/rfc3022.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): Traditional IP Network Address Translator, published with IETF category Informational. The text carries no RFC 2119 key-words section and a capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED / SHOULD / MAY scan over rfc/full/rfc3022.txt finds zero keywords. Its lowercase "must" sentences describe how the Basic NAT and NAPT operations it defines rewrite a packet; the normative NAT behavioral requirements are stated by RFC 4787 (UDP) and RFC 5382 (TCP), which carry their own summaries.
+Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): Traditional IP Network Address Translator, published with IETF category Informational. The text carries no RFC 2119 key-words section and a capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED / SHOULD / MAY scan over standards/rfc/full/rfc3022.txt finds zero keywords. Its lowercase "must" sentences describe how the Basic NAT and NAPT operations it defines rewrite a packet; the normative NAT behavioral requirements are stated by RFC 4787 (UDP) and RFC 5382 (TCP), which carry their own summaries.
 
 ## Published support status
 
@@ -150,9 +150,9 @@ RFC 3022 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | prose |
-| Source | rfc/full/rfc3022.txt |
+| Source | standards/rfc/full/rfc3022.txt |
 | Source fingerprint | bb959214751a52fb |
-| Record | rfc/extraction/rfc3022.json |
+| Record | standards/rfc/extraction/rfc3022.json |
 | Mapped sentences | 0 |
 | Declined as scope | 18 |
 | Relocated to a spec, which Ze OWES | 0 |

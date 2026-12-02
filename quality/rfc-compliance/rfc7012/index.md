@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 2 |
 | Recorded audit verdicts | 1 |
 | Fault test records | 2 |
-| Summary | `rfc/short/rfc7012.md` |
-| Requirement table | `rfc/requirements/rfc7012.md` |
-| RFC text | `rfc/full/rfc7012.txt` |
+| Summary | `standards/rfc/short/rfc7012.md` |
+| Requirement table | `standards/rfc/requirements/rfc7012.md` |
+| RFC text | `standards/rfc/full/rfc7012.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: IPFIX Information Model: exporter role. Six rows after the 2026-09-21 extraction walk: 3 gaps in proof (2.1-2, 2.1-3, 4-2, all enterprise-specific IEs ze never emits), 1 not-applicable for IANA IE-registry specification metadata under Section 2.1 (2.1-1), 1 single-polarity positive (4-1 IE identifier 0 never used) and 1 gap in proof, a MUST NOT added by the walk (2.1-5, a value outside an IE's valid inclusive range must not be exported: no exported IE has a registry Range). The walk deleted six rows that stated RFC 7011 obligations and one SHOULD no sentence of RFC 7012 carries; most of this document's remaining MUSTs bind the author of an IE definition in the IANA registry and are excluded in rfc/extraction/rfc7012.json.
+Included in automatic checks: IPFIX Information Model: exporter role. Six rows after the 2026-09-21 extraction walk: 3 gaps in proof (2.1-2, 2.1-3, 4-2, all enterprise-specific IEs ze never emits), 1 not-applicable for IANA IE-registry specification metadata under Section 2.1 (2.1-1), 1 single-polarity positive (4-1 IE identifier 0 never used) and 1 gap in proof, a MUST NOT added by the walk (2.1-5, a value outside an IE's valid inclusive range must not be exported: no exported IE has a registry Range). The walk deleted six rows that stated RFC 7011 obligations and one SHOULD no sentence of RFC 7012 carries; most of this document's remaining MUSTs bind the author of an IE definition in the IANA registry and are excluded in standards/rfc/extraction/rfc7012.json.
 
 ## Published support status
 
@@ -238,9 +238,9 @@ No test carries RFC7012-4-2, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7012.txt |
+| Source | standards/rfc/full/rfc7012.txt |
 | Source fingerprint | 484167319fbb3a09 |
-| Record | rfc/extraction/rfc7012.json |
+| Record | standards/rfc/extraction/rfc7012.json |
 | Mapped sentences | 4 |
 | Declined as scope | 8 |
 | Relocated to a spec, which Ze OWES | 0 |

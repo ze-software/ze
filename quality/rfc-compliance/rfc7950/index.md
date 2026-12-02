@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 158 |
 | Recorded audit verdicts | 40 |
 | Fault test records | 152 |
-| Summary | `rfc/short/rfc7950.md` |
-| Requirement table | `rfc/requirements/rfc7950.md` |
-| RFC text | `rfc/full/rfc7950.txt` |
+| Summary | `standards/rfc/short/rfc7950.md` |
+| Requirement table | `standards/rfc/requirements/rfc7950.md` |
+| RFC text | `standards/rfc/full/rfc7950.txt` |
 
 ## Automatic checks
 
@@ -1261,9 +1261,9 @@ No test carries RFC7950-12-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-30 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7950.txt |
+| Source | standards/rfc/full/rfc7950.txt |
 | Source fingerprint | e4e6e164b23abaf7 |
-| Record | rfc/extraction/rfc7950.json |
+| Record | standards/rfc/extraction/rfc7950.json |
 | Mapped sentences | 190 |
 | Declined as scope | 37 |
 | Relocated to a spec, which Ze OWES | 0 |

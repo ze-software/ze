@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 22 |
 | Recorded audit verdicts | 11 |
 | Fault test records | 21 |
-| Summary | `rfc/short/draft-abraitis-bgp-version-capability.md` |
-| Requirement table | `rfc/requirements/draft-abraitis-bgp-version-capability.md` |
-| RFC text | `rfc/drafts/draft-abraitis-bgp-version-capability.txt` |
+| Summary | `standards/rfc/short/draft-abraitis-bgp-version-capability.md` |
+| Requirement table | `standards/rfc/requirements/draft-abraitis-bgp-version-capability.md` |
+| RFC text | `standards/rfc/drafts/draft-abraitis-bgp-version-capability.txt` |
 
 ## Automatic checks
 
@@ -305,9 +305,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 | Reviewer | ze-work agent, spec-rfcgate-6 draft walk, draft-abraitis-bgp-version-capability |
 | Signed off | 2026-09-01 |
 | Register | prose |
-| Source | rfc/drafts/draft-abraitis-bgp-version-capability.txt |
+| Source | standards/rfc/drafts/draft-abraitis-bgp-version-capability.txt |
 | Source fingerprint | 472ca7a757b75dda |
-| Record | rfc/extraction/draft-abraitis-bgp-version-capability.json |
+| Record | standards/rfc/extraction/draft-abraitis-bgp-version-capability.json |
 | Mapped sentences | 9 |
 | Declined as scope | 5 |
 | Relocated to a spec, which Ze OWES | 0 |

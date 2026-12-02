@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "e4909abcfbc1dc608bc1846e1ffcddf5a5336e956c94f3ea645777edbffb7cf7"
+      "sha256": "27ae57e9b2fb184d2a358778a10e2e2dada4a93f5d6ea59d5ede5df792593317"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "27bbe5916ceab9e2b876edeb673008b7c9610690dc829c7c9b2a9b7d259db09a",
-      "revision": "1397a19a4cc1b950a951e4ecbae31c2dac933331"
+      "sha256": "d36ae5b834879817d9b7f0b876cd25e964567dea62568f2d1c223d23b4c58865",
+      "revision": "7bb8fe3e87c1cb768dceec8b8ad8d5430ec2e5ca"
     },
     {
       "label": "Proposed release layers",
@@ -35283,7 +35283,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "Ze does not implement the PE procedure of exporting a VRF's OSPF routes to BGP as VPN-IPv4 routes, so there is no PE export for this restriction to apply to; internal/plugins/ospf/redistribute/source.go::emitDelta exports ordinary OSPF routes to BGP as plain ipv4/unicast with no VRF and no VPN-IPv4 route. The PE role is owed work: no owner decision declines it. This obligation was row RFC4577-4.2.6-5, retired 2026-10-02 on a role decision the owner never made (rfc/corrections/rfc4577.md)"
+          "reason": "Ze does not implement the PE procedure of exporting a VRF's OSPF routes to BGP as VPN-IPv4 routes, so there is no PE export for this restriction to apply to; internal/plugins/ospf/redistribute/source.go::emitDelta exports ordinary OSPF routes to BGP as plain ipv4/unicast with no VRF and no VPN-IPv4 route. The PE role is owed work: no owner decision declines it. This obligation was row RFC4577-4.2.6-5, retired 2026-10-02 on a role decision the owner never made (standards/rfc/corrections/rfc4577.md)"
         }
       },
       {
@@ -35715,7 +35715,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it"
+          "reason": "ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it"
         }
       },
       {
@@ -51014,7 +51014,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4835's ESP level for ESP-NULL, which RFC 8221 replaced and which is judged in rfc/short/rfc8221.md. ze offers ENCR_NULL for integrity-only ESP (internal/component/ike/crypto/transform.go, refused without integrity in internal/component/ike/crypto/proposal.go), and no test is tied to this row"
+          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4835's ESP level for ESP-NULL, which RFC 8221 replaced and which is judged in standards/rfc/short/rfc8221.md. ze offers ENCR_NULL for integrity-only ESP (internal/component/ike/crypto/transform.go, refused without integrity in internal/component/ike/crypto/proposal.go), and no test is tied to this row"
         }
       },
       {
@@ -51026,7 +51026,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4835's ESP level for AES-CBC with 128-bit keys, which RFC 8221 replaced and which is judged in rfc/short/rfc8221.md. ze offers ENCR_AES_CBC for ESP (internal/component/ike/crypto/proposal.go), and no test is tied to this row"
+          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4835's ESP level for AES-CBC with 128-bit keys, which RFC 8221 replaced and which is judged in standards/rfc/short/rfc8221.md. ze offers ENCR_AES_CBC for ESP (internal/component/ike/crypto/proposal.go), and no test is tied to this row"
         }
       },
       {
@@ -51038,7 +51038,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates the RFC 4109, RFC 4307 and RFC 4835 levels for HMAC-SHA-1, which RFC 8247 (MUST-) and RFC 8221 replaced and which are judged in rfc/short/rfc8247.md and rfc/short/rfc8221.md. ze offers AUTH_HMAC_SHA1_96 (internal/component/ike/crypto/transform.go), implements no IKEv1, and no test is tied to this row"
+          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates the RFC 4109, RFC 4307 and RFC 4835 levels for HMAC-SHA-1, which RFC 8247 (MUST-) and RFC 8221 replaced and which are judged in standards/rfc/short/rfc8247.md and standards/rfc/short/rfc8221.md. ze offers AUTH_HMAC_SHA1_96 (internal/component/ike/crypto/transform.go), implements no IKEv1, and no test is tied to this row"
         }
       },
       {
@@ -51050,7 +51050,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a restated level this summary cannot prove, and unmet for IKEv2. RFC 6071 is a roadmap; the row restates RFC 4307's MUST for PRF-HMAC-SHA1, which RFC 8247 keeps as MUST- and which rfc/short/rfc8247.md records as a gap (RFC8247-2.2-2): ze's PRF registry (internal/component/ike/crypto/transform.go) holds only the HMAC-SHA2 PRFs, and ze implements no IKEv1"
+          "reason": "a restated level this summary cannot prove, and unmet for IKEv2. RFC 6071 is a roadmap; the row restates RFC 4307's MUST for PRF-HMAC-SHA1, which RFC 8247 keeps as MUST- and which standards/rfc/short/rfc8247.md records as a gap (RFC8247-2.2-2): ze's PRF registry (internal/component/ike/crypto/transform.go) holds only the HMAC-SHA2 PRFs, and ze implements no IKEv1"
         }
       },
       {
@@ -51074,7 +51074,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4307's IKEv2 level for 3DES-CBC, which RFC 8247 lowered to MAY and which is judged in rfc/short/rfc8247.md. ze offers ENCR_3DES (internal/component/ike/crypto/transform.go, key preparation in internal/component/ike/crypto/keys.go::prepare3DESKey), implements no IKEv1, and no test is tied to this row"
+          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4307's IKEv2 level for 3DES-CBC, which RFC 8247 lowered to MAY and which is judged in standards/rfc/short/rfc8247.md. ze offers ENCR_3DES (internal/component/ike/crypto/transform.go, key preparation in internal/component/ike/crypto/keys.go::prepare3DESKey), implements no IKEv1, and no test is tied to this row"
         }
       },
       {
@@ -51098,7 +51098,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4835's ESP level for 3DES-CBC, which RFC 8221 lowered to SHOULD NOT and which is judged in rfc/short/rfc8221.md. ze offers 3DES for ESP Child SAs, which the kernel interop runs against strongSwan (internal/le/test/deployment/vpnproof.go), and no test is tied to this row"
+          "reason": "a restated level this summary cannot prove. RFC 6071 is a roadmap and holds no obligation of its own; the row restates RFC 4835's ESP level for 3DES-CBC, which RFC 8221 lowered to SHOULD NOT and which is judged in standards/rfc/short/rfc8221.md. ze offers 3DES for ESP Child SAs, which the kernel interop runs against strongSwan (internal/le/test/deployment/vpnproof.go), and no test is tied to this row"
         }
       },
       {
@@ -59460,7 +59460,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "ze implements RT Constraint only as an NLRI codec (internal/component/bgp/plugins/nlri/rtc; rfc/short/rfc4684.md, Partial) with no Route Target membership filtering, so applying its procedures to the ES-Import RT is owed with them"
+          "reason": "ze implements RT Constraint only as an NLRI codec (internal/component/bgp/plugins/nlri/rtc; standards/rfc/short/rfc4684.md, Partial) with no Route Target membership filtering, so applying its procedures to the ES-Import RT is owed with them"
         }
       },
       {
@@ -62932,7 +62932,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "ze originates Node NLRI from its own link-state database through internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology, keyed by exportNodeID, and RFC 9552 Section 5.2.1.1 keeps this sentence while rfc/short/rfc9552.md declares no row for it, so no test proves the key never represents one node twice"
+          "reason": "ze originates Node NLRI from its own link-state database through internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology, keyed by exportNodeID, and RFC 9552 Section 5.2.1.1 keeps this sentence while standards/rfc/short/rfc9552.md declares no row for it, so no test proves the key never represents one node twice"
         }
       },
       {
@@ -62944,7 +62944,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "ze originates Node NLRI from its own link-state database through internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology, keyed by exportNodeID, and RFC 9552 Section 5.2.1.1 keeps this sentence while rfc/short/rfc9552.md declares no row for it, so no test proves the key never represents two nodes once"
+          "reason": "ze originates Node NLRI from its own link-state database through internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology, keyed by exportNodeID, and RFC 9552 Section 5.2.1.1 keeps this sentence while standards/rfc/short/rfc9552.md declares no row for it, so no test proves the key never represents two nodes once"
         }
       },
       {
@@ -86136,7 +86136,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86144,7 +86144,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86152,7 +86152,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86160,7 +86160,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86168,7 +86168,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-13",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86176,7 +86176,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-14",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86184,7 +86184,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-15",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86192,7 +86192,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-16",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/post-release/features/spec-mgmt-mtls-client-certificate.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86200,7 +86200,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-17",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86208,7 +86208,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-18",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86216,7 +86216,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86224,7 +86224,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86232,7 +86232,7 @@
       "stem": "openconfig-gnmi-authentication",
       "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/openconfig-gnmi-authentication.md",
+      "source": "standards/rfc/short/openconfig-gnmi-authentication.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86240,7 +86240,7 @@
       "stem": "rfc1350",
       "rid": "RFC1350-5-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc1350.md",
+      "source": "standards/rfc/short/rfc1350.md",
       "note": "Named as plan/post-release/features/spec-tftp-server-uploads.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86248,7 +86248,7 @@
       "stem": "rfc1661",
       "rid": "RFC1661-5.9-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc1661.md",
+      "source": "standards/rfc/short/rfc1661.md",
       "note": "Named as plan/post-release/features/spec-ppp-discard-request-sender.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86256,7 +86256,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86264,7 +86264,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86272,7 +86272,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86280,7 +86280,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-2-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86288,7 +86288,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-2-9",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86296,7 +86296,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-2.5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86304,7 +86304,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-2-11",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-routing-and-interface-integration.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86312,7 +86312,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-2-12",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-routing-and-interface-integration.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86320,7 +86320,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86328,7 +86328,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86336,7 +86336,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-routing-and-interface-integration.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86344,7 +86344,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-9",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86352,7 +86352,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-21",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-routing-and-interface-integration.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86360,7 +86360,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-23",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-routing-and-interface-integration.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86368,7 +86368,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-24",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86376,7 +86376,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-25",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86384,7 +86384,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-26",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-refresh-timing.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86392,7 +86392,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-27",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-refresh-timing.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86400,7 +86400,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-28",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-refresh-timing.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86408,7 +86408,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-29",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86416,7 +86416,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-30",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvpte-non-rsvp-neighbors.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86424,7 +86424,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-31",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvpte-non-rsvp-neighbors.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86432,7 +86432,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-32",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86440,7 +86440,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-33",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/post-release/features/spec-rsvp-routing-and-interface-integration.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86448,7 +86448,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-34",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86456,7 +86456,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3.9-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86464,7 +86464,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-36",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86472,7 +86472,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-3-43",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86480,7 +86480,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-intserv-host-flows.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86488,7 +86488,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-4-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-multicast-wildcard.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86496,7 +86496,7 @@
       "stem": "rfc2205",
       "rid": "RFC2205-4-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2205.md",
+      "source": "standards/rfc/short/rfc2205.md",
       "note": "Named as plan/spec-rsvp-udp-encapsulation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86504,7 +86504,7 @@
       "stem": "rfc2516",
       "rid": "RFC2516-3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2516.md",
+      "source": "standards/rfc/short/rfc2516.md",
       "note": "Named as plan/post-release/features/spec-pppoe-virtual-interface-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86512,7 +86512,7 @@
       "stem": "rfc2516",
       "rid": "RFC2516-x-11",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2516.md",
+      "source": "standards/rfc/short/rfc2516.md",
       "note": "Named as plan/spec-pppoe-relay-agent.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86520,7 +86520,7 @@
       "stem": "rfc2516",
       "rid": "RFC2516-x-14",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2516.md",
+      "source": "standards/rfc/short/rfc2516.md",
       "note": "Named as plan/spec-pppoe-generic-error-tag.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86528,7 +86528,7 @@
       "stem": "rfc2516",
       "rid": "RFC2516-x-15",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2516.md",
+      "source": "standards/rfc/short/rfc2516.md",
       "note": "Named as plan/spec-pppoe-generic-error-tag.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86536,7 +86536,7 @@
       "stem": "rfc2661",
       "rid": "RFC2661-4.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2661.md",
+      "source": "standards/rfc/short/rfc2661.md",
       "note": "Named as plan/spec-l2tp-new-avp-definitions.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86544,7 +86544,7 @@
       "stem": "rfc2661",
       "rid": "RFC2661-9.5-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc2661.md",
+      "source": "standards/rfc/short/rfc2661.md",
       "note": "Named as plan/spec-l2tp-proxy-authentication.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86552,7 +86552,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.6.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-ipv6-lsp-tunnel.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86560,7 +86560,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.1.1.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86568,7 +86568,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.1.1.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-sender-policing.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86576,7 +86576,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.1.1.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86584,7 +86584,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.2.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86592,7 +86592,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.2.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86600,7 +86600,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.2.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86608,7 +86608,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.2.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86616,7 +86616,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.2.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-atm-frame-relay-labels.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86624,7 +86624,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.2.5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-non-rsvp-neighbors.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86632,7 +86632,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.6.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-ipv6-lsp-tunnel.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86640,7 +86640,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.7.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-resource-affinities.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86648,7 +86648,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-4.7.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-resource-affinities.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86656,7 +86656,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.2.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86664,7 +86664,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.2.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86672,7 +86672,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.2.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86680,7 +86680,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86688,7 +86688,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86696,7 +86696,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86704,7 +86704,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86712,7 +86712,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86720,7 +86720,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86728,7 +86728,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86736,7 +86736,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-8",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86744,7 +86744,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-9",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86752,7 +86752,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-10",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86760,7 +86760,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.3-11",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86768,7 +86768,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86776,7 +86776,7 @@
       "stem": "rfc3209",
       "rid": "RFC3209-5.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc3209.md",
+      "source": "standards/rfc/short/rfc3209.md",
       "note": "Named as plan/spec-rsvpte-hello-extension.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86784,7 +86784,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86792,7 +86792,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86800,7 +86800,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86808,7 +86808,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86816,7 +86816,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.1-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86824,7 +86824,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.1-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86832,7 +86832,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.1-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86840,7 +86840,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.1-8",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86848,7 +86848,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86856,7 +86856,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.2-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86864,7 +86864,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86872,7 +86872,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.3.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86880,7 +86880,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.3.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86888,7 +86888,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.3.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86896,7 +86896,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.3.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86904,7 +86904,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.3.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86912,7 +86912,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86920,7 +86920,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86928,7 +86928,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.1.4-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86936,7 +86936,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86944,7 +86944,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86952,7 +86952,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86960,7 +86960,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86968,7 +86968,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.2-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86976,7 +86976,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86984,7 +86984,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -86992,7 +86992,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87000,7 +87000,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.2-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87008,7 +87008,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.2-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87016,7 +87016,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87024,7 +87024,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87032,7 +87032,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.7-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87040,7 +87040,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.7-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87048,7 +87048,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.7-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87056,7 +87056,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-4.8-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87064,7 +87064,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87072,7 +87072,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87080,7 +87080,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87088,7 +87088,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87096,7 +87096,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87104,7 +87104,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87112,7 +87112,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87120,7 +87120,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87128,7 +87128,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87136,7 +87136,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87144,7 +87144,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87152,7 +87152,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87160,7 +87160,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-8",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87168,7 +87168,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-9",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87176,7 +87176,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.1-10",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87184,7 +87184,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87192,7 +87192,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87200,7 +87200,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87208,7 +87208,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87216,7 +87216,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.3.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87224,7 +87224,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87232,7 +87232,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87240,7 +87240,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.4-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87248,7 +87248,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.4-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87256,7 +87256,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.5-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87264,7 +87264,7 @@
       "stem": "rfc4035",
       "rid": "RFC4035-5.5-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4035.md",
+      "source": "standards/rfc/short/rfc4035.md",
       "note": "Named as plan/post-release/features/spec-dns-resolver-dnssec-validation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87272,7 +87272,7 @@
       "stem": "rfc4090",
       "rid": "RFC4090-4.4-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4090.md",
+      "source": "standards/rfc/short/rfc4090.md",
       "note": "Named as plan/spec-rsvpte-bypass-bandwidth-protection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87280,7 +87280,7 @@
       "stem": "rfc4090",
       "rid": "RFC4090-6-8",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4090.md",
+      "source": "standards/rfc/short/rfc4090.md",
       "note": "Named as plan/spec-rsvpte-bypass-bandwidth-protection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87288,7 +87288,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.1.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/kernel/spec-xfrm-ipv6-mh-selector.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87296,7 +87296,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-5.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87304,7 +87304,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-5.2-2",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87312,7 +87312,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.1-3",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87320,7 +87320,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.1.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87328,7 +87328,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.1.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/features/spec-ipsec-opaque-selector-port-mask.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87336,7 +87336,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.1.1-3",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87344,7 +87344,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.1.1-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/features/spec-ipsec-spd-name-selection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87352,7 +87352,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.2.1-16",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/kernel/spec-xfrm-outer-df-set-dscp.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87360,7 +87360,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.2.1-17",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/kernel/spec-xfrm-outer-df-set-dscp.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87368,7 +87368,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-4.4.3.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/spec-ipsec-pad-dual-family-range.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87376,7 +87376,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-5.1.2.1-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/kernel/spec-xfrm-outer-df-set-dscp.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87384,7 +87384,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-5.2-9",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87392,7 +87392,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-5.2-11",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87400,7 +87400,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-6-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87408,7 +87408,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-6.2-3",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87416,7 +87416,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-6.2-4",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87424,7 +87424,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-6.2-5",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87432,7 +87432,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-7.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/spec-ipsec-non-first-fragments-also.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87440,7 +87440,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-7.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/spec-ipsec-non-first-fragments-also.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87448,7 +87448,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-7.3-4",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87456,7 +87456,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-7.3-5",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87464,7 +87464,7 @@
       "stem": "rfc4301",
       "rid": "RFC4301-8.1-2",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc4301.md",
+      "source": "standards/rfc/short/rfc4301.md",
       "note": "Named as plan/post-release/kernel/spec-xfrm-outer-df-set-dscp.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87472,7 +87472,7 @@
       "stem": "rfc4302",
       "rid": "RFC4302-2.5.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4302.md",
+      "source": "standards/rfc/short/rfc4302.md",
       "note": "Named as plan/post-release/features/spec-ipsec-12-esn.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87480,7 +87480,7 @@
       "stem": "rfc4862",
       "rid": "RFC4862-5.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc4862.md",
+      "source": "standards/rfc/short/rfc4862.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-dad-on-vpp.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87488,7 +87488,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.7-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-address-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87496,7 +87496,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.9-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/pre-release/spec-ldp-md5-authentication.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87504,7 +87504,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87512,7 +87512,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87520,7 +87520,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87528,7 +87528,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87536,7 +87536,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87544,7 +87544,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87552,7 +87552,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.1-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87560,7 +87560,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87568,7 +87568,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87576,7 +87576,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87584,7 +87584,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87592,7 +87592,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87600,7 +87600,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87608,7 +87608,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87616,7 +87616,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-8",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87624,7 +87624,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-9",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87632,7 +87632,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-10",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87640,7 +87640,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-11",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87648,7 +87648,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-12",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87656,7 +87656,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-2.8.2-13",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87664,7 +87664,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.2.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87672,7 +87672,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.2.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87680,7 +87680,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.2.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87688,7 +87688,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.2.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87696,7 +87696,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.4.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87704,7 +87704,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.5.1.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87712,7 +87712,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.5.1.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87720,7 +87720,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.5.1.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87728,7 +87728,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.5.1.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87736,7 +87736,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.5.1.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87744,7 +87744,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.4.5.1.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-loop-detection.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87752,7 +87752,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87760,7 +87760,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.3-10",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87768,7 +87768,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.3-11",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87776,7 +87776,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.3-12",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87784,7 +87784,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.3-13",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87792,7 +87792,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.3-14",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-atm-frame-relay.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87800,7 +87800,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.7-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87808,7 +87808,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.8.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87816,7 +87816,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.8.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87824,7 +87824,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.8.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87832,7 +87832,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.8.1-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87840,7 +87840,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.9.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87848,7 +87848,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.9.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87856,7 +87856,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.9.1-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87864,7 +87864,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.5.11.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87872,7 +87872,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.6.1.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-vendor-private-tlvs.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87880,7 +87880,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-3.6.1.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/spec-ldp-vendor-private-tlvs.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87888,7 +87888,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-A.1.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87896,7 +87896,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-A.1.7-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87904,7 +87904,7 @@
       "stem": "rfc5036",
       "rid": "RFC5036-A.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5036.md",
+      "source": "standards/rfc/short/rfc5036.md",
       "note": "Named as plan/post-release/features/spec-ldp-label-request-path.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87912,7 +87912,7 @@
       "stem": "rfc5072",
       "rid": "RFC5072-2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5072.md",
+      "source": "standards/rfc/short/rfc5072.md",
       "note": "Named as plan/post-release/features/spec-l2tp-ipv6-subscriber.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87920,7 +87920,7 @@
       "stem": "rfc5216",
       "rid": "RFC5216-2.4-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5216.md",
+      "source": "standards/rfc/short/rfc5216.md",
       "note": "Named as plan/proposals/spec-eap-tls-tls10.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87928,7 +87928,7 @@
       "stem": "rfc5216",
       "rid": "RFC5216-5.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5216.md",
+      "source": "standards/rfc/short/rfc5216.md",
       "note": "Named as plan/post-release/features/spec-eap-tls-certificate-profile.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87936,7 +87936,7 @@
       "stem": "rfc5216",
       "rid": "RFC5216-5.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5216.md",
+      "source": "standards/rfc/short/rfc5216.md",
       "note": "Named as plan/post-release/features/spec-eap-tls-certificate-profile.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87944,7 +87944,7 @@
       "stem": "rfc5216",
       "rid": "RFC5216-5.2-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5216.md",
+      "source": "standards/rfc/short/rfc5216.md",
       "note": "Named as plan/post-release/features/spec-eap-tls-certificate-profile.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87952,7 +87952,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87960,7 +87960,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87968,7 +87968,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87976,7 +87976,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-3-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-status-codes.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87984,7 +87984,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -87992,7 +87992,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-6-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88000,7 +88000,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-6-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-status-codes.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88008,7 +88008,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-6-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88016,7 +88016,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-8-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-status-codes.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88024,7 +88024,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-8-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-status-codes.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88032,7 +88032,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-8-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-status-codes.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88040,7 +88040,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-8-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-status-codes.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88048,7 +88048,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-9-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88056,7 +88056,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-9-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88064,7 +88064,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-9-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88072,7 +88072,7 @@
       "stem": "rfc5561",
       "rid": "RFC5561-10-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5561.md",
+      "source": "standards/rfc/short/rfc5561.md",
       "note": "Named as plan/post-release/features/spec-ldp-capability-advertisement.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88080,7 +88080,7 @@
       "stem": "rfc5798",
       "rid": "RFC5798-8.2.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5798.md",
+      "source": "standards/rfc/short/rfc5798.md",
       "note": "Named as plan/immediate/spec-vrrp-owner-arp-rfc-defects.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88088,7 +88088,7 @@
       "stem": "rfc5798",
       "rid": "RFC5798-8.2.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc5798.md",
+      "source": "standards/rfc/short/rfc5798.md",
       "note": "Named as plan/immediate/spec-vrrp-owner-arp-rfc-defects.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88096,7 +88096,7 @@
       "stem": "rfc6585",
       "rid": "RFC6585-4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc6585.md",
+      "source": "standards/rfc/short/rfc6585.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88104,7 +88104,7 @@
       "stem": "rfc7084",
       "rid": "RFC7084-4.3-12",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7084.md",
+      "source": "standards/rfc/short/rfc7084.md",
       "note": "Named as plan/post-release/features/spec-router-advertisement-options-out-of-scope.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88112,7 +88112,7 @@
       "stem": "rfc7084",
       "rid": "RFC7084-4.3-19",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7084.md",
+      "source": "standards/rfc/short/rfc7084.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-server.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88120,7 +88120,7 @@
       "stem": "rfc7235",
       "rid": "RFC7235-3.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7235.md",
+      "source": "standards/rfc/short/rfc7235.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88128,7 +88128,7 @@
       "stem": "rfc7617",
       "rid": "RFC7617-2-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7617.md",
+      "source": "standards/rfc/short/rfc7617.md",
       "note": "Named as plan/release/fixes/spec-config-archive-location-credentials.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88136,7 +88136,7 @@
       "stem": "rfc7617",
       "rid": "RFC7617-2-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7617.md",
+      "source": "standards/rfc/short/rfc7617.md",
       "note": "Named as plan/release/fixes/spec-config-archive-location-credentials.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88144,7 +88144,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.6.5-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88152,7 +88152,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-x-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/engineering/spec-config-yang-authoring-checks.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88160,7 +88160,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-5.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88168,7 +88168,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-5.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/engineering/spec-config-yang-authoring-checks.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88176,7 +88176,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-5.5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88184,7 +88184,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-5.6.5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88192,7 +88192,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-6.2.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88200,7 +88200,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-6.3.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88208,7 +88208,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-6.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88216,7 +88216,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-6.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88224,7 +88224,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.1.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88232,7 +88232,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88240,7 +88240,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.6.1-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88248,7 +88248,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.7-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-list-key-leaf-list.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88256,7 +88256,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.7.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-list-key-leaf-list.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88264,7 +88264,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.8.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-list-key-leaf-list.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88272,7 +88272,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.8.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88280,7 +88280,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.9.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88288,7 +88288,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.9.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88296,7 +88296,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.9.4-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88304,7 +88304,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.12-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88312,7 +88312,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.14.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88320,7 +88320,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.14.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88328,7 +88328,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.15-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88336,7 +88336,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.16-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88344,7 +88344,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.17-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88352,7 +88352,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.18.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88360,7 +88360,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.20.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/spec-config-yang-if-feature.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88368,7 +88368,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.20.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/spec-config-yang-if-feature.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88376,7 +88376,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.20.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-deviation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88384,7 +88384,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.20.3.2-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-deviation.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88392,7 +88392,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.21.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88400,7 +88400,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.21.5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88408,7 +88408,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-8.1-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88416,7 +88416,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-8.1-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88424,7 +88424,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-8.3.1-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88432,7 +88432,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-8.3.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88440,7 +88440,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-8.3.3-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88448,7 +88448,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.2.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88456,7 +88456,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.6.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88464,7 +88464,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.7-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-type-bits.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88472,7 +88472,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.7.4-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-type-bits.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88480,7 +88480,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.7.4.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-type-bits.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88488,7 +88488,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.10.2-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-reference-types.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88496,7 +88496,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-9.12-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88504,7 +88504,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-11-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/engineering/spec-config-yang-authoring-checks.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88512,7 +88512,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-11-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/engineering/spec-config-yang-authoring-checks.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88520,7 +88520,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-11-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/post-release/engineering/spec-config-yang-authoring-checks.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88528,7 +88528,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-7.21.5-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/release/fixes/spec-config-yang-when-unique-choice.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88536,7 +88536,7 @@
       "stem": "rfc7950",
       "rid": "RFC7950-12-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc7950.md",
+      "source": "standards/rfc/short/rfc7950.md",
       "note": "Named as plan/spec-config-yang-version-submodule.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88544,7 +88544,7 @@
       "stem": "rfc8522",
       "rid": "RFC8522-2.3.3-3",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc8522.md",
+      "source": "standards/rfc/short/rfc8522.md",
       "note": "Named as plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88552,7 +88552,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-3.7-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88560,7 +88560,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-4.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88568,7 +88568,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-13-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88576,7 +88576,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-13-16",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88584,7 +88584,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-13-17",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88592,7 +88592,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-13-21",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88600,7 +88600,7 @@
       "stem": "rfc9012",
       "rid": "RFC9012-15-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9012.md",
+      "source": "standards/rfc/short/rfc9012.md",
       "note": "Named as plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88608,7 +88608,7 @@
       "stem": "rfc9568",
       "rid": "RFC9568-8.2.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9568.md",
+      "source": "standards/rfc/short/rfc9568.md",
       "note": "Named as plan/immediate/spec-vrrp-owner-arp-rfc-defects.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88616,7 +88616,7 @@
       "stem": "rfc9568",
       "rid": "RFC9568-8.2.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9568.md",
+      "source": "standards/rfc/short/rfc9568.md",
       "note": "Named as plan/immediate/spec-vrrp-owner-arp-rfc-defects.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88624,7 +88624,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-11.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88632,7 +88632,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-11.2-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88640,7 +88640,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-11.2-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88648,7 +88648,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-11.2-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88656,7 +88656,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-11.2-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88664,7 +88664,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-11.3-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88672,7 +88672,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-15-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88680,7 +88680,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-16.10-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88688,7 +88688,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.1-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88696,7 +88696,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.4-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88704,7 +88704,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.6-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88712,7 +88712,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.6-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88720,7 +88720,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.6-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88728,7 +88728,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.6-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88736,7 +88736,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.7-8",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88744,7 +88744,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.9-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88752,7 +88752,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.10.1-1",
       "kind": "summary-partial-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-dad-on-vpp.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88760,7 +88760,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.10.5-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88768,7 +88768,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.11-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88776,7 +88776,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.12-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88784,7 +88784,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-20.2-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88792,7 +88792,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-20.3-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88800,7 +88800,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-20.3-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-4-reconfigure.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88808,7 +88808,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.15-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88816,7 +88816,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.15-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88824,7 +88824,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.17-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88832,7 +88832,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.17-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/post-release/features/spec-dhcpv6-client-0-umbrella.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88840,7 +88840,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.23-1",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88848,7 +88848,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.23-5",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88856,7 +88856,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.23-6",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88864,7 +88864,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.23-7",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88872,7 +88872,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.25-2",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88880,7 +88880,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.25-3",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
@@ -88888,7 +88888,7 @@
       "stem": "rfc9915",
       "rid": "RFC9915-21.25-4",
       "kind": "summary-gap-citation",
-      "source": "rfc/short/rfc9915.md",
+      "source": "standards/rfc/short/rfc9915.md",
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     }
   ],
@@ -89921,5 +89921,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "1397a19a4cc1b950a951e4ecbae31c2dac933331"
+  "roadmap-revision": "7bb8fe3e87c1cb768dceec8b8ad8d5430ec2e5ca"
 }

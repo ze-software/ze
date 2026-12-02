@@ -263,20 +263,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>30</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc7084.md</code></td>
+<td><code>standards/rfc/short/rfc7084.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc7084.md</code></td>
+<td><code>standards/rfc/requirements/rfc7084.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc7084.txt</code></td>
+<td><code>standards/rfc/full/rfc7084.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Ze plays the IPv6 CE router of the fttx-edge use case: a DHCPv6 client that requests addresses and delegated prefixes on the WAN unit (internal/plugins/iface/dhcp), SLAAC and router discovery on the WAN through the kernel sysctls Ze writes (internal/component/iface/config_sysctl.go), and Router Advertisements on the LAN (internal/plugins/iface/ra, internal/core/ndp/ra.go). Walked site by site on 2026-10-26 (rfc/extraction/rfc7084.json). Every MUST is classified: the ICMPv6, Ethernet, Router Solicitation, L flag and weak host rows the Linux IPv6 stack performs are lower-layer; WAA-3 and L-1 roll up to rfc9915 and rfc4861; the CE glue between WAN provisioning and LAN advertisement (delegated prefix to LAN /64, Route Information Option, Router Lifetime tied to WAN state and prefixes, RA M/O flags starting DHCPv6, Reconfigure Accept, LAN DHCPv6 server, DNSSL, renumbering, ULA border filtering, IPv6 over PPP on the PPPoE client) is recorded as gaps; the remaining rows are Ze&#39;s and carry tagged tests with recorded discrimination. The 6rd and DS-Lite requirements are conditional on features this RFC makes SHOULD-level and Ze does not offer, and are excluded as feature-out-of-scope.</p>
+<p>Included in automatic checks: Ze plays the IPv6 CE router of the fttx-edge use case: a DHCPv6 client that requests addresses and delegated prefixes on the WAN unit (internal/plugins/iface/dhcp), SLAAC and router discovery on the WAN through the kernel sysctls Ze writes (internal/component/iface/config_sysctl.go), and Router Advertisements on the LAN (internal/plugins/iface/ra, internal/core/ndp/ra.go). Walked site by site on 2026-10-26 (standards/rfc/extraction/rfc7084.json). Every MUST is classified: the ICMPv6, Ethernet, Router Solicitation, L flag and weak host rows the Linux IPv6 stack performs are lower-layer; WAA-3 and L-1 roll up to rfc9915 and rfc4861; the CE glue between WAN provisioning and LAN advertisement (delegated prefix to LAN /64, Route Information Option, Router Lifetime tied to WAN state and prefixes, RA M/O flags starting DHCPv6, Reconfigure Accept, LAN DHCPv6 server, DNSSL, renumbering, ULA border filtering, IPv6 over PPP on the PPPoE client) is recorded as gaps; the remaining rows are Ze&#39;s and carry tagged tests with recorded discrimination. The 6rd and DS-Lite requirements are conditional on features this RFC makes SHOULD-level and Ze does not offer, and are excluded as feature-out-of-scope.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> IPv6 customer edge router</p>
@@ -1626,13 +1626,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc7084.txt</td>
+<td>standards/rfc/full/rfc7084.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>c4cebb97a6ddc13d</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc7084.json</td>
+<td>standards/rfc/extraction/rfc7084.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>43</td>
@@ -1891,7 +1891,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

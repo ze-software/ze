@@ -263,20 +263,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>38</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc8522.md</code></td>
+<td><code>standards/rfc/short/rfc8522.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc8522.md</code></td>
+<td><code>standards/rfc/requirements/rfc8522.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc8522.txt</code></td>
+<td><code>standards/rfc/full/rfc8522.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: The document cites neither RFC 2119 nor BCP 14 and uses no capitalised keyword, but it specifies an HTTP API with obligations in lower-case &#34;must&#34; and &#34;mandatory&#34; sentences, so it is walked at register prose and its server obligations are gated at MUST level. 18 gated rows: 16 sourced from a &#34;must&#34; site and two unsourced (&#34;Implementation of the ping command is mandatory.&#34; in Section 3.1.1 and the same for &#34;show route&#34; in Section 3.2.1, which the modal inventory cannot see). All 18 gated rows and 5 advisory rows are implemented in Ze&#39;s looking glass HTTP server under /.well-known/looking-glass/v1/ (internal/component/lg/handler_rfc8522.go, server.go, auth.go) with strict JSend envelopes, HTTPS enforcement, per-IP rate limiting, mandatory ping/show-route/organizational commands, and optional traceroute/BGP commands. Site 2:1 binds the API client and is excluded as binds-another-role. The walk is recorded in rfc/extraction/rfc8522.json at register prose. Enrolled 2026-10-26.</p>
+<p>Included in automatic checks: The document cites neither RFC 2119 nor BCP 14 and uses no capitalised keyword, but it specifies an HTTP API with obligations in lower-case &#34;must&#34; and &#34;mandatory&#34; sentences, so it is walked at register prose and its server obligations are gated at MUST level. 18 gated rows: 16 sourced from a &#34;must&#34; site and two unsourced (&#34;Implementation of the ping command is mandatory.&#34; in Section 3.1.1 and the same for &#34;show route&#34; in Section 3.2.1, which the modal inventory cannot see). All 18 gated rows and 5 advisory rows are implemented in Ze&#39;s looking glass HTTP server under /.well-known/looking-glass/v1/ (internal/component/lg/handler_rfc8522.go, server.go, auth.go) with strict JSend envelopes, HTTPS enforcement, per-IP rate limiting, mandatory ping/show-route/organizational commands, and optional traceroute/BGP commands. Site 2:1 binds the API client and is excluded as binds-another-role. The walk is recorded in standards/rfc/extraction/rfc8522.json at register prose. Enrolled 2026-10-26.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Looking Glass command set API</p>
@@ -1092,13 +1092,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>prose</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc8522.txt</td>
+<td>standards/rfc/full/rfc8522.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>4dc3cf63cfe82351</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc8522.json</td>
+<td>standards/rfc/extraction/rfc8522.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>17</td>
@@ -1418,7 +1418,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 19 |
 | Recorded audit verdicts | 3 |
 | Fault test records | 19 |
-| Summary | `rfc/short/rfc5082.md` |
-| Requirement table | `rfc/requirements/rfc5082.md` |
-| RFC text | `rfc/full/rfc5082.txt` |
+| Summary | `standards/rfc/short/rfc5082.md` |
+| Requirement table | `standards/rfc/requirements/rfc5082.md` |
+| RFC text | `standards/rfc/full/rfc5082.txt` |
 
 ## Automatic checks
 
@@ -244,9 +244,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | ze-work agent, spec-rfcgate-6 phase, rfc5082 |
 | Signed off | 2026-09-01 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5082.txt |
+| Source | standards/rfc/full/rfc5082.txt |
 | Source fingerprint | b863c08d35ee141c |
-| Record | rfc/extraction/rfc5082.json |
+| Record | standards/rfc/extraction/rfc5082.json |
 | Mapped sentences | 3 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

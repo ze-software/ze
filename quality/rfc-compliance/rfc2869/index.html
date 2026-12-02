@@ -258,20 +258,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>24</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc2869.md</code></td>
+<td><code>standards/rfc/short/rfc2869.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc2869.md</code></td>
+<td><code>standards/rfc/requirements/rfc2869.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc2869.txt</code></td>
+<td><code>standards/rfc/full/rfc2869.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: RADIUS Extensions (NAS/accounting-client obligations). x-2 (§5.1) and 5.2-1 (§5.2): Acct-Input-Gigawords and Acct-Output-Gigawords count the wraps of the octet counters around 2^32 and appear only in Stop and Interim-Update records. Both are met for an L2TP and a PPPoE session, with positive and negative tags on the accounting builder tests (internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket and splitGigawords), the PPPoE pair counting the wraps above the session&#39;s baseline (rfc2869_pppoe_gigawords_test.go). x-1, x-3, x-4 and x-6 were retired on 2026-09-27, and x-5 on 2026-09-30, because no sentence of RFC 2869 states an obligation for them beyond the rows kept (rfc/corrections/rfc2869.md).</p>
+<p>Included in automatic checks: RADIUS Extensions (NAS/accounting-client obligations). x-2 (§5.1) and 5.2-1 (§5.2): Acct-Input-Gigawords and Acct-Output-Gigawords count the wraps of the octet counters around 2^32 and appear only in Stop and Interim-Update records. Both are met for an L2TP and a PPPoE session, with positive and negative tags on the accounting builder tests (internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket and splitGigawords), the PPPoE pair counting the wraps above the session&#39;s baseline (rfc2869_pppoe_gigawords_test.go). x-1, x-3, x-4 and x-6 were retired on 2026-09-27, and x-5 on 2026-09-30, because no sentence of RFC 2869 states an obligation for them beyond the rows kept (standards/rfc/corrections/rfc2869.md).</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> RADIUS extensions</p>
@@ -663,7 +663,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2869-x-2"><code>RFC2869-x-2</code></a></h3>
 <p>This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update. (§5.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords moved. Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: &#34;This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update.&#34; Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter&#39;s zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: &#34;This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update.&#34; Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter&#39;s zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -782,13 +782,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc2869.txt</td>
+<td>standards/rfc/full/rfc2869.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>5b468f2205956613</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc2869.json</td>
+<td>standards/rfc/extraction/rfc2869.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>6</td>
@@ -1345,7 +1345,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

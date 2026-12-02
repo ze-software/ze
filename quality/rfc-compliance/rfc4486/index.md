@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 3 |
-| Summary | `rfc/short/rfc4486.md` |
-| Requirement table | `rfc/requirements/rfc4486.md` |
-| RFC text | `rfc/full/rfc4486.txt` |
+| Summary | `standards/rfc/short/rfc4486.md` |
+| Requirement table | `standards/rfc/requirements/rfc4486.md` |
+| RFC text | `standards/rfc/full/rfc4486.txt` |
 
 ## Automatic checks
 
@@ -201,9 +201,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | ze-implement agent, spec-rfcgate-4-ledger phase 6 |
 | Signed off | 2026-07-30 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4486.txt |
+| Source | standards/rfc/full/rfc4486.txt |
 | Source fingerprint | ee862bf55c82959b |
-| Record | rfc/extraction/rfc4486.json |
+| Record | standards/rfc/extraction/rfc4486.json |
 | Mapped sentences | 1 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 15 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 15 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 24 | 24 of 46 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 17 | of 15 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 46 |
 | Recorded audit verdicts | 17 |
 | Fault test records | 24 |
-| Summary | `rfc/short/rfc5709.md` |
-| Requirement table | `rfc/requirements/rfc5709.md` |
-| RFC text | `rfc/full/rfc5709.txt` |
+| Summary | `standards/rfc/short/rfc5709.md` |
+| Requirement table | `standards/rfc/requirements/rfc5709.md` |
+| RFC text | `standards/rfc/full/rfc5709.txt` |
 
 ## Automatic checks
 
@@ -378,7 +379,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. New 
 
 Key storage SHOULD persist across a system restart, warm or cold, to avoid operational issues. (§3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc5709_key_persistence_test.go::TestRFC5709KeysSurviveRestart moved. RFC 5709 Section 3.2: 'Key storage SHOULD persist across a system restart, warm or cold'. The positive commits the key chain through config.LoadConfig, SerializeSet, storage.WriteCandidateVersion and PromoteCandidate into an on-disk store and closes it. It then reopens the store with storage.Open and ReadActiveConfig (the cmd/ze/hub/config_source.go read) and requires Key ID 1 to sign, with a neighbour holding the plaintext key accepting the Hello. A serializer, store or reader that lost or altered the key turns it red, and the untagged TestRFC5709AlteredStoredKeyRefused control shows the neighbour checks the key itself. The {single-polarity: positive} annotation is sound. The SHOULD constrains the implementation's storage, not a received input, so no input exists that Ze could accept or refuse in violation, and a negative could only be fault injection into the store. The annotation names PromoteCandidate, the producer the positive's discrimination record breaks.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 5709 Section 3.2: 'Key storage SHOULD persist across a system restart, warm or cold'. The positive commits the key chain through config.LoadConfig, SerializeSet, storage.WriteCandidateVersion and PromoteCandidate into an on-disk store and closes it. It then reopens the store with storage.Open and ReadActiveConfig (the cmd/ze/hub/config_source.go read) and requires Key ID 1 to sign, with a neighbour holding the plaintext key accepting the Hello. A serializer, store or reader that lost or altered the key turns it red, and the untagged TestRFC5709AlteredStoredKeyRefused control shows the neighbour checks the key itself. The {single-polarity: positive} annotation is sound. The SHOULD constrains the implementation's storage, not a received input, so no input exists that Ze could accept or refuse in violation, and a negative could only be fault injection into the store. The annotation names PromoteCandidate, the producer the positive's discrimination record breaks.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -391,9 +392,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc5709.txt |
+| Source | standards/rfc/full/rfc5709.txt |
 | Source fingerprint | 5692692e75358feb |
-| Record | rfc/extraction/rfc5709.json |
+| Record | standards/rfc/extraction/rfc5709.json |
 | Mapped sentences | 4 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

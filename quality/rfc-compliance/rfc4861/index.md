@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 49 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 49 |
-| Summary | `rfc/short/rfc4861.md` |
-| Requirement table | `rfc/requirements/rfc4861.md` |
-| RFC text | `rfc/full/rfc4861.txt` |
+| Summary | `standards/rfc/short/rfc4861.md` |
+| Requirement table | `standards/rfc/requirements/rfc4861.md` |
+| RFC text | `standards/rfc/full/rfc4861.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Ze is an IPv6 router that originates Router Advertisements and answers Router Solicitations on configured interfaces (internal/plugins/iface/ra) and on L2TP subscriber sessions (internal/component/l2tp/ppp ra_send.go), and sends VRRP unsolicited Neighbor Advertisements (internal/plugins/vrrp/transport/na.go). Walked site by site on 2026-10-26 (rfc/extraction/rfc4861.json). Every MUST is classified: the rows the Linux kernel's Neighbor Discovery performs (Neighbor Solicitation and Advertisement, address resolution, NUD, Redirect, host processing of Router Advertisements) are lower-layer; the rows on Router Advertisement origination, Router Solicitation handling and unsolicited Neighbor Advertisements are Ze's and carry tagged tests where Ze meets them; seventeen rows are gaps, each disclosed by its own annotation, which the derived ledger lists under Unmet; the ND proxy and IPsec rows are among them, because no owner ruling names either feature unwanted (ai/META-DECISIONS.md, Goal and scope).
+Included in automatic checks: Ze is an IPv6 router that originates Router Advertisements and answers Router Solicitations on configured interfaces (internal/plugins/iface/ra) and on L2TP subscriber sessions (internal/component/l2tp/ppp ra_send.go), and sends VRRP unsolicited Neighbor Advertisements (internal/plugins/vrrp/transport/na.go). Walked site by site on 2026-10-26 (standards/rfc/extraction/rfc4861.json). Every MUST is classified: the rows the Linux kernel's Neighbor Discovery performs (Neighbor Solicitation and Advertisement, address resolution, NUD, Redirect, host processing of Router Advertisements) are lower-layer; the rows on Router Advertisement origination, Router Solicitation handling and unsolicited Neighbor Advertisements are Ze's and carry tagged tests where Ze meets them; seventeen rows are gaps, each disclosed by its own annotation, which the derived ledger lists under Unmet; the ND proxy and IPsec rows are among them, because no owner ruling names either feature unwanted (ai/META-DECISIONS.md, Goal and scope).
 
 ## Published support status
 
@@ -1686,9 +1686,9 @@ No test carries RFC4861-D-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4861.txt |
+| Source | standards/rfc/full/rfc4861.txt |
 | Source fingerprint | 888f8e523e6703cd |
-| Record | rfc/extraction/rfc4861.json |
+| Record | standards/rfc/extraction/rfc4861.json |
 | Mapped sentences | 138 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

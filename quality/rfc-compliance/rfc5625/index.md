@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 16 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 16 |
-| Summary | `rfc/short/rfc5625.md` |
-| Requirement table | `rfc/requirements/rfc5625.md` |
-| RFC text | `rfc/full/rfc5625.txt` |
+| Summary | `standards/rfc/short/rfc5625.md` |
+| Requirement table | `standards/rfc/requirements/rfc5625.md` |
+| RFC text | `standards/rfc/full/rfc5625.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Summary written 2026-11-08 for spec-home-cpe-23 (owner decision D-2: RFC 5625 is followed and listed for fttx-edge). Walked forward and reverse in rfc/extraction/rfc5625.json on 2026-11-08: twelve MUST-level sites map the twelve gated rows, two are excluded (a description of RFC 1035, a quotation of RFC 3597)
+Included in automatic checks: Summary written 2026-11-08 for spec-home-cpe-23 (owner decision D-2: RFC 5625 is followed and listed for fttx-edge). Walked forward and reverse in standards/rfc/extraction/rfc5625.json on 2026-11-08: twelve MUST-level sites map the twelve gated rows, two are excluded (a description of RFC 1035, a quotation of RFC 3597)
 
 ## Published support status
 
@@ -321,9 +321,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | ze-implement agent, spec-home-cpe-23 phase 3, 2026-11-08 |
 | Signed off | 2026-11-08 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5625.txt |
+| Source | standards/rfc/full/rfc5625.txt |
 | Source fingerprint | d76369d28c5ab28d |
-| Record | rfc/extraction/rfc5625.json |
+| Record | standards/rfc/extraction/rfc5625.json |
 | Mapped sentences | 12 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 103 |
 | Recorded audit verdicts | 29 |
 | Fault test records | 97 |
-| Summary | `rfc/short/rfc5176.md` |
-| Requirement table | `rfc/requirements/rfc5176.md` |
-| RFC text | `rfc/full/rfc5176.txt` |
+| Summary | `standards/rfc/short/rfc5176.md` |
+| Requirement table | `standards/rfc/requirements/rfc5176.md` |
+| RFC text | `standards/rfc/full/rfc5176.txt` |
 
 ## Automatic checks
 
@@ -583,9 +583,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Reviewer | ze-implement agent, spec-rfcgate-6-supported-extraction-signoff, RFC 5176 conformance package |
 | Signed off | 2026-09-01 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5176.txt |
+| Source | standards/rfc/full/rfc5176.txt |
 | Source fingerprint | 4852faf09c5bbdd6 |
-| Record | rfc/extraction/rfc5176.json |
+| Record | standards/rfc/extraction/rfc5176.json |
 | Mapped sentences | 44 |
 | Declined as scope | 28 |
 | Relocated to a spec, which Ze OWES | 0 |

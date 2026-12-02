@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 81 |
 | Recorded audit verdicts | 12 |
 | Fault test records | 71 |
-| Summary | `rfc/short/rfc7311.md` |
-| Requirement table | `rfc/requirements/rfc7311.md` |
-| RFC text | `rfc/full/rfc7311.txt` |
+| Summary | `standards/rfc/short/rfc7311.md` |
+| Requirement table | `standards/rfc/requirements/rfc7311.md` |
+| RFC text | `standards/rfc/full/rfc7311.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Ze implements AIGP validation, per-session policy, configured origination, forwarding accumulation and best-path selection. Recursive metric changes reach retained advertisements and the selecting RIB, including its subprocess transport. Requirement identities follow the mappings in `rfc/extraction/rfc7311.json`; the legacy RFC7311-3.2-1 identity maps to the origination prohibition in Section 3.4.1, not a separate propagation rule in Section 3.2.
+Included in automatic checks: Ze implements AIGP validation, per-session policy, configured origination, forwarding accumulation and best-path selection. Recursive metric changes reach retained advertisements and the selecting RIB, including its subprocess transport. Requirement identities follow the mappings in `standards/rfc/extraction/rfc7311.json`; the legacy RFC7311-3.2-1 identity maps to the origination prohibition in Section 3.4.1, not a separate propagation rule in Section 3.2.
 
 ## Published support status
 
@@ -473,9 +473,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7311.txt |
+| Source | standards/rfc/full/rfc7311.txt |
 | Source fingerprint | cfedbb96c63b8a55 |
-| Record | rfc/extraction/rfc7311.json |
+| Record | standards/rfc/extraction/rfc7311.json |
 | Mapped sentences | 20 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

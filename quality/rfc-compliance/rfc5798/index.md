@@ -82,13 +82,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 155 |
 | Recorded audit verdicts | 47 |
 | Fault test records | 155 |
-| Summary | `rfc/short/rfc5798.md` |
-| Requirement table | `rfc/requirements/rfc5798.md` |
-| RFC text | `rfc/full/rfc5798.txt` |
+| Summary | `standards/rfc/short/rfc5798.md` |
+| Requirement table | `standards/rfc/requirements/rfc5798.md` |
+| RFC text | `standards/rfc/full/rfc5798.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: VRRP Version 3 for IPv4 and IPv6 (RFC 5798, obsoleted by RFC 9568): the VRRPv3 document ze speaks on the IPv4 wire only in a group configured `checksum rfc5798-compatible`; a default group speaks RFC 9568. Every one of its 59 gated requirements carries a {superseded} marker naming where the obligation lives in RFC 9568, and 55 of them are restated there unchanged, so ze implements them through the same producers rfc/short/rfc9568.md gates: internal/plugins/vrrp/packet (advert encode/decode, checksum), internal/plugins/vrrp/fsm (Initialize/Backup/Master), internal/plugins/vrrp/transport (proto 112, GTSM, GARP/NA). The row that is NOT a restatement is RFC5798-5.2.8-1: Section 5.2.8 puts a pseudo-header under the checksum for both families, RFC 9568 Section 5.2.8 removes it for IPv4, and ze transmits this document form only in a group configured `checksum rfc5798-compatible`, because keepalived and the pre-RFC-9568 base require it (pseudoSumV4 and FillChecksum, internal/plugins/vrrp/packet/checksum.go). Tagged under RFC5798 ids: 45 of the 59 gated MUSTs carry a positive and a negative test, 4 carry a positive test and a `{single-polarity}` annotation because the producer writes a constant no input changes, 3 are met below ze by the Linux forwarding and SLAAC paths, 6 are `{gap}` rows ze owes, 2 of them conditional on an optional feature no decision of Thomas's declines, and 1, RFC5798-7.1-3, is `{partial}`.
+Included in automatic checks: VRRP Version 3 for IPv4 and IPv6 (RFC 5798, obsoleted by RFC 9568): the VRRPv3 document ze speaks on the IPv4 wire only in a group configured `checksum rfc5798-compatible`; a default group speaks RFC 9568. Every one of its 59 gated requirements carries a {superseded} marker naming where the obligation lives in RFC 9568, and 55 of them are restated there unchanged, so ze implements them through the same producers standards/rfc/short/rfc9568.md gates: internal/plugins/vrrp/packet (advert encode/decode, checksum), internal/plugins/vrrp/fsm (Initialize/Backup/Master), internal/plugins/vrrp/transport (proto 112, GTSM, GARP/NA). The row that is NOT a restatement is RFC5798-5.2.8-1: Section 5.2.8 puts a pseudo-header under the checksum for both families, RFC 9568 Section 5.2.8 removes it for IPv4, and ze transmits this document form only in a group configured `checksum rfc5798-compatible`, because keepalived and the pre-RFC-9568 base require it (pseudoSumV4 and FillChecksum, internal/plugins/vrrp/packet/checksum.go). Tagged under RFC5798 ids: 45 of the 59 gated MUSTs carry a positive and a negative test, 4 carry a positive test and a `{single-polarity}` annotation because the producer writes a constant no input changes, 3 are met below ze by the Linux forwarding and SLAAC paths, 6 are `{gap}` rows ze owes, 2 of them conditional on an optional feature no decision of Thomas's declines, and 1, RFC5798-7.1-3, is `{partial}`.
 
 ## Published support status
 
@@ -965,9 +965,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude-opus-5 (rfcgate-6 phase, rfc5798 walk) |
 | Signed off | 2026-09-01 |
 | Register | prose |
-| Source | rfc/full/rfc5798.txt |
+| Source | standards/rfc/full/rfc5798.txt |
 | Source fingerprint | e28505fbe523b3a8 |
-| Record | rfc/extraction/rfc5798.json |
+| Record | standards/rfc/extraction/rfc5798.json |
 | Mapped sentences | 51 |
 | Declined as scope | 11 |
 | Relocated to a spec, which Ze OWES | 0 |

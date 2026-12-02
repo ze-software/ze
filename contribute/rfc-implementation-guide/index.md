@@ -34,7 +34,7 @@ An RFC implementation typically touches these areas (not all apply to every RFC)
 
 ```
 [ ] Download RFC: curl -o rfc/rfcNNNN.txt https://www.rfc-editor.org/rfc/rfcNNNN.txt
-[ ] Create summary: rfc/short/rfcNNNN.md (use /rfc-summarisation)
+[ ] Create summary: standards/rfc/short/rfcNNNN.md (use /rfc-summarisation)
 [ ] Identify RFC dependencies (other RFCs this one references)
 [ ] Check dependency RFCs are implemented or summarized
 [ ] Identify which components this RFC affects (table above)
@@ -509,7 +509,7 @@ inside a `terminator=` block):
 ```
 
 - **Allocate the id with `/ze-rfc <rfc>`.** Every Compliance Checklist line in
-  `rfc/short/rfcNNNN.md` gets a permanent `RFC<n>-<section>-<ordinal>` id, and that
+  `standards/rfc/short/rfcNNNN.md` gets a permanent `RFC<n>-<section>-<ordinal>` id, and that
   id is the contract the tag references. Never renumber or reuse one.
 - **Provide BOTH polarities.** Every gated MUST needs a `positive` AND a `negative`
   test; a one-sided test passes on blanket accept or blanket reject. If a
@@ -562,7 +562,7 @@ inside a `terminator=` block):
   inside `Demonstrate`. Today it logs
   `gap RFC7606-5.1-1 stands: first path attribute is type 1, ...`. With
   `OrderAttributes` changed to put MP_REACH_NLRI first, it fails with
-  `gap RFC7606-5.1-1 closed: the behavior now conforms. Remove {gap} from rfc/short/rfc7606.md ...`.
+  `gap RFC7606-5.1-1 closed: the behavior now conforms. Remove {gap} from standards/rfc/short/rfc7606.md ...`.
 - **Place the tag inline at the table case** when one function covers many
   requirements. One id per line, polarity mandatory. The tag is the only authored
   half of the binding, so it dies with the test.
@@ -572,7 +572,7 @@ inside a `terminator=` block):
   committed, so the violation reaches you at your own commit rather than every
   other session at theirs. Record one with
   `./le rfc record`; `./le rfc discriminate stem <stem>` proposes
-  the candidates. The full contract is `rfc/discrimination/README.md`.
+  the candidates. The full contract is `standards/rfc/discrimination/README.md`.
 - **The prose after the polarity is the CLAIM, and it is fingerprinted.** It is
   what the proof is a proof OF, so rewording it stales the record and owes a
   re-record. The claim runs to the end of the comment paragraph, so a sentence
@@ -623,7 +623,7 @@ never sums the two, because a nightly tier is not merge-gate proof.
   - `./le rfc update` renders one ledger per RFC and
     `ai/RFC-REQUIREMENTS.md`.
   - `./le rfc extraction create stem <stem>` writes an extraction skeleton. It
-    reaches `rfc/extraction/` only when every site and section already carries a
+    reaches `standards/rfc/extraction/` only when every site and section already carries a
     disposition; otherwise it lands in this session's scratch and the command
     prints the `mv` that ends the walk.
   - `./le rfc extraction report` prints the sign-off counts.
@@ -637,8 +637,8 @@ never sums the two, because a nightly tier is not merge-gate proof.
   reasoned annotation. Writing a summary does not enrol an RFC.
   <!-- source: internal/le/rfc/actions.go -- Actions -->
 - **Declare enrolment in the summary, and the public row with it.** Both live in
-  the `## Meta` table of `rfc/short/<stem>.md`, and nowhere else.
-  `rfc/enrolled.txt`, `rfc/not-enrolled.txt` and `docs/features/rfc-status.md` are
+  the `## Meta` table of `standards/rfc/short/<stem>.md`, and nowhere else.
+  `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and `docs/features/rfc-status.md` are
   generated from those tables by `./le rfc update`. A hand edit to one of the
   three is lost at the next run. Write `| Enrolment | <kind> |` beside
   `| Enrolment reason | <why> |`, kind one of `enrolled`, `non-normative`,
@@ -662,11 +662,11 @@ never sums the two, because a nightly tier is not merge-gate proof.
   debt.
 
   The public row is declared by `| Support | <aggregate> |`, where the aggregate
-  is the name of a technology file under `rfc/profiles/`; the row renders under
+  is the name of a technology file under `standards/rfc/profiles/`; the row renders under
   that aggregate's heading, in RFC-number order. A summary with no public row
   writes `| Support | - |` and still names its aggregate in an
   `| Aggregate | <aggregate> |` row, so every summary belongs to one aggregate.
-  A name with no file under `rfc/profiles/` does not parse. The format of those
+  A name with no file under `standards/rfc/profiles/` does not parse. The format of those
   files is in `rfc-conformance-gates.md`, "Profiles and aggregates".
 
   Every summary also declares its use cases in two mandatory rows, each `-` when
@@ -691,7 +691,7 @@ never sums the two, because a nightly tier is not merge-gate proof.
 - **Audit letter and spirit with `/ze-rfc-audit <rfc>`.** The gate proves a link
   exists, but it cannot read the test. The audit reads the RFC itself and each
   tagged test. It then judges whether the test would fail if the code stopped
-  complying, and records a per-requirement verdict in `rfc/audit/<rfc>/<requirement-id>.json`.
+  complying, and records a per-requirement verdict in `standards/rfc/audit/<rfc>/<requirement-id>.json`.
   The verdict uses the closed vocabulary the gate reads:
   - `enforced` is the only one that means whole-requirement proof.
   - `partial` means the declared tested scope is proven while the remainder is
@@ -871,7 +871,7 @@ stays owed`, the read error, and `git show <sha>` to inspect it.
 Full rules: `ai/skills/ze-rfc.md`; audit method: `ai/skills/ze-rfc-audit.md`.
 
 ```
-[ ] Every MUST-level line in rfc/short/rfcNNNN.md has an id (allocated by /ze-rfc)
+[ ] Every MUST-level line in standards/rfc/short/rfcNNNN.md has an id (allocated by /ze-rfc)
 [ ] Each gated MUST has a positive AND a negative tagged test, or a reasoned annotation
 [ ] ./le rfc check passes; the summary's Meta table declares Enrolment: enrolled once its tests exist
 [ ] If not enrolled: that same row carries the kind, and Enrolment reason says why
@@ -894,12 +894,12 @@ Full rules: `ai/skills/ze-rfc.md`; audit method: `ai/skills/ze-rfc-audit.md`.
 ### 10.2 RFC Summary
 
 ```
-[ ] Ensure rfc/short/rfcNNNN.md is complete
+[ ] Ensure standards/rfc/short/rfcNNNN.md is complete
 [ ] Add Ze implementation notes section
 [ ] Cross-reference related RFCs
 [ ] Every MUST-level line has a stable id (see 9.7); disclose any {gap} in docs/features/rfc-status.md
 [ ] Extraction sign-off recorded: ./le rfc extraction create stem rfcNNNN, then classify
-    every derived site and section in rfc/extraction/rfcNNNN.json (see 10.4)
+    every derived site and section in standards/rfc/extraction/rfcNNNN.json (see 10.4)
 ```
 
 ### 10.3 Config Examples
@@ -928,7 +928,7 @@ to a requirement id or `excluded` with a kind from a closed set and a reason;
 each section is `walked` or `skipped`. An unclassified site fails the gate, so
 generating the skeleton cannot produce a sign-off, only the walk can. Enrolling
 a stem that was not enrolled at HEAD REQUIRES this artifact. Contract and field
-reference: `rfc/extraction/README.md`.
+reference: `standards/rfc/extraction/README.md`.
 
 Only the native writer derives source hashes and locators. A source revision
 requires a new walk of changed sites and sections; retaining an older artifact

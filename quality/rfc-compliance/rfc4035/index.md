@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 24 |
 | Recorded audit verdicts | 14 |
 | Fault test records | 20 |
-| Summary | `rfc/short/rfc4035.md` |
-| Requirement table | `rfc/requirements/rfc4035.md` |
-| RFC text | `rfc/full/rfc4035.txt` |
+| Summary | `standards/rfc/short/rfc4035.md` |
+| Requirement table | `standards/rfc/requirements/rfc4035.md` |
+| RFC text | `standards/rfc/full/rfc4035.txt` |
 
 ## Automatic checks
 
@@ -1333,9 +1333,9 @@ No test carries RFC4035-5.5-3, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc4035.txt |
+| Source | standards/rfc/full/rfc4035.txt |
 | Source fingerprint | a47565ed03b850dd |
-| Record | rfc/extraction/rfc4035.json |
+| Record | standards/rfc/extraction/rfc4035.json |
 | Mapped sentences | 97 |
 | Declined as scope | 15 |
 | Relocated to a spec, which Ze OWES | 0 |

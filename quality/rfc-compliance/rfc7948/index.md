@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc7948.md` |
-| Requirement table | `rfc/requirements/rfc7948.md` |
-| RFC text | `rfc/full/rfc7948.txt` |
+| Summary | `standards/rfc/short/rfc7948.md` |
+| Requirement table | `standards/rfc/requirements/rfc7948.md` |
+| RFC text | `standards/rfc/full/rfc7948.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): Internet Exchange BGP Route Server Operations, IETF category Informational. A capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED scan over rfc/full/rfc7948.txt hits zero keywords outside the Section 1.1 key-words paragraph. The capitalised keywords it does use are RECOMMENDED (five times, Sections 4.3, 4.4 and 4.5) and SHOULD (six times, Sections 4.6.1, 4.6.3, 4.8, 4.9 and 5), so the text states operational guidance at advisory level only. The lower-case "must" sentences the prose inventory finds describe consequences (the Decision Process "must be applied" to every Loc-RIB, routes "must be transmitted individually") or the operator's dependence on client data, and none binds an implementation. The summary captures 11 advisory requirements and gates none. The walk is recorded in rfc/extraction/rfc7948.json at register prose, all 8 sites excluded as not-a-requirement.
+Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): Internet Exchange BGP Route Server Operations, IETF category Informational. A capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED scan over standards/rfc/full/rfc7948.txt hits zero keywords outside the Section 1.1 key-words paragraph. The capitalised keywords it does use are RECOMMENDED (five times, Sections 4.3, 4.4 and 4.5) and SHOULD (six times, Sections 4.6.1, 4.6.3, 4.8, 4.9 and 5), so the text states operational guidance at advisory level only. The lower-case "must" sentences the prose inventory finds describe consequences (the Decision Process "must be applied" to every Loc-RIB, routes "must be transmitted individually") or the operator's dependence on client data, and none binds an implementation. The summary captures 11 advisory requirements and gates none. The walk is recorded in standards/rfc/extraction/rfc7948.json at register prose, all 8 sites excluded as not-a-requirement.
 
 ## Published support status
 
@@ -162,9 +162,9 @@ RFC 7948 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | claude (spec-rfc-profile-declared-membership phase 1) |
 | Signed off | 2026-10-26 |
 | Register | prose |
-| Source | rfc/full/rfc7948.txt |
+| Source | standards/rfc/full/rfc7948.txt |
 | Source fingerprint | c3435c9387bb11ec |
-| Record | rfc/extraction/rfc7948.json |
+| Record | standards/rfc/extraction/rfc7948.json |
 | Mapped sentences | 0 |
 | Declined as scope | 8 |
 | Relocated to a spec, which Ze OWES | 0 |

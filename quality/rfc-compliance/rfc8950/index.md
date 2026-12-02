@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 28 |
 | Recorded audit verdicts | 4 |
 | Fault test records | 20 |
-| Summary | `rfc/short/rfc8950.md` |
-| Requirement table | `rfc/requirements/rfc8950.md` |
-| RFC text | `rfc/full/rfc8950.txt` |
+| Summary | `standards/rfc/short/rfc8950.md` |
+| Requirement table | `standards/rfc/requirements/rfc8950.md` |
+| RFC text | `standards/rfc/full/rfc8950.txt` |
 
 ## Automatic checks
 
@@ -236,7 +236,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop moved. MUST NOT change the encoding of a next hop passed along unchanged. The non-compliant behaviour is the RR re-encoding the 16-byte IPv6 next hop. TestReactorForwardRRPreservesExtendedNextHop (reactor/forward_rr_test.go) asserts require.Equal(mpReach, attrs[14]) and the next-hop bytes 4:20, so any re-encoding goes red. Single-polarity positive per the row's marker.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. MUST NOT change the encoding of a next hop passed along unchanged. The non-compliant behaviour is the RR re-encoding the 16-byte IPv6 next hop. TestReactorForwardRRPreservesExtendedNextHop (reactor/forward_rr_test.go) asserts require.Equal(mpReach, attrs[14]) and the next-hop bytes 4:20, so any re-encoding goes red. Single-polarity positive per the row's marker.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -260,9 +260,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 5, rfc8950 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc8950.txt |
+| Source | standards/rfc/full/rfc8950.txt |
 | Source fingerprint | b1b27252ca8688aa |
-| Record | rfc/extraction/rfc8950.json |
+| Record | standards/rfc/extraction/rfc8950.json |
 | Mapped sentences | 5 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

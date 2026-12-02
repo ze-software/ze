@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>2</strong><b>of 25 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>20</strong><b>of 25 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 6 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>20</strong><b>of 25 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -263,13 +263,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>103</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc9494.md</code></td>
+<td><code>standards/rfc/short/rfc9494.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc9494.md</code></td>
+<td><code>standards/rfc/requirements/rfc9494.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc9494.txt</code></td>
+<td><code>standards/rfc/full/rfc9494.txt</code></td>
 </tr>
 </tbody>
 </table>
@@ -905,7 +905,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4-1"><code>RFC9494-4-1</code></a></h3>
 <p>If a BGP speaker is configured to support the procedures of this document, it MUST use BGP Capabilities Advertisement [RFC5492] to advertise the Long-Lived Graceful Restart Capability. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/gr/gr_test.go::TestExtractLLGRCapabilities_Basic, internal/component/bgp/plugins/gr/gr_test.go::TestExtractLLGRCapabilities_NoLLGR moved. Independent re-audit against RFC 9494 Section 4 (&#39;If a BGP speaker is configured to support the procedures of this document, it MUST use BGP Capabilities Advertisement [RFC5492] to advertise the Long-Lived Graceful Restart Capability&#39;) after updating test inputs to graceful-restart &gt; short-lived and long-lived &gt; family. Positive TestExtractLLGRCapabilities_Basic drives extractLLGRCapabilities (wired into grCapabilities via DeclareCapabilitiesFrom) with ipv4/unicast stale-time 3600 and asserts one CapabilityDecl with Code 71, hex encoding, peer 192.168.1.1, and payload decoding to one family with LLST 3600. Negative TestExtractLLGRCapabilities_NoLLGR passes short-lived-only config and asserts an empty declaration slice. Both units carry current extractLLGRCapabilities revert records (producer-sha f3f24d396d6d7969). Bounded to the plugin capability-declaration boundary; OPEN wire framing is not asserted in these units.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9494 Section 4 (&#39;If a BGP speaker is configured to support the procedures of this document, it MUST use BGP Capabilities Advertisement [RFC5492] to advertise the Long-Lived Graceful Restart Capability&#39;) after updating test inputs to graceful-restart &gt; short-lived and long-lived &gt; family. Positive TestExtractLLGRCapabilities_Basic drives extractLLGRCapabilities (wired into grCapabilities via DeclareCapabilitiesFrom) with ipv4/unicast stale-time 3600 and asserts one CapabilityDecl with Code 71, hex encoding, peer 192.168.1.1, and payload decoding to one family with LLST 3600. Negative TestExtractLLGRCapabilities_NoLLGR passes short-lived-only config and asserts an empty declaration slice. Both units carry current extractLLGRCapabilities revert records (producer-sha f3f24d396d6d7969). Bounded to the plugin capability-declaration boundary; OPEN wire framing is not asserted in these units.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1682,13 +1682,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc9494.txt</td>
+<td>standards/rfc/full/rfc9494.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>c6e4d6c4836c4b4e</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc9494.json</td>
+<td>standards/rfc/extraction/rfc9494.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>25</td>
@@ -1950,7 +1950,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

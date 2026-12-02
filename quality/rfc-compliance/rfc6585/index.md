@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc6585.md` |
-| Requirement table | `rfc/requirements/rfc6585.md` |
-| RFC text | `rfc/full/rfc6585.txt` |
+| Summary | `standards/rfc/short/rfc6585.md` |
+| Requirement table | `standards/rfc/requirements/rfc6585.md` |
+| RFC text | `standards/rfc/full/rfc6585.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze is an origin server that sends 429: the RFC 8522 request-rate limit of the looking glass and the monitor control queue of the web UI. Go's net/http server, under every Ze HTTP listener, sends 431 for an oversized request header. Ze sends no 428 and no 511. The four MUST-level sentences, one per status code, bind a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of their sections scopes them to a role; Ze runs no HTTP cache, and each is recorded as a gap that owes a test. The walk is recorded in rfc/extraction/rfc6585.json. Enrolled 2026-11-29.
+Included in automatic checks: Defines the status codes 428, 429, 431 and 511. Ze is an origin server that sends 429: the RFC 8522 request-rate limit of the looking glass and the monitor control queue of the web UI. Go's net/http server, under every Ze HTTP listener, sends 431 for an oversized request header. Ze sends no 428 and no 511. The four MUST-level sentences, one per status code, bind a cache in the passive voice, which the not-applicable evidence rule refuses, and no sentence of their sections scopes them to a role; Ze runs no HTTP cache, and each is recorded as a gap that owes a test. The walk is recorded in standards/rfc/extraction/rfc6585.json. Enrolled 2026-11-29.
 
 ## Published support status
 
@@ -224,9 +224,9 @@ No test carries RFC6585-6-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-11-29 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc6585.txt |
+| Source | standards/rfc/full/rfc6585.txt |
 | Source fingerprint | cbd9b0d018cabd07 |
-| Record | rfc/extraction/rfc6585.json |
+| Record | standards/rfc/extraction/rfc6585.json |
 | Mapped sentences | 4 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

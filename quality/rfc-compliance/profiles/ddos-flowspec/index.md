@@ -54,54 +54,54 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 3954](../../rfc3954/) | Cisco Systems NetFlow Services Export Version 9 | Ze verified 5, Not built 5 | Ze MUST verified 5, Not owed 5, Not assessed 12, Not built 5 | ddos-flowspec: required by rfc/short/rfc3954.md |
+| [RFC 3954](../../rfc3954/) | Cisco Systems NetFlow Services Export Version 9 | Ze verified 5, Not built 5 | Ze MUST verified 5, Not owed 5, Not assessed 12, Not built 5 | ddos-flowspec: required by standards/rfc/short/rfc3954.md |
 
 ### Level 1
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 5635](../../rfc5635/) | Remote Triggered Black Hole Filtering with Unicast Reverse Path Forwarding (uRPF) | no rows | Not assessed 1 | ddos-flowspec: required by rfc/short/rfc5635.md |
+| [RFC 5635](../../rfc5635/) | Remote Triggered Black Hole Filtering with Unicast Reverse Path Forwarding (uRPF) | no rows | Not assessed 1 | ddos-flowspec: required by standards/rfc/short/rfc5635.md |
 
 ### Level 3
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | ddos-flowspec: required by rfc/short/rfc4271.md |
+| [RFC 4271](../../rfc4271/) | A Border Gateway Protocol 4 (BGP-4) | Ze verified 131, Not built 2 | Ze MUST verified 131, SHOULD verified 5, Not assessed 29, Not built 2 | ddos-flowspec: required by standards/rfc/short/rfc4271.md |
 
 ### Level 4
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 6608](../../rfc6608/) | Subcodes for BGP Finite State Machine Error | Ze verified 3 | Ze MUST verified 3 | ddos-flowspec: required by rfc/short/rfc6608.md |
+| [RFC 6608](../../rfc6608/) | Subcodes for BGP Finite State Machine Error | Ze verified 3 | Ze MUST verified 3 | ddos-flowspec: required by standards/rfc/short/rfc6608.md |
 
 ### Level 5
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 4360](../../rfc4360/) | BGP Extended Communities Attribute | Ze verified 3 | Ze MUST verified 3, Not owed 2, Not assessed 4 | ddos-flowspec: required by rfc/short/rfc4360.md |
-| [RFC 4760](../../rfc4760/) | Multiprotocol Extensions for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 10 | ddos-flowspec: required by rfc/short/rfc4760.md |
-| [RFC 7011](../../rfc7011/) (cycle with rfc7012) | Specification of the IP Flow Information Export (IPFIX) Protocol for the Exchange of Flow Information | Ze verified 18, Not built 32 | Ze MUST verified 18, Not assessed 7, Not built 32 | ddos-flowspec: required by rfc/short/rfc7011.md |
-| [RFC 7012](../../rfc7012/) (cycle with rfc7011) | Information Model for IP Flow Information Export (IPFIX) | Ze verified 1, Not built 4 | Ze MUST verified 1, Not owed 1, Not built 4 | ddos-flowspec: required by rfc/short/rfc7012.md |
+| [RFC 4360](../../rfc4360/) | BGP Extended Communities Attribute | Ze verified 3 | Ze MUST verified 3, Not owed 2, Not assessed 4 | ddos-flowspec: required by standards/rfc/short/rfc4360.md |
+| [RFC 4760](../../rfc4760/) | Multiprotocol Extensions for BGP-4 | Ze verified 6 | Ze MUST verified 6, SHOULD verified 1, Not assessed 10 | ddos-flowspec: required by standards/rfc/short/rfc4760.md |
+| [RFC 7011](../../rfc7011/) (cycle with rfc7012) | Specification of the IP Flow Information Export (IPFIX) Protocol for the Exchange of Flow Information | Ze verified 18, Not built 32 | Ze MUST verified 18, Not assessed 7, Not built 32 | ddos-flowspec: required by standards/rfc/short/rfc7011.md |
+| [RFC 7012](../../rfc7012/) (cycle with rfc7011) | Information Model for IP Flow Information Export (IPFIX) | Ze verified 1, Not built 4 | Ze MUST verified 1, Not owed 1, Not built 4 | ddos-flowspec: required by standards/rfc/short/rfc7012.md |
 
 ### Level 7
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 7606](../../rfc7606/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc8277, rfc8950) | Revised Error Handling for BGP UPDATE Messages | Ze verified 52 | Ze MUST verified 52, Not owed 1, Not assessed 4 | ddos-flowspec: required by rfc/short/rfc7606.md |
+| [RFC 7606](../../rfc7606/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc8277, rfc8950) | Revised Error Handling for BGP UPDATE Messages | Ze verified 52 | Ze MUST verified 52, Not owed 1, Not assessed 4 | ddos-flowspec: required by standards/rfc/short/rfc7606.md |
 
 ### Level 8
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 | ddos-flowspec: required by rfc/short/rfc7999.md |
-| [RFC 8955](../../rfc8955/) | Dissemination of Flow Specification Rules | Ze verified 28 | Ze MUST verified 28, SHOULD verified 6, Not owed 1, Not assessed 14 | ddos-flowspec: required by rfc/short/rfc8955.md |
+| [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 | ddos-flowspec: required by standards/rfc/short/rfc7999.md |
+| [RFC 8955](../../rfc8955/) | Dissemination of Flow Specification Rules | Ze verified 28 | Ze MUST verified 28, SHOULD verified 6, Not owed 1, Not assessed 14 | ddos-flowspec: required by standards/rfc/short/rfc8955.md |
 
 ### Level 9
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 8956](../../rfc8956/) | Dissemination of Flow Specification Rules for IPv6 | Ze verified 9 | Ze MUST verified 9, Not assessed 5 | ddos-flowspec: required by rfc/short/rfc8956.md |
-| [RFC 9117](../../rfc9117/) | Revised Validation Procedure for BGP Flow Specifications | Ze verified 2 | Ze MUST verified 2, Not assessed 3 | ddos-flowspec: required by rfc/short/rfc9117.md |
+| [RFC 8956](../../rfc8956/) | Dissemination of Flow Specification Rules for IPv6 | Ze verified 9 | Ze MUST verified 9, Not assessed 5 | ddos-flowspec: required by standards/rfc/short/rfc8956.md |
+| [RFC 9117](../../rfc9117/) | Revised Validation Procedure for BGP Flow Specifications | Ze verified 2 | Ze MUST verified 2, Not assessed 3 | ddos-flowspec: required by standards/rfc/short/rfc9117.md |
 
 ## Optional (not counted)
 
@@ -145,4 +145,4 @@ The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and S
 
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
-| [RFC 3882](../../rfc3882/) | Configuring BGP to Block Denial-of-Service Attacks | no rows | no rows | ddos-flowspec: optional in rfc/short/rfc3882.md |
+| [RFC 3882](../../rfc3882/) | Configuring BGP to Block Denial-of-Service Attacks | no rows | no rows | ddos-flowspec: optional in standards/rfc/short/rfc3882.md |

@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 30 |
 | Recorded audit verdicts | 9 |
 | Fault test records | 29 |
-| Summary | `rfc/short/rfc3623.md` |
-| Requirement table | `rfc/requirements/rfc3623.md` |
-| RFC text | `rfc/full/rfc3623.txt` |
+| Summary | `standards/rfc/short/rfc3623.md` |
+| Requirement table | `standards/rfc/requirements/rfc3623.md` |
+| RFC text | `standards/rfc/full/rfc3623.txt` |
 
 ## Automatic checks
 
@@ -351,9 +351,9 @@ No test carries RFC3623-3.2-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc3623.txt |
+| Source | standards/rfc/full/rfc3623.txt |
 | Source fingerprint | 8c64b96d2a23301e |
-| Record | rfc/extraction/rfc3623.json |
+| Record | standards/rfc/extraction/rfc3623.json |
 | Mapped sentences | 12 |
 | Declined as scope | 8 |
 | Relocated to a spec, which Ze OWES | 0 |

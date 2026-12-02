@@ -263,13 +263,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>22</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc4659.md</code></td>
+<td><code>standards/rfc/short/rfc4659.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc4659.md</code></td>
+<td><code>standards/rfc/requirements/rfc4659.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc4659.txt</code></td>
+<td><code>standards/rfc/full/rfc4659.txt</code></td>
 </tr>
 </tbody>
 </table>
@@ -534,7 +534,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-8-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-8-2">RFC4659-8-2</code></td><td colspan="3"><span class="rfc-subject">The exchange of labeled VPN-IPv6 routes MUST be carried out as per [BGP-IPv6] and [MPLS-BGP]. (§8)</span></td></tr>
 <tr><td></td>
@@ -704,7 +704,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc4659-8-1"><code>RFC4659-8-1</code></a> The exchange of IPv6 routes MUST be carried out as per [BGP-IPv6]. (§8)</td>
 <td>{gap}, no test</td>
-<td>ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
 </tr>
 <tr><td><a href="#rfc4659-8-2"><code>RFC4659-8-2</code></a> The exchange of labeled VPN-IPv6 routes MUST be carried out as per [BGP-IPv6] and [MPLS-BGP]. (§8)</td>
 <td>{gap}, no test</td>
@@ -990,13 +990,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc4659.txt</td>
+<td>standards/rfc/full/rfc4659.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>675026b53c92cac3</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc4659.json</td>
+<td>standards/rfc/extraction/rfc4659.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>16</td>
@@ -1219,7 +1219,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 18 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 11 |
-| Summary | `rfc/short/draft-ietf-sidrops-8210bis.md` |
-| Requirement table | `rfc/requirements/draft-ietf-sidrops-8210bis.md` |
-| RFC text | `rfc/drafts/draft-ietf-sidrops-8210bis.txt` |
+| Summary | `standards/rfc/short/draft-ietf-sidrops-8210bis.md` |
+| Requirement table | `standards/rfc/requirements/draft-ietf-sidrops-8210bis.md` |
+| RFC text | `standards/rfc/drafts/draft-ietf-sidrops-8210bis.txt` |
 
 ## Automatic checks
 

@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc9582.md` |
-| Requirement table | `rfc/requirements/rfc9582.md` |
-| RFC text | `rfc/full/rfc9582.txt` |
+| Summary | `standards/rfc/short/rfc9582.md` |
+| Requirement table | `standards/rfc/requirements/rfc9582.md` |
+| RFC text | `standards/rfc/full/rfc9582.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: The ROA-profile requirements below come from the cached RFC and its extraction record (rfc/extraction/rfc9582.json). Every MUST row is a gap: ROA validation is wanted after the first release (owner ruling 2026-11-20) and is not built today. The RTR rows an earlier extraction attributed to this RFC were retired on 2026-09-26 (rfc/corrections/rfc9582.md) because they state draft-ietf-sidrops-8210bis obligations, not RFC 9582 ones.
+Included in automatic checks: The ROA-profile requirements below come from the cached RFC and its extraction record (standards/rfc/extraction/rfc9582.json). Every MUST row is a gap: ROA validation is wanted after the first release (owner ruling 2026-11-20) and is not built today. The RTR rows an earlier extraction attributed to this RFC were retired on 2026-09-26 (standards/rfc/corrections/rfc9582.md) because they state draft-ietf-sidrops-8210bis obligations, not RFC 9582 ones.
 
 ## Published support status
 
@@ -342,9 +342,9 @@ No test carries RFC9582-6-2, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc9582.txt |
+| Source | standards/rfc/full/rfc9582.txt |
 | Source fingerprint | c7cf938bf211d0aa |
-| Record | rfc/extraction/rfc9582.json |
+| Record | standards/rfc/extraction/rfc9582.json |
 | Mapped sentences | 14 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

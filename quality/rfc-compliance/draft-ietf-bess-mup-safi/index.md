@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 66 |
 | Recorded audit verdicts | 21 |
 | Fault test records | 62 |
-| Summary | `rfc/short/draft-ietf-bess-mup-safi.md` |
-| Requirement table | `rfc/requirements/draft-ietf-bess-mup-safi.md` |
-| RFC text | `rfc/drafts/draft-ietf-bess-mup-safi.txt` |
+| Summary | `standards/rfc/short/draft-ietf-bess-mup-safi.md` |
+| Requirement table | `standards/rfc/requirements/draft-ietf-bess-mup-safi.md` |
+| RFC text | `standards/rfc/drafts/draft-ietf-bess-mup-safi.txt` |
 
 ## Automatic checks
 
@@ -734,9 +734,9 @@ No test carries DRAFT-IETF-BESS-MUP-SAFI-3.3.12-7, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-29 |
 | Register | rfc2119 |
-| Source | rfc/drafts/draft-ietf-bess-mup-safi.txt |
+| Source | standards/rfc/drafts/draft-ietf-bess-mup-safi.txt |
 | Source fingerprint | cc8da36f0b20e05b |
-| Record | rfc/extraction/draft-ietf-bess-mup-safi.json |
+| Record | standards/rfc/extraction/draft-ietf-bess-mup-safi.json |
 | Mapped sentences | 46 |
 | Declined as scope | 20 |
 | Relocated to a spec, which Ze OWES | 0 |

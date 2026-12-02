@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 2 | of 25 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 20 | of 25 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 6 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 20 | of 25 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 115 |
 | Recorded audit verdicts | 20 |
 | Fault test records | 103 |
-| Summary | `rfc/short/rfc9494.md` |
-| Requirement table | `rfc/requirements/rfc9494.md` |
-| RFC text | `rfc/full/rfc9494.txt` |
+| Summary | `standards/rfc/short/rfc9494.md` |
+| Requirement table | `standards/rfc/requirements/rfc9494.md` |
+| RFC text | `standards/rfc/full/rfc9494.txt` |
 
 ## Automatic checks
 
@@ -247,7 +247,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Two 
 
 If a BGP speaker is configured to support the procedures of this document, it MUST use BGP Capabilities Advertisement [RFC5492] to advertise the Long-Lived Graceful Restart Capability. (§4)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/gr/gr_test.go::TestExtractLLGRCapabilities_Basic, internal/component/bgp/plugins/gr/gr_test.go::TestExtractLLGRCapabilities_NoLLGR moved. Independent re-audit against RFC 9494 Section 4 ('If a BGP speaker is configured to support the procedures of this document, it MUST use BGP Capabilities Advertisement [RFC5492] to advertise the Long-Lived Graceful Restart Capability') after updating test inputs to graceful-restart > short-lived and long-lived > family. Positive TestExtractLLGRCapabilities_Basic drives extractLLGRCapabilities (wired into grCapabilities via DeclareCapabilitiesFrom) with ipv4/unicast stale-time 3600 and asserts one CapabilityDecl with Code 71, hex encoding, peer 192.168.1.1, and payload decoding to one family with LLST 3600. Negative TestExtractLLGRCapabilities_NoLLGR passes short-lived-only config and asserts an empty declaration slice. Both units carry current extractLLGRCapabilities revert records (producer-sha f3f24d396d6d7969). Bounded to the plugin capability-declaration boundary; OPEN wire framing is not asserted in these units.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9494 Section 4 ('If a BGP speaker is configured to support the procedures of this document, it MUST use BGP Capabilities Advertisement [RFC5492] to advertise the Long-Lived Graceful Restart Capability') after updating test inputs to graceful-restart > short-lived and long-lived > family. Positive TestExtractLLGRCapabilities_Basic drives extractLLGRCapabilities (wired into grCapabilities via DeclareCapabilitiesFrom) with ipv4/unicast stale-time 3600 and asserts one CapabilityDecl with Code 71, hex encoding, peer 192.168.1.1, and payload decoding to one family with LLST 3600. Negative TestExtractLLGRCapabilities_NoLLGR passes short-lived-only config and asserts an empty declaration slice. Both units carry current extractLLGRCapabilities revert records (producer-sha f3f24d396d6d7969). Bounded to the plugin capability-declaration boundary; OPEN wire framing is not asserted in these units.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -564,9 +564,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc9494.txt |
+| Source | standards/rfc/full/rfc9494.txt |
 | Source fingerprint | c6e4d6c4836c4b4e |
-| Record | rfc/extraction/rfc9494.json |
+| Record | standards/rfc/extraction/rfc9494.json |
 | Mapped sentences | 25 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

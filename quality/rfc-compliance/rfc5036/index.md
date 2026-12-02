@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 64 |
 | Recorded audit verdicts | 26 |
 | Fault test records | 60 |
-| Summary | `rfc/short/rfc5036.md` |
-| Requirement table | `rfc/requirements/rfc5036.md` |
-| RFC text | `rfc/full/rfc5036.txt` |
+| Summary | `standards/rfc/short/rfc5036.md` |
+| Requirement table | `standards/rfc/requirements/rfc5036.md` |
+| RFC text | `standards/rfc/full/rfc5036.txt` |
 
 ## Automatic checks
 
@@ -1158,9 +1158,9 @@ No test carries RFC5036-A.1-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5036.txt |
+| Source | standards/rfc/full/rfc5036.txt |
 | Source fingerprint | 4e8e1f1d87e26ed1 |
-| Record | rfc/extraction/rfc5036.json |
+| Record | standards/rfc/extraction/rfc5036.json |
 | Mapped sentences | 74 |
 | Declined as scope | 13 |
 | Relocated to a spec, which Ze OWES | 0 |

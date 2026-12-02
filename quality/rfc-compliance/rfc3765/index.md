@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc3765.md` |
-| Requirement table | `rfc/requirements/rfc3765.md` |
-| RFC text | `rfc/full/rfc3765.txt` |
+| Summary | `standards/rfc/short/rfc3765.md` |
+| Requirement table | `standards/rfc/requirements/rfc3765.md` |
+| RFC text | `standards/rfc/full/rfc3765.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: NOPEER Community for BGP: an Informational document with ZERO gated obligations, and that absence is a property of the text rather than a gap in the summary (owner ruling OR-A, plan/spec-rfcgate-4-ledger.md). It carries no RFC 2119 key-words section and no occurrence of any of the ten keywords in any case; it calls its own mechanism "an advisory qualification to readvertisement of a route prefix" verbatim in section 2 and section 4, phrases the behaviour permissively both times, and defines no wire format -- NOPEER is a value carried in RFC 1997's COMMUNITIES attribute. Its two rows are therefore [MAY]. Enrolled on the evidence of a manual-walk extraction sign-off (rfc/extraction/rfc3765.json) rather than on a fabricated MUST: a requirement the RFC does not contain would put a false claim inside the ledger this gate exists to make honest.
+Included in automatic checks: NOPEER Community for BGP: an Informational document with ZERO gated obligations, and that absence is a property of the text rather than a gap in the summary (owner ruling OR-A, plan/spec-rfcgate-4-ledger.md). It carries no RFC 2119 key-words section and no occurrence of any of the ten keywords in any case; it calls its own mechanism "an advisory qualification to readvertisement of a route prefix" verbatim in section 2 and section 4, phrases the behaviour permissively both times, and defines no wire format -- NOPEER is a value carried in RFC 1997's COMMUNITIES attribute. Its two rows are therefore [MAY]. Enrolled on the evidence of a manual-walk extraction sign-off (standards/rfc/extraction/rfc3765.json) rather than on a fabricated MUST: a requirement the RFC does not contain would put a false claim inside the ledger this gate exists to make honest.
 
 ## Published support status
 
@@ -160,9 +160,9 @@ RFC 3765 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | ze-implement agent, spec-rfcgate-4-ledger phase 6 (OR-A) |
 | Signed off | 2026-07-30 |
 | Register | manual-walk |
-| Source | rfc/full/rfc3765.txt |
+| Source | standards/rfc/full/rfc3765.txt |
 | Source fingerprint | 288010a8fa4f2407 |
-| Record | rfc/extraction/rfc3765.json |
+| Record | standards/rfc/extraction/rfc3765.json |
 | Mapped sentences | 0 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -544,4 +544,4 @@ bcrypt user accepted the credentials.
 ## RFC reference
 
 - RFC 2865 -- Remote Authentication Dial In User Service (RADIUS).
-  Local summary: `rfc/short/rfc2865.md`.
+  Local summary: `standards/rfc/short/rfc2865.md`.

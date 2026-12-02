@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc9129.md` |
-| Requirement table | `rfc/requirements/rfc9129.md` |
-| RFC text | `rfc/full/rfc9129.txt` |
+| Summary | `standards/rfc/short/rfc9129.md` |
+| Requirement table | `standards/rfc/requirements/rfc9129.md` |
+| RFC text | `standards/rfc/full/rfc9129.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (blocked, something outside the summary stops the extraction, and it is named in the reason): YANG Data Model for the OSPF Protocol. The text is at rfc/full/rfc9129.txt (fetched 2026-09-26); enrolment waits on its extraction walk.
+Excluded from automatic checks (blocked, something outside the summary stops the extraction, and it is named in the reason): YANG Data Model for the OSPF Protocol. The text is at standards/rfc/full/rfc9129.txt (fetched 2026-09-26); enrolment waits on its extraction walk.
 
 ## Published support status
 

@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 26 |
 | Recorded audit verdicts | 9 |
 | Fault test records | 26 |
-| Summary | `rfc/short/rfc2759.md` |
-| Requirement table | `rfc/requirements/rfc2759.md` |
-| RFC text | `rfc/full/rfc2759.txt` |
+| Summary | `standards/rfc/short/rfc2759.md` |
+| Requirement table | `standards/rfc/requirements/rfc2759.md` |
+| RFC text | `standards/rfc/full/rfc2759.txt` |
 
 ## Automatic checks
 
@@ -289,9 +289,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 | Reviewer | ze-implement walk agent, spec-rfcgate-6-supported-extraction-signoff phase 2 (Tier 1) |
 | Signed off | 2026-08-30 |
 | Register | prose |
-| Source | rfc/full/rfc2759.txt |
+| Source | standards/rfc/full/rfc2759.txt |
 | Source fingerprint | 0b123d1db323bc28 |
-| Record | rfc/extraction/rfc2759.json |
+| Record | standards/rfc/extraction/rfc2759.json |
 | Mapped sentences | 5 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

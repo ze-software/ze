@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>10</strong><b>of 77 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>66</strong><b>of 77 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>66</strong><b>of 77 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -263,13 +263,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>178</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc1661.md</code></td>
+<td><code>standards/rfc/short/rfc1661.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc1661.md</code></td>
+<td><code>standards/rfc/requirements/rfc1661.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc1661.txt</code></td>
+<td><code>standards/rfc/full/rfc1661.txt</code></td>
 </tr>
 </tbody>
 </table>
@@ -1738,7 +1738,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-3.4-1"><code>RFC1661-3.4-1</code></a></h3>
 <p>Any non-LCP packets received during this phase MUST be silently discarded. (Section 3.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDiscardsNonLCPPackets, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationReopenedLinkRejectsUnsupportedProtocol moved. Positive TestRenegotiationDiscardsNonLCPPackets sends IPCP and IPv6CP Configure-Requests, IPv4 and IPv6 datagrams, a CHAP Response, a PAP Authenticate-Request and a CCP Configure-Request while the renegotiated LCP is in Ack-Sent, then the peer&#39;s Configure-Ack; readLifecyclePacket reads the very next frame strictly, so any reply to those frames (a Protocol-Reject for CCP or CHAP, an IPCP Ack/Nak) arrives first and fails it, and a session-down fails renegotiationEventsUntil. Initial and renegotiated Link Establishment share the producer (handleFrame: the ncpStarted guard, and rejectUnsupportedProtocol&#39;s LCP-Opened check), so the renegotiated route exercises the phase&#39;s discard. Negative TestRenegotiationReopenedLinkRejectsUnsupportedProtocol shows the discard is bound to the phase: once LCP reopens, CCP draws a Protocol-Reject naming 0x80fd, which a drop-everything stub fails. No discrimination record yet.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Positive TestRenegotiationDiscardsNonLCPPackets sends IPCP and IPv6CP Configure-Requests, IPv4 and IPv6 datagrams, a CHAP Response, a PAP Authenticate-Request and a CCP Configure-Request while the renegotiated LCP is in Ack-Sent, then the peer&#39;s Configure-Ack; readLifecyclePacket reads the very next frame strictly, so any reply to those frames (a Protocol-Reject for CCP or CHAP, an IPCP Ack/Nak) arrives first and fails it, and a session-down fails renegotiationEventsUntil. Initial and renegotiated Link Establishment share the producer (handleFrame: the ncpStarted guard, and rejectUnsupportedProtocol&#39;s LCP-Opened check), so the renegotiated route exercises the phase&#39;s discard. Negative TestRenegotiationReopenedLinkRejectsUnsupportedProtocol shows the discard is bound to the phase: once LCP reopens, CCP draws a Protocol-Reject naming 0x80fd, which a drop-everything stub fails. No discrimination record yet.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1758,7 +1758,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-3.4-2"><code>RFC1661-3.4-2</code></a></h3>
 <p>The receipt of the LCP Configure-Request causes a return to the Link Establishment phase from the Network-Layer Protocol phase or Authentication phase. (Section 3.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress moved. Re-judged against RFC 1661 Section 3.4 and the Opened column of Section 4.1 (RCR+ tld,scr,sca/8; RCR- tld,scr,scn/6). The earlier question-4 finding is cleared: TestRFC1661RenegotiateOnConfigureRequestInOpened now carries an RFC1661-3.4-2 positive tag and asserts the exact Opened+RCR- edge (Req-Sent, actions exactly [tld, scr, scn]) beside Opened+RCR+ (Ack-Sent, [tld, scr, sca]); its claim states only what the body checks. Its discrimination record breaks ppp_fsm.go:430 (LCPDoTransition, Opened+RCR-) to stay Opened with [scn], which is the violation the earlier finding named: an unacceptable Configure-Request that does not return the link to Link Establishment. Every received Configure-Request raises RCR+ or RCR- (codeToEvent, session_run.go), and both events run through the same applyTransition, so the two session-level positives prove the tld/scr handling in both phases: TestRenegotiationBeforeEstablishmentRerunsAuth for the Authentication phase (CHAP-MD5 and PAP: new Configure-Request, Configure-Ack for Identifier 0x42, EventLCPDown, same Authentication-Protocol, fresh round) and TestRenegotiationRestartsNCPOnKeptAddress for the Network-Layer phase (same LCP restart, IPv4 release on the kept lifetime, new IPCP Configure-Request). The negative TestRFC1661EchoDoesNotRenegotiate asserts Opened+RXR stays Opened with neither tld nor scr (Section 4.1 RXR/Opened = ser/9), so the return is specific to a Configure-Request. Each tagged unit carries a recorded producer break in LCPDoTransition.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 1661 Section 3.4 and the Opened column of Section 4.1 (RCR+ tld,scr,sca/8; RCR- tld,scr,scn/6). The earlier question-4 finding is cleared: TestRFC1661RenegotiateOnConfigureRequestInOpened now carries an RFC1661-3.4-2 positive tag and asserts the exact Opened+RCR- edge (Req-Sent, actions exactly [tld, scr, scn]) beside Opened+RCR+ (Ack-Sent, [tld, scr, sca]); its claim states only what the body checks. Its discrimination record breaks ppp_fsm.go:430 (LCPDoTransition, Opened+RCR-) to stay Opened with [scn], which is the violation the earlier finding named: an unacceptable Configure-Request that does not return the link to Link Establishment. Every received Configure-Request raises RCR+ or RCR- (codeToEvent, session_run.go), and both events run through the same applyTransition, so the two session-level positives prove the tld/scr handling in both phases: TestRenegotiationBeforeEstablishmentRerunsAuth for the Authentication phase (CHAP-MD5 and PAP: new Configure-Request, Configure-Ack for Identifier 0x42, EventLCPDown, same Authentication-Protocol, fresh round) and TestRenegotiationRestartsNCPOnKeptAddress for the Network-Layer phase (same LCP restart, IPv4 release on the kept lifetime, new IPCP Configure-Request). The negative TestRFC1661EchoDoesNotRenegotiate asserts Opened+RXR stays Opened with neither tld nor scr (Section 4.1 RXR/Opened = ser/9), so the return is specific to a Configure-Request. Each tagged unit carries a recorded producer break in LCPDoTransition.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1788,7 +1788,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-3.5-1"><code>RFC1661-3.5-1</code></a></h3>
 <p>If an implementation desires that the peer authenticate with some specific authentication protocol, then it MUST request the use of that authentication protocol during Link Establishment phase. (Section 3.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol, internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationUnderReauthKeepsAuthProtocol moved. Re-judged for the two renegotiation tags. Positive TestRenegotiationUnderReauthKeepsAuthProtocol: with reauthInterval set, the renegotiated Configure-Request must carry Authentication-Protocol exactly c22305 and the next frame must be a CHAP Challenge with a new Identifier; TestRFC1661AuthProtocolRequestedDuringEstablishment pins 0xC223 in the first Configure-Request. Negative TestRenegotiationConfigureRequestOmitsAuthProtocol (CHAP-MD5 and PAP, no periodic re-authentication) requires the first request to name the configured protocol byte for byte and the renegotiated one to name none; TestRFC1661NoAuthProtocolWhenNotDesired requires no option for AuthMethodNone. Together they check the condition &#39;if an implementation desires&#39;, so a mutant that always or never sends the option fails one side.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged for the two renegotiation tags. Positive TestRenegotiationUnderReauthKeepsAuthProtocol: with reauthInterval set, the renegotiated Configure-Request must carry Authentication-Protocol exactly c22305 and the next frame must be a CHAP Challenge with a new Identifier; TestRFC1661AuthProtocolRequestedDuringEstablishment pins 0xC223 in the first Configure-Request. Negative TestRenegotiationConfigureRequestOmitsAuthProtocol (CHAP-MD5 and PAP, no periodic re-authentication) requires the first request to name the configured protocol byte for byte and the renegotiated one to name none; TestRFC1661NoAuthProtocolWhenNotDesired requires no option for AuthMethodNone. Together they check the condition &#39;if an implementation desires&#39;, so a mutant that always or never sends the option fails one side.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1856,7 +1856,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC1661-3.5-4, so there is no linked test.</p>
 <h3><a href="#rfc1661-3.6-1"><code>RFC1661-3.6-1</code></a></h3>
 <p>Once PPP has finished the previous phases, each network-layer protocol (such as IP, IPX, or AppleTalk) MUST be separately configured by the appropriate Network Control Protocol (NCP). (Section 3.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress moved. Re-judged for the new tag. Positive TestRenegotiationRestartsNCPOnKeptAddress: after the renegotiated LCP reopens, the next frame must be an IPCP Configure-Request, the address handler must not be asked again (len(ips)==0), Ze must Configure-Ack the peer&#39;s IPCP request, and EventSessionIPAssigned must carry 192.0.2.1/192.0.2.2 on the first network lifetime; TestRFC1661NCPConfiguresEachFamilySeparately pins IPv4 to 0x8021 and IPv6 to 0x8057 Configure-Requests. Negative TestRFC1661NCPStatesAreIndependent is thin (it checks the two state fields, not the wire) but goes red on a shared NCP state, the &#39;separately&#39; clause.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged for the new tag. Positive TestRenegotiationRestartsNCPOnKeptAddress: after the renegotiated LCP reopens, the next frame must be an IPCP Configure-Request, the address handler must not be asked again (len(ips)==0), Ze must Configure-Ack the peer&#39;s IPCP request, and EventSessionIPAssigned must carry 192.0.2.1/192.0.2.2 on the first network lifetime; TestRFC1661NCPConfiguresEachFamilySeparately pins IPv4 to 0x8021 and IPv6 to 0x8057 Configure-Requests. Negative TestRFC1661NCPStatesAreIndependent is thin (it checks the two state fields, not the wire) but goes red on a shared NCP state, the &#39;separately&#39; clause.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1945,7 +1945,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC1661-3.7-2, so there is no linked test.</p>
 <h3><a href="#rfc1661-4.3-1"><code>RFC1661-4.3-1</code></a></h3>
 <p>The implementation MUST be prepared to immediately renegotiate the Configuration Options. (Section 4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationEmitsParamsChangedNotSessionUp moved. Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- (&#39;These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.&#39;) after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP&#39;s Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client&#39;s Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- (&#39;These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.&#39;) after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP&#39;s Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client&#39;s Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3454,13 +3454,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc1661.txt</td>
+<td>standards/rfc/full/rfc1661.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>2547412836baf372</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc1661.json</td>
+<td>standards/rfc/extraction/rfc1661.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>73</td>
@@ -3800,7 +3800,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

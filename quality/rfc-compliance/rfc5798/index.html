@@ -263,20 +263,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>155</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc5798.md</code></td>
+<td><code>standards/rfc/short/rfc5798.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc5798.md</code></td>
+<td><code>standards/rfc/requirements/rfc5798.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc5798.txt</code></td>
+<td><code>standards/rfc/full/rfc5798.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: VRRP Version 3 for IPv4 and IPv6 (RFC 5798, obsoleted by RFC 9568): the VRRPv3 document ze speaks on the IPv4 wire only in a group configured `checksum rfc5798-compatible`; a default group speaks RFC 9568. Every one of its 59 gated requirements carries a {superseded} marker naming where the obligation lives in RFC 9568, and 55 of them are restated there unchanged, so ze implements them through the same producers rfc/short/rfc9568.md gates: internal/plugins/vrrp/packet (advert encode/decode, checksum), internal/plugins/vrrp/fsm (Initialize/Backup/Master), internal/plugins/vrrp/transport (proto 112, GTSM, GARP/NA). The row that is NOT a restatement is RFC5798-5.2.8-1: Section 5.2.8 puts a pseudo-header under the checksum for both families, RFC 9568 Section 5.2.8 removes it for IPv4, and ze transmits this document form only in a group configured `checksum rfc5798-compatible`, because keepalived and the pre-RFC-9568 base require it (pseudoSumV4 and FillChecksum, internal/plugins/vrrp/packet/checksum.go). Tagged under RFC5798 ids: 45 of the 59 gated MUSTs carry a positive and a negative test, 4 carry a positive test and a `{single-polarity}` annotation because the producer writes a constant no input changes, 3 are met below ze by the Linux forwarding and SLAAC paths, 6 are `{gap}` rows ze owes, 2 of them conditional on an optional feature no decision of Thomas&#39;s declines, and 1, RFC5798-7.1-3, is `{partial}`.</p>
+<p>Included in automatic checks: VRRP Version 3 for IPv4 and IPv6 (RFC 5798, obsoleted by RFC 9568): the VRRPv3 document ze speaks on the IPv4 wire only in a group configured `checksum rfc5798-compatible`; a default group speaks RFC 9568. Every one of its 59 gated requirements carries a {superseded} marker naming where the obligation lives in RFC 9568, and 55 of them are restated there unchanged, so ze implements them through the same producers standards/rfc/short/rfc9568.md gates: internal/plugins/vrrp/packet (advert encode/decode, checksum), internal/plugins/vrrp/fsm (Initialize/Backup/Master), internal/plugins/vrrp/transport (proto 112, GTSM, GARP/NA). The row that is NOT a restatement is RFC5798-5.2.8-1: Section 5.2.8 puts a pseudo-header under the checksum for both families, RFC 9568 Section 5.2.8 removes it for IPv4, and ze transmits this document form only in a group configured `checksum rfc5798-compatible`, because keepalived and the pre-RFC-9568 base require it (pseudoSumV4 and FillChecksum, internal/plugins/vrrp/packet/checksum.go). Tagged under RFC5798 ids: 45 of the 59 gated MUSTs carry a positive and a negative test, 4 carry a positive test and a `{single-polarity}` annotation because the producer writes a constant no input changes, 3 are met below ze by the Linux forwarding and SLAAC paths, 6 are `{gap}` rows ze owes, 2 of them conditional on an optional feature no decision of Thomas&#39;s declines, and 1, RFC5798-7.1-3, is `{partial}`.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> VRRPv3 (obsoleted by RFC 9568)</p>
@@ -2649,13 +2649,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>prose</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc5798.txt</td>
+<td>standards/rfc/full/rfc5798.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>e28505fbe523b3a8</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc5798.json</td>
+<td>standards/rfc/extraction/rfc5798.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>51</td>
@@ -3701,7 +3701,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

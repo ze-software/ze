@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 20 |
 | Recorded audit verdicts | 9 |
 | Fault test records | 20 |
-| Summary | `rfc/short/rfc7705.md` |
-| Requirement table | `rfc/requirements/rfc7705.md` |
-| RFC text | `rfc/full/rfc7705.txt` |
+| Summary | `standards/rfc/short/rfc7705.md` |
+| Requirement table | `standards/rfc/requirements/rfc7705.md` |
+| RFC text | `standards/rfc/full/rfc7705.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Autonomous System migration: the four de facto mechanisms a renumbering speaker runs, all four implemented, and all nine of this document's MUST-level requirements proven by a tagged test in both polarities. Section 3.3 "Local AS", "No Prepend Inbound" and "Replace Old AS" reach the AS_PATH through `secondaryPrependAS` and `localASPrependFor` (internal/component/bgp/reactor/peer_forward_facts.go). Section 4.2 "Internal BGP AS Migration" is `setMigrationAS`, `isIBGPWith`, `peerASAccepted`, `openLocalAS` and `noteASMigrationRejection` (internal/component/bgp/reactor/session_as_migration.go). The extraction sign-off is rfc/extraction/rfc7705.json: eight derived sites, all mapped, none excluded.
+Included in automatic checks: Autonomous System migration: the four de facto mechanisms a renumbering speaker runs, all four implemented, and all nine of this document's MUST-level requirements proven by a tagged test in both polarities. Section 3.3 "Local AS", "No Prepend Inbound" and "Replace Old AS" reach the AS_PATH through `secondaryPrependAS` and `localASPrependFor` (internal/component/bgp/reactor/peer_forward_facts.go). Section 4.2 "Internal BGP AS Migration" is `setMigrationAS`, `isIBGPWith`, `peerASAccepted`, `openLocalAS` and `noteASMigrationRejection` (internal/component/bgp/reactor/session_as_migration.go). The extraction sign-off is standards/rfc/extraction/rfc7705.json: eight derived sites, all mapped, none excluded.
 
 ## Published support status
 
@@ -272,7 +272,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456]. (§4.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics, internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics#2 moved. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7705 Section 4.2 ('In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456].'), session_as_migration.go (isIBGPWith), reactor_api_forward.go (iBGP non-client split-horizon gate), and TestRFC7705MigrationWireSemantics in rfc7705_live_behavior_test.go. Moving lowLiveSettings and the split-horizon subcase from NextHopMode=NextHopUnchanged to setExportNextHopUnchanged preserves unconfigured iBGP export policy on the live router (which now loads bgp-rr for RouteReflectorClient peers) and preserves FinalAccept in the negative fixture. Q1: compares native iBGP, migration-retained (remote=65000, migration=65010), and migration-legacy (remote=65010, migration=65010), asserting real ingress installs third-party AS_PATH and LOCAL_PREF 231 unchanged, live reflection transmits them without eBGP prepend plus exact ORIGINATOR_ID and CLUSTER_LIST, and non-client-to-non-client forwarding returns an error and emits zero wire bytes. Q2: treating either migration identity as eBGP fails ingress first-AS/LOCAL_PREF checks, adds eBGP AS prepend or omits RFC 4456 reflection attributes, or leaks bytes past the non-client split-horizon gate. Q3: FinalAccept on the negative fixture ensures suppression comes solely from iBGP split horizon, while third-party first AS and LOCAL_PREF 231 isolate iBGP ingress/egress semantics. Q4: covers ingress installation, reflection, and split horizon across both migration identities and native iBGP.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7705 Section 4.2 ('In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456].'), session_as_migration.go (isIBGPWith), reactor_api_forward.go (iBGP non-client split-horizon gate), and TestRFC7705MigrationWireSemantics in rfc7705_live_behavior_test.go. Moving lowLiveSettings and the split-horizon subcase from NextHopMode=NextHopUnchanged to setExportNextHopUnchanged preserves unconfigured iBGP export policy on the live router (which now loads bgp-rr for RouteReflectorClient peers) and preserves FinalAccept in the negative fixture. Q1: compares native iBGP, migration-retained (remote=65000, migration=65010), and migration-legacy (remote=65010, migration=65010), asserting real ingress installs third-party AS_PATH and LOCAL_PREF 231 unchanged, live reflection transmits them without eBGP prepend plus exact ORIGINATOR_ID and CLUSTER_LIST, and non-client-to-non-client forwarding returns an error and emits zero wire bytes. Q2: treating either migration identity as eBGP fails ingress first-AS/LOCAL_PREF checks, adds eBGP AS prepend or omits RFC 4456 reflection attributes, or leaks bytes past the non-client split-horizon gate. Q3: FinalAccept on the negative fixture ensures suppression comes solely from iBGP split horizon, while third-party first AS and LOCAL_PREF 231 isolate iBGP ingress/egress semantics. Q4: covers ingress installation, reflection, and split horizon across both migration identities and native iBGP.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -286,9 +286,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Reviewer | ze-implement agent, plan/immediate/spec-bgp-as-migration.md phase 8, rfc7705 enrolment walk |
 | Signed off | 2026-09-14 |
 | Register | prose |
-| Source | rfc/full/rfc7705.txt |
+| Source | standards/rfc/full/rfc7705.txt |
 | Source fingerprint | f7503ea9d187b305 |
-| Record | rfc/extraction/rfc7705.json |
+| Record | standards/rfc/extraction/rfc7705.json |
 | Mapped sentences | 8 |
 | Declined as scope | 4 |
 | Relocated to a spec, which Ze OWES | 0 |
