@@ -860,6 +860,7 @@ func (a *allTestsRun) environment() []string {
 	environ := os.Environ()
 	environ = setEnv(environ, noBuildKey, "1")
 	environ = setEnv(environ, inVMKey, "1")
+	environ = setEnv(environ, guestStoreTrimKey, guestStoreTrimOff)
 	environ = setEnv(environ, repoRootKey, a.Workspace)
 	environ = setEnv(environ, zeBinKey, filepath.Join(a.BinDir, zeName))
 	// The ext4 fixtures guest-binaries made beside the daemons. A test that

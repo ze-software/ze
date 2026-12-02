@@ -66,7 +66,7 @@ const (
 	startSlack = time.Minute
 )
 
-// The liveness store rows, and the one reason all three skip together.
+// The liveness store rows and skip reasons.
 const (
 	launcherStore    = "launchers"
 	sessionStore     = "sessions"
@@ -74,38 +74,54 @@ const (
 	testTempStore    = "test-temp"
 	buildsStore      = "builds"
 	agentFilesStore  = "agent-files"
-	noSessionVisible = "no session process visible"
 	noSessionRoot    = "no tmp/session directory"
 	testbinPIDPrefix = "testbin-pid-"
 	scratchSubdir    = "scratch"
 )
 
 // livenessPass is what one liveness trim reads besides the tree: the clock,
-// the process table scanned once, and the operations a test replaces. judge is
-// session.Judge bound to the checkout; startedAt is procscan.StartTime;
-// remove is os.RemoveAll.
+// whether host processes are visible (scope), the process table scanned once,
+// and the operations a test replaces. judge is session.JudgeWithScope bound to
+// the checkout; startedAt is procscan.StartTime; remove is os.RemoveAll.
 type livenessPass struct {
 	now       time.Time
+	scope     procscan.ScopeAnswer
 	processes []procscan.Process
 	judge     func([]procscan.Process) (session.Judgement, error)
 	startedAt func(pid int) time.Time
 	remove    func(path string) error
 }
 
-// trimLiveness trims the stores a live session may be using: named launchers,
-// session directories, orphaned testbins, the launcher's builds and agents'
-// own entries in bin/. It answers one row for each, in that order.
+// trimLiveness trims the stores a live session or host process may be using:
+// named launchers, session directories, orphaned testbins, the launcher's
+// builds and agents' own entries in bin/. It answers one row for each, in that
+// order.
 //
-// With no Claude CLI in the process table the trim cannot tell a live session
-// from a dead one, so it removes nothing from any of them (AC-11): a QEMU
-// guest or a container sees the checkout and none of its sessions.
+// Inside an isolated QEMU guest or container (ProcessScopeIsolated), host
+// processes are not visible so every row skips and removes nothing. When the
+// scope probe cannot read host state (ProcessScopeUnknown), every row fails
+// closed with the probe error and removes nothing. On the host
+// (ProcessScopeHost), trimming runs regardless of which agent harness (Claude,
+// Codex, Antigravity) or shell is open.
 func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreTrim {
 	rows := livenessRows(root)
-	if !sessionProcessVisible(pass.processes) {
+	switch pass.scope.Scope {
+	case procscan.ProcessScopeHost:
+		// Host processes are visible; proceed below.
+	case procscan.ProcessScopeIsolated:
 		for index := range rows {
-			rows[index].Skipped = noSessionVisible
+			rows[index].Skipped = pass.scope.Reason
 		}
 		return rows
+	case procscan.ProcessScopeUnknown:
+		for index := range rows {
+			rows[index].Error = pass.scope.Reason
+		}
+		return rows
+	case procscan.ProcessScopeUnspecified:
+		panic("BUG: trimLiveness called with unspecified process scope")
+	default:
+		panic("BUG: trimLiveness called with unknown process scope")
 	}
 	trimLaunchers(ctx, &rows[0], pass)
 	trimBuilds(ctx, &rows[3], pass)
@@ -130,17 +146,6 @@ func livenessRows(root string) []StoreTrim {
 		{Name: buildsStore, Path: gotoolchain.BuildsDir(root)},
 		{Name: agentFilesStore, Path: filepath.Join(root, "bin")},
 	}
-}
-
-// sessionProcessVisible answers whether any Claude CLI runs, the fact every
-// liveness judgement here needs before it can call anything dead.
-func sessionProcessVisible(processes []procscan.Process) bool {
-	for _, process := range processes {
-		if process.CLI {
-			return true
-		}
-	}
-	return false
 }
 
 // trimLaunchers removes each bin/le-<name>/ that nobody has rebuilt or run

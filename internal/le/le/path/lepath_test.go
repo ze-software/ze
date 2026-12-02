@@ -273,6 +273,8 @@ func TestResolveSessionFailsClosedOnFilesystemState(t *testing.T) {
 func TestResolveSessionHealsMalformedCachedIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "not-a-jwt")
 
 	process := fixtureSessionProcess{
@@ -318,6 +320,8 @@ func TestResolveSessionIDUsesCanonicalSourceOrder(t *testing.T) {
 		argv:    map[int][]string{20: {"/bin/claude", "--session-id", "from-process"}},
 	}
 
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "from-environment")
 	id, err := resolveSessionID(t.TempDir(), process)
 	if err != nil || id != "from-environment" {

@@ -42,7 +42,7 @@ func newClaimWorld(t *testing.T) claimWorld {
 			t.Fatal(err)
 		}
 	}
-	world.cli = procscan.Process{PID: 45, Start: "456", StartedAt: world.started, Argv: []string{"/usr/bin/claude"}, CLI: true}
+	world.cli = procscan.Process{PID: 45, Start: "456", StartedAt: world.started, Argv: []string{"/usr/bin/claude"}, Harness: procscan.HarnessClaude}
 	return world
 }
 
@@ -146,8 +146,8 @@ func TestALiveSessionsMarkerIsKept(t *testing.T) {
 }
 
 // VALIDATES: a marker whose holder's liveness cannot be told is kept and
-// reported, never removed: with a CLI running and no projects directory (the
-// reaper's notice), and with no Claude CLI in the process table at all.
+// reported, never removed: with a Claude CLI running and no projects directory
+// (the reaper's notice), and inside an isolated guest or container.
 func TestAMarkerIsKeptWhenLivenessCannotBeTold(t *testing.T) {
 	t.Run("no projects directory", func(t *testing.T) {
 		world := newClaimWorld(t)
@@ -180,15 +180,22 @@ func TestAMarkerIsKeptWhenLivenessCannotBeTold(t *testing.T) {
 			t.Errorf("Live under the notice = %v, want empty", judgement.Live)
 		}
 	})
-	t.Run("no Claude CLI", func(t *testing.T) {
+	t.Run("isolated guest or container", func(t *testing.T) {
 		world := newClaimWorld(t)
 		gone := world.marker(t, ".session-gone", "spec-gone.md\n")
 
-		report, err := reap(world.root, world.config, "own", false, fixtureReapOps(nil))
+		isolated := procscan.ScopeAnswer{
+			Scope:  procscan.ProcessScopeIsolated,
+			Reason: "running inside a container (/.dockerenv), so host processes are not visible",
+		}
+		ops := fixtureReapOps(nil)
+		ops.scope = func(string) procscan.ScopeAnswer { return isolated }
+		report, err := reap(world.root, world.config, "own", false, ops)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if report.Notice != noCLINotice || report.RemovedMarkers != 0 || report.UndecidedClaims != 1 {
+		wantNotice := isolatedNotice(isolated.Reason)
+		if report.Notice != wantNotice || report.RemovedMarkers != 0 || report.UndecidedClaims != 1 {
 			t.Fatalf("report = %#v, text %q", report, report.Text())
 		}
 		if !strings.Contains(report.Text(), "kept 1 spec claim marker whose holder cannot be judged") {
@@ -288,31 +295,56 @@ func TestADirectoryOwnerWithARecentMarkerIsNotDead(t *testing.T) {
 	assertPresent(t, dir, claim)
 }
 
-// VALIDATES: with no Claude CLI in the process table the reaper refuses to
-// judge: no directory, claim marker or stale pin is removed, and the report
-// says why and what to run instead.
+// VALIDATES: inside an isolated guest or container (ProcessScopeIsolated) or
+// when host mount state cannot be read (ProcessScopeUnknown), the reaper
+// refuses to judge: no directory, claim marker or stale pin is removed, and
+// the report says why and what to run instead.
 // PREVENTS: a QEMU guest or a container, which sees the checkout and none of
-// its sessions, calling every session dead.
+// its host sessions, calling every session dead.
 func TestReapRemovesNothingWithoutAClaudeCLI(t *testing.T) {
-	world := newClaimWorld(t)
-	dead := writeSessionFixture(t, world.sessions, "dead")
-	gone := world.marker(t, ".session-gone", "spec-gone.md\n")
-	pin := world.marker(t, ".sid-by-pid-44-old", "dead\n")
+	for _, tc := range []struct {
+		name  string
+		scope procscan.ScopeAnswer
+	}{
+		{
+			name: "isolated",
+			scope: procscan.ScopeAnswer{
+				Scope:  procscan.ProcessScopeIsolated,
+				Reason: "checkout is mounted over 9p, so host processes are not visible",
+			},
+		},
+		{
+			name: "unknown",
+			scope: procscan.ScopeAnswer{
+				Scope:  procscan.ProcessScopeUnknown,
+				Reason: "cannot read /proc/self/mountinfo: permission denied",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			world := newClaimWorld(t)
+			dead := writeSessionFixture(t, world.sessions, "dead")
+			gone := world.marker(t, ".session-gone", "spec-gone.md\n")
+			pin := world.marker(t, ".sid-by-pid-44-old", "dead\n")
 
-	report, err := reap(world.root, world.config, "own", false,
-		fixtureReapOps([]procscan.Process{{PID: 44, Start: "new", Argv: []string{"worker"}}}))
-	if err != nil {
-		t.Fatal(err)
+			ops := fixtureReapOps([]procscan.Process{{PID: 44, Start: "new", Argv: []string{"worker"}}})
+			ops.scope = func(string) procscan.ScopeAnswer { return tc.scope }
+			report, err := reap(world.root, world.config, "own", false, ops)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantNotice := isolatedNotice(tc.scope.Reason)
+			if report.RemovedDirs != 0 || report.RemovedMarkers != 0 || report.Notice != wantNotice {
+				t.Fatalf("report = %#v, text %q", report, report.Text())
+			}
+			for _, want := range []string{tc.scope.Reason, "Removed nothing", "./le session clean"} {
+				if !strings.Contains(report.Text(), want) {
+					t.Errorf("text %q does not say %q", report.Text(), want)
+				}
+			}
+			assertPresent(t, dead, gone, pin)
+		})
 	}
-	if report.RemovedDirs != 0 || report.RemovedMarkers != 0 || report.Notice != noCLINotice {
-		t.Fatalf("report = %#v, text %q", report, report.Text())
-	}
-	for _, want := range []string{"no Claude CLI", "Removed nothing", "./le session clean"} {
-		if !strings.Contains(report.Text(), want) {
-			t.Errorf("text %q does not say %q", report.Text(), want)
-		}
-	}
-	assertPresent(t, dead, gone, pin)
 }
 
 // VALIDATES: a marker of a session not proven dead (here one whose claim

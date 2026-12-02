@@ -63,3 +63,61 @@ func TestIDRuleStatesTheBound(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: sessionIDFromContext recognizes ANTIGRAVITY_CONVERSATION_ID and
+// CODEX_THREAD_ID behind CLAUDE_CODE_SESSION_ID, and refuses unsafe values.
+// PREVENTS: Antigravity or Codex sessions falling back to unpinned or collided
+// session identities when their harness exports a conversation or thread ID.
+func TestSessionIDFromContextReadsAntigravityAndCodex(t *testing.T) {
+	process := fixtureSessionProcess{pid: 30, parents: map[int]int{30: 1}}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "")
+
+	t.Setenv("CODEX_THREAD_ID", "codex-thread-1")
+	id, err := sessionIDFromContext(process)
+	if err != nil || id != "codex-thread-1" {
+		t.Fatalf("codex thread = %q, %v; want codex-thread-1", id, err)
+	}
+
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-conv-1")
+	id, err = sessionIDFromContext(process)
+	if err != nil || id != "agy-conv-1" {
+		t.Fatalf("antigravity conversation = %q, %v; want agy-conv-1", id, err)
+	}
+
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "../escape")
+	if _, err := sessionIDFromContext(process); err == nil {
+		t.Fatal("unsafe ANTIGRAVITY_CONVERSATION_ID was accepted")
+	}
+}
+
+// VALIDATES: sessionCLIAncestor finds Claude, Codex, and Antigravity
+// (antigravity/agy) ancestor processes when pinning minted session IDs.
+// PREVENTS: Codex and Antigravity sessions pinning to the wrong ancestor PID
+// and losing PID-pin liveness protection.
+func TestSessionCLIAncestorRecognizesClaudeCodexAndAntigravity(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		comm string
+		argv []string
+	}{
+		{"claude", "claude", []string{"/usr/bin/claude"}},
+		{"codex", "codex", []string{"/opt/homebrew/bin/codex", "agents"}},
+		{"antigravity", "antigravity", []string{"/opt/homebrew/Caskroom/antigravity-cli/1.5.18/antigravity"}},
+		{"agy", "agy", []string{"/opt/homebrew/bin/agy"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			process := fixtureSessionProcess{
+				pid:       30,
+				parents:   map[int]int{30: 20, 20: 10, 10: 1},
+				commByPID: map[int]string{30: "le", 20: row.comm, 10: "zsh"},
+				argv:      map[int][]string{30: {"le"}, 20: row.argv, 10: {"zsh"}},
+			}
+			if got := sessionCLIAncestor(process); got != 20 {
+				t.Errorf("sessionCLIAncestor(%s) = %d, want 20", row.name, got)
+			}
+		})
+	}
+}

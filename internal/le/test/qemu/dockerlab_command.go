@@ -258,6 +258,7 @@ const (
 func dockerLabRootCommand(command string) string {
 	var b textbuf.Buffer
 	return b.Str("sudo -n env ").Str(job.ParentVariable).Str("=\"$").Str(job.ParentVariable).Str("\"").
+		Byte(' ').Str(guestStoreTrimKey).Byte('=').Str(guestStoreTrimOff).
 		Str(" HOME=").Str(guestHarnessScratchDir).Str(" TMPDIR=").Str(guestHarnessScratchDir).
 		Str(" GOCACHE=").Str(guestHarnessGoCache).Str(" GOMODCACHE=").Str(guestHarnessModuleDir).
 		Str(" GOFLAGS=-buildvcs=false CGO_ENABLED=0 sh -c ").Str(shellQuote(command)).String()

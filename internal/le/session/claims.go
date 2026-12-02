@@ -190,13 +190,14 @@ func judgeClaims(holders []claimHolder, decision reapDecision) ([]Claim, map[str
 // tell, which keeps the marker: the reaper removes a marker only on a dead
 // verdict, and a wrong one destroys another session's claim.
 //
-// The proof of death is the one judge applies to a session directory: a
-// process table that shows a Claude CLI, so the transcripts were read; no
-// live proof (this process's own session, a live pid pin, the id in a running
-// process's arguments, a transcript written since the oldest Claude CLI
-// started); and nothing written for IdleAge, neither in the session's
-// directory tree nor in any of its own flat markers. A session with no
-// directory gets the same proof without the tree.
+// The proof of death is the one judge applies to a session directory: a host
+// process scope where host processes are visible (not an isolated QEMU guest
+// or container); when Claude or Antigravity runs, its transcripts were read;
+// no live proof (this process's own session, a live pid pin, the id in a
+// running process's arguments, a recent Claude or Antigravity transcript); and
+// nothing written for IdleAge, neither in the session's directory tree nor in
+// any of its own flat markers. A session with no directory gets the same proof
+// without the tree.
 //
 // Dead is still not certain. Known false-dead classes: a session the proof
 // cannot see (an identity taken from the environment, another
@@ -205,9 +206,10 @@ func judgeClaims(holders []claimHolder, decision reapDecision) ([]Claim, map[str
 // session whose id is the tail of another's is protected from the other's
 // removal only when the other is known (flatMarkers).
 func (d reapDecision) holderLiveness(holder claimHolder) (Liveness, string) {
-	// Fail closed: the judgement refused (no Claude CLI visible, or the
-	// projects directory is missing), so no session can be proven idle or
-	// dead. Every claim answers cannot tell, never live.
+	// Fail closed: the judgement refused (isolated guest/container, unreadable
+	// mount state, or a running harness's transcripts/start time could not be
+	// read), so no session can be proven idle or dead. Every claim answers
+	// cannot tell, never live.
 	if d.notice != "" {
 		return LivenessCannotTell, d.notice
 	}
@@ -236,4 +238,4 @@ func (d reapDecision) holderLiveness(holder claimHolder) (Liveness, string) {
 }
 
 // deathProof states what the judgement found missing for a dead session.
-const deathProof = "no pid pin, running process or transcript written since the oldest Claude CLI started names it, and nothing in its directory tree, when it owns one, or in any of its own flat markers was written within the idle age"
+const deathProof = "no pid pin, running process or recent harness transcript names it, and nothing in its directory tree, when it owns one, or in any of its own flat markers was written within the idle age"

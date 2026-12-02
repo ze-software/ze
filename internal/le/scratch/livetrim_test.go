@@ -104,13 +104,18 @@ func refusingRemove(t *testing.T) func(string) error {
 	}
 }
 
-// claudeCLI is the process fact that makes liveness judgeable.
-func claudeCLI(now time.Time) procscan.Process {
-	return procscan.Process{PID: 1, Start: "cli", StartedAt: now.Add(-10 * time.Hour), Argv: []string{"claude"}, CLI: true}
+// hostScope is a host process scope for unit tests that judge host trimming.
+func hostScope() procscan.ScopeAnswer {
+	return procscan.ScopeAnswer{Scope: procscan.ProcessScopeHost}
 }
 
-// judgeIn binds session.Judge to a checkout and a Claude config directory
-// whose projects/ exists, so Reap's rules judge rather than refuse.
+// claudeCLI is a running Claude CLI process fact.
+func claudeCLI(now time.Time) procscan.Process {
+	return procscan.Process{PID: 1, Start: "cli", StartedAt: now.Add(-10 * time.Hour), Argv: []string{"claude"}, Harness: procscan.HarnessClaude}
+}
+
+// judgeIn binds session.JudgeWithScope to a checkout and a Claude config
+// directory whose projects/ exists, so Reap's rules judge rather than refuse.
 func judgeIn(t *testing.T, root string) func([]procscan.Process) (session.Judgement, error) {
 	t.Helper()
 	configDir := t.TempDir()
@@ -118,7 +123,7 @@ func judgeIn(t *testing.T, root string) func([]procscan.Process) (session.Judgem
 		t.Fatal(err)
 	}
 	return func(processes []procscan.Process) (session.Judgement, error) {
-		return session.Judge(root, configDir, processes)
+		return session.JudgeWithScope(root, configDir, hostScope(), processes)
 	}
 }
 
@@ -185,7 +190,7 @@ func TestTrimNamedLaunchers(t *testing.T) {
 	}
 	var removed []string
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: processes, judge: judgeIn(t, root),
+		now: now, scope: hostScope(), processes: processes, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: recordingRemove(t, &removed),
 	})
 	row := rowNamed(t, rows, launcherStore)
@@ -275,9 +280,9 @@ func TestTrimSessionsAgePlusReap(t *testing.T) {
 	}
 	var removed []string
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: processes,
+		now: now, scope: hostScope(), processes: processes,
 		judge: func(processes []procscan.Process) (session.Judgement, error) {
-			return session.Judge(root, configDir, processes)
+			return session.JudgeWithScope(root, configDir, hostScope(), processes)
 		},
 		startedAt: func(int) time.Time { return time.Time{} }, remove: recordingRemove(t, &removed),
 	})
@@ -296,9 +301,9 @@ func TestTrimSessionsAgePlusReap(t *testing.T) {
 
 	t.Run("Reap refusing to judge removes nothing", func(t *testing.T) {
 		rows := trimLiveness(t.Context(), root, &livenessPass{
-			now: now, processes: processes,
+			now: now, scope: hostScope(), processes: processes,
 			judge: func(processes []procscan.Process) (session.Judgement, error) {
-				return session.Judge(root, t.TempDir(), processes)
+				return session.JudgeWithScope(root, t.TempDir(), hostScope(), processes)
 			},
 			startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 		})
@@ -310,7 +315,7 @@ func TestTrimSessionsAgePlusReap(t *testing.T) {
 		root := t.TempDir()
 		dir := agedSessionDir(t, filepath.Join(root, "tmp", "session", "2026-01-01-peergone"), now, day)
 		rows := trimLiveness(t.Context(), root, &livenessPass{
-			now: now, processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
+			now: now, scope: hostScope(), processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
 			startedAt: func(int) time.Time { return time.Time{} },
 			remove:    func(string) error { return fs.ErrNotExist },
 		})
@@ -327,7 +332,7 @@ func TestTrimSessionsAgePlusReap(t *testing.T) {
 			"could not be judged": func([]procscan.Process) (session.Judgement, error) { return session.Judgement{}, errors.New("broken") },
 		} {
 			rows := trimLiveness(t.Context(), root, &livenessPass{
-				now: now, processes: []procscan.Process{claudeCLI(now)}, judge: judge,
+				now: now, scope: hostScope(), processes: []procscan.Process{claudeCLI(now)}, judge: judge,
 				startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 			})
 			if got := rowNamed(t, rows, testbinStore).Skipped; !strings.Contains(got, name) {
@@ -372,7 +377,7 @@ func TestTrimSessionsKeepsAnActiveHarnessOwnersPaths(t *testing.T) {
 
 	var removed []string
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
+		now: now, scope: hostScope(), processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: recordingRemove(t, &removed),
 	})
 	if !slices.Equal(removed, []string{idleDir}) {
@@ -426,7 +431,7 @@ func TestTrimSessionsReportsAnUnwalkableDirectory(t *testing.T) {
 	}
 
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
+		now: now, scope: hostScope(), processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 	})
 	row := rowNamed(t, rows, sessionStore)
@@ -466,13 +471,16 @@ func TestUnwalkableSummaryNamesTheFirstFewAndCountsTheRest(t *testing.T) {
 	}
 }
 
-// TestTrimSkipsLivenessWithoutSessions proves the no-Claude guard.
+// TestTrimSkipsLivenessWithoutSessions proves the isolated guest/container and
+// unknown-scope fail-closed guards.
 //
-// VALIDATES: with no Claude CLI in the process table the launcher, session and
-// testbin rows skip with "no session process visible" and nothing is removed,
-// while the cache pass still runs and measures its stores (AC-11).
+// VALIDATES: inside an isolated guest or container (ProcessScopeIsolated), all
+// five liveness rows skip with the isolation reason and remove nothing while
+// the cache pass still runs and measures its stores; when host mount state
+// cannot be read (ProcessScopeUnknown), all five liveness rows fail closed
+// with the probe error and remove nothing.
 // PREVENTS: a QEMU guest or a container, which sees the checkout and none of
-// its sessions, judging every session dead.
+// its host processes, judging live host builds, launchers, or sessions dead.
 func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 	now := time.Now()
 	root := zeCheckoutRoot(t)
@@ -490,14 +498,32 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 	entry := filepath.Join(gotoolchain.GoCache(root), "ab", "abguard-a")
 	agedFile(t, entry, now, day)
 
+	isolated := procscan.ScopeAnswer{
+		Scope:  procscan.ProcessScopeIsolated,
+		Reason: "checkout " + root + " is mounted over 9p, so host processes are not visible",
+	}
 	noCLI := []procscan.Process{{PID: 2, Start: "x", Argv: []string{"sh"}}}
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: noCLI, judge: judgeIn(t, root),
+		now: now, scope: isolated, processes: noCLI, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 	})
 	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore} {
-		if got := rowNamed(t, rows, name).Skipped; got != noSessionVisible {
-			t.Errorf("%s row skipped = %q, want %q", name, got, noSessionVisible)
+		if got := rowNamed(t, rows, name).Skipped; got != isolated.Reason {
+			t.Errorf("%s row skipped = %q, want %q", name, got, isolated.Reason)
+		}
+	}
+
+	unknown := procscan.ScopeAnswer{
+		Scope:  procscan.ProcessScopeUnknown,
+		Reason: "cannot read /proc/self/mountinfo: permission denied",
+	}
+	errRows := trimLiveness(t.Context(), root, &livenessPass{
+		now: now, scope: unknown, processes: noCLI, judge: judgeIn(t, root),
+		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
+	})
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore} {
+		if got := rowNamed(t, errRows, name).Error; got != unknown.Reason {
+			t.Errorf("%s row error = %q, want %q", name, got, unknown.Reason)
 		}
 	}
 
@@ -505,18 +531,21 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 	// skip and nothing of the user's is trimmed.
 	t.Setenv("HOME", t.TempDir())
 	telemetryOffUnderHome(t)
-	report, _ := trimStoresScanning(root, storeTrimOn, func() ([]procscan.Process, error) { return noCLI, nil })
+	report, _ := trimStoresWith(root, storeTrimOn,
+		func() ([]procscan.Process, error) { return noCLI, nil },
+		func(string) procscan.ScopeAnswer { return isolated },
+	)
 	if got := rowNamed(t, report.Stores, checkoutCache); got.Skipped != "" || got.SizeBefore == 0 {
-		t.Errorf("checkout cache row = %+v, want it measured: the caches trim without a session", got)
+		t.Errorf("checkout cache row = %+v, want it measured: the caches trim without host liveness", got)
 	}
 	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore} {
-		if got := rowNamed(t, report.Stores, name).Skipped; got != noSessionVisible {
-			t.Errorf("trimStores %s row skipped = %q, want %q", name, got, noSessionVisible)
+		if got := rowNamed(t, report.Stores, name).Skipped; got != isolated.Reason {
+			t.Errorf("trimStores %s row skipped = %q, want %q", name, got, isolated.Reason)
 		}
 	}
 	for _, path := range []string{gotoolchain.NamedLauncherDir(root, "old"), dead} {
 		if !exists(t, path) {
-			t.Errorf("%s was removed with no session process visible", path)
+			t.Errorf("%s was removed while isolated from host processes", path)
 		}
 	}
 }
@@ -596,7 +625,7 @@ func TestTrimOrphanTestbins(t *testing.T) {
 	}
 	var removed []string
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: processes, judge: judgeIn(t, root),
+		now: now, scope: hostScope(), processes: processes, judge: judgeIn(t, root),
 		startedAt: startedAt, remove: recordingRemove(t, &removed),
 	})
 	want := sortedBases([]string{dead, reused, measured, topLevel})
@@ -741,7 +770,7 @@ func trimRowIn(t *testing.T, root, store string, now time.Time, extra ...procsca
 	t.Helper()
 	var removed []string
 	rows := trimLiveness(t.Context(), root, &livenessPass{
-		now: now, processes: append([]procscan.Process{claudeCLI(now)}, extra...), judge: judgeIn(t, root),
+		now: now, scope: hostScope(), processes: append([]procscan.Process{claudeCLI(now)}, extra...), judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: recordingRemove(t, &removed),
 	})
 	return rowNamed(t, rows, store), sortedBases(removed)
@@ -965,7 +994,7 @@ func TestTrimSkipsRootThatIsNotTheCheckout(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	telemetryOffUnderHome(t)
 
-	withCLI := []procscan.Process{{PID: 2, Start: "x", Argv: []string{"claude"}, CLI: true}}
+	withCLI := []procscan.Process{{PID: 2, Start: "x", Argv: []string{"claude"}, Harness: procscan.HarnessClaude}}
 	report, code := trimStoresScanning(root, storeTrimOn, func() ([]procscan.Process, error) { return withCLI, nil })
 	if !exists(t, tool) {
 		t.Error("the trim removed bin/push-wiki, a tracked file of a repository that is not the Ze checkout")
@@ -1011,5 +1040,111 @@ func TestPathNamedInArgvNeedsWholeNames(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("pathNamedInArgv(%q, bin/gomu) = %v, want %v", tc.argument, got, tc.want)
 		}
+	}
+}
+
+// VALIDATES: on the host, all five liveness rows (launchers, builds,
+// agent-files, sessions, testbins) trim when only Codex, only Antigravity, or
+// only a plain shell runs, with no Claude CLI and no ~/.claude/projects.
+// PREVENTS: bin/ and tmp/session/ piling up whenever Thomas works in Codex,
+// Antigravity (Agy), or a plain SSH shell.
+func TestTrimLivenessRunsUnderCodexAntigravityAndPlainShell(t *testing.T) {
+	now := time.Now()
+	day := 25 * time.Hour
+	for _, tc := range []struct {
+		name      string
+		processes []procscan.Process
+	}{
+		{"codex only", []procscan.Process{{PID: 10, Start: "c", StartedAt: now.Add(-time.Hour), Argv: []string{"codex"}, Harness: procscan.HarnessCodex}}},
+		{"antigravity only", []procscan.Process{{PID: 11, Start: "a", StartedAt: now.Add(-time.Hour), Argv: []string{"agy"}, Harness: procscan.HarnessAntigravity}}},
+		{"plain shell", []procscan.Process{{PID: 12, Start: "s", StartedAt: now.Add(-time.Hour), Argv: []string{"sh"}, Harness: procscan.HarnessNone}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := zeCheckoutRoot(t)
+			agyAppData := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(agyAppData, "brain"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("ANTIGRAVITY_APP_DATA_DIR", agyAppData)
+			agedFile(t, filepath.Join(gotoolchain.NamedLauncherDir(root, "old"), "le"), now, day)
+			agedDir(t, gotoolchain.NamedLauncherDir(root, "old"), now, day)
+			for _, name := range []string{"20261001T000000Z-aaaaaaa", "20261002T000000Z-bbbbbbb", "20261003T000000Z-ccccccc"} {
+				agedBuild(t, filepath.Join(gotoolchain.BuildsDir(root), name), now, day)
+			}
+			agedFile(t, filepath.Join(root, "bin", "gomu"), now, day)
+			dead := agedSessionDir(t, filepath.Join(root, "tmp", "session", "2026-01-01-dead"), now, day)
+			kept := filepath.Join(root, "tmp", "session", "2026-01-01-live")
+			agedDir(t, filepath.Join(kept, scratchSubdir, "testbin-pid-999999-old"), now, day)
+			agedDir(t, filepath.Join(kept, scratchSubdir), now, 0)
+			agedSessionDir(t, kept, now, day)
+			agedFile(t, filepath.Join(kept, "recent"), now, time.Minute)
+
+			missingClaude := filepath.Join(root, "no-claude-config")
+			var removed []string
+			rows := trimLiveness(t.Context(), root, &livenessPass{
+				now:       now,
+				scope:     hostScope(),
+				processes: tc.processes,
+				judge: func(processes []procscan.Process) (session.Judgement, error) {
+					return session.JudgeWithScope(root, missingClaude, hostScope(), processes)
+				},
+				startedAt: func(int) time.Time { return time.Time{} },
+				remove:    recordingRemove(t, &removed),
+			})
+			for _, store := range []string{launcherStore, buildsStore, agentFilesStore, sessionStore, testbinStore} {
+				row := rowNamed(t, rows, store)
+				if row.Skipped != "" || row.Error != "" || row.EntriesRemoved != 1 {
+					t.Errorf("%s row = %+v, want 1 removed and no skip/error", store, row)
+				}
+			}
+			if exists(t, dead) {
+				t.Errorf("dead session %s was not removed", dead)
+			}
+			if !exists(t, kept) {
+				t.Errorf("active session %s was removed", kept)
+			}
+		})
+	}
+}
+
+// VALIDATES: when a Claude CLI runs without a readable ~/.claude/projects
+// directory, the sessions row skips safely while bin/ stores (launchers,
+// builds, agent-files) still trim because they do not depend on transcripts.
+// PREVENTS: a broken or absent Claude projects directory blocking bin/ cleanup.
+func TestTrimLivenessTrimsBinStoresEvenWhenClaudeProjectsMissing(t *testing.T) {
+	now := time.Now()
+	day := 25 * time.Hour
+	root := zeCheckoutRoot(t)
+	agedFile(t, filepath.Join(gotoolchain.NamedLauncherDir(root, "old"), "le"), now, day)
+	agedDir(t, gotoolchain.NamedLauncherDir(root, "old"), now, day)
+	for _, name := range []string{"20261001T000000Z-aaaaaaa", "20261002T000000Z-bbbbbbb", "20261003T000000Z-ccccccc"} {
+		agedBuild(t, filepath.Join(gotoolchain.BuildsDir(root), name), now, day)
+	}
+	agedFile(t, filepath.Join(root, "bin", "gomu"), now, day)
+	dead := agedSessionDir(t, filepath.Join(root, "tmp", "session", "2026-01-01-dead"), now, day)
+
+	missingClaude := filepath.Join(root, "no-claude-config")
+	var removed []string
+	rows := trimLiveness(t.Context(), root, &livenessPass{
+		now:       now,
+		scope:     hostScope(),
+		processes: []procscan.Process{claudeCLI(now)},
+		judge: func(processes []procscan.Process) (session.Judgement, error) {
+			return session.JudgeWithScope(root, missingClaude, hostScope(), processes)
+		},
+		startedAt: func(int) time.Time { return time.Time{} },
+		remove:    recordingRemove(t, &removed),
+	})
+	for _, store := range []string{launcherStore, buildsStore, agentFilesStore} {
+		row := rowNamed(t, rows, store)
+		if row.Skipped != "" || row.Error != "" || row.EntriesRemoved != 1 {
+			t.Errorf("%s row = %+v, want 1 removed and no skip/error", store, row)
+		}
+	}
+	if got := rowNamed(t, rows, sessionStore).Skipped; !strings.Contains(got, "Removed nothing") {
+		t.Errorf("sessions row skipped = %q, want Claude missing-projects notice", got)
+	}
+	if !exists(t, dead) {
+		t.Errorf("dead session %s was removed while Claude projects directory was missing", dead)
 	}
 }

@@ -27,8 +27,35 @@ const processQueryTimeout = 5 * time.Second
 // procRoot is the Linux process filesystem this scanner reads.
 const procRoot = "/proc"
 
-// claudeProcess is the process name the CLI flag recognizes.
-const claudeProcess = "claude"
+// Harness names the AI coding harness a running process belongs to.
+type Harness uint8
+
+const (
+	// HarnessNone is a process that is not a recognized agent harness.
+	HarnessNone Harness = iota
+	// HarnessClaude is a Claude Code process.
+	HarnessClaude
+	// HarnessCodex is a Codex process.
+	HarnessCodex
+	// HarnessAntigravity is an Antigravity (agy) process.
+	HarnessAntigravity
+)
+
+// String names the harness for a human. Never compare with it.
+func (h Harness) String() string {
+	switch h {
+	case HarnessNone:
+		return "none"
+	case HarnessClaude:
+		return "claude"
+	case HarnessCodex:
+		return "codex"
+	case HarnessAntigravity:
+		return "antigravity"
+	default:
+		panic("BUG: procscan: unknown Harness value")
+	}
+}
 
 // Process is one running process as this scanner sees it. It is the
 // one process fact every session-liveness judgement reads: the session reaper's rules,
@@ -37,15 +64,111 @@ const claudeProcess = "claude"
 //
 // Start is an opaque token that changes when a pid is reused, and is what a
 // pid pin records. StartedAt is the wall-clock start: the ps scan fills it for
-// every process, the /proc scan only for a Claude CLI, because it costs a ps
-// call per process there. A zero StartedAt means "not measured", never "the
-// epoch"; StartTime measures one pid on demand.
+// every process, the /proc scan only for a recognized harness process, because
+// it costs a ps call per process there. A zero StartedAt means "not measured",
+// never "the epoch"; StartTime measures one pid on demand.
 type Process struct {
 	PID       int
 	Start     string
 	StartedAt time.Time
 	Argv      []string
-	CLI       bool
+	Harness   Harness
+}
+
+// HarnessOf classifies a process by its comm name and argv into the AI coding
+// harness it belongs to, or HarnessNone. It checks the executable basename,
+// path components of argv[0], and—only when argv[0] is a script runtime or env
+// wrapper—the invoked target argument after wrapper options and assignments, so
+// ordinary commands whose arguments mention a harness path (such as `cat
+// ~/.gemini/antigravity-cli/...` or `ssh claude`) never register as a harness.
+func HarnessOf(comm string, argv []string) Harness {
+	if harness := harnessFromToken(filepath.Base(strings.TrimSpace(comm))); harness != HarnessNone {
+		return harness
+	}
+	if len(argv) == 0 {
+		return HarnessNone
+	}
+	if harness := harnessFromPath(argv[0]); harness != HarnessNone {
+		return harness
+	}
+	wrapper := filepath.Base(argv[0])
+	if !isWrapperExecutable(wrapper) {
+		return HarnessNone
+	}
+	return harnessFromWrapperArgs(wrapper, argv[1:])
+}
+
+const envWrapper = "env"
+
+func harnessFromWrapperArgs(wrapper string, args []string) Harness {
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" {
+			if index+1 < len(args) {
+				return harnessFromPath(args[index+1])
+			}
+			return HarnessNone
+		}
+		if strings.HasPrefix(argument, "-") {
+			if wrapper == envWrapper && envOptionTakesValue(argument) {
+				index++
+			}
+			continue
+		}
+		if wrapper == envWrapper && isEnvAssignment(argument) {
+			continue
+		}
+		return harnessFromPath(argument)
+	}
+	return HarnessNone
+}
+
+func envOptionTakesValue(option string) bool {
+	switch option {
+	case "-u", "-C", "-S", "--unset", "--chdir", "--split-string":
+		return true
+	default:
+		return false
+	}
+}
+
+func isEnvAssignment(argument string) bool {
+	name, _, hasEq := strings.Cut(argument, "=")
+	if !hasEq {
+		return false
+	}
+	return name != "" && !strings.Contains(name, "/")
+}
+
+func harnessFromPath(value string) Harness {
+	for component := range strings.SplitSeq(value, "/") {
+		if harness := harnessFromToken(component); harness != HarnessNone {
+			return harness
+		}
+	}
+	return HarnessNone
+}
+
+func harnessFromToken(token string) Harness {
+	switch token {
+	case "claude":
+		return HarnessClaude
+	case "codex":
+		return HarnessCodex
+	case "antigravity", "agy", "antigravity-cli":
+		return HarnessAntigravity
+	default:
+		return HarnessNone
+	}
+}
+
+func isWrapperExecutable(name string) bool {
+	switch name {
+	case envWrapper, "node", "bun", "deno", "npx", "npm", "python", "python3":
+		return true
+	default:
+		return false
+	}
 }
 
 // Scan answers every running process: /proc where it exists, else
@@ -109,22 +232,12 @@ func procFact(pid int) (Process, procState) {
 		}
 	}
 	comm, _ := os.ReadFile(filepath.Join(base, "comm")) //nolint:gosec // a numeric pid directory under /proc
-	name := strings.TrimSpace(string(comm))
-	cli := filepath.Base(name) == claudeProcess
-	if !cli {
-		for _, argument := range argv {
-			for component := range strings.SplitSeq(argument, "/") {
-				if component == claudeProcess {
-					cli = true
-				}
-			}
-		}
-	}
+	harness := HarnessOf(string(comm), argv)
 	startedAt := time.Time{}
-	if cli {
+	if harness != HarnessNone {
 		startedAt = StartTime(pid)
 	}
-	return Process{PID: pid, Start: start, StartedAt: startedAt, Argv: argv, CLI: cli}, procRunning
+	return Process{PID: pid, Start: start, StartedAt: startedAt, Argv: argv, Harness: harness}, procRunning
 }
 
 // parseProcStat reads the state and the start token out of one
@@ -250,19 +363,10 @@ func parsePS(output string) []Process {
 		}
 		start := processPathToken(strings.Join(fields[2:7], " "))
 		argv := fields[9:]
-		cli := filepath.Base(fields[8]) == claudeProcess
-		if !cli {
-			for _, argument := range argv {
-				for component := range strings.SplitSeq(argument, "/") {
-					if component == claudeProcess {
-						cli = true
-					}
-				}
-			}
-		}
+		harness := HarnessOf(fields[8], argv)
 		processes = append(processes, Process{
 			PID: pid, Start: start, StartedAt: time.Now().Add(-time.Duration(age) * time.Second),
-			Argv: argv, CLI: cli,
+			Argv: argv, Harness: harness,
 		})
 	}
 	return processes

@@ -69,7 +69,7 @@ func TestReapKeepsEveryLiveSourceAndRemovesDeadState(t *testing.T) {
 	writeTranscriptFixture(t, projects, "dead", started.Add(-time.Minute))
 	processes := []procscan.Process{
 		{PID: 44, Start: "123", Argv: []string{"worker"}},
-		{PID: 45, Start: "456", StartedAt: started, Argv: []string{"/usr/bin/claude"}, CLI: true},
+		{PID: 45, Start: "456", StartedAt: started, Argv: []string{"/usr/bin/claude"}, Harness: procscan.HarnessClaude},
 		{PID: 46, Start: "789", Argv: []string{"tool", "--session-id", "argv-live"}},
 	}
 	report, err := reap(root, config, "own", false, fixtureReapOps(processes))
@@ -112,15 +112,15 @@ func TestReapDryRunAndReusedPIDPinRemoveNothing(t *testing.T) {
 	if err := os.WriteFile(pin, []byte("dead\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A Claude CLI and a projects directory, so the reaper judges rather than
-	// refuses: with no CLI visible it removes nothing, dry or not.
+	// A Claude CLI and a projects directory, so the reaper checks Claude
+	// transcripts cleanly alongside the stale pin.
 	config := filepath.Join(root, "config")
 	if err := os.MkdirAll(filepath.Join(config, "projects", "fixture"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	report, err := reap(root, config, "own", true, fixtureReapOps([]procscan.Process{
 		{PID: 44, Start: "new"},
-		{PID: 45, Start: "456", StartedAt: time.Now(), Argv: []string{"/usr/bin/claude"}, CLI: true},
+		{PID: 45, Start: "456", StartedAt: time.Now(), Argv: []string{"/usr/bin/claude"}, Harness: procscan.HarnessClaude},
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestReapFailsClosedWithoutTranscriptsWhileCLIIsRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	dead := writeSessionFixture(t, sessions, "dead")
-	processes := []procscan.Process{{PID: 45, Start: "456", StartedAt: time.Now(), CLI: true}}
+	processes := []procscan.Process{{PID: 45, Start: "456", StartedAt: time.Now(), Harness: procscan.HarnessClaude}}
 	report, err := reap(root, filepath.Join(root, "missing-config"), "own", false, fixtureReapOps(processes))
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +216,7 @@ func TestCleanScratchRemovesOnlyCurrentSessionAndRefusesSymlinkRoot(t *testing.T
 func fixtureReapOps(processes []procscan.Process) reapOps {
 	return reapOps{
 		processes: func() ([]procscan.Process, error) { return processes, nil },
+		scope:     func(string) procscan.ScopeAnswer { return procscan.ScopeAnswer{Scope: procscan.ProcessScopeHost} },
 		removeDir: os.RemoveAll,
 		remove:    os.Remove,
 	}
@@ -279,14 +280,14 @@ func TestReapReadsTheOwnerFromItsIDFileAndKeepsUnownedDirectories(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	// The dead session wrote nothing within IdleAge, and a Claude CLI and a
-	// projects directory make the reaper judge rather than refuse.
+	// The dead session had no writes within IdleAge, and a Claude CLI with a
+	// readable projects directory lets the reaper judge it.
 	ageTree(t, dead, 2*IdleAge)
 	config := filepath.Join(root, "config")
 	if err := os.MkdirAll(filepath.Join(config, "projects", "fixture"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	cli := procscan.Process{PID: 45, Start: "456", StartedAt: time.Now(), Argv: []string{"/usr/bin/claude"}, CLI: true}
+	cli := procscan.Process{PID: 45, Start: "456", StartedAt: time.Now(), Argv: []string{"/usr/bin/claude"}, Harness: procscan.HarnessClaude}
 	report, err := reap(root, config, "own", false, fixtureReapOps([]procscan.Process{cli}))
 	if err != nil {
 		t.Fatal(err)
@@ -439,4 +440,183 @@ func TestUndecidedDirectoriesAreCountedApartFromRunningOnes(t *testing.T) {
 		!strings.Contains(unwalkable.Reason, "cannot be walked") {
 		t.Errorf("Undecided[1] = %#v, want %s that cannot be walked, with the reason", unwalkable, locked)
 	}
+}
+
+// VALIDATES: on the host with no Claude CLI running and no ~/.claude/projects
+// directory (Codex only, Antigravity only, or a plain shell), reap removes
+// dead idle sessions while preserving PID-pinned sessions, recent-write
+// sessions, and Antigravity sessions with recent transcripts.
+// PREVENTS: tmp/session/ piling up indefinitely whenever Thomas works in Codex,
+// Antigravity (Agy), or a plain SSH shell without a Claude CLI running.
+func TestReapTrimsUnderCodexAntigravityAndPlainShellWithoutClaudeProjects(t *testing.T) {
+	started := time.Now().Add(-time.Hour)
+	for _, mode := range []struct {
+		name      string
+		processes []procscan.Process
+		agyLive   bool
+	}{
+		{
+			name: "codex only",
+			processes: []procscan.Process{
+				{PID: 44, Start: "123", StartedAt: started, Argv: []string{"codex", "agents"}, Harness: procscan.HarnessCodex},
+			},
+		},
+		{
+			name: "antigravity only",
+			processes: []procscan.Process{
+				{PID: 44, Start: "123", StartedAt: started, Argv: []string{"/opt/homebrew/bin/agy"}, Harness: procscan.HarnessAntigravity},
+			},
+			agyLive: true,
+		},
+		{
+			name: "plain shell only",
+			processes: []procscan.Process{
+				{PID: 44, Start: "123", StartedAt: started, Argv: []string{"zsh"}, Harness: procscan.HarnessNone},
+			},
+		},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			root := t.TempDir()
+			sessions := filepath.Join(root, "tmp", "session")
+			if err := os.MkdirAll(sessions, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			dead := writeSessionFixture(t, sessions, "dead")
+			pinned := writeSessionFixture(t, sessions, "pinned")
+			if err := os.WriteFile(filepath.Join(sessions, ".sid-by-pid-44-123"), []byte("pinned\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			recent := writeSessionFixture(t, sessions, "recent")
+			if err := os.WriteFile(filepath.Join(recent, "touched"), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var agyDir string
+			brainDir := t.TempDir()
+			if mode.agyLive {
+				agyDir = writeSessionFixture(t, sessions, "agy-conv")
+				logs := filepath.Join(brainDir, "agy-conv", ".system_generated", "logs")
+				if err := os.MkdirAll(logs, 0o750); err != nil {
+					t.Fatal(err)
+				}
+				transcript := filepath.Join(logs, "transcript.jsonl")
+				if err := os.WriteFile(transcript, []byte("{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				stamp := started.Add(time.Minute)
+				if err := os.Chtimes(transcript, stamp, stamp); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ops := fixtureReapOps(mode.processes)
+			ops.brainDirs = func() ([]string, error) { return []string{brainDir}, nil }
+			// Missing Claude config dir: must NOT block when no Claude CLI runs.
+			missingClaude := filepath.Join(root, "no-claude-dir")
+			report, err := reap(root, missingClaude, "own", false, ops)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.Notice != "" {
+				t.Fatalf("unexpected notice %q", report.Notice)
+			}
+			if report.RemovedDirs != 1 {
+				t.Fatalf("RemovedDirs = %d, want 1; report %#v", report.RemovedDirs, report)
+			}
+			if _, err := os.Stat(dead); !os.IsNotExist(err) {
+				t.Errorf("dead session remained: %v", err)
+			}
+			assertPresent(t, pinned, recent)
+			if agyDir != "" {
+				assertPresent(t, agyDir)
+			}
+		})
+	}
+}
+
+// VALIDATES: a zero StartedAt on a second Antigravity process does not clobber
+// a valid start time, and when an Antigravity process runs with an unmeasured
+// start time or no usable brain directory, reap fails closed and removes
+// nothing.
+// PREVENTS: a missing start time or unreadable Antigravity brain directory
+// silently skipping transcript protection and deleting an idle Antigravity
+// session.
+func TestReapFailsClosedWhenAntigravityStartOrBrainIsUnavailable(t *testing.T) {
+	started := time.Now().Add(-time.Hour)
+	t.Run("zero start time on second process does not clobber measured start time", func(t *testing.T) {
+		root := t.TempDir()
+		sessions := filepath.Join(root, "tmp", "session")
+		if err := os.MkdirAll(sessions, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		agyDir := writeSessionFixture(t, sessions, "agy-live")
+		dead := writeSessionFixture(t, sessions, "dead")
+		brainDir := t.TempDir()
+		logs := filepath.Join(brainDir, "agy-live", ".system_generated", "logs")
+		if err := os.MkdirAll(logs, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		transcript := filepath.Join(logs, "transcript.jsonl")
+		if err := os.WriteFile(transcript, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := started.Add(time.Minute)
+		if err := os.Chtimes(transcript, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		ops := fixtureReapOps([]procscan.Process{
+			{PID: 44, Start: "a", StartedAt: started, Argv: []string{"agy"}, Harness: procscan.HarnessAntigravity},
+			{PID: 45, Start: "b", Argv: []string{"agy"}, Harness: procscan.HarnessAntigravity},
+		})
+		ops.brainDirs = func() ([]string, error) { return []string{brainDir}, nil }
+		report, err := reap(root, filepath.Join(root, "no-claude"), "own", false, ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Notice != "" || report.RemovedDirs != 1 {
+			t.Fatalf("report = %#v, text %q; want 1 dead removed and agy-live kept", report, report.Text())
+		}
+		assertPresent(t, agyDir)
+		if _, err := os.Stat(dead); !os.IsNotExist(err) {
+			t.Errorf("dead session remained: %v", err)
+		}
+	})
+	t.Run("unmeasured Antigravity start time fails closed", func(t *testing.T) {
+		root := t.TempDir()
+		sessions := filepath.Join(root, "tmp", "session")
+		if err := os.MkdirAll(sessions, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		dead := writeSessionFixture(t, sessions, "dead")
+		ops := fixtureReapOps([]procscan.Process{
+			{PID: 44, Start: "a", Argv: []string{"agy"}, Harness: procscan.HarnessAntigravity},
+		})
+		ops.brainDirs = func() ([]string, error) { return []string{t.TempDir()}, nil }
+		report, err := reap(root, filepath.Join(root, "no-claude"), "own", false, ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(report.Notice, "start time could not be measured") || report.RemovedDirs != 0 {
+			t.Fatalf("report = %#v, text %q; want fail-closed start-time notice", report, report.Text())
+		}
+		assertPresent(t, dead)
+	})
+	t.Run("missing Antigravity brain directory fails closed", func(t *testing.T) {
+		root := t.TempDir()
+		sessions := filepath.Join(root, "tmp", "session")
+		if err := os.MkdirAll(sessions, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		dead := writeSessionFixture(t, sessions, "dead")
+		ops := fixtureReapOps([]procscan.Process{
+			{PID: 44, Start: "a", StartedAt: started, Argv: []string{"agy"}, Harness: procscan.HarnessAntigravity},
+		})
+		ops.brainDirs = func() ([]string, error) { return []string{filepath.Join(root, "no-brain")}, nil }
+		report, err := reap(root, filepath.Join(root, "no-claude"), "own", false, ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(report.Notice, "no Antigravity brain directory exists") || report.RemovedDirs != 0 {
+			t.Fatalf("report = %#v, text %q; want fail-closed missing-brain notice", report, report.Text())
+		}
+		assertPresent(t, dead)
+	})
 }

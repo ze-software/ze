@@ -15,13 +15,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/sessiondir"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/procscan"
 )
 
 const sessionRoot = "session"
@@ -44,9 +44,10 @@ type SessionPaths struct {
 // at midnight (internal/core/sessiondir). Scratch is created only when
 // ensureScratch is true.
 //
-// A non-empty raw CLAUDE_CODE_SESSION_ID that is unsafe is an error. It MUST NOT
-// fall through to another identity source because that would make one process
-// adopt state written for another session.
+// A non-empty raw harness session environment variable
+// (CLAUDE_CODE_SESSION_ID, ANTIGRAVITY_CONVERSATION_ID, CODEX_THREAD_ID) that
+// is unsafe is an error. It MUST NOT fall through to another identity source
+// because that would make one process adopt state written for another session.
 func ResolveSession(root string, ensureScratch bool) (SessionPaths, error) {
 	return resolveSession(root, ensureScratch, nativeProcess{})
 }
@@ -451,16 +452,12 @@ func sessionCLIAncestor(process sessionProcess) int {
 }
 
 func processIsCLI(process sessionProcess, pid int) bool {
-	if command, err := process.comm(pid); err == nil && filepath.Base(command) == "claude" {
-		return true
+	command, err := process.comm(pid)
+	if err != nil {
+		command = ""
 	}
 	argv, _ := process.Argv(pid)
-	for _, argument := range argv {
-		if slices.Contains(strings.Split(argument, "/"), "claude") {
-			return true
-		}
-	}
-	return false
+	return procscan.HarnessOf(command, argv) != procscan.HarnessNone
 }
 
 type sessionProcess interface {

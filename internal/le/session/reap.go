@@ -206,17 +206,19 @@ func claimMarkerNoun(count int) string {
 
 type reapOps struct {
 	processes func() ([]procscan.Process, error)
+	scope     func(string) procscan.ScopeAnswer
+	brainDirs func() ([]string, error)
 	removeDir func(string) error
 	remove    func(string) error
 }
 
 // Reap removes only dated session directories whose identity has no live
-// process, live pid pin, current-session ownership, or recent transcript, and
-// whose tree and own flat markers were written nothing within IdleAge, with
-// those markers, and
-// the flat markers of a session that owns no directory once its spec claim
-// marker's holder is proven dead (claims.go). With no Claude CLI in the
-// process table it removes nothing and says why.
+// process, live pid pin, current-session ownership, or recent harness
+// transcript, and whose tree and own flat markers had no writes within
+// IdleAge, together with those markers and the flat markers of a session that
+// owns no directory once its spec claim marker's holder is proven dead
+// (claims.go). Inside an isolated guest or container where host processes are
+// not visible, it removes nothing and says why.
 func Reap(root, configDir string, dry bool) (ReapReport, error) {
 	scope, err := newReapScope(root, configDir)
 	if err != nil {
@@ -227,6 +229,8 @@ func Reap(root, configDir string, dry bool) (ReapReport, error) {
 	}
 	return reap(root, scope.configDir, scope.ownID, dry, reapOps{
 		processes: procscan.Scan,
+		scope:     procscan.CheckoutProcessScope,
+		brainDirs: defaultAntigravityBrainDirs,
 		removeDir: os.RemoveAll,
 		remove:    os.Remove,
 	})
@@ -258,10 +262,10 @@ type Judgement struct {
 }
 
 // Judge answers the session directories Reap's rules would remove, and
-// removes nothing. It takes the process table from the caller, so a caller
-// that also judges other stores by liveness scans the processes once
-// (internal/le/scratch, the store trim). The rules are Reap's own: judge is
-// the one copy both entries call.
+// removes nothing. It probes the checkout's process scope and takes the
+// process table from the caller, so a caller that also judges other stores by
+// liveness scans the processes once (internal/le/scratch, the store trim).
+// Callers that already probed the process scope use JudgeWithScope.
 //
 // A call costs one listing of tmp/session, one owner file read per session
 // directory, one read per claim marker, one stat per transcript under the
@@ -272,6 +276,13 @@ type Judgement struct {
 // session count: a caller under a time budget (the session-start path) MUST
 // measure it on a full checkout before calling it inside that budget.
 func Judge(root, configDir string, processes []procscan.Process) (Judgement, error) {
+	return JudgeWithScope(root, configDir, procscan.CheckoutProcessScope(root), processes)
+}
+
+// JudgeWithScope is Judge with an explicit checkout process scope, so callers
+// that already ran procscan.CheckoutProcessScope probe once and tests do not
+// depend on the host environment.
+func JudgeWithScope(root, configDir string, processScope procscan.ScopeAnswer, processes []procscan.Process) (Judgement, error) {
 	scope, err := newReapScope(root, configDir)
 	if err != nil {
 		return Judgement{}, err
@@ -279,7 +290,7 @@ func Judge(root, configDir string, processes []procscan.Process) (Judgement, err
 	if scope.missingRoot {
 		return Judgement{MissingRoot: true}, nil
 	}
-	decision, err := judge(root, scope.configDir, scope.ownID, processes)
+	decision, err := judge(root, scope.configDir, scope.ownID, processScope, processes, defaultAntigravityBrainDirs)
 	if err != nil {
 		return Judgement{}, err
 	}
@@ -419,9 +430,25 @@ func (d reapDecision) liveDirs() int {
 	return count
 }
 
-// noCLINotice is the refusal with no Claude CLI in the process table: no
-// transcript is read then, so the absence of a proof of life proves nothing.
-const noCLINotice = "session-reap: no Claude CLI is in the process table, so no session can be proven dead from here (a QEMU guest, a container, or a host where no session runs). Removed nothing. Run `./le session clean` on the host while a Claude session runs there."
+// isolatedNotice answers the refusal when host processes are not visible from
+// this process table (a QEMU guest, a container, or an unreadable mount table).
+func isolatedNotice(reason string) string {
+	return "session-reap: " + reason + ", so no session can be proven dead from here. Removed nothing. Run `./le session clean` on the host."
+}
+
+func defaultAntigravityBrainDirs() ([]string, error) {
+	if appData := os.Getenv("ANTIGRAVITY_APP_DATA_DIR"); appData != "" {
+		return []string{filepath.Join(appData, "brain")}, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return []string{
+		filepath.Join(home, ".gemini", "antigravity-cli", "brain"),
+		filepath.Join(home, ".gemini", "antigravity", "brain"),
+	}, nil
+}
 
 func reap(root, configDir, ownID string, dry bool, ops reapOps) (ReapReport, error) {
 	report := ReapReport{Dry: dry}
@@ -429,7 +456,11 @@ func reap(root, configDir, ownID string, dry bool, ops reapOps) (ReapReport, err
 	if err != nil {
 		return report, err
 	}
-	decision, err := judge(root, configDir, ownID, processes)
+	brainDirs := ops.brainDirs
+	if brainDirs == nil {
+		brainDirs = defaultAntigravityBrainDirs
+	}
+	decision, err := judge(root, configDir, ownID, ops.scope(root), processes, brainDirs)
 	if err != nil {
 		return report, err
 	}
@@ -488,7 +519,7 @@ func reap(root, configDir, ownID string, dry bool, ops reapOps) (ReapReport, err
 
 // judge applies Reap's liveness rules to tmp/session under root and removes
 // nothing.
-func judge(root, configDir, ownID string, processes []procscan.Process) (reapDecision, error) {
+func judge(root, configDir, ownID string, processScope procscan.ScopeAnswer, processes []procscan.Process, brainDirsFn func() ([]string, error)) (reapDecision, error) {
 	var decision reapDecision
 	sessionRoot := filepath.Join(root, filepath.FromSlash(sessionRootRel))
 	rootInfo, err := os.Lstat(sessionRoot)
@@ -521,6 +552,21 @@ func judge(root, configDir, ownID string, processes []procscan.Process) (reapDec
 	}
 	decision.candidates = candidates
 	holders := claimHolders(sessionRoot, entries)
+	decision.holders = holders
+	// Fail closed: inside a QEMU guest or container, or when mountinfo cannot
+	// be read, host processes are invisible so nothing can be proven dead.
+	switch processScope.Scope {
+	case procscan.ProcessScopeHost:
+		// Host process table is visible; proceed with liveness checks below.
+	case procscan.ProcessScopeIsolated, procscan.ProcessScopeUnknown:
+		decision.notice = isolatedNotice(processScope.Reason)
+		decision.claims, _ = judgeClaims(holders, decision)
+		return decision, nil
+	case procscan.ProcessScopeUnspecified:
+		panic("BUG: session.judge called with unspecified process scope")
+	default:
+		panic("BUG: session.judge called with unknown process scope")
+	}
 	// live keeps the first proof found for each session, for the report.
 	live := map[string]string{}
 	prove := func(sid, proof string) {
@@ -538,18 +584,34 @@ func judge(root, configDir, ownID string, processes []procscan.Process) (reapDec
 	}
 	var argv textbuf.Buffer
 	argv.Reset()
-	var oldest time.Time
-	cliRunning := false
+	var oldestClaude time.Time
+	claudeRunning := false
+	var oldestAntigravity time.Time
+	antigravityRunning := false
 	for _, process := range processes {
 		for _, argument := range process.Argv {
 			argv.Str(argument).Byte(0)
 		}
 		argv.Byte('\n')
-		if process.CLI {
-			cliRunning = true
-			if oldest.IsZero() || process.StartedAt.Before(oldest) {
-				oldest = process.StartedAt
+		switch process.Harness {
+		case procscan.HarnessClaude:
+			claudeRunning = true
+			if !process.StartedAt.IsZero() {
+				if oldestClaude.IsZero() || process.StartedAt.Before(oldestClaude) {
+					oldestClaude = process.StartedAt
+				}
 			}
+		case procscan.HarnessAntigravity:
+			antigravityRunning = true
+			if !process.StartedAt.IsZero() {
+				if oldestAntigravity.IsZero() || process.StartedAt.Before(oldestAntigravity) {
+					oldestAntigravity = process.StartedAt
+				}
+			}
+		case procscan.HarnessCodex, procscan.HarnessNone:
+			// Protected by own ID, PID pins, argv, and IdleAge.
+		default:
+			panic("BUG: session.judge saw unknown procscan.Harness")
 		}
 	}
 	argvText := argv.String()
@@ -567,16 +629,16 @@ func judge(root, configDir, ownID string, processes []procscan.Process) (reapDec
 		}
 	}
 	decision.live = live
-	decision.holders = holders
-	// Fail closed: with no Claude CLI visible no transcript is read, so the
-	// judgement refuses rather than call every unproven session dead.
-	if !cliRunning {
-		decision.notice = noCLINotice
-		decision.claims, _ = judgeClaims(holders, decision)
-		return decision, nil
-	}
-	// The transcripts, in a scope of their own so their names stay local.
-	{
+	// When a Claude CLI is running, its projects directory must be readable so
+	// idle Claude sessions are protected by their transcripts. When no Claude
+	// CLI runs (Codex, Antigravity, or a plain host shell), a missing Claude
+	// projects directory does not block cleanup.
+	if claudeRunning {
+		if oldestClaude.IsZero() {
+			decision.notice = "session-reap: a Claude CLI is running but its start time could not be measured, so an idle session cannot be told from a dead one. Removed nothing."
+			decision.claims, _ = judgeClaims(holders, decision)
+			return decision, nil
+		}
 		projects := filepath.Join(configDir, "projects")
 		info, statErr := os.Stat(projects)
 		projectsUsable := statErr == nil && info.IsDir()
@@ -592,10 +654,29 @@ func judge(root, configDir, ownID string, processes []procscan.Process) (reapDec
 		}
 		for _, transcript := range transcripts {
 			info, statErr := os.Stat(transcript)
-			if statErr == nil && !info.ModTime().Before(oldest) {
+			if statErr == nil && !info.ModTime().Before(oldestClaude) {
 				prove(strings.TrimSuffix(filepath.Base(transcript), ".jsonl"),
 					"its transcript was written since the oldest Claude CLI started")
 			}
+		}
+	}
+	if antigravityRunning {
+		if oldestAntigravity.IsZero() {
+			decision.notice = "session-reap: an Antigravity process is running but its start time could not be measured, so an idle session cannot be told from a dead one. Removed nothing."
+			decision.claims, _ = judgeClaims(holders, decision)
+			return decision, nil
+		}
+		agyBrainDirs, brainErr := brainDirsFn()
+		if brainErr != nil {
+			decision.notice = "session-reap: an Antigravity process is running but its transcript directory could not be resolved (" +
+				brainErr.Error() + "), so an idle session cannot be told from a dead one. Removed nothing."
+			decision.claims, _ = judgeClaims(holders, decision)
+			return decision, nil //nolint:nilerr // fail closed via notice so reap removes nothing and explains why
+		}
+		if notice := proveAntigravityTranscripts(agyBrainDirs, candidates, holders, oldestAntigravity, prove); notice != "" {
+			decision.notice = notice
+			decision.claims, _ = judgeClaims(holders, decision)
+			return decision, nil
 		}
 	}
 	now := time.Now()
@@ -839,3 +920,60 @@ func undecidedClaims(claims []Claim) int {
 
 // snapshotKind is the summary block kind the reaper keeps.
 const snapshotKind = "snapshot"
+
+// proveAntigravityTranscripts proves any candidate directory owner or claim
+// holder whose Antigravity conversation transcript was written at or after
+// oldest. When no brain directory is usable or a transcript cannot be stat'ed
+// for a reason other than ErrNotExist, it returns a fail-closed notice.
+func proveAntigravityTranscripts(
+	brainDirs []string,
+	candidates map[string]string,
+	holders []claimHolder,
+	oldest time.Time,
+	prove func(sid, proof string),
+) string {
+	var usable []string
+	for _, brainDir := range brainDirs {
+		info, err := os.Stat(brainDir)
+		if err == nil && info.IsDir() {
+			usable = append(usable, brainDir)
+			continue
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "session-reap: an Antigravity process is running but " + brainDir +
+				" cannot be read (" + err.Error() + "), so an idle session cannot be told from a dead one. Removed nothing."
+		}
+	}
+	if len(usable) == 0 {
+		return "session-reap: an Antigravity process is running but no Antigravity brain directory exists (" +
+			strings.Join(brainDirs, ", ") + "), so an idle session cannot be told from a dead one. Removed nothing."
+	}
+	subjects := make(map[string]bool, len(candidates)+len(holders))
+	for sid := range candidates {
+		subjects[sid] = true
+	}
+	for _, holder := range holders {
+		subjects[holder.session] = true
+	}
+	const proof = "its Antigravity transcript was written since the oldest Antigravity process started"
+	for sid := range subjects {
+		for _, brainDir := range usable {
+			logsDir := filepath.Join(brainDir, sid, ".system_generated", "logs")
+			for _, name := range [...]string{"transcript_full.jsonl", "transcript.jsonl"} {
+				path := filepath.Join(logsDir, name)
+				info, err := os.Stat(path)
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return "session-reap: an Antigravity process is running but transcript " + path +
+						" cannot be read (" + err.Error() + "), so an idle session cannot be told from a dead one. Removed nothing."
+				}
+				if !info.ModTime().Before(oldest) {
+					prove(sid, proof)
+				}
+			}
+		}
+	}
+	return ""
+}

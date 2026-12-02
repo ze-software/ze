@@ -109,16 +109,27 @@ const guestJobParentEntry = "LABEL=qemu-held-by-host\n"
 // command's job parent (guestRunParentSetup).
 const guestRunJobParent = "/tmp/ze-" + guestJobParentName
 
+// guestStoreTrimKey and guestStoreTrimOff disable the automatic hourly store
+// trim inside a QEMU guest (internal/le/scratch, StoreTrimKey), so a guest
+// mounting the host checkout over 9p never starts a background trim there.
+const (
+	guestStoreTrimKey = "ZE_LE_STORE_TRIM"
+	guestStoreTrimOff = "off"
+)
+
 // guestRunParentSetup answers the setup step that writes the stand-in parent
-// at path and exports it under job.ParentVariable, so every le the guest
-// command starts runs inside the slot the host holds (admitQEMURun, taken by
-// `test qemu run` and the `docker-lab` harness) and never admits itself against
-// the host's registry. A plain `docker-lab` command holds no slot, so a command
-// that starts le goes through the harness.
+// at path and exports it under job.ParentVariable together with
+// ZE_LE_STORE_TRIM=off, so every le the guest command starts runs inside the
+// slot the host holds (admitQEMURun, taken by `test qemu run` and the
+// `docker-lab` harness), never admits itself against the host's registry, and
+// never spawns the hourly background store trim inside the guest. A plain
+// `docker-lab` command holds no slot, so a command that starts le goes through
+// the harness.
 func guestRunParentSetup(path string) string {
 	var b textbuf.Buffer
 	return b.Str("printf '").Str(strings.TrimSuffix(guestJobParentEntry, "\n")).Str("\\n' > ").Str(shellQuote(path)).
-		Str(" && export ").Str(job.ParentVariable).Byte('=').Str(shellQuote(path)).String()
+		Str(" && export ").Str(job.ParentVariable).Byte('=').Str(shellQuote(path)).
+		Byte(' ').Str(guestStoreTrimKey).Byte('=').Str(guestStoreTrimOff).String()
 }
 
 // guestJobParent writes the stand-in parent entry into dir and answers the

@@ -36,9 +36,21 @@ func knownSessionID(root string, process sessionProcess) (string, error) {
 	return id, nil
 }
 
+// harnessSessionEnvVars lists the session-identity environment variables
+// exported by supported agent harnesses, in precedence order.
+var harnessSessionEnvVars = [...]string{
+	"CLAUDE_CODE_SESSION_ID",
+	"ANTIGRAVITY_CONVERSATION_ID",
+	"CODEX_THREAD_ID",
+}
+
 // sessionIDFromContext is the shared precedence before any identity is minted.
 func sessionIDFromContext(process sessionProcess) (string, error) {
-	if raw := os.Getenv("CLAUDE_CODE_SESSION_ID"); raw != "" {
+	for _, key := range harnessSessionEnvVars {
+		raw := os.Getenv(key)
+		if raw == "" {
+			continue
+		}
 		if !safeSessionID(raw) {
 			return "", fmt.Errorf("session scratch: unsafe session id %q", raw)
 		}

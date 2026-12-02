@@ -75,11 +75,11 @@ func TestParsePSLeavesOutExitedProcesses(t *testing.T) {
 	if len(processes) != 2 {
 		t.Fatalf("parsePS kept %d processes; want 2 (101 and 104): %+v", len(processes), processes)
 	}
-	if processes[0].PID != 101 || !processes[0].CLI || processes[0].Start != "Mon_Oct_19_10_00_00_2026" {
-		t.Errorf("first process = %+v; want pid 101, a CLI, start Mon_Oct_19_10_00_00_2026", processes[0])
+	if processes[0].PID != 101 || processes[0].Harness != HarnessClaude || processes[0].Start != "Mon_Oct_19_10_00_00_2026" {
+		t.Errorf("first process = %+v; want pid 101, claude harness, start Mon_Oct_19_10_00_00_2026", processes[0])
 	}
-	if processes[1].PID != 104 || processes[1].CLI || len(processes[1].Argv) != 3 {
-		t.Errorf("second process = %+v; want pid 104, not a CLI, argv go test ./...", processes[1])
+	if processes[1].PID != 104 || processes[1].Harness != HarnessNone || len(processes[1].Argv) != 3 {
+		t.Errorf("second process = %+v; want pid 104, no harness, argv go test ./...", processes[1])
 	}
 }
 

@@ -797,21 +797,24 @@ under that pid started after the directory was made. A process that has exited
 and is not yet reaped (a zombie) is not running, here and in every rule that
 reads the process table (`internal/le/procscan`). A `testbin-<suffix>/`
 (an explicit `ze.suffix`) leaves only with its session; a suffix starting with
-`pid-` is refused, because it would name a throwaway set. When the process table
-shows no Claude CLI, as inside a QEMU guest or a container, the trim cannot tell a
-live session from a dead one and removes none of these. Artifacts that are
-already session-keyed, and the shared-by-design ones (`tmp/ze-verify.*`, and
-the durable Go build cache `internal/le/go/toolchain` assigns), stay where they
-are.
+`pid-` is refused, because it would name a throwaway set. Inside a QEMU guest
+or a container, where host processes are not visible (`procscan.CheckoutProcessScope`),
+the trim skips all liveness rows and removes none of these. On the host, trimming
+runs whether Claude, Codex, Antigravity (Agy), or a plain shell is open. Artifacts
+that are already session-keyed, and the shared-by-design ones (`tmp/ze-verify.*`,
+and the durable Go build cache `internal/le/go/toolchain` assigns), stay where
+they are.
 <!-- source: internal/le/test/functional/binaries.go -- binaryRoot, throwawaySetPrefix -->
+<!-- source: internal/le/procscan/isolation.go -- CheckoutProcessScope -->
 
 ## Session identity, and what each agent owns
 
 Every `./le` command resolves one harness session id: `CLAUDE_CODE_SESSION_ID`
-first, then the `--session-id` of an ancestor process, then the access token, and
-last a minted id (`resolveSessionID`, `internal/le/le/path/session.go`). The id
-owns one session directory, `tmp/session/<YYYY-MM-DD>-<HHMMSS>/`, and its
-`scratch/`.
+first, then `ANTIGRAVITY_CONVERSATION_ID`, then `CODEX_THREAD_ID`, then the
+`--session-id` of an ancestor process, then the access token, and last a minted
+id pinned to the nearest Claude, Codex, or Antigravity ancestor process
+(`resolveSessionID`, `internal/le/le/path/session.go`). The id owns one session
+directory, `tmp/session/<YYYY-MM-DD>-<HHMMSS>/`, and its `scratch/`.
 
 The directory is named by the local time at which it was first created, so
 `2026-10-30-142305`. A second session created in the same second gets
@@ -977,9 +980,9 @@ judgement (`judge`), and takes one of three values:
 
 | Verdict | When |
 |---------|------|
-| live | A proof of life names the session: this process's own id, a live pid pin, a running process's arguments, or a transcript written since the oldest Claude CLI started |
-| dead | No proof names the session, the process table shows a Claude CLI (so the transcripts were read), none of the session's claim markers is unreadable, and nothing of it was written for `session.IdleAge` (a day): nothing in its directory tree, when it owns one, and none of its own flat markers, whether or not it owns a directory. An agent's claim whose parent session is dead is dead too |
-| cannot tell | The cleaner refuses to judge (no Claude CLI in the process table, or a Claude CLI runs and the projects directory is missing), the session wrote within `session.IdleAge`, its directory cannot be walked, one of its claim markers cannot be read (another account on the host most likely wrote it, and that account's transcripts were not read), or the claim is an agent's under a live parent: an agent's marker carries no signal of whether the agent still runs |
+| live | A proof of life names the session: this process's own id, a live pid pin, a running process's arguments, a Claude transcript written since the oldest Claude CLI started, or an Antigravity transcript written since the oldest Antigravity process started |
+| dead | No proof names the session, host processes are visible (not in an isolated QEMU guest or container), when a Claude CLI runs its projects directory was read, none of the session's claim markers is unreadable, and nothing of it was written for `session.IdleAge` (a day): nothing in its directory tree, when it owns one, and none of its own flat markers, whether or not it owns a directory. An agent's claim whose parent session is dead is dead too |
+| cannot tell | The cleaner refuses to judge (running inside a QEMU guest or container, host mount state cannot be read, a Claude CLI runs and its start time or projects directory is unavailable, or an Antigravity process runs and its start time or brain directory is unavailable), the session wrote within `session.IdleAge`, its directory cannot be walked, one of its claim markers cannot be read (another account on the host most likely wrote it, and that account's transcripts were not read), or the claim is an agent's under a live parent: an agent's marker carries no signal of whether the agent still runs |
 
 The recent-write rule is there because the proof cannot see every session: a
 harness session that took its identity from the environment, a session under
@@ -989,11 +992,12 @@ not certain: such a session that has written nothing here for a day while it
 runs is called dead, and so is a session that runs under another harness and
 has been quiet for a day.
 
-With no Claude CLI in the process table the cleaner refuses: it removes no
-directory, no marker and no stale pid pin, and says so with the command to run
-instead (`./le session clean` on the host while a Claude session runs there).
-A QEMU guest or a container sees the checkout and none of its sessions, the
-same reason the store trim skips (see "When the disk is full").
+Inside a QEMU guest or a container (or when Linux mount state cannot be read),
+the cleaner refuses: it removes no directory, no marker and no stale pid pin,
+and says why with the command to run instead (`./le session clean` on the host).
+On the host, cleanup works whether Claude, Codex, Antigravity, or a plain shell
+is running; `~/.claude/projects` is required only while a Claude CLI process is
+actually running.
 
 A claim marker whose session owns no directory is judged by the same proof,
 and the cleaner removes it, with that session's other flat markers, once its
@@ -1574,17 +1578,27 @@ for a day.
 <!-- source: internal/le/le/path/lepath.go -- IsCheckout -->
 <!-- source: internal/le/scratch/cachetrim.go -- trimCaches, removeOldest, walkGoFormatCache -->
 
-After the caches, the same child trims the stores a live session may be using,
-by age and liveness and never by size: named launchers (`launchers`, see
-"Launcher builds do not overwrite running binaries"), session directories
-(`sessions`) and orphaned testbins (`testbins`, both in "Scratch files"), the
-launcher's builds (`builds`) and what agents leave directly in `bin/`
-(`agent-files`). It scans the process table once for all of them. When that
-table shows no Claude CLI, every one of these rows says `no session process
-visible` and nothing is removed from them; the caches are trimmed either way. A
-row counts what it removed and what it kept, and an error in one of these rows
-also makes the action exit 1. With no `tmp/session/`, or when the session
-directories cannot be judged, the `testbins` row is a skip that says which.
+After the caches, the same child trims the stores a live session or host process
+may be using, by age and liveness and never by size: named launchers
+(`launchers`, see "Launcher builds do not overwrite running binaries"), session
+directories (`sessions`) and orphaned testbins (`testbins`, both in "Scratch
+files"), the launcher's builds (`builds`) and what agents leave directly in
+`bin/` (`agent-files`). First it checks whether host processes are visible
+(`procscan.CheckoutProcessScope`): inside a QEMU guest (`ZE_QEMU=1`, the
+`qemu-held-by-host` job stand-in, or a checkout mounted over `9p` or
+`virtiofs`) or a container (`/.dockerenv`, `/run/.containerenv`, or `container`
+in the environment), every liveness row skips with the reason and nothing is
+removed from them; Ze's QEMU guest setup also exports `ZE_LE_STORE_TRIM=off` so
+the automatic hourly trigger does not start there. When Linux mount state cannot
+be read, every liveness row fails closed with that error. On the host, it scans
+the process table once for all of them and trims regardless of whether Claude,
+Codex, Antigravity (Agy), or a plain shell is open; the caches are trimmed
+either way. When a Claude CLI runs without a readable `~/.claude/projects`, the
+`sessions` row skips while `launchers`, `builds`, `agent-files` and `testbins`
+still trim. A row counts what it removed and what it kept, and an error in one
+of these rows also makes the action exit 1. With no `tmp/session/`, or when the
+session directories cannot be judged, the `testbins` row is a skip that says
+which.
 
 Every rule below also needs that no running process names the entry's path in
 its argv, as whole names (`bin/gomu` does not protect `bin/gomu-rfc`), so a
@@ -1601,15 +1615,15 @@ command still running from a superseded build keeps its file.
 | `agent-files` | any `bin/` entry but `le`, `le-*`, `le.*`, `ze*` and `builds`, in the Ze checkout only, whose `.gitignore` ignores `/bin/` | nothing in it (its newest mtime, the whole tree for a directory) was written for a day; a symbolic link is never removed |
 
 The last row, `test-temp`, is the per-user test temp base `~/.zt` (see "Where a
-Go test keeps its temp dirs"). Age alone judges it, with or without a Claude
-CLI in the process table, because every checkout and session shares the base
-and a run still writing an entry is younger than the floor: a `go-build*` work
-directory more than 2 hours old and any other entry more than 6 hours old is
-removed. A home with no usable base makes the row a skip that says
-why.
+Go test keeps its temp dirs"). Age alone judges it, whether or not any harness
+runs, because every checkout and session shares the base and a run still writing
+an entry is younger than the floor: a `go-build*` work directory more than 2
+hours old and any other entry more than 6 hours old is removed. A home with no
+usable base makes the row a skip that says why.
 <!-- source: internal/le/scratch/livetrim.go -- trimLiveness, trimSessions, trimTestbins, trimBuilds, trimAgentFiles, pathNamedInArgv, trimTestTemp -->
-<!-- source: internal/le/session/reap.go -- Judge -->
-<!-- source: internal/le/procscan/procscan.go -- Scan -->
+<!-- source: internal/le/session/reap.go -- Judge, JudgeWithScope -->
+<!-- source: internal/le/procscan/procscan.go -- Scan, HarnessOf -->
+<!-- source: internal/le/procscan/isolation.go -- CheckoutProcessScope -->
 
 ### A verify worktree shares that cache
 

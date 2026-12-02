@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
+	"github.com/ze-software/ze/internal/le/scratch"
 )
 
 // VALIDATES: the setup line every `test qemu run` guest command runs after
@@ -116,5 +117,28 @@ func TestRunArgvSpellsTheTypedRun(t *testing.T) {
 	}
 	if got := runArgv(args); !slices.Equal(got, want) {
 		t.Fatalf("runArgv answered %q, want %q", got, want)
+	}
+}
+
+// VALIDATES: QEMU guest setup disables automatic store trim using the exact
+// environment variable spelling of scratch.StoreTrimKey.
+// PREVENTS: a QEMU guest mounting the host checkout over 9p starting the
+// hourly background store trim against host stores.
+func TestGuestEnvironmentDisablesStoreTrim(t *testing.T) {
+	wantKey := strings.ToUpper(strings.ReplaceAll(scratch.StoreTrimKey, ".", "_"))
+	if guestStoreTrimKey != wantKey {
+		t.Fatalf("guestStoreTrimKey = %q, want %q (from scratch.StoreTrimKey)", guestStoreTrimKey, wantKey)
+	}
+	step := guestRunParentSetup(guestRunJobParent)
+	wantExport := guestStoreTrimKey + "=" + guestStoreTrimOff
+	if !strings.Contains(step, wantExport) {
+		t.Fatalf("guestRunParentSetup lacks %q: %s", wantExport, step)
+	}
+	if rootCmd := dockerLabRootCommand("true"); !strings.Contains(rootCmd, wantExport) {
+		t.Fatalf("dockerLabRootCommand lacks %q: %s", wantExport, rootCmd)
+	}
+	run := allTestsRun{Workspace: "/workspace", BinDir: "/tmp/bin"}
+	if !slices.Contains(run.environment(), wantExport) {
+		t.Fatalf("allTestsRun.environment() lacks %q", wantExport)
 	}
 }
