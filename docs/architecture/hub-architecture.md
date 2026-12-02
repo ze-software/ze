@@ -300,7 +300,7 @@ selects a stored version, so an external edit cannot change that selected map.
 Startup first recovers any selected configuration restore from the installed
 active stamp. It settles the selected filter records and any explicit file
 before ordinary file-commit and confirmed-commit recovery can run.
-<!-- source: internal/component/config/storage/restore_publication.go -- RecoverConfigFilterRestore -->
+<!-- source: internal/component/config/storage/restore_publication.go -- RecoverConfigFilterRestoreBeforeStart -->
 
 Before publishing an explicit-file commit, the hub persists a file-commit
 intent containing the expected bytes, candidate bytes and version stamp. It

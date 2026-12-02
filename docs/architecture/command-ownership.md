@@ -220,8 +220,7 @@ When carving a new command out of a central schema:
 
 ## Handler Registration
 
-Handlers register via `pluginserver.RegisterRPCs()` in an `init()` function
-inside the plugin's `cmd/` package:
+Handlers register via `pluginserver.RegisterRPCs()` in an `init()` function, either inside the plugin's `cmd/` package or in the plugin's own package beside its `registry.Register` call (`internal/plugins/as112`, `internal/plugins/cos`):
 
 ```go
 func init() {

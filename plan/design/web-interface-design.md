@@ -171,7 +171,7 @@ Logs
 | Panel | Content | Source |
 |-------|---------|--------|
 | System | Hostname, uptime, version, CPU load, memory usage | `show version`, `show uptime`, `show system/memory`, `show system/cpu` |
-| BGP Summary | Peer count by state (established/active/idle/down), total prefixes | `show bgp-health` |
+| BGP Summary | Peer count by state (established/active/idle/down), total prefixes | `show bgp health` |
 | Interfaces | Interface count by state (up/down/admin-down), total traffic rate | `show interface counters` |
 | Active Warnings | List of current warnings with severity | `show warnings` |
 | Recent Errors | Last 10 errors with timestamps | `show errors` |
@@ -197,7 +197,7 @@ A table with one row per component (BGP, interfaces, L2TP, DNS, etc.):
 | Summary | Brief text (e.g., "4/5 peers established", "all interfaces up") |
 | Last Change | Timestamp of last status change |
 
-**Source:** `show health`, `show bgp-health`, `show l2tp-health`
+**Source:** `show health`, `show bgp health`, `show l2tp-health`
 
 ### Dashboard > Recent Events
 
@@ -405,7 +405,7 @@ page should make clear which interfaces have no addresses yet.
 
 **Toolbar actions:**
 - **Add Peer** (form: name, remote IP, remote AS, local AS, group, families)
-- **BGP Health** (modal: `show bgp-health`)
+- **BGP Health** (modal: `show bgp health`)
 - **Filter** by state, group, AS
 - **Search** by name, IP, AS
 
@@ -500,7 +500,7 @@ This shows the family configuration across all peers/groups.
 
 **Purpose:** Operational overview of all BGP sessions.
 
-**Source:** `show bgp-health`
+**Source:** `show bgp health`
 
 A read-only table sorted by state (problems first):
 
