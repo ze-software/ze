@@ -14,7 +14,7 @@
 
 **Moved back from `ready` to `design` on 2026-11-14 (disposition REWORK, see
 `## Disposition`).** The bounded design below is built: commit `4576f2ee8d`
-(2026-10-03) landed every acceptance criterion, and `rfc/short/rfc9514.md`
+(2026-10-03) landed every acceptance criterion, and `standards/rfc/short/rfc9514.md`
 carries the two `{partial}` rows with `partial` audit verdicts. The design
 sections describe the tree before that commit, so they are no longer an
 implementation brief. What remains is not designed: the owned
@@ -50,13 +50,13 @@ The release bucket is `pre-release`: this is the RFC evidence owed outside the r
   → Constraint: the gate reads evidence and never executes a proof; site and health consumers read the RFC package's vocabulary and derived counts.
 - [ ] `docs/contributing/rfc-conformance-gates.md`, row quote, coverage, audit, extraction and discrimination contracts.
   → Constraint: the 24-character whole-row quote guard, permanent ids, recorded proof identity and every existing ratchet remain in force.
-- [ ] `rfc/extraction/README.md`, `rfc/discrimination/README.md`, `ai/skills/ze-rfc-audit.md`.
+- [ ] `standards/rfc/extraction/README.md`, `standards/rfc/discrimination/README.md`, `ai/skills/ze-rfc-audit.md`.
   → Constraint: extraction records sentences, discrimination records an observed break of a tag claim, and only an independent judgment connects that evidence to the RFC's meaning. Partial annotation must not collapse those three questions.
 - [ ] `website/AI.md` RFC ledger section and `docs/functional-tests.md` RFC Requirement Tags.
   → Constraint: public HTML, Markdown mirror, JSON and requirement shards must disclose the same scope. Retain existing tag grammar and six-cell shard shape.
 - [ ] `plan/records/rfc-verdict-test-fix-pass-rulings.md`, decision 10 and the rulings it records.
   → Constraint: latest owner ruling governs; no RFC9514 source/test/audit edits in this design phase; an independent judge, not a tool author, adjudicates the receive proof.
-- [ ] `rfc/short/rfc9514.md`, `rfc/full/rfc9514.txt` §7.2, and corresponding audit, discrimination and extraction entries.
+- [ ] `standards/rfc/short/rfc9514.md`, `standards/rfc/full/rfc9514.txt` §7.2, and corresponding audit, discrimination and extraction entries.
   → Constraint: both target rows retain their complete current Text and MUST level; absence of native SRv6 BGP EPE assignment/origination remains public.
 
 **Key insights:** an annotation already keeps a row out of `CoverageRow.Both`, but other consumers and audit freshness need explicit treatment. `requirement_sha` currently hashes only `Requirement.Text`, which excludes annotations. Adding a scope without binding it to freshness would let a re-scoped claim retain an old judgment. No new discrimination key or extraction clause id is necessary when every tag on a partial row has one declared tested scope.
@@ -68,7 +68,7 @@ the record of the design's starting point. Several of its statements are now
 false: `annotationBarsATest` and `checkGapCountAgreement` no longer exist,
 `provenshare.go` and `ProvenShareOf` are gone (retired by `8debe22e4b`), the
 partial kind and verdict exist, and audits are stored one file per
-requirement under `rfc/audit/<stem>/`. `## Existing Mechanisms` is the tree
+requirement under `standards/rfc/audit/<stem>/`. `## Existing Mechanisms` is the tree
 today. Source files re-read at HEAD `1a8d24e0cb` on 2026-11-14:
 
 - [ ] `internal/le/rfc/rfc.go`
@@ -193,7 +193,7 @@ The later ledger application records dated Correction paragraphs for -5/6 descri
 
 ### Entry Point
 
-Authored rows in `rfc/short/<stem>.md`, read by the existing `./le rfc check`,
+Authored rows in `standards/rfc/short/<stem>.md`, read by the existing `./le rfc check`,
 the audit-stamp action and the site and health builds that collect the same
 summaries. No new entry point.
 
@@ -314,13 +314,13 @@ Numeric boundaries: full quote length 23/24/25; selector occurrence count 0/1/2;
 | `internal/le/test/health/collect_rfc.go` | Partial annotation disclosure, no false untested/proven label |
 | Test files named above; `internal/le/rfc/registry_test.go`, `summary_test.go`, `coverage_test.go`, `provenshare_test.go`, `render_ledger_test.go`, `check_audit_baseline_test.go`; site vocabulary/corpus tests | Existing closed-set and partition expectations plus regression controls |
 | `docs/contributing/rfc-conformance-gates.md`, `docs/architecture/core-design.md`, `docs/functional-tests.md`, `website/AI.md` | Annotation/verdict contracts, public partitions, audit digest semantics and tag scope |
-| `rfc/extraction/README.md`, `rfc/discrimination/README.md`, `ai/skills/ze-rfc-audit.md`, `ai/INDEX.md` | Extraction is not proof; unchanged observation identity; partial judging; discovery vocabulary |
+| `standards/rfc/extraction/README.md`, `standards/rfc/discrimination/README.md`, `ai/skills/ze-rfc-audit.md`, `ai/INDEX.md` | Extraction is not proof; unchanged observation identity; partial judging; discovery vocabulary |
 
 `RequirementSHA`, extraction schema/algorithms, tag grammar, carrier registration and native discrimination sealing are intentionally unchanged; regression tests enforce these boundaries. No new package, command or generated artifact. Source Design headers naming core-design and website/AI are covered above. Implementation must resolve all affected fingerprint and verdict consumers, not only the named call sites.
 
 ## Files to Create
 
-Only `internal/le/rfc/partial_test.go` and `test/ui/le-rfc-partial-proof.ci`. Prefer the existing implementation files; no new documentation page. Later corpus application belongs to BGPHighAuthor and the independent judge: `rfc/short/rfc9514.md`, `rfc/corrections/rfc9514.md`, extraction reason and audit entries. Records/tests change only if their own proof requires it, not to adopt the syntax.
+Only `internal/le/rfc/partial_test.go` and `test/ui/le-rfc-partial-proof.ci`. Prefer the existing implementation files; no new documentation page. Later corpus application belongs to BGPHighAuthor and the independent judge: `standards/rfc/short/rfc9514.md`, `standards/rfc/corrections/rfc9514.md`, extraction reason and audit entries. Records/tests change only if their own proof requires it, not to adopt the syntax.
 
 ### Integration Checklist
 
@@ -352,7 +352,7 @@ Only `internal/le/rfc/partial_test.go` and `test/ui/le-rfc-partial-proof.ci`. Pr
 | 7 | Wire format | N-A | No wire changes |
 | 8 | SDK/protocol | N-A | No SDK changes |
 | 9 | RFC proof | Yes | Later -5/6 corpus application and source Meta disclosure; generated rfc-status never hand-edited |
-| 10 | Test infrastructure | Yes | `docs/functional-tests.md`, `rfc/discrimination/README.md` scope interpretation |
+| 10 | Test infrastructure | Yes | `docs/functional-tests.md`, `standards/rfc/discrimination/README.md` scope interpretation |
 | 11 | Daemon comparison | N-A | No new daemon capability |
 | 12 | Architecture | Yes | `docs/architecture/core-design.md`, `website/AI.md` |
 | 13 | Route metadata | N-A | No route state |
@@ -482,7 +482,7 @@ Reserved for the independent implementation review; no review has run in this de
 | AC-8 | `TestPartialDisclosureCountsRows` over `checkStatusAgreement`. The hand-spelled count the AC names was retired (`697558b8ae`); the Unmet cell is derived, so the dishonest-count case no longer exists to refuse |
 | AC-9 | `TestPartialKeepsExtractionAndClaimIdentity` |
 | AC-10 | `TestPartialFindingCannotVanish`, `internal/le/rfc/check_audit_baseline_test.go::TestPartialFindingRatchetSeesTipCommit` |
-| AC-11 | `rfc/short/rfc9514.md` rows -5/-6 carry `{partial}` with the origination gap; `rfc/audit/rfc9514/RFC9514-7.2-5.json` and `-6.json` hold verdict `partial`; records under `rfc/discrimination/rfc9514/`; dated corrections in `rfc/corrections/rfc9514.md` |
+| AC-11 | `standards/rfc/short/rfc9514.md` rows -5/-6 carry `{partial}` with the origination gap; `standards/rfc/audit/rfc9514/RFC9514-7.2-5.json` and `-6.json` hold verdict `partial`; records under `standards/rfc/discrimination/rfc9514/`; dated corrections in `standards/rfc/corrections/rfc9514.md` |
 | Residual 1 | `plan/journal/field-carries-two-meanings.md`, 2026-10-30, open: RFC2131-4.1-15 splits by role, and the `{partial}` form can only scope by clause. Its audit is stamped `partial` with the role split stated in the reason (`a40c6e06d8`), so a role-scoped form is still owed |
 | Residual 2 | `plan/journal/reference-checked-claim-unchecked.md`, 2026-10-26, open: it names `ProvenShareOf` and `singlePolarityCounts`, both gone (`8debe22e4b`); `internal/le/rfc/profilecoverage.go::rowCounts` now credits a row only when its traits prove and `proven` holds the RID. The row needs re-judging at HEAD, then closing or rewriting |
 | Residual 3 | `## Review Gate` was never filled; the commit message names an independent source review that is not recorded here |

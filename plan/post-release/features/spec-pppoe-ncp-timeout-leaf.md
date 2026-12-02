@@ -29,7 +29,7 @@ significant amount of time for link quality determination, implementations
 SHOULD avoid fixed timeouts when waiting for their peers to configure a NCP."
 The goal is an operator-configurable PPPoE NCP timeout that reaches
 `IPTimeout` on every new PPPoE session, with the RFC1661-3.6-4 row of
-`rfc/short/rfc1661.md` updated to the configuration each transport runs.
+`standards/rfc/short/rfc1661.md` updated to the configuration each transport runs.
 
 ## Required Reading
 
@@ -39,7 +39,7 @@ The goal is an operator-configurable PPPoE NCP timeout that reaches
   → Constraint: [to fill at design]
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc1661.md` - row RFC1661-3.6-4 carries the Section 3.6 SHOULD
+- [ ] `standards/rfc/short/rfc1661.md` - row RFC1661-3.6-4 carries the Section 3.6 SHOULD
   → Constraint: [to fill at design]
 
 ## Current Behavior (MANDATORY)

@@ -59,7 +59,7 @@ that reviewer saw on that date.
 **Re-read these after context compaction:**
 1. This spec file (you're reading it now)
 2. `.claude/rules/planning.md` -- workflow rules
-3. `rfc/short/rfc4555.md` -- MOBIKE protocol reference
+3. `standards/rfc/short/rfc4555.md` -- MOBIKE protocol reference
 4. `internal/component/ike/engine/sa.go` -- SA struct (mutable address fields)
 5. `internal/component/ike/engine/inbound.go` -- INFORMATIONAL handler
 6. `internal/component/ike/engine/established.go` -- maintainSA loop
@@ -125,16 +125,16 @@ address events, but wiring them to the IKE engine is deferred to a future spec.
 - [ ] `docs/architecture/wire/buffer-writer.md` - the fixed session buffer and writer interface that replaces `append()`
 - [ ] `docs/architecture/core-design.md` -- component isolation, registration pattern
   -> Constraint: IKE engine is a registered plugin. Address monitoring must integrate via the same event/bus pattern, not direct coupling.
-- [ ] `rfc/short/rfc4555.md` -- MOBIKE protocol
+- [ ] `standards/rfc/short/rfc4555.md` -- MOBIKE protocol
   -> Constraint: Initiator decides address pair. Responder MUST NOT update IPsec SAs without UPDATE_SA_ADDRESSES from initiator. Port 4500 mandatory when both support MOBIKE + NAT-T. COOKIE2 is 8-64 bytes, MUST be echoed verbatim.
   -> Decision: Return routability check (COOKIE2) SHOULD be performed before updating IPsec SAs by default.
-- [ ] `rfc/short/rfc7296.md` -- IKEv2 base: INFORMATIONAL exchange, NAT detection
+- [ ] `standards/rfc/short/rfc7296.md` -- IKEv2 base: INFORMATIONAL exchange, NAT detection
   -> Constraint: INFORMATIONAL exchanges use ExchangeType 37, encrypted under SK. NAT detection uses SHA-1 hash of SPIs + IP + port.
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] `rfc/short/rfc4555.md` -- MOBIKE (primary reference)
+- [ ] `standards/rfc/short/rfc4555.md` -- MOBIKE (primary reference)
   -> Constraint: 9 new notify types (40, 41, 16396-16402). UPDATE_SA_ADDRESSES has no data. COOKIE2 data is 8-64 bytes. MOBIKE_SUPPORTED data is empty (zero-length).
-- [ ] `rfc/short/rfc7296.md` -- IKEv2 base
+- [ ] `standards/rfc/short/rfc7296.md` -- IKEv2 base
   -> Constraint: Section 2.23 NAT detection. INFORMATIONAL must be encrypted. Message ID ordering.
 
 **Key insights:**
@@ -430,7 +430,7 @@ The `Scenario.teardown()` must also clean up the mobility network.
 | 6 | Has a user guide page? | [ ] | N/A |
 | 7 | Wire format changed? | [ ] | N/A (IKEv2, not Ze wire format) |
 | 8 | Plugin SDK/protocol changed? | [ ] | N/A |
-| 9 | RFC behavior implemented? | [x] | `rfc/short/rfc4555.md` -- already created |
+| 9 | RFC behavior implemented? | [x] | `standards/rfc/short/rfc4555.md` -- already created |
 | 10 | Test infrastructure changed? | [x] | Need to document multi-network Docker test pattern |
 | 11 | Affects daemon comparison? | [ ] | N/A |
 | 12 | Internal architecture changed? | [ ] | N/A |

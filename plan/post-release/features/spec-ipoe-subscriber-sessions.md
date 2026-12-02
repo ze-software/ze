@@ -53,10 +53,10 @@ VyOS checkout `~/Code/github.com/vyos/vyos-1x`, `service ipoe-server`
 - [ ] `docs/architecture/provisioning/dhcp-server.md` - the existing DHCPv4 server
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2131.md`, `rfc/short/rfc2132.md` - the DHCP server role
-- [ ] `rfc/short/rfc2865.md` - RADIUS Access-Request for a session with no PPP credentials
+- [ ] `standards/rfc/short/rfc2131.md`, `standards/rfc/short/rfc2132.md` - the DHCP server role
+- [ ] `standards/rfc/short/rfc2865.md` - RADIUS Access-Request for a session with no PPP credentials
 - RFC 3046 has no summary and none is written here: no release profile lists
-  it (`ai/META-DECISIONS.md`). Its text is `rfc/full/rfc3046.txt`.
+  it (`ai/META-DECISIONS.md`). Its text is `standards/rfc/full/rfc3046.txt`.
 
 RFC text read for this spec:
 

@@ -50,8 +50,8 @@ tokens that carry `cnf`.
 - [ ] `plan/post-release/features/spec-mgmt-mtls-client-certificate.md` - the client certificate the binding is checked against
 
 ### RFC texts
-- [ ] `rfc/full/rfc8705.txt` - Section 3, mutual-TLS client certificate-bound access tokens; Section 3.1, the `x5t#S256` confirmation method. Text present; no profile lists it, so no `rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling it in `oauth-mgmt` is Thomas's decision
-- [ ] `rfc/full/rfc8414.txt` - in the `oauth-mgmt` profile; the `tls_client_certificate_bound_access_tokens` metadata parameter RFC 8705 registers
+- [ ] `standards/rfc/full/rfc8705.txt` - Section 3, mutual-TLS client certificate-bound access tokens; Section 3.1, the `x5t#S256` confirmation method. Text present; no profile lists it, so no `standards/rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling it in `oauth-mgmt` is Thomas's decision
+- [ ] `standards/rfc/full/rfc8414.txt` - in the `oauth-mgmt` profile; the `tls_client_certificate_bound_access_tokens` metadata parameter RFC 8705 registers
 
 **Key insights:**
 - Child 1's verifier answers the claim set; the binding check needs the claim set and the TLS session's leaf certificate together, so it runs where the surface holds both.

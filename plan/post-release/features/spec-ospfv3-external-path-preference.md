@@ -15,7 +15,7 @@
 
 ## Task
 
-RFC 5340 Section 4.8.5 (`rfc/full/rfc5340.txt`): "AS Boundary Router (ASBR) and
+RFC 5340 Section 4.8.5 (`standards/rfc/full/rfc5340.txt`): "AS Boundary Router (ASBR) and
 forwarding address selection will proceed the same as if RFC1583Compatibility
 is disabled. Furthermore, RFC1583Compatibility is not an OSPF for IPv6
 configuration parameter."
@@ -38,8 +38,8 @@ Found while specifying the VyOS T9441 parity item (vyos-1x `a57ab8277`).
 ## Required Reading
 
 - [ ] `docs/architecture/ospf/ospf-8-spf-rib.md` - SPF to Loc-RIB
-- [ ] `rfc/short/rfc5340.md` - no row covers Section 4.8.5 yet; add one with `/ze-rfc` (RFC 5340 is enrolled)
-- [ ] `rfc/full/rfc2328.txt` Sections 16.4 and 16.4.1; `rfc/full/rfc3101.txt` Section 2.5 step (3)
+- [ ] `standards/rfc/short/rfc5340.md` - no row covers Section 4.8.5 yet; add one with `/ze-rfc` (RFC 5340 is enrolled)
+- [ ] `standards/rfc/full/rfc2328.txt` Sections 16.4 and 16.4.1; `standards/rfc/full/rfc3101.txt` Section 2.5 step (3)
 
 ## Current Behavior
 
@@ -84,7 +84,7 @@ SPF run of an OSPFv3 instance.
 | AC-2 | OSPFv3: two ASBRs, equal E1 cost, one intra-area non-backbone, one inter-area | Only the intra-area non-backbone path is installed |
 | AC-3 | OSPFv2 with no new config | Unchanged behavior; existing tests unchanged |
 | AC-4 | Interop: Ze and FRR ospf6d, AC-1 topology | Both choose the same exit; proven red with the fix reverted |
-| AC-5 | RFC 5340 Section 4.8.5 row | Added to `rfc/short/rfc5340.md`, tagged test, discrimination record |
+| AC-5 | RFC 5340 Section 4.8.5 row | Added to `standards/rfc/short/rfc5340.md`, tagged test, discrimination record |
 
 ## Risks & Assumptions
 
@@ -102,7 +102,7 @@ SPF run of an OSPFv3 instance.
 ## Files to Modify
 
 - `internal/plugins/ospf/spf/external.go`, the OSPFv3 strategy caller
-- `rfc/short/rfc5340.md`
+- `standards/rfc/short/rfc5340.md`
 
 ## Implementation Steps
 

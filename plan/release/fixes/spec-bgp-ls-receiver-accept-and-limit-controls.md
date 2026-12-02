@@ -24,7 +24,7 @@ specify neighbors to which Link-State NLRIs will be advertised and from which
 Link-State NLRIs will be accepted." The second (`RFC9552-8.2.3-3`, SHOULD): "An
 implementation SHOULD allow the operator to specify the maximum number of
 Link-State NLRIs stored in a router's Routing Information Base (RIB)." Both rows
-in `rfc/short/rfc9552.md` are unannotated and untested today.
+in `standards/rfc/short/rfc9552.md` are unannotated and untested today.
 
 **What exists at HEAD.**
 
@@ -135,11 +135,11 @@ unfolded across this spec:
   → Constraint: gauges carry no `_total` suffix; counters end in `_total`; variable dimensions (`family`, `peer`) are labels, never part of the metric name
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9552.md` - rows `RFC9552-8.2.3-1` and `RFC9552-8.2.3-3`
-  → Constraint: both are SHOULD-level; proof owed is positive and negative tagged tests with `./le rfc record` discrimination records in `rfc/discrimination/rfc9552.json` (`ai/rules/rfc-compliance.md`)
+- [ ] `standards/rfc/short/rfc9552.md` - rows `RFC9552-8.2.3-1` and `RFC9552-8.2.3-3`
+  → Constraint: both are SHOULD-level; proof owed is positive and negative tagged tests with `./le rfc record` discrimination records in `standards/rfc/discrimination/rfc9552.json` (`ai/rules/rfc-compliance.md`)
   → Constraint: `RFC9552-8.2.6-1` is already tagged by `TestBGPLSPrefixCountCountsNLRIsNotPrefixBytes` and `TestBGPLSPrefixLimitActuallyFires` (`internal/component/bgp/reactor/rfc9552_prefix_limit_test.go`); neither test is edited by this spec
 
-**RFC text, read at `rfc/full/rfc9552.txt`:**
+**RFC text, read at `standards/rfc/full/rfc9552.txt`:**
 
 | Section | Whole sentence quoted |
 |---------|-----------------------|
@@ -166,7 +166,7 @@ unfolded across this spec:
 - [ ] `internal/component/bgp/config/resolve.go` - `ResolveBGPTree` keeps bgp-level containers at the top of the returned map; `PeersFromTree` ignores unknown top-level containers in `bgpDefaults`.
 - [ ] `internal/component/bgp/reactor/session.go`, `peer_session_factory.go`, and `peer_run.go` - `Peer.newSessionWithEpoch` builds every peer-owned `Session` via `NewSession(p.settings)` and wires reactor references (`prefixMetrics`, `aigpReactor`); `Peer.runOnce`'s teardown defer calls `sess.clearReportedWarnings()` after `Session.Run` exits (`peer_run.go:558-560`), and `Session.Run` owns its own exit defers (`session.go:1476-1508`).
 - [ ] `internal/component/bgp/reactor/reactor_metrics.go` - registers the eight per-peer `ze_bgp_prefix_*` metrics; no router-wide family ceiling metrics exist.
-- [ ] `rfc/short/rfc9552.md` - `RFC9552-8.2.3-1` and `RFC9552-8.2.3-3` are unannotated and untested; `RFC9552-8.2.6-1` is proven with no `{gap}`; `RFC9552-8.2.6-2` is `{not-applicable}`.
+- [ ] `standards/rfc/short/rfc9552.md` - `RFC9552-8.2.3-1` and `RFC9552-8.2.3-3` are unannotated and untested; `RFC9552-8.2.6-1` is proven with no `{gap}`; `RFC9552-8.2.6-2` is `{not-applicable}`.
 
 **Behavior to preserve:**
 - A peer with no `family` block keeps today's `offeredMultiprotocol` negotiation (owned by `plan/release/fixes/spec-bgp-one-off-defects.md`).
@@ -482,8 +482,8 @@ The counter-leak class (R-2): every session close path (NOTIFICATION sent/receiv
 - `internal/component/bgp/reactor/peer_run.go` - call idempotent `sess.releaseRouterCeiling()` in `Peer.runOnce` teardown defer beside `sess.clearReportedWarnings()`
 - `internal/component/bgp/reactor/reactor_metrics.go` - register `ze_bgp_family_ceiling_count`, `ze_bgp_family_ceiling_maximum`, `ze_bgp_family_ceiling_warning_exceeded`, and `ze_bgp_family_ceiling_refused_total`
 - `internal/le/interoplab/bgp/names.go` and `internal/le/interoplab/bgp/checkers.go` - register and implement typed Go checkers for `bgp-ls-accept-by-family-gobgp` and `bgp-ls-rib-ceiling-gobgp`
-- `rfc/short/rfc9552.md` - annotate and link `RFC9552-8.2.3-1` (scoped evidence naming the no-family-block gap) and `RFC9552-8.2.3-3`
-- `rfc/discrimination/rfc9552.json` - updated via `./le rfc record`, never hand-edited
+- `standards/rfc/short/rfc9552.md` - annotate and link `RFC9552-8.2.3-1` (scoped evidence naming the no-family-block gap) and `RFC9552-8.2.3-3`
+- `standards/rfc/discrimination/rfc9552.json` - updated via `./le rfc record`, never hand-edited
 - `docs/architecture/wire/nlri-bgpls.md` - add "Receiver Controls (RFC 9552 Section 8.2.3)" section
 - `docs/architecture/core-design.md` - list `bgp/family-ceiling-threshold` and `bgp/family-ceiling-exceeded` in Section 15 Operational Report Bus
 - `docs/architecture/api/commands.md` - add the two ceiling report codes to the Day-one BGP producers table
@@ -529,7 +529,7 @@ The counter-leak class (R-2): every session close path (NOTIFICATION sent/receiv
 | 6 | Has a user guide page? | Yes | `docs/guide/configuration.md` and `docs/architecture/wire/nlri-bgpls.md` |
 | 7 | Wire format changed? | No | no wire byte Ze writes or reads changes |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9552.md`, `rfc/discrimination/rfc9552.json`, regenerated `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9552.md`, `standards/rfc/discrimination/rfc9552.json`, regenerated `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` (new GoBGP BGP-LS scenarios) |
 | 11 | Affects daemon comparison? | No | checked `docs/comparison.md`; no change required unless prefix-limit scopes table is updated during Phase 4 |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/wire/nlri-bgpls.md`, `docs/architecture/core-design.md` (Section 15), `docs/architecture/api/commands.md` |
@@ -557,7 +557,7 @@ This change proves and documents Ze's existing per-neighbor BGP-LS accept and ad
 
 1. **Per-neighbor BGP-LS accept/advertise (`RFC9552-8.2.3-1`):**
    - **Before:** The per-peer `session > family` allow-list and per-direction `policy { family-filter }` already functioned in code, but `RFC9552-8.2.3-1` was unannotated and unproven, with no dedicated unit, `.ci`, or GoBGP interop test.
-   - **After:** `TestRFC9552ListedNeighborsLinkStateNLRIIsAccepted`, `TestRFC9552UnlistedNeighborsLinkStateNLRIIsNotAccepted`, `rfc9552-823-accept-by-family.ci`, `rfc9552-823-advertise-by-family.ci`, and `bgp-ls-accept-by-family-gobgp` prove both directions (plus asymmetric `family-filter` import/export removal), with discrimination records in `rfc/discrimination/rfc9552.json` and scoped evidence naming the no-`family`-block fallback gap.
+   - **After:** `TestRFC9552ListedNeighborsLinkStateNLRIIsAccepted`, `TestRFC9552UnlistedNeighborsLinkStateNLRIIsNotAccepted`, `rfc9552-823-accept-by-family.ci`, `rfc9552-823-advertise-by-family.ci`, and `bgp-ls-accept-by-family-gobgp` prove both directions (plus asymmetric `family-filter` import/export removal), with discrimination records in `standards/rfc/discrimination/rfc9552.json` and scoped evidence naming the no-`family`-block fallback gap.
 2. **Router-wide Link-State RIB ceiling (`RFC9552-8.2.3-3`):**
    - **Before:** Operators could only set per-peer `family <f> { prefix { maximum N; } }`; 10 peers with `maximum 1000` each could still install 10,000 Link-State NLRIs with no router-wide cap.
    - **After:** Configuring `bgp { prefix-limit { family bgp-ls/bgp-ls { maximum 1000; warning 900; } } }` bounds total installed Link-State NLRIs summed across all active sessions to 1000. Crossing 900 raises `bgp/family-ceiling-threshold` (`show warnings`) and sets `ze_bgp_family_ceiling_warning_exceeded{family="bgp-ls/bgp-ls"} 1`; the 1001st new NLRI from any peer is dropped without tearing down the session, raises `bgp/family-ceiling-exceeded` (`show errors`) naming peer, family, count, and maximum, and increments `ze_bgp_family_ceiling_refused_total{peer,family}`. Withdrawals and session teardowns immediately free capacity.
@@ -588,11 +588,11 @@ none
    - Verify: config loads through YANG + `GlobalsFromTree` + `CreateReactorFromTree` + `applyGlobalsJournaled` and reaches every new session; `TestRFC9552RouterCeilingRefusesTheNextLinkStateNLRI` fails because the stub never refuses.
 2. **Phase: Accept/advertise proof (`RFC9552-8.2.3-1`)** -- unit tests, functional `.ci` tests, and discrimination records
    - Tests: `TestRFC9552ListedNeighborsLinkStateNLRIIsAccepted`, `TestRFC9552UnlistedNeighborsLinkStateNLRIIsNotAccepted`, `rfc9552-823-accept-by-family.ci`, `rfc9552-823-advertise-by-family.ci`
-   - Files: `rfc9552_accept_by_family_test.go`, `test/plugin/rfc9552-823-accept-by-family.ci`, `test/plugin/rfc9552-823-advertise-by-family.ci`, `rfc/short/rfc9552.md`, `rfc/discrimination/rfc9552.json`
+   - Files: `rfc9552_accept_by_family_test.go`, `test/plugin/rfc9552-823-accept-by-family.ci`, `test/plugin/rfc9552-823-advertise-by-family.ci`, `standards/rfc/short/rfc9552.md`, `standards/rfc/discrimination/rfc9552.json`
    - Verify: record red discrimination with `./le rfc record` (temporarily breaking `validateUpdateFamilies` refusal and outbound `SupportsFamily` gate).
 3. **Phase: Router-wide ceiling enforcement (`RFC9552-8.2.3-3`)** -- atomic reserve, rollback, idempotent teardown release, reload, reports, metrics
    - Tests: `TestRFC9552RouterCeilingAcceptsUpToTheMaximum`, `TestRFC9552RouterCeilingRefusesTheNextLinkStateNLRI`, `TestRouterCeilingCountsInstalledNotOffered`, `TestRouterCeilingReleasesOnSessionTeardown`, `TestRouterCeilingLoweredAtReloadEvictsNothing`, `TestPerPeerMaximumIsCheckedBeforeRouterCeiling`, `TestRouterCeilingConcurrentReserve`, `rfc9552-823-rib-ceiling.ci`
-   - Files: `router_ceiling.go`, `session_prefix.go`, `session.go`, `peer_run.go`, `router_ceiling_test.go`, `rfc9552_router_ceiling_test.go`, `test/plugin/rfc9552-823-rib-ceiling.ci`, `rfc/short/rfc9552.md`, `rfc/discrimination/rfc9552.json`
+   - Files: `router_ceiling.go`, `session_prefix.go`, `session.go`, `peer_run.go`, `router_ceiling_test.go`, `rfc9552_router_ceiling_test.go`, `test/plugin/rfc9552-823-rib-ceiling.ci`, `standards/rfc/short/rfc9552.md`, `standards/rfc/discrimination/rfc9552.json`
    - Verify: enumerate and test every `Session` close-path class in `TestRouterCeilingReleasesOnSessionTeardown`; run `TestRouterCeilingConcurrentReserve` under `-race`; record red discrimination with `./le rfc record`.
 4. **Phase: GoBGP interop and documentation**
    - Tests: `bgp-ls-accept-by-family-gobgp`, `bgp-ls-rib-ceiling-gobgp`
@@ -617,7 +617,7 @@ none
 |-------------|---------------------|
 | `bgp > prefix-limit` YANG schema | grep `internal/component/bgp/yang/ze-bgp-conf.yang`; `ze config validate` on valid and invalid configs |
 | Scoped reactor & config unit tests (`-race`) | `./le test unit pkg path ./internal/component/bgp/reactor/ ./internal/component/bgp/config/` |
-| Four RFC 9552 Section 8.2.3 tags + discrimination records | `./le rfc check`; inspect `rfc/discrimination/rfc9552.json` |
+| Four RFC 9552 Section 8.2.3 tags + discrimination records | `./le rfc check`; inspect `standards/rfc/discrimination/rfc9552.json` |
 | Three live-daemon `.ci` functional tests | `./le test functional plugin` (or targeted runs for `rfc9552-823-accept-by-family`, `rfc9552-823-advertise-by-family`, `rfc9552-823-rib-ceiling`) |
 | Two GoBGP Docker interop scenarios | `./le test integration interop` on `bgp-ls-accept-by-family-gobgp` and `bgp-ls-rib-ceiling-gobgp` |
 | Docs, anchors, and tier boundaries clean | `./le doc check all`; `./le arch tier check`; `./le plugin boundary check` |
@@ -683,7 +683,7 @@ The ceiling's refusal check in `router_ceiling.go` / `session_prefix.go` carries
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -264,7 +264,7 @@ No wire changes. The move is between test routes, and no protocol, event or file
 | 6 | Has a user guide page? | No | |
 | 7 | Wire format changed? | No | |
 | 8 | Plugin SDK/protocol changed? | No | |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | The ledger credits a lab to its workflow: `rfc/discrimination/` records that name a moved carrier are re-recorded |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | The ledger credits a lab to its workflow: `standards/rfc/discrimination/` records that name a moved carrier are re-recorded |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/ci-workflows.md`, `docs/architecture/testing/qemu-integration.md` |
 | 11 | Affects daemon comparison? | No | |
 | 12 | Internal architecture changed? | No | |

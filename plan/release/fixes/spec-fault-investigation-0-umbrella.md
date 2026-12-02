@@ -642,7 +642,7 @@ Note: the 2026-10-24 hang row and the Blast Radius said gokrazy restarts the dae
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

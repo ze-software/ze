@@ -55,8 +55,8 @@ SRv6 End.X SID installation, which Ze has no writer for today (R-7).
 
 | # | Quote | Read at |
 |---|-------|---------|
-| 8 | "The operator MUST be provided with the options of configuring, enabling, and disabling the advertisement of each of the PeerNode SID, PeerAdj SID, and PeerSet SID as well as control of which information is advertised to which internal or external peer." | `rfc/full/rfc9086.txt` §7 |
-| 11, 12 | "Other bits are reserved for future use and MUST be set to 0 when originated and ignored on receipt." and "Reserved: 2-octet field. The value MUST be set to 0 when originated and ignored on receipt." The section opens: "Similar Peer Node and Peer Set functionality can be realized with SRv6 using SIDs with END.X behavior." | `rfc/full/rfc9514.txt` §7.2 |
+| 8 | "The operator MUST be provided with the options of configuring, enabling, and disabling the advertisement of each of the PeerNode SID, PeerAdj SID, and PeerSet SID as well as control of which information is advertised to which internal or external peer." | `standards/rfc/full/rfc9086.txt` §7 |
+| 11, 12 | "Other bits are reserved for future use and MUST be set to 0 when originated and ignored on receipt." and "Reserved: 2-octet field. The value MUST be set to 0 when originated and ignored on receipt." The section opens: "Similar Peer Node and Peer Set functionality can be realized with SRv6 using SIDs with END.X behavior." | `standards/rfc/full/rfc9514.txt` §7.2 |
 
 ### How FRR and BIRD handle it
 
@@ -76,9 +76,9 @@ Neither can be the interop receiver; GoBGP decodes the TLVs (R-8).
   → Constraint: every new scenario is named (no numeric prefix) and owes a recorded red with the fix reverted and the artifact rebuilt
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9086.md` - rows 7-1 (partial, line 372) and 7-2 (line 373)
+- [ ] `standards/rfc/short/rfc9086.md` - rows 7-1 (partial, line 372) and 7-2 (line 373)
   → Constraint: 7-2 is the R3 split of 7-1's sentence; implementing 7-2 (owner: IN) also closes 7-1's gap half, so both rows change in the EPE phase
-- [ ] `rfc/short/rfc9514.md` - rows 7.2-5 (line 491) and 7.2-6 (line 493)
+- [ ] `standards/rfc/short/rfc9514.md` - rows 7.2-5 (line 491) and 7.2-6 (line 493)
   → Constraint: both are `partial`, receipt tested; the origination half needs a live SRv6 EPE path that emits TLV 1251, which only the SRv6 phase here provides (owner: "Only if EPE is in"; EPE is in)
 
 **Key insights:**
@@ -88,7 +88,7 @@ Neither can be the interop receiver; GoBGP decodes the TLVs (R-8).
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/bgp/plugins/epe/epe_config.go::ParseConfig`, `internal/component/bgp/plugins/ls_export/export_config.go::parseExportConfig` - PeerNode only, no per-recipient control (per the rfc/short annotation; re-read at implementation)
+- [ ] `internal/component/bgp/plugins/epe/epe_config.go::ParseConfig`, `internal/component/bgp/plugins/ls_export/export_config.go::parseExportConfig` - PeerNode only, no per-recipient control (per the standards/rfc/short annotation; re-read at implementation)
 - [ ] `internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang` - container `bgp-epe` (`srgb`, `list peer { address, sid-index, weight }`); PeerNode SID over MPLS only
 - [ ] `internal/component/bgp/plugins/nlri/ls/attr_srv6.go` - `lsSRv6BGPPeerNodeSID` encodes and decodes TLV 1251; no producer originates it. Package-private since route D2 of spec-plugin-ownership-imports (owner, 2026-10-16): an originator outside the plugin exports it again or reaches it through the registered decoder
 - [ ] `internal/plugins/fib/` - no `seg6local` writer: Ze installs no SRv6 End.X SID today (R-7). `fib/kernel/nexthop_linux.go` builds only a `seg6` encap (headend, `buildSEG6Encap`), never a `seg6local` route; `fib/vpp/srv6.go` programs SRv6 encap, no localsid
@@ -274,7 +274,7 @@ Every scenario owes the revert, rebuild, red, restore, green walk with the red r
 - `docs/architecture/doctor-and-health-checks.md` - the new kernel capability row
 - `docs/architecture/fib/fib-depth-4-srv6.md` - fib-kernel now also installs `seg6local` End.X SIDs from `srv6localsid`
 - `docs/architecture/wire/nlri-bgpls.md` - rows 8, 11, 12
-- `rfc/short/rfc9086.md`, `rfc/short/rfc9514.md` - AC-4
+- `standards/rfc/short/rfc9086.md`, `standards/rfc/short/rfc9514.md` - AC-4
 - `test/interop/Dockerfile.gobgp` or a sibling GoBGP v4 Dockerfile - R-8
 - `internal/core/mplsfib/events.go` (and `doc.go`) - row 8, round-2 I2: `Entry.NextHop` replaced by `Entry.NextHops` (sharing `OutLabels`), with its rule per `Op` for `ActionAdd` only (round-3 I1, round-4 I1): `OpPush` takes exactly one next hop, because a multipath IP route with per-path MPLS encap is not designed here, and an add with none or several is refused at apply; `OpSwap` takes one or more; `OpPop` takes zero (pop then IP lookup) or more; an `ActionRemove` is keyed by FEC or in-label and carries none
 - `internal/plugins/ldp/fib.go` (`ldpFIB`: the push entry moved to a one-element `NextHops`; the egress pop keeps an empty `NextHops`; the removes carry none) and `internal/plugins/ospf/sr_fib.go` (`srFIB`: push, swap and pop entries moved to a one-element `NextHops`; the removes carry none) - the LDP and OSPF SR `mplsfib.Entry` producers (round-4 I1)
@@ -318,7 +318,7 @@ Every scenario owes the revert, rebuild, red, restore, green walk with the red r
 | 6 | Has a user guide page? | Yes | `docs/guide/configuration.md` (`bgp-epe` section) |
 | 7 | Wire format changed? | Yes | `docs/architecture/wire/nlri-bgpls.md` (TLVs 1102, 1103, 1251 originated) |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9086.md`, `rfc/short/rfc9514.md` and `docs/features/rfc-status.md` (generated by `./le rfc update`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9086.md`, `standards/rfc/short/rfc9514.md` and `docs/features/rfc-status.md` (generated by `./le rfc update`) |
 | 10 | Test infrastructure changed? | Yes | the GoBGP v4 interop image (R-8), in `docs/architecture/testing/interop.md` |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md` if it lists EPE or BGP-LS |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/wire/nlri-bgpls.md` (rows 8, 11, 12), `docs/architecture/fib/fib-depth-4-srv6.md` (the End.X writer and the `srv6localsid` contract), `docs/architecture/doctor-and-health-checks.md` (the End.X kernel capability) |
@@ -349,7 +349,7 @@ Every scenario owes the revert, rebuild, red, restore, green walk with the red r
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| No `{gap}` or `partial` left on rows 8, 11, 12 and 7-1 | `grep -n` each id in its `rfc/short/` file |
+| No `{gap}` or `partial` left on rows 8, 11, 12 and 7-1 | `grep -n` each id in its `standards/rfc/short/` file |
 | Both polarities tagged | `grep -rn "RFC requirement: <id>" internal/ test/` |
 | Ledger clean | `./le rfc check` exit status for `rfc9086` and `rfc9514` |
 
@@ -415,7 +415,7 @@ the quotes in the Task section.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

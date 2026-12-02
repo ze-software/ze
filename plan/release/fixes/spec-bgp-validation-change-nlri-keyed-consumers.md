@@ -45,13 +45,13 @@ Goal: every validation-change consumer (`bgp-rib`, `bgp-rr`, `bgp-rs`), `replay-
   → Constraint: no new bus message name or cross-plugin privilege is introduced
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4364.md` - VPN-IPv4 route identity (8-octet RD + prefix; two RDs with the same IPv4 prefix are distinct routes)
+- [ ] `standards/rfc/short/rfc4364.md` - VPN-IPv4 route identity (8-octet RD + prefix; two RDs with the same IPv4 prefix are distinct routes)
   → Constraint: VPN route identity must preserve the opaque 8-octet Route Distinguisher so validation changes to one RD never affect another RD sharing the IPv4/IPv6 prefix
-- [ ] `rfc/short/rfc8277.md` - Section 2.4 withdrawal Compatibility field (`0x800000` on transmission, ignored on reception) and Section 3.1 label-independent route comparability
+- [ ] `standards/rfc/short/rfc8277.md` - Section 2.4 withdrawal Compatibility field (`0x800000` on transmission, ignored on reception) and Section 3.1 label-independent route comparability
   → Constraint: denied or absent labeled-unicast (SAFI 4) and VPN (SAFI 128) routes converted to `MP_UNREACH_NLRI` must carry RFC 8277 Section 2.4 Compatibility framing (`0x800000`, `Length = 24 + remaining_bits`) via `nlrisplit.WithdrawalNLRIFromKey` / `nlrisplit.GetWithdrawalWriter`, and withdrawal reception/lookup must ignore any received Compatibility value
-- [ ] `rfc/short/rfc8212.md` - Section 3 default EBGP import rejection across all enabled address families
+- [ ] `standards/rfc/short/rfc8212.md` - Section 3 default EBGP import rejection across all enabled address families
   → Constraint: an RFC 8212 import-policy denial or abort on an EBGP session must re-evaluate and withdraw/restore VPN and labeled-unicast routes as well as unicast routes
-- [ ] `rfc/short/draft-ietf-sidrops-aspa-verification.md` - Section 5.7 retained ineligible paths in Adj-RIB-In for future re-evaluation
+- [ ] `standards/rfc/short/draft-ietf-sidrops-aspa-verification.md` - Section 5.7 retained ineligible paths in Adj-RIB-In for future re-evaluation
   → Constraint: retained ineligible paths remain stored in `bgp-adj-rib-in` and are converted to withdrawals at the reactor forward gate while keeping regenerated ADD-PATH identifiers through `RoutePresent`
 
 **Key insights:**
@@ -357,7 +357,7 @@ Goal: every validation-change consumer (`bgp-rib`, `bgp-rr`, `bgp-rs`), `replay-
 | 6 | Has a user guide page? | No | No user-facing behavior change to document in `docs/guide/` |
 | 7 | Wire format changed? | No | BGP wire output conforms to existing RFC 4364 and RFC 8277 Section 2.4 (`docs/architecture/wire/nlri.md` already documents both) |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md` (update `replay-path` argument 4 wording) |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | Fixes consumer coverage of existing RFC 4364 / RFC 8277 / RFC 8212 behavior; no new RFC requirement row status changes in `rfc/short/` |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | Fixes consumer coverage of existing RFC 4364 / RFC 8277 / RFC 8212 behavior; no new RFC requirement row status changes in `standards/rfc/short/` |
 | 10 | Test infrastructure changed? | No | Uses existing `.ci` runner and `interoplab` BGP harness |
 | 11 | Affects daemon comparison? | No | No comparison-table change |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/rib-storage-design.md` and `docs/architecture/bgp/structural-forwarding.md` |
@@ -496,7 +496,7 @@ none
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

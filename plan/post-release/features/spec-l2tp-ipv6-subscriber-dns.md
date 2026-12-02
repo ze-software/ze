@@ -45,10 +45,10 @@ What it owes when it runs, carried over from child 23's O-6:
 - [ ] `docs/features/dns-resolver.md`, "The `dns-source` list and the learned record" (the record, the classes, the mode rule; 23a, `spec-home-cpe-23-dns-source-fall-through`), and the `radius` row of its class table and the pool consumer section (built by `spec-home-cpe-23b-dns-source-consumers`, closed)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc6911.md` (enrolment out-of-scope today; this spec decides whether a profile lists it, under the owner's RFC scope rule)
+- [ ] `standards/rfc/short/rfc6911.md` (enrolment out-of-scope today; this spec decides whether a profile lists it, under the owner's RFC scope rule)
   → Constraint: Section 3.2: "If more than one DNS-Server-IPv6-Address Attribute is present in the Access- Accept packet, the addresses from the Attributes SHOULD be copied in the same order as received."
-- [ ] `rfc/short/rfc8106.md` (RDNSS)
-- [ ] RFC 3646 (DHCPv6 DNS_SERVERS; text at `rfc/full/rfc3646.txt`)
+- [ ] `standards/rfc/short/rfc8106.md` (RDNSS)
+- [ ] RFC 3646 (DHCPv6 DNS_SERVERS; text at `standards/rfc/full/rfc3646.txt`)
 
 ## Current Behavior (MANDATORY)
 

@@ -56,12 +56,12 @@ work that wrote this spec. It is corrected back when this spec lands.
   → Constraint: a new event type (`bgp-rib/replay-complete`) and a new JSON member (`replay-id` on `best-change`) are a published contract, changed on purpose, declared in `bgp-rib`'s `Sends` and namespace registration, and documented with the page.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7854.md` - the initial dump and its End-of-RIB
+- [ ] `standards/rfc/short/rfc7854.md` - the initial dump and its End-of-RIB
   → Constraint: RFC 7854 Section 5: "When the initial dump is completed for a given peer, this MUST be indicated by sending an End-of-RIB marker for that peer".
   → Constraint: row `[RFC7854-3.3-1]` [MUST]: "Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer" (§3.3). The completion handler's tests carry this requirement.
-- [ ] `rfc/short/rfc9069.md` - Loc-RIB Route Monitoring and Peer Up
+- [ ] `standards/rfc/short/rfc9069.md` - Loc-RIB Route Monitoring and Peer Up
   → Constraint: the Peer Up precedes the first Route Monitoring, an End-of-RIB marker included.
-- [ ] `rfc/short/rfc4724.md` - the marker's meaning
+- [ ] `standards/rfc/short/rfc4724.md` - the marker's meaning
   → Constraint: RFC 4724 Section 4: the marker "MUST be sent by a BGP speaker to its peer once it completes the initial routing update (including the case when there is no update to send) for an address family". An empty family still gets its marker, after the dump.
 
 **Key insights:**
@@ -124,7 +124,7 @@ work that wrote this spec. It is corrected back when this spec lands.
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC). The SDK hides which. Code that only works internal is broken." | agrees | `bgp-rib` emits `best-change` (with JSON `replay-id`) and `replay-complete` over the EventBus/RPC rail identically internal and forked, declares `bgp-rib:replay-complete` in `ribBusSends()`, and BMP's scope/completion logic depends only on self-contained event payloads so `spec-bmp-late-attach-and-forked.md` can drive the same handlers over forked RPC without changing the RIB or wire contract |
-| `rfc/short/rfc9069.md` | Compliance Checklist | the `// Design:` page of `internal/component/bgp/plugins/bmp/bmp_locrib.go` | "[RFC9069-x-4] [MUST] Route Monitoring messages are used for initial synchronization of the Loc-RIB. (§5.4, Route Monitoring)" | agrees | Initial Loc-RIB synchronization remains Peer Type 3 Route Monitoring preceded by the Loc-RIB Peer Up, and End-of-RIB markers now follow every dumped route after `replay-complete` |
+| `standards/rfc/short/rfc9069.md` | Compliance Checklist | the `// Design:` page of `internal/component/bgp/plugins/bmp/bmp_locrib.go` | "[RFC9069-x-4] [MUST] Route Monitoring messages are used for initial synchronization of the Loc-RIB. (§5.4, Route Monitoring)" | agrees | Initial Loc-RIB synchronization remains Peer Type 3 Route Monitoring preceded by the Loc-RIB Peer Up, and End-of-RIB markers now follow every dumped route after `replay-complete` |
 | `ai/doors/bgp-plugins.md` | Where it sits | the door covering `internal/component/bgp/plugins/bmp/*` and `internal/component/bgp/plugins/rib/*` | "A plugin runs internal (a goroutine) or external (a forked subprocess over TLS RPC), and the SDK hides which" | agrees | `bgp-rib` runs the same `replayBestPaths` path internal and forked via `sdkEventBus`, declares `bgp-rib:replay-complete` in `ribBusSends()`, and neither plugin imports or calls the other directly |
 | `docs/architecture/plugin/rib-storage-design.md` | Validation eligibility | the `// Design:` page of `internal/component/bgp/plugins/rib/rib_bestchange.go`; anchored to `rib_bestchange.go`; modified by this spec | "What `bgp-rib` publishes leaves it the same way in either process." | agrees | `bgp-rib/replay-complete` leaves `bgp-rib` through the same daemon bus or `sdkEventBus` path as `bgp-rib/best-change`, and `rib-storage-design.md` is updated to name `bgp-rib/replay-complete` and `bestChangeEmitMu` |
 | `docs/architecture/buffer-architecture.md` | When a copy is deliberate | anchored to `internal/component/bgp/plugins/rib/rib_bestchange.go` | "Oversized best-change and redistribution arrays reuse their encoded entries inside independently framed payloads" | agrees | `sdkEventBus.Emit` keeps the same single-marshal chunk splitting and copies the header verbatim onto every chunk, preserving `replay-id` without extra per-route copies |
@@ -375,7 +375,7 @@ could lower what it proves goes to `ze-test-judge`.
 | 6 | Has a user guide page? | Yes | `docs/guide/bmp.md`: replace the limit written on 2026-11-06 with the corrected order and idle-deadline reset |
 | 7 | Wire format changed? | No | BMP bytes do not change; only message order changes |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc7854.md`, `rfc/short/rfc9069.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc7854.md`, `standards/rfc/short/rfc9069.md` |
 | 10 | Test infrastructure changed? | No | |
 | 11 | Affects daemon comparison? | No | |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` (`Redistribute Late-Join Replay`), `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/plugin/plugin-relationships.md` ("Cross-Plugin Bus Dependencies" gains `bgp-bmp` on `bgp-rib/replay-complete`) |
@@ -537,7 +537,7 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. The 
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

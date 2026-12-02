@@ -108,7 +108,7 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
   → Constraint: State-provider registration metadata in `register.go` is pure declarative data; live state queries return self-contained value trees / JSON maps
 
 ### RFC Summaries (Scope: plugin)
-- [ ] `rfc/short/rfc4271.md` - Section 3.2 definitions of Adj-RIBs-In and Adj-RIBs-Out
+- [ ] `standards/rfc/short/rfc4271.md` - Section 3.2 definitions of Adj-RIBs-In and Adj-RIBs-Out
   → Constraint: `adj-rib-in` counts routes advertised by BGP peers (plus explicit manual BGP injections in `ribInPool[bgpProtocolID]`), and `adj-rib-out` counts routes advertised to BGP peers; non-BGP redistribution tables are excluded
 
 **Key insights:**
@@ -493,7 +493,7 @@ is already fixed, flip the 2026-09-04 row to `fixed:`; otherwise note that the
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -51,9 +51,9 @@ This spec owns original AC-1, AC-6, AC-7, and the default-path half of AC-8 (`AC
 - [ ] `docs/architecture/bgp/fanout-dedup.md` - per-fan-out edit-set deduplication (`fwdDedupTable`)
 - [ ] `docs/architecture/buffer-architecture.md` - copy-on-modify triggers and `peerPool` ownership
 - [ ] `docs/architecture/route-selection.md` - RFC 7606 attribute-discard escalation (`ATTR_TOMBSTONE` does not alter route selection)
-- [ ] `rfc/short/rfc4271.md` - Section 4.3 attribute flags and Section 5 optional non-transitive/transitive handling
-- [ ] `rfc/short/rfc7606.md` - attribute-discard error handling (generation is separate from Section 5.3 forwarding)
-- [ ] `rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt` Section 5.3 (READ ONLY — Thomas's IETF draft, never edit)
+- [ ] `standards/rfc/short/rfc4271.md` - Section 4.3 attribute flags and Section 5 optional non-transitive/transitive handling
+- [ ] `standards/rfc/short/rfc7606.md` - attribute-discard error handling (generation is separate from Section 5.3 forwarding)
+- [ ] `standards/rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt` Section 5.3 (READ ONLY — Thomas's IETF draft, never edit)
 
 ## Current Behavior
 
@@ -399,7 +399,7 @@ Preserved provenance from the pre-split spec (`2026-07-16` through `2026-10-22`)
 
 - **D-1 ("not forwarded" under `inherit`):** Section 5.3 says `"Non-transitive ATTR_TOMBSTONE: not forwarded."` and `"Non-transitive ATTR_TOMBSTONE markers are silently ignored by non-recognizing speakers per RFC 4271 Section 5 and are not forwarded by recognizing speakers under the default 'inherit' policy."` Thomas ruled on 2026-08-07 (*"it can be done by removing the transitive bit when going to an ebgp peer"*) that reading (b) governs: clearing Transitive at the eBGP boundary achieves containment without forcing a physical-removal rebuild on the default path. Physical removal belongs to the explicit `strip` policy (`spec-tombstone-policy-selection.md`), which MUST rebuild path attributes rather than merely masking Transitive.
 - **D-2 (Partial bit under `inherit`):** Section 5.3's default list says `"Transitive ATTR_TOMBSTONE: forwarded to peers with Partial bit set (RFC 4271 Section 5)"` (describing an upstream non-recognizing speaker), while its `propagate` bullet says `"A recognizing speaker that explicitly forwards the attribute MUST clear the Partial bit (setting it to 0), even if it was set by an intermediate non-recognizing speaker"`. Thomas ruled on 2026-08-07 that Partial is not a lever pulled under `inherit`: origination (`attrDiscardFlags` / `WriteTombstone`) clears Partial per Section 4.2, and forwarding under `inherit` leaves received Partial untouched while clearing only Transitive at eBGP egress.
-- **Draft wording note:** Revisions to `rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt` remain Thomas's own IETF work and are never edited by agents.
+- **Draft wording note:** Revisions to `standards/rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt` remain Thomas's own IETF work and are never edited by agents.
 
 ### Historical deferral provenance (2026-07-16 / 2026-08-30 / 2026-09-09)
 

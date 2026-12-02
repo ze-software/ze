@@ -64,12 +64,12 @@ the behavior. For a tunnel RFC, Ze builds the netlink link descriptor
 ### The same defect for rfc7627
 
 rfc7627 carries the superseded marker "superseded by RFC9846", but
-`rfc/short/rfc9846.md` does not exist. The marker names a home for 17 obligations that
+`standards/rfc/short/rfc9846.md` does not exist. The marker names a home for 17 obligations that
 has no summary, so no reader can follow it.
 
 ### A partial obsoletion is counted as a whole one (added 2026-11-29)
 
-`rfc/short/rfc1334.md` declares `| Obsoleted-by (partial) | RFC 1994 for CHAP only --
+`standards/rfc/short/rfc1334.md` declares `| Obsoleted-by (partial) | RFC 1994 for CHAP only --
 PAP remains defined here |`. `successorFrom` (`internal/le/rfc/meta.go`) accepts the
 qualified label and drops the qualifier, so the stem gets RFC 1994 as its successor for
 every row. `checkSuperseded` (`internal/le/rfc/check_core.go`) then demands a marker on
@@ -110,8 +110,8 @@ qualifier as kept, but no reader acts on it. Journal row:
 **Source files read:**
 - [ ] `internal/le/rfc/sections.go` - `renderRollup`: "ready" list, the `enrollable` state
 - [ ] `internal/le/rfc/meta.go` - `Meta.Enrolled`, `implementationCounts`, `dispositionsFrom`
-- [ ] `rfc/short/rfc2003.md`, `rfc2473.md`, `rfc2784.md`, `rfc2890.md`, `rfc4862.md`, `rfc6071.md`, `rfc6482.md`, `rfc9319.md` - Meta rows and annotations
-- [ ] `rfc/short/rfc7627.md`, `rfc/short/rfc3031.md` - the 23 third-party rows
+- [ ] `standards/rfc/short/rfc2003.md`, `rfc2473.md`, `rfc2784.md`, `rfc2890.md`, `rfc4862.md`, `rfc6071.md`, `rfc6482.md`, `rfc9319.md` - Meta rows and annotations
+- [ ] `standards/rfc/short/rfc7627.md`, `standards/rfc/short/rfc3031.md` - the 23 third-party rows
 
 **Behavior to preserve:**
 - `Meta.Enrolled` and the count it drives (owner directive 2026-09-21)
@@ -126,12 +126,12 @@ qualifier as kept, but no reader acts on it. Journal row:
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|------------------------------------------------------------------|
 | RFC ledger rollup renderer and enrolment classification | `internal/le/rfc/sections.go` (`renderRollup`), `internal/le/rfc/meta.go` (`Meta.Enrolled`, `implementationCounts`, `dispositionsFrom`), `internal/le/rfc/render.go` (`RenderInput`) | `Meta.Enrolled` combines declared `Enrolment` with `implementationCounts` (which admits only `ze` and `mixed`), while `renderRollup` lists every `!Enrolled` summary with zero outstanding rows as "Enrollable now" and groups out-of-count `third-party`/`foundation` MUSTs with un-enrolled summaries | Extends `RenderInput` and `renderRollup` to distinguish declared out-of-count summaries (`third-party`, `foundation`) from un-enrolled summaries by reading `implementationCounts` directly rather than adding a second stem list |
-| RFC summary annotations and coverage/freshness gates | `rfc/short/rfc2003.md`, `rfc/short/rfc3031.md`, `rfc/short/rfc7627.md` (and the other seven listed summaries); `docs/contributing/rfc-conformance-gates.md` ("Who implements the document", "The superseded marker") | Records per-requirement polarity tags and annotations (`{not-applicable}`, superseded markers) and enforces coverage and freshness via `./le rfc update` and `./le rfc check` | Extends the ten listed summaries with boundary tests at Ze's own producers (`internal/plugins/iface/netlink/tunnel_linux.go`, `internal/core/eap/eap_tls.go`, MPLS swap) and resolves the missing RFC 9846 target so out-of-count and third-party rows satisfy `ai/rules/rfc-compliance.md` |
+| RFC summary annotations and coverage/freshness gates | `standards/rfc/short/rfc2003.md`, `standards/rfc/short/rfc3031.md`, `standards/rfc/short/rfc7627.md` (and the other seven listed summaries); `docs/contributing/rfc-conformance-gates.md` ("Who implements the document", "The superseded marker") | Records per-requirement polarity tags and annotations (`{not-applicable}`, superseded markers) and enforces coverage and freshness via `./le rfc update` and `./le rfc check` | Extends the ten listed summaries with boundary tests at Ze's own producers (`internal/plugins/iface/netlink/tunnel_linux.go`, `internal/core/eap/eap_tls.go`, MPLS swap) and resolves the missing RFC 9846 target so out-of-count and third-party rows satisfy `ai/rules/rfc-compliance.md` |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- `rfc/short/<stem>.md` Meta rows; `./le rfc update`
+- `standards/rfc/short/<stem>.md` Meta rows; `./le rfc update`
 
 ### Transformation Path
 1. `Collect` reads the Meta tables
@@ -162,7 +162,7 @@ qualifier as kept, but no reader acts on it. Journal row:
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | The owner keeps rfc6514 and rfc8362 out of scope (D-1) | Meta `Enrolment` rows dated 2026-09-01 | this spec grows by 170 rows of feature implementation, which needs its own specs | owner answer on D-1 | unvalidated |
-| A-2 | RFC 9846 is the document that obsoletes RFC 7627 | the superseded marker in `rfc/short/rfc7627.md` | the marker is wrong and must be corrected | fetch `rfc/full/rfc9846.txt` and read its header | unvalidated |
+| A-2 | RFC 9846 is the document that obsoletes RFC 7627 | the superseded marker in `standards/rfc/short/rfc7627.md` | the marker is wrong and must be corrected | fetch `standards/rfc/full/rfc9846.txt` and read its header | unvalidated |
 | A-3 | Ze can observe the tunnel link descriptor it builds for rfc2003, rfc2473, rfc2784 and rfc2890 | `tunnel_linux.go` builds it | a test at Ze's boundary is impossible and the `{not-applicable}` stands with that reason | a unit test over `buildIptun` output | unvalidated |
 
 ### Risks
@@ -170,7 +170,7 @@ qualifier as kept, but no reader acts on it. Journal row:
 |----|------|--------------|----------------------|
 | R-1 | Rewriting `{not-applicable}` to a stronger annotation trips `checkCoverageRatchet` or the audit ratchet | a `./le rfc check` refusal naming the stem | an annotation change that ADDS a test never loses a polarity; run `./le rfc check` after each stem |
 | R-2 | The three owning specs stall, so the Ze-owned 42 never close | the owning spec stays blocked or skeleton | this spec closes on its own ACs and names the three in Work Not Done; it does not absorb their work |
-| R-3 | Writing `rfc/short/rfc9846.md` is a new summary, which `checkNewSummaries` requires to enroll or declare | a refusal on the summary commit | declare `Implementation` `third-party` and its enrolment together, with an extraction walk |
+| R-3 | Writing `standards/rfc/short/rfc9846.md` is a new summary, which `checkNewSummaries` requires to enroll or declare | a refusal on the summary commit | declare `Implementation` `third-party` and its enrolment together, with an extraction walk |
 
 ## Blast Radius
 
@@ -225,15 +225,15 @@ qualifier as kept, but no reader acts on it. Journal row:
 - `internal/le/rfc/sections.go` - state column and header
 - `internal/le/rfc/render.go` - `RenderInput` carries the out-of-count set
 - `internal/le/rfc/meta.go`, `internal/le/rfc/check_core.go`, `internal/le/rfc/superseded.go` - AC-9: the partial obsoletion is modelled rather than read as total
-- `rfc/short/rfc1334.md` and `docs/contributing/rfc-conformance-gates.md` ("The superseded marker") - AC-9
-- `rfc/short/rfc2003.md`, `rfc2473.md`, `rfc2784.md`, `rfc2890.md`, `rfc4862.md`, `rfc6071.md`, `rfc6482.md`, `rfc9319.md`, `rfc3031.md`, `rfc7627.md` - annotations per AC-4 to AC-6
-- `ai/RFC-REQUIREMENTS.md`, `rfc/requirements/*.md`, `docs/features/rfc-status.md` - regenerated
+- `standards/rfc/short/rfc1334.md` and `docs/contributing/rfc-conformance-gates.md` ("The superseded marker") - AC-9
+- `standards/rfc/short/rfc2003.md`, `rfc2473.md`, `rfc2784.md`, `rfc2890.md`, `rfc4862.md`, `rfc6071.md`, `rfc6482.md`, `rfc9319.md`, `rfc3031.md`, `rfc7627.md` - annotations per AC-4 to AC-6
+- `ai/RFC-REQUIREMENTS.md`, `standards/rfc/requirements/*.md`, `docs/features/rfc-status.md` - regenerated
 - `plan/release/validation/spec-followup-rfc-enrollment.md` - AC-8
 - `docs/contributing/rfc-conformance-gates.md` - "Who implements the document": the rollup state for an out-of-count summary
 - `docs/architecture/core-design.md` - declared by `sections.go`; checked
 
 ## Files to Create
-- `rfc/full/rfc9846.txt` and `rfc/short/rfc9846.md`, if A-2 holds
+- `standards/rfc/full/rfc9846.txt` and `standards/rfc/short/rfc9846.md`, if A-2 holds
 - the boundary test files AC-4 to AC-6 name, where none exists beside the producer
 
 ### Integration Checklist
@@ -333,7 +333,7 @@ qualifier as kept, but no reader acts on it. Journal row:
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced (rfc9846 does not: AC-6)
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (rfc9846 does not: AC-6)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -105,7 +105,7 @@ with origination. Their inheritance does not schedule Phase 2 or expand Phase 1.
   → Constraint: no per-feature field in a shared package
 
 #### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9552.md` - the three rows and their 230-line neighbourhood
+- [ ] `standards/rfc/short/rfc9552.md` - the three rows and their 230-line neighbourhood
   → Constraint: §5.2.1.1 (A) and (B) are properties of a key an ORIGINATOR
     assigns; a decoder constructs no key and can neither satisfy nor violate them
   → Constraint: §5.2 "The network operator MUST assign the same BGP-LS
@@ -170,7 +170,7 @@ with origination. Their inheritance does not schedule Phase 2 or expand Phase 1.
 #### Entry Point
 Two, one per phase.
 
-- Phase 1: a requirement line in `rfc/short/rfc9552.md`, read by
+- Phase 1: a requirement line in `standards/rfc/short/rfc9552.md`, read by
   `internal/le/rfc/rfc.go` when `./le rfc check` or
   `./le rfc update` runs.
 - Phase 2: the operator's configuration, as a YANG leaf carrying the 8-octet
@@ -223,7 +223,7 @@ Two, one per phase.
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Spec closure removes the spec file from the tree | `plan/templates/TEMPLATE.md` Closure checklist, "Commit B: `git rm plan/<spec>` only" | the marker never expires and becomes a permanent `{gap}` with better manners | a test that deletes the named spec and asserts the gate reds | unvalidated |
 | A-2 | Ze's IS-IS and OSPF plugins hold enough link-state to originate node, link and prefix NLRI | the plugins exist under `internal/plugins/isis` and `internal/plugins/ospf`; their LSDB contents are NOT yet read | Phase 2 needs an LSDB export surface before it can start, which is a larger spec | reading the two plugins' LSDB types during Phase 2 research | unvalidated |
-| A-3 | No existing summary line ends in a `{scheduled: ...}` that means something else | `_parse_annotation` refuses an unknown kind today, so no such line can parse | none; the assumption is enforced by the current parser | `grep -c '{scheduled' rfc/short/` returns 0 before Phase 1 | unvalidated |
+| A-3 | No existing summary line ends in a `{scheduled: ...}` that means something else | `_parse_annotation` refuses an unknown kind today, so no such line can parse | none; the assumption is enforced by the current parser | `grep -c '{scheduled' standards/rfc/short/` returns 0 before Phase 1 | unvalidated |
 
 #### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -320,7 +320,7 @@ Two, one per phase.
 - `internal/le/rfc/rfc.go` - the new annotation kind, its spec-path
   precondition, the ratchet interaction, and the published debt row
 - `internal/le/` - the nine unit tests above
-- `rfc/short/rfc9552.md` - the three rows gain `{scheduled}` naming this spec
+- `standards/rfc/short/rfc9552.md` - the three rows gain `{scheduled}` naming this spec
 - `ai/rules/rfc-compliance.md` - the marker's register, its preconditions, and the
   rule that it never says ze owes less
 - `docs/features/rfc-status.md` - the Remaining prose covers scheduled rows
@@ -365,7 +365,7 @@ Two, one per phase.
 | 6 | Has a user guide page? | Yes | `docs/guide/bgp-ls.md` | <!-- doc-links: ignore (page this open spec plans and has not written yet) -->
 | 7 | Wire format changed? | Yes | `docs/architecture/wire/nlri-bgpls.md`, which every changed ls file declares in its `// Design:` header |
 | 8 | Plugin SDK/protocol changed? | No | the SDK already carries encode registration |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9552.md` and the RFC 9552 row of `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9552.md` and the RFC 9552 row of `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` for the new scenario |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md`, ze moves from BGP-LS decoder to producer |
 | 12 | Internal architecture changed? | Yes | the ls subsystem doc; `docs/architecture/core-design.md` is unaffected |
@@ -391,7 +391,7 @@ Two, one per phase.
    - Verify: `./le rfc update` names the owning spec on each scheduled row
 4. **Phase: Adopt the three rows** -- Phase 1 closes here and MAY be committed alone
    - Tests: `rfc-scheduled-marker`, and `./le rfc check` exits 0 on rfc9552 (AC-9)
-   - Files: `rfc/short/rfc9552.md`, `ai/rules/rfc-compliance.md`, the new rule point, `test/plugin/rfc-scheduled-marker.ci` <!-- doc-links: ignore (file this open spec plans and has not created yet) -->
+   - Files: `standards/rfc/short/rfc9552.md`, `ai/rules/rfc-compliance.md`, the new rule point, `test/plugin/rfc-scheduled-marker.ci` <!-- doc-links: ignore (file this open spec plans and has not created yet) -->
    - Verify: the three rows carry `{scheduled}` naming this spec, and the gate is green on them
 5. **Phase: The Instance-ID leaf** -- config before origination
    - Tests: `TestBGPLSInstanceIDReachesTheOriginator`, `TestBGPLSOriginationRefusesWithoutAnInstanceID`
@@ -473,7 +473,7 @@ Two, one per phase.
   A priority field would be a second record with nothing re-checking it, which is
   the thing this design refuses.
 - `RFC9552-8.2.6-2` and `RFC9552-8.2.2-9` are NOT here. They are receiver-side and
-  were closed by `spec-bgp-ls-receiver-fault-management` (documented in `docs/architecture/wire/nlri-bgpls.md` and `rfc/short/rfc9552.md`).
+  were closed by `spec-bgp-ls-receiver-fault-management` (documented in `docs/architecture/wire/nlri-bgpls.md` and `standards/rfc/short/rfc9552.md`).
 
 ### RFC Documentation (Scope: protocol)
 

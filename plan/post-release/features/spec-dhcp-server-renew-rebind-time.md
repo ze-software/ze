@@ -52,10 +52,10 @@ renew-time and relay lease timings`). VyOS added the leaves to its IPoE server
   → Constraint: a PXE client takes the same options; a T1 change reaches it too
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2131.md` - Section 4.4.5 rows RFC2131-4.4.5-2 and RFC2131-4.4.5-3
-- [ ] `rfc/short/rfc2132.md` - Sections 9.11 and 9.12
+- [ ] `standards/rfc/short/rfc2131.md` - Section 4.4.5 rows RFC2131-4.4.5-2 and RFC2131-4.4.5-3
+- [ ] `standards/rfc/short/rfc2132.md` - Sections 9.11 and 9.12
 
-RFC text read for this spec (`rfc/full/rfc2132.txt`, `rfc/short/rfc2131.md`):
+RFC text read for this spec (`standards/rfc/full/rfc2132.txt`, `standards/rfc/short/rfc2131.md`):
 
 - RFC 2132 Section 9.11: "This option specifies the time interval from address
   assignment until the client transitions to the RENEWING state." "The code for

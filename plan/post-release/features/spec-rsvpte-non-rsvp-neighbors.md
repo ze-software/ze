@@ -66,9 +66,9 @@ Today, Ze's Linux raw transport (`internal/plugins/rsvpte/transport_linux.go::re
   → Constraint: Both paths must carry `NonRSVPHop` so local repair and merge points neither drop a live break bit nor retain a stale one after a non-RSVP branch departs.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2205.md` and `rfc/full/rfc2205.txt` (Sections 2.9, 3.1.1, 3.8, 3.11.2, 3.11.5) - `Send_TTL`, non-RSVP hop detection, `TC_Advertise(Interface, Adspec, Non_RSVP_Hop_flag)`
+- [ ] `standards/rfc/short/rfc2205.md` and `standards/rfc/full/rfc2205.txt` (Sections 2.9, 3.1.1, 3.8, 3.11.2, 3.11.5) - `Send_TTL`, non-RSVP hop detection, `TC_Advertise(Interface, Adspec, Non_RSVP_Hop_flag)`
   → Constraint: On normal IPv4 forwarding, a direct RSVP hop arrives with `IP TTL == Send_TTL`; any intermediate non-RSVP IP router decrements IP TTL without altering `Send_TTL`, yielding `IP TTL < Send_TTL`.
-- [ ] `rfc/full/rfc2210.txt` (Sections 2.3.1, 3.3.2) - ADSPEC Global Break bit (bit 23 of word 1 of the Default General Parameters fragment)
+- [ ] `standards/rfc/full/rfc2210.txt` (Sections 2.3.1, 3.3.2) - ADSPEC Global Break bit (bit 23 of word 1 of the Default General Parameters fragment)
   → Constraint: Setting the Global Break bit (`0x80` at byte 9 of the ADSPEC object) notifies downstream RSVP nodes and the receiver that at least one hop did not support RSVP/IntServ and that all ADSPEC parameters are unreliable.
 
 **Key insights:**
@@ -198,7 +198,7 @@ Today, Ze's Linux raw transport (`internal/plugins/rsvpte/transport_linux.go::re
 | A-1 | Linux `IP_ROUTER_ALERT` raw socket delivers direct-hop PATH packets with `Packet.TTL == Send_TTL` (before `ip_decrease_ttl`), while an intermediate non-RSVP Linux IPv4 router decrements IPv4 TTL by 1 (`Packet.TTL == Send_TTL - 1`). | `internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go::TestIntegrationRSVPPathCarriage` (line 454 asserts `packet.TTL == msg.payload[4]`); Linux `net/ipv4/ip_forward.c` runs `ip_call_ra_chain` before `ip_decrease_ttl`. | Direct hops would falsely trigger non-RSVP detection or intermediate routers would fail to trigger it. | `TestIntegrationRSVPNonRSVPHopDetection` in a 3-namespace Linux lab (sender -> non-RSVP forwarding router -> Ze transit/egress). | unvalidated |
 | A-2 | Existing freeRouter interop scenarios (`test/interop-rsvpte/scenarios/`) send direct-hop PATH messages with IPv4 TTL equal to RSVP `Send_TTL`. | RFC 2205 Section 3.1.1 defines `Send_TTL` as the outgoing IP TTL; freeRouter implements RFC 2205/3209 on directly connected veth/UDP interfaces. | A freeRouter direct hop sending mismatched TTL/`Send_TTL` would unexpectedly set the Global Break bit on relayed PATHs. | Existing `./le test integration interop-rsvpte` suite passes without regression. | unvalidated |
 | A-3 | Treating `Packet.TTL == 0` as "TTL unset by synthetic unit transport" cannot mask a real non-RSVP hop on Linux. | Under IPv4 forwarding (RFC 791 / Linux `ip_forward`), any router that receives a packet with `TTL <= 1` drops it with ICMP Time Exceeded rather than forwarding it with `TTL == 0`; `rawTransport.SendPath` sets IPv4 TTL = `Send_TTL >= 1`. | A packet with genuine IPv4 TTL 0 would skip non-RSVP detection. | Verified against RFC 791/Linux forwarding semantics and unit boundary tests for `Packet.TTL == 0`, `1`, `Send_TTL - 1`, `Send_TTL`. | unvalidated |
-| A-4 | When `nonRSVPHop` is true, suppressing the received ADSPEC MTU in `handlePath`'s floor check (treating `receivedMTU` as `0`) matches RFC 2210 Section 2.3.1 ("all other parameters in the ADSPEC are unreliable"). | `rfc/full/rfc2210.txt` lines 399-402 and 1015-1018; `internal/plugins/rsvpte/mtu.go::adspecPathMTU` already returns `0` when `intservBreak` is set. | A PATH that crossed a non-RSVP hop with a stale/small MTU would either be falsely refused with `BadAdspec` or install a below-floor metric. | Unit test verifying a non-RSVP PATH with any ADSPEC MTU is neither falsely refused nor installed with a non-zero FIB PathMTU. | unvalidated |
+| A-4 | When `nonRSVPHop` is true, suppressing the received ADSPEC MTU in `handlePath`'s floor check (treating `receivedMTU` as `0`) matches RFC 2210 Section 2.3.1 ("all other parameters in the ADSPEC are unreliable"). | `standards/rfc/full/rfc2210.txt` lines 399-402 and 1015-1018; `internal/plugins/rsvpte/mtu.go::adspecPathMTU` already returns `0` when `intservBreak` is set. | A PATH that crossed a non-RSVP hop with a stale/small MTU would either be falsely refused with `BadAdspec` or install a below-floor metric. | Unit test verifying a non-RSVP PATH with any ADSPEC MTU is neither falsely refused nor installed with a non-zero FIB PathMTU. | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -290,7 +290,7 @@ Today, Ze's Linux raw transport (`internal/plugins/rsvpte/transport_linux.go::re
 - `internal/le/interoplab/rsvpte/checkers.go` - add `scenarioNonRSVPHopBreak` and `checkNonRSVPHopBreak` verifying incoming `ttl 63` / `Send_TTL 64` from non-RSVP `relay`, outgoing `ttl 62` / `Send_TTL 62` + ADSPEC Global Break bit from Ze `transit` at freeRouter `egress`, egress RESV + LABEL, and `waitSwap`.
 - `internal/le/interoplab/rsvpte/rsvpte_test.go` - add `scenarioNonRSVPHopBreak` to `TestScenarioCatalog` and add `TestParseCaptureNonRSVPHopAdspecBreak`.
 - `docs/architecture/rsvpte/mpls-rsvp-te.md` - add decision section documenting RFC 2205 Section 3.8 TTL vs `Send_TTL` non-RSVP hop detection and ADSPEC Global Break bit signaling, with source anchors.
-- `rfc/short/rfc2205.md` - update the `RFC2205-3-30` compliance checklist row (and repoint `RFC2205-3-31` to `plan/post-release/features/spec-rsvpte-non-rsvp-clouds.md`) during implementation closure.
+- `standards/rfc/short/rfc2205.md` - update the `RFC2205-3-30` compliance checklist row (and repoint `RFC2205-3-31` to `plan/post-release/features/spec-rsvpte-non-rsvp-clouds.md`) during implementation closure.
 
 ## Files to Create
 - `internal/plugins/rsvpte/rfc2205_non_rsvp_hop_test.go` - unit, boundary, wiring, FRR, and `RFC2205-3-30` positive/negative tagged tests.
@@ -331,7 +331,7 @@ Today, Ze's Linux raw transport (`internal/plugins/rsvpte/transport_linux.go::re
 | 6 | Has a user guide page? | No | `docs/guide/rsvp-te.md` covers operator configuration and CLI; no config or CLI syntax changes. |
 | 7 | Wire format changed? | No | `docs/architecture/wire/` covers BGP wire formats; RSVP-TE wire behavior lives in `docs/architecture/rsvpte/mpls-rsvp-te.md` (updated under item 12/16). |
 | 8 | Plugin SDK/protocol changed? | No | No changes to `pkg/plugin/` or process protocol. |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc2205.md` (`RFC2205-3-30` compliance checklist row + discrimination record via `./le rfc record`, and `docs/features/rfc-status.md` if RFC 2205 met count updates). |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc2205.md` (`RFC2205-3-30` compliance checklist row + discrimination record via `./le rfc record`, and `docs/features/rfc-status.md` if RFC 2205 met count updates). |
 | 10 | Test infrastructure changed? | No | Uses existing `userns`/`rsvpWireLab` and `interop-rsvpte` 4-role lab runner without changing harness mechanics. |
 | 11 | Affects daemon comparison? | No | `docs/comparison.md` does not track per-bit ADSPEC break signaling. |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/rsvpte/mpls-rsvp-te.md` (new decision section for RFC 2205 Section 3.8 TTL vs `Send_TTL` non-RSVP hop detection and ADSPEC Global Break bit). |
@@ -389,9 +389,9 @@ none
    - Tests: `TestRFC2205NonRSVPHopDetectionBoundaries`, `TestRFC2205AdspecNonRSVPHopFlag`, `TestRFC2205DirectHopLeavesAdspecBreakBitClear`, `TestRFC2205NonRSVPHopTTLExhaustedDropped`, `TestRFC2205NonRSVPHopRefreshAndFRRLifecycle`, plus updated `mtu_test.go`
    - Files: `internal/plugins/rsvpte/mtu.go`, `internal/plugins/rsvpte/fsm.go`, `internal/plugins/rsvpte/engine.go`, `internal/plugins/rsvpte/frr.go`, `internal/plugins/rsvpte/mtu_test.go`, `internal/plugins/rsvpte/interop_test.go`, `internal/plugins/rsvpte/rfc2205_non_rsvp_hop_test.go`
    - Verify: tests fail before implementation, pass with `-race` under `./le test unit pkg path ./internal/plugins/rsvpte/`.
-3. **Phase 3: Real Linux namespace integration proof, freeRouter interop scenario, RFC records, and architecture documentation** -- add `TestIntegrationRSVPNonRSVPHopDetection` in `rfc2205_transport_integration_linux_test.go` (3-namespace lab with an intermediate non-RSVP IPv4 router), add the freeRouter interop scenario `test/interop-rsvpte/scenarios/transit-non-rsvp-hop-adspec-break/` and its checker/catalog tests in `internal/le/interoplab/rsvpte/` (proving the scenario red with the Ze fix reverted and the lab image rebuilt, then green with the fix restored), update `docs/architecture/rsvpte/mpls-rsvp-te.md` and `rfc/short/rfc2205.md`, and record `RFC2205-3-30` discrimination records via `./le rfc record` + `./le rfc check`.
+3. **Phase 3: Real Linux namespace integration proof, freeRouter interop scenario, RFC records, and architecture documentation** -- add `TestIntegrationRSVPNonRSVPHopDetection` in `rfc2205_transport_integration_linux_test.go` (3-namespace lab with an intermediate non-RSVP IPv4 router), add the freeRouter interop scenario `test/interop-rsvpte/scenarios/transit-non-rsvp-hop-adspec-break/` and its checker/catalog tests in `internal/le/interoplab/rsvpte/` (proving the scenario red with the Ze fix reverted and the lab image rebuilt, then green with the fix restored), update `docs/architecture/rsvpte/mpls-rsvp-te.md` and `standards/rfc/short/rfc2205.md`, and record `RFC2205-3-30` discrimination records via `./le rfc record` + `./le rfc check`.
    - Tests: `TestIntegrationRSVPNonRSVPHopDetection`, `./le test unit pkg path ./internal/le/interoplab/rsvpte/`, `RSVPTE_INTEROP_SCENARIO=transit-non-rsvp-hop-adspec-break ./le test integration interop-rsvpte`, `./le test integration interop-rsvpte`, `./le test rsvpte`, `./le rfc check`, `./le doc check all`
-   - Files: `internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go`, `internal/le/interoplab/rsvpte/rsvpte.go`, `internal/le/interoplab/rsvpte/checkers.go`, `internal/le/interoplab/rsvpte/rsvpte_test.go`, `test/interop-rsvpte/scenarios/transit-non-rsvp-hop-adspec-break/*`, `docs/architecture/rsvpte/mpls-rsvp-te.md`, `rfc/short/rfc2205.md`
+   - Files: `internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go`, `internal/le/interoplab/rsvpte/rsvpte.go`, `internal/le/interoplab/rsvpte/checkers.go`, `internal/le/interoplab/rsvpte/rsvpte_test.go`, `test/interop-rsvpte/scenarios/transit-non-rsvp-hop-adspec-break/*`, `docs/architecture/rsvpte/mpls-rsvp-te.md`, `standards/rfc/short/rfc2205.md`
    - Verify: Linux integration test and freeRouter interop scenario both prove real IPv4 TTL decrement -> ADSPEC Global Break bit + `Send_TTL` bounding on the wire, and both fail red when detection is reverted; RFC check and doc check pass cleanly.
 
 ### Critical Review Checklist
@@ -470,7 +470,7 @@ Pending implementation: `/ze-review` and `/ze-review-spec` run after implementat
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced (`rfc/short/rfc2205.md`)
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (`standards/rfc/short/rfc2205.md`)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

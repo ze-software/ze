@@ -58,14 +58,14 @@ Two defects in `bgp-bmp`, found on 2026-11-11 during a design pass on `plan/rele
   → Constraint: currently states D1 as an operator instruction ("Attach BMP before establishing that BGP session... Adding the attachment to an already established peer requires that BGP peer to reconnect before it can be monitored.") and states D2's Loc-RIB external refusal as a transport limitation. Both passages are updated in the same change.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7854.md` - BMP v3 session lifecycle (Sections 3.1, 3.3), Peer Down (Section 4.9), Peer Up (Section 4.10), Route Monitoring & End-of-RIB (Section 5)
-  → Constraint: rows `RFC7854-x-16` and `RFC7854-x-17` already exist in `rfc/short/rfc7854.md` at level SHOULD; `RFC7854-3.3-1` is the End-of-RIB MUST. This spec adds no new summary row and proves both unticked rows with unit, functional, and `pmacct` interop tests.
-- [ ] `rfc/short/rfc8671.md` - BMP Adj-RIB-Out monitoring (Section 5.2 pre-policy Adj-RIB-Out)
+- [ ] `standards/rfc/short/rfc7854.md` - BMP v3 session lifecycle (Sections 3.1, 3.3), Peer Down (Section 4.9), Peer Up (Section 4.10), Route Monitoring & End-of-RIB (Section 5)
+  → Constraint: rows `RFC7854-x-16` and `RFC7854-x-17` already exist in `standards/rfc/short/rfc7854.md` at level SHOULD; `RFC7854-3.3-1` is the End-of-RIB MUST. This spec adds no new summary row and proves both unticked rows with unit, functional, and `pmacct` interop tests.
+- [ ] `standards/rfc/short/rfc8671.md` - BMP Adj-RIB-Out monitoring (Section 5.2 pre-policy Adj-RIB-Out)
   → Constraint: JSON `format=full` must preserve `update-pre-policy-out` event identity and `pre-policy-next-hop-unknown` so forked `bgp-bmp` applies the exact same RFC 8671 Section 5.2 normalization as in-process `bgp-bmp`.
-- [ ] `rfc/short/rfc9069.md` - BMP Loc-RIB monitoring (Sections 5.1, 5.2, 5.4)
+- [ ] `standards/rfc/short/rfc9069.md` - BMP Loc-RIB monitoring (Sections 5.1, 5.2, 5.4)
   → Constraint: forked `bgp-bmp` with `loc-rib true` must deliver Loc-RIB Peer Up, Route Monitoring, and End-of-RIB identically to in-process `bgp-bmp`.
 
-### RFC text read (verbatim, `rfc/full/rfc7854.txt`)
+### RFC text read (verbatim, `standards/rfc/full/rfc7854.txt`)
 
 Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In" at line 320 is joined to "Adj-RIBs-In".
 
@@ -165,7 +165,7 @@ Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In"
 | `docs/architecture/plugin/rib-storage-design.md` | Overview | `// Design:` of `rib_commands.go`; anchored to `peer.go`, `rib_commands.go` | "This is the **implementation reference** for Pool + Wire design in API programs:" | agrees | Adj-RIB storage stays in `bgp-rib` using the pool+wire model; `request bgp rib peer-snapshot` reads `r.bgpPeers` and `r.ribOut` without moving any RIB storage into the engine |
 | `docs/architecture/mrt.md` | Wire Format Library (`internal/mrt`) | `// Design:` of `rib_mrt.go` | "Shared by both daemon (write) and analysis (read) paths." | agrees | `rib_peer_snapshot.go` reuses `reconstructWireAttrs` from `rib_mrt.go` without altering MRT wire encoding or `dumpRIBForMRT` |
 | `docs/guide/bmp.md` | Sender | `// Design:` of `bmp_replay.go`, `locrib_runtime.go`, `locrib_runtime_config_test.go`; a page this spec modifies | "Enable BMP before establishing that BGP session, because replay depends on observing the OPEN exchange and subsequent updates. Widening BMP monitoring to an already established peer requires that BGP peer to reconnect before it can be monitored." | departs | Replaced by this spec: D1 reconciles Established peers on late attach, reload auto-load, and plugin restart without bouncing BGP sessions, and D2 enables forked `bgp-bmp` (including `loc-rib true`); this page is updated in the same change |
-| `rfc/short/rfc9069.md` | Key Constraints | `// Design:` of `bmp_locrib.go` | "Initial dump sends full Loc-RIB contents as Route Monitoring" | agrees | Forked `bgp-bmp` with `loc-rib true` delivers the exact same Peer Type 3 Peer Up, initial Loc-RIB Route Monitoring dump, and End-of-RIB over Stage 1 `Receives` + `sdk.Plugin.EmitEvent` |
+| `standards/rfc/short/rfc9069.md` | Key Constraints | `// Design:` of `bmp_locrib.go` | "Initial dump sends full Loc-RIB contents as Route Monitoring" | agrees | Forked `bgp-bmp` with `loc-rib true` delivers the exact same Peer Type 3 Peer Up, initial Loc-RIB Route Monitoring dump, and End-of-RIB over Stage 1 `Receives` + `sdk.Plugin.EmitEvent` |
 | `docs/architecture/testing/interop.md` | The suites, one per protocol area | `// Design:` of `names.go`, `checkers.go`, `check_extras.go` | "A scenario with no checker, or a nil checker, is an ERROR rather than a skipped test, so a fixture and its registry cannot silently disagree." | agrees | `bmp-late-attach-pmacct` lives under `test/interop/scenarios/bmp-late-attach-pmacct/` and registers its name, checker, and reload extras in `names.go`, `checkers.go`, and `check_extras.go` |
 | `docs/architecture/behavior/fsm-active.md` | TL;DR | anchored to `session.go` | - | silent | Active FSM state transitions are unchanged; `Session` only clones OPEN bodies once admitted/sent |
 | `docs/architecture/behavior/fsm-connect.md` | TL;DR | anchored to `session.go` | - | silent | Connect FSM state transitions are unchanged; `Session` only clones OPEN bodies once admitted/sent |
@@ -441,7 +441,7 @@ Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In"
 - `docs/architecture/api/commands.md` - document `show bgp peer <selector> open` and `request bgp rib peer-snapshot`
 - `docs/architecture/plugin/plugin-system.md` - document `SelfReconcilesOnAttach` registration property and `bgp-bmp` process-boundary parity
 - `docs/architecture/buffer-architecture.md` - list cold-path OPEN body clone on `Session` as a deliberate copy trigger
-- `rfc/short/rfc7854.md` - link unit, `.ci`, and `pmacct` interop tests to `RFC7854-x-16`, `RFC7854-x-17`, and `RFC7854-3.3-1`
+- `standards/rfc/short/rfc7854.md` - link unit, `.ci`, and `pmacct` interop tests to `RFC7854-x-16`, `RFC7854-x-17`, and `RFC7854-3.3-1`
 
 ## Files to Create
 
@@ -486,14 +486,14 @@ Line breaks of the text file are joined; the hyphenated break "Adj-" / "RIBs-In"
 | 6 | Has a user guide page? | Yes | `docs/guide/bmp.md` (replace D1 reconnect instruction with late-attach/restart reconciliation; replace D2 external Loc-RIB limitation with full forked support) |
 | 7 | Wire format changed? | No | BMP wire frames follow RFC 7854/8671/9069 unchanged; JSON plugin event format is covered under row 8 |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md` (`self-reconciles-on-attach` Stage 1 field) and `docs/architecture/api/json-format.md` (optional `local-port`, `remote-port`, `fsm-event`, `update-pre-policy-out`, `pre-policy-next-hop-unknown`) |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc7854.md` (`RFC7854-x-16`, `RFC7854-x-17`, `RFC7854-3.3-1` evidence and `pmacct` interop links) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc7854.md` (`RFC7854-x-16`, `RFC7854-x-17`, `RFC7854-3.3-1` evidence and `pmacct` interop links) |
 | 10 | Test infrastructure changed? | No | Uses existing `.ci` runner (`./le mock plugin-external`) and existing `pmacct` interop lab |
 | 11 | Affects daemon comparison? | No | `docs/comparison.md` already lists BMP support |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/plugin-system.md` (`SelfReconcilesOnAttach`, `bgp-bmp` parity) and `docs/architecture/buffer-architecture.md` (cold-path OPEN body clone) |
 | 13 | Route metadata keys added/changed? | No | No route metadata keys added or changed |
 | 14 | Prometheus counters added/changed? | No | No Prometheus counters added or changed |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/plugin-overview.md` (`bgp-bmp` sends/receives and `bgp-rib` / `cmd/peer` commands) |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/fixes/spec-bmp-late-attach-and-forked.md`. All modified design pages are listed in `## Files to Modify` (`docs/guide/bmp.md`, `docs/architecture/api/json-format.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/commands.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/buffer-architecture.md`, `rfc/short/rfc7854.md`). Five additional declared `// Design:` pages are unaffected: `docs/architecture/api/architecture.md` (compiled bus and engine/API split unchanged), `docs/architecture/api/ipc_protocol.md` (RPC framing unchanged), `docs/architecture/mrt.md` (`reconstructWireAttrs` reused unchanged by `rib_peer_snapshot.go`), `docs/architecture/plugin/rib-storage-design.md` (pool storage layout unchanged; read-only snapshot query added), and `docs/architecture/testing/interop.md` (uses existing `test/interop/scenarios/` discovery and `pmacct` harness unchanged) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/fixes/spec-bmp-late-attach-and-forked.md`. All modified design pages are listed in `## Files to Modify` (`docs/guide/bmp.md`, `docs/architecture/api/json-format.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/commands.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/buffer-architecture.md`, `standards/rfc/short/rfc7854.md`). Five additional declared `// Design:` pages are unaffected: `docs/architecture/api/architecture.md` (compiled bus and engine/API split unchanged), `docs/architecture/api/ipc_protocol.md` (RPC framing unchanged), `docs/architecture/mrt.md` (`reconstructWireAttrs` reused unchanged by `rib_peer_snapshot.go`), `docs/architecture/plugin/rib-storage-design.md` (pool storage layout unchanged; read-only snapshot query added), and `docs/architecture/testing/interop.md` (uses existing `test/interop/scenarios/` discovery and `pmacct` harness unchanged) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/bmp.md` external/attach examples updated to match reconciled behavior and forked parity |
 
 ## Design presentation
@@ -554,9 +554,9 @@ none
    - Tests: `TestFormatStateJSONPortsAndFSMEvent`, `TestForkedBMPJSONEventParity`, `TestForkedLocRIBAndIssueQueueParity`
    - Files: `format/{text_json.go,text_update.go}`, `bmp/{bmp.go,register.go,bmp_json_events.go,bmp_locrib.go,locrib_runtime.go}`
    - Verify: scoped unit tests pass under `-race -tags ze_bgp,ze_bmp` and `./le plugin boundary check`, `./le plugin declarations check`, `./le arch tier check`, `./le doc yang-contract command-contract` pass.
-6. **Phase: Functional `.ci`, `pmacct` interop, and documentation** -- author and prove `test/reload/bmp-late-attach-and-restart.ci`, `test/plugin/bmp-sender-external.ci`, `test/plugin/bmp-locrib-external.ci`, and `test/interop/scenarios/bmp-late-attach-pmacct/` (with red-then-green discrimination against `pmacct`); update all docs listed in Documentation Update Checklist and `rfc/short/rfc7854.md`.
+6. **Phase: Functional `.ci`, `pmacct` interop, and documentation** -- author and prove `test/reload/bmp-late-attach-and-restart.ci`, `test/plugin/bmp-sender-external.ci`, `test/plugin/bmp-locrib-external.ci`, and `test/interop/scenarios/bmp-late-attach-pmacct/` (with red-then-green discrimination against `pmacct`); update all docs listed in Documentation Update Checklist and `standards/rfc/short/rfc7854.md`.
    - Tests: `./le test functional reload`, `./le test functional plugin`, `./le test integration interop scenario bmp-late-attach-pmacct`, `./le doc check all`, `./le rfc check`
-   - Files: `test/reload/bmp-late-attach-and-restart.ci`, `test/plugin/{bmp-sender-external.ci,bmp-locrib-external.ci}`, `test/interop/scenarios/bmp-late-attach-pmacct/*`, `internal/le/interoplab/bgp/{names.go,checkers.go,check_extras.go}`, `docs/*`, `rfc/short/rfc7854.md`
+   - Files: `test/reload/bmp-late-attach-and-restart.ci`, `test/plugin/{bmp-sender-external.ci,bmp-locrib-external.ci}`, `test/interop/scenarios/bmp-late-attach-pmacct/*`, `internal/le/interoplab/bgp/{names.go,checkers.go,check_extras.go}`, `docs/*`, `standards/rfc/short/rfc7854.md`
 
 ### Critical Review Checklist
 
@@ -641,7 +641,7 @@ Add `// RFC 7854 Section 3.1: "<quoted sentence>"` above the Peer Up reconciliat
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

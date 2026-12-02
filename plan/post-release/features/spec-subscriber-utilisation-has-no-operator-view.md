@@ -103,7 +103,7 @@ PPPoE subscribers is the dependency named above. This spec is the views.
   → Constraint: read it before adding the per-session form; a new verb, its YANG node and its handler are one shape
 
 #### RFC Summaries (Scope: protocol)
-- [ ] Not applicable. This spec adds no protocol behavior: it renders counters the dependency spec already produces. No `rfc/short/` row changes.
+- [ ] Not applicable. This spec adds no protocol behavior: it renders counters the dependency spec already produces. No `standards/rfc/short/` row changes.
 
 **Key insights:**
 - The one command that shows counters cannot be asked about one session, and the one command an operator asks about one session does not show counters. Each half of the answer exists in the other command.
@@ -410,14 +410,14 @@ PPPoE subscribers is the dependency named above. This spec is the views.
 ### RFC Documentation (Scope: protocol)
 
 Not applicable. This spec renders values; it implements no protocol behavior and
-changes no `rfc/short/` row.
+changes no `standards/rfc/short/` row.
 
 ### Checklist
 
 #### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

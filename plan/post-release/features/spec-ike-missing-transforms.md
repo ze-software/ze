@@ -123,24 +123,24 @@ strongSwan, traffic flows through the installed SA, and `show vpn ipsec sa` name
   → Constraint: functions added from 2026-09-24 quote the RFC sentence they implement; callers name the RFC section.
 
 ##### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7634.md` - DOES NOT EXIST. Created in Phase 1 with `/ze-rfc` from `rfc/full/rfc7634.txt` (fetched 2026-09-28).
+- [ ] `standards/rfc/short/rfc7634.md` - DOES NOT EXIST. Created in Phase 1 with `/ze-rfc` from `standards/rfc/full/rfc7634.txt` (fetched 2026-09-28).
   → Constraint: RFC 7634 Section 2: "The KEYMAT requested for each ChaCha20-Poly1305 key is 36 octets. The first 32 octets are the 256-bit ChaCha20 key, and the remaining 4 octets are used as the Salt value in the nonce."
   → Constraint: RFC 7634 Section 2: "A 32-bit Salt is prepended to the 64-bit IV to form the 96-bit nonce." This is exactly `ikeAEADNonce` (salt then IV), so the nonce builder needs no change.
   → Constraint: RFC 7634 Section 3: "36 octets are requested for each of SK_ei and SK_er, of which the first 32 form the key and the last 4 form the salt. No octets are requested for SK_ai and SK_ar."
   → Constraint: RFC 7634 Section 3: "The sender SHOULD include no padding and set the Pad Length field to zero. The receiver MUST accept any length of padding." `buildSKMessageAEADWithMsgID` (`engine/auth.go`) already sends Pad Length 0 with no padding for every AEAD, and `TestRFC5282AEADReceiveAcceptsAnyPaddingTo255` (`engine/rfc5282_aead_sk_test.go`) covers the receive rule for the existing AEADs.
   → Constraint: RFC 7634 Section 4: "the value ENCR_CHACHA20_POLY1305 (28) should be used in the transform substructure of the SA payload as the ENCR (type 1) transform ID. As with other AEAD algorithms, INTEG (type 3) transform substructures MUST NOT be specified, or just one INTEG transform MAY be included with value NONE (0)."
   → Constraint: RFC 7634 Appendix B is a complete IKEv2 INFORMATIONAL known-answer vector (key 0x80..0x9f, salt a0a1a2a3, iSPI c0..c7, rSPI d0..d7, Message ID 9). It is the IKE-side unit oracle.
-- [ ] `rfc/short/rfc3526.md` - DOES NOT EXIST. Created in Phase 1 with `/ze-rfc`.
+- [ ] `standards/rfc/short/rfc3526.md` - DOES NOT EXIST. Created in Phase 1 with `/ze-rfc`.
   → Constraint: RFC 3526 Sections 4, 5 and 7: "This group is assigned id 15." / "id 16." / "id 18.", each with "The generator is: 2."
   → Constraint: RFC 3526 Section 8 gives strength estimates and exponent sizes (group 15: "130 | 260-" and "210 | 420-"; group 18: "190 | 380-" and "310 | 620-"). It states no MUST on exponent length; D-2 keeps full-length exponents.
-- [ ] `rfc/short/rfc5903.md` - DOES NOT EXIST although `crypto/rfc5903_ecp_test.go` cites it. Created in Phase 1 with `/ze-rfc`.
+- [ ] `standards/rfc/short/rfc5903.md` - DOES NOT EXIST although `crypto/rfc5903_ecp_test.go` cites it. Created in Phase 1 with `/ze-rfc`.
   → Constraint: RFC 5903 Section 7: "Each component MUST have bit length as given in the following table" with "521-bit Random ECP Group 528", so a group 21 public value is 2 x 66 = 132 octets and carries no SEC 1 tag.
   → Constraint: RFC 5903 Section 7: "The Diffie-Hellman shared secret value consists of the x value of the Diffie-Hellman common value." For P-521 that is 66 octets; `crypto/ecdh` answers it.
   → Constraint: RFC 5903 Section 8.3 carries the 521-bit test vector.
-- [ ] `rfc/short/rfc7296.md` - exists
+- [ ] `standards/rfc/short/rfc7296.md` - exists
   → Constraint: RFC 7296 Section 3.3.5: "The Key Length attribute MUST NOT be used with transforms that use a fixed-length key." ChaCha20-Poly1305 has a fixed 256-bit key (RFC 7634 Section 2: "The encryption key is 256 bits."), so Ze never sends the attribute on ENCR 28 and refuses an offer that carries one.
   → Constraint: RFC 7296 Section 3.3.2 table: "3072-bit MODP Group 15", "4096-bit MODP Group 16", "8192-bit MODP Group 18". Group 21 comes from the IANA registry the same section points to.
-- [ ] `rfc/full/rfc8247.txt`, `rfc/full/rfc8221.txt` - algorithm requirement levels
+- [ ] `standards/rfc/full/rfc8247.txt`, `standards/rfc/full/rfc8221.txt` - algorithm requirement levels
   → Decision: RFC 8247 Section 2.1 rates `ENCR_CHACHA20_POLY1305` "SHOULD" for IKEv2; RFC 8221 Section 5 rates it "SHOULD" for ESP. Groups 15, 16, 18 and 21 are absent from the RFC 8247 Section 2.4 table, so they are MAY. No new MUST enters the conformance count from these two documents.
 
 **Key insights:**
@@ -389,8 +389,8 @@ Each scenario owes a recorded red: remove its registry row, rebuild `test/intero
 - `internal/component/ike/engine/rfc7634_proposal_test.go`
 - `test/ipsec/ipsec-sa-chacha20poly1305.ci`, `test/ipsec/ipsec-sa-modp8192.ci`
 - `swanctl.conf` and `ze.conf` under each new scenario directory in `test/interop-ipsec/scenarios/`
-- `rfc/short/rfc7634.md`, `rfc/short/rfc3526.md`, `rfc/short/rfc5903.md` (via `/ze-rfc`)
-- `rfc/discrimination/<stem>.json` records for every newly tagged test (via `./le rfc record`)
+- `standards/rfc/short/rfc7634.md`, `standards/rfc/short/rfc3526.md`, `standards/rfc/short/rfc5903.md` (via `/ze-rfc`)
+- `standards/rfc/discrimination/<stem>.json` records for every newly tagged test (via `./le rfc record`)
 
 ##### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -419,7 +419,7 @@ Each scenario owes a recorded red: remove its registry row, rebuild `test/intero
 | 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md` Proposals row |
 | 7 | Wire format changed? | Yes | `docs/architecture/ike/ipsec-6-ikev2-crypto.md` (new transforms, KE lengths, fixed-key rule) |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc7634.md`, `rfc/short/rfc3526.md`, `rfc/short/rfc5903.md` (new) and their `docs/features/rfc-status.md` rows (generated from `## Meta`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc7634.md`, `standards/rfc/short/rfc3526.md`, `standards/rfc/short/rfc5903.md` (new) and their `docs/features/rfc-status.md` rows (generated from `## Meta`) |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` (new scenarios, A-1 measurement) |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md` if it lists IKE algorithms (check at implementation) |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-6-ikev2-crypto.md` (DH table, x/crypto decision) |
@@ -432,12 +432,12 @@ Each scenario owes a recorded red: remove its registry row, rebuild `test/intero
 #### Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** - RFC summaries and failing tests
-   - `/ze-rfc` for RFC 7634, 3526, 5903 (texts in `rfc/full/`)
+   - `/ze-rfc` for RFC 7634, 3526, 5903 (texts in `standards/rfc/full/`)
    - Tests: `TestParseAcceptsNewTransforms`, `TestDHGroupTableDerivesEveryList`, both `.ci` files
    - Verify: all red because the registry lacks the entries
 2. **Phase: DH table** - replace the seven DH sites with one table; groups 14, 19, 20 first with no behaviour change (AC-13 green), then rows 15, 16, 18, 21
    - Tests: `TestRFC3526MODPPrimesAreSafePrimes`, the extended RFC 7296 / RFC 5903 tests, `TestDHGroupSharedSecretAgrees`, `BenchmarkDHExchange`
-   - Primes are transcribed from `rfc/full/rfc3526.txt` Sections 4, 5 and 7, with the RFC quote above each row
+   - Primes are transcribed from `standards/rfc/full/rfc3526.txt` Sections 4, 5 and 7, with the RFC quote above each row
 3. **Phase: fixed-key AEAD** - the `aeadTransform` shape change with the AES constructors taking the key (AC-13 green), then the ChaCha20-Poly1305 row, `encKeyMaterialLen`, the `acceptEncryption` refusal, `specifiedEncryption`, `String`, the registry name
    - Tests: the `TestRFC7634` group, `TestRFC7296FixedKeyTransformRefusesKeyLength`, the extended padding test
 4. **Phase: engine and reporting** - `ESPKeyBits`; `show` names
@@ -523,7 +523,7 @@ RFC 7296 Sections 3.3.5 and 3.4.
 ##### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -47,8 +47,8 @@ mTLS was off (GHSA-4w7q-wwx4-6973): AC-3.
 - [ ] `docs/architecture/mcp/overview.md` - the MCP auth modes, the RFC 9728 metadata route
 
 ### RFC texts
-- [ ] `rfc/full/rfc9728.txt`, `rfc/full/rfc8707.txt` - in the `oauth-mgmt` profile; summaries exist. Rows the new surfaces implement are updated (Documentation row 9)
-- [ ] `rfc/full/rfc6750.txt` - text present; no profile lists it, so no `rfc/short/` summary is written. Enrolling it in `oauth-mgmt` is Thomas's decision
+- [ ] `standards/rfc/full/rfc9728.txt`, `standards/rfc/full/rfc8707.txt` - in the `oauth-mgmt` profile; summaries exist. Rows the new surfaces implement are updated (Documentation row 9)
+- [ ] `standards/rfc/full/rfc6750.txt` - text present; no profile lists it, so no `standards/rfc/short/` summary is written. Enrolling it in `oauth-mgmt` is Thomas's decision
 
 **Key insights:**
 - REST and gRPC already authenticate through one seam, `api.Authentication.Authenticate(authHeader)`, which the hub publishes per generation (`liveAcceptedAPIAuthentication`). The OAuth mode fills that seam; neither server gains its own verifier.
@@ -226,7 +226,7 @@ function (`ai/rules/interop-and-goal-validation.md`).
 | 2 | Config syntax changed | Yes | `docs/guide/configuration.md` |
 | 4 | API/RPC added | Yes | `docs/architecture/api/commands.md` |
 | 6 | User guide | Yes | `docs/guide/authentication.md`, `docs/guide/api.md` |
-| 9 | RFC behavior | Yes | `rfc/short/rfc9728.md`, `rfc8414.md`, `rfc8707.md` rows where the new surfaces implement them |
+| 9 | RFC behavior | Yes | `standards/rfc/short/rfc9728.md`, `rfc8414.md`, `rfc8707.md` rows where the new surfaces implement them |
 | 12 | Architecture | Yes | `docs/architecture/api/architecture.md`, "Identity and Authorization" |
 
 ## Implementation Steps

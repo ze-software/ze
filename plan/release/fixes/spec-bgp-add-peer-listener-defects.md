@@ -42,9 +42,9 @@ Three live defects remain at HEAD on the BGP peer/dynamic-group add, listener, a
   → Decision: `Reactor.listenersStarted` opens listeners after `startMultiListeners`; held inbound sockets wait in `Peer.inbound` until `peersStarted` opens; `network.ListenError` + `listenRefusal` own all BGP listener bind refusals.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - passive TCP establishment and ManualStop / session establishment rules
+- [ ] `standards/rfc/short/rfc4271.md` - passive TCP establishment and ManualStop / session establishment rules
   → Constraint: RFC 4271 Section 8.2.2 ManualStop forbids opening sessions during a stop (`!r.stopping`); passive TCP establishment accepts inbound TCP connections and sends OPEN once the peer starts in Active state.
-- [ ] `rfc/short/rfc4486.md` - BGP Cease NOTIFICATION subcodes
+- [ ] `standards/rfc/short/rfc4486.md` - BGP Cease NOTIFICATION subcodes
   → Constraint: RFC 4486 Section 4 SHOULD send Cease / Connection Rejected (6/5) when disallowing an accepted inbound transport connection (e.g., when a held connection cannot be adopted because the peer left the configuration or was replaced by an active-only peer) and Cease / Other Configuration Change (6/6) for a restarted peer.
 
 **Key insights:**
@@ -481,7 +481,7 @@ and extensions, name the configuration each claim covers, and test both paths.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

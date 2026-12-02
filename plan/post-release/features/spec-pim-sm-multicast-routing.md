@@ -29,15 +29,15 @@ VyOS `protocols pim`, `protocols pim6`, `protocols igmp-proxy` and
 `interfaces ... ip igmp`, on top of FRR pimd and pim6d. BIRD has no PIM, so FRR
 is the interop peer.
 
-### RFC text read (`rfc/full/rfc7761.txt`, table of contents and Section 4 titles)
+### RFC text read (`standards/rfc/full/rfc7761.txt`, table of contents and Section 4 titles)
 
 - Section 4.3: Designated Routers and Hello messages (4.3.1 sending, 4.3.2 DR election).
 - Section 4.4: Register messages between the DR and the RP. Section 4.5: Join/Prune for (*,G), (S,G) and (S,G,rpt), each with its state machine. Section 4.6: Assert. Section 4.7: Bootstrap and RP discovery (RFC 5059 for BSR). Section 4.8: Source-Specific Multicast and PIM-SSM-only routers. Section 4.9: packet formats.
-- The design phase reads each MUST of Section 4 and of the membership protocol RFCs (IGMPv2 RFC 2236, IGMPv3 RFC 3376, MLDv2 RFC 3810) and fetches the missing texts into `rfc/full/` first.
+- The design phase reads each MUST of Section 4 and of the membership protocol RFCs (IGMPv2 RFC 2236, IGMPv3 RFC 3376, MLDv2 RFC 3810) and fetches the missing texts into `standards/rfc/full/` first.
 
 ## Required Reading
 
-- [ ] `rfc/full/rfc7761.txt` Section 4 in full
+- [ ] `standards/rfc/full/rfc7761.txt` Section 4 in full
 - [ ] `docs/architecture/protocol-skeleton.md` - the layout a new protocol follows (BFD as the reference)
 - [ ] `docs/architecture/core-design.md`, section 16 - the FIB pipeline, which has no multicast path today
 - [ ] `ai/doors/routing-protocols.md`, `ai/doors/forwarding.md`

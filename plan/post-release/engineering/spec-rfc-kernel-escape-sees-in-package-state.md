@@ -79,7 +79,7 @@ spec-rfc4301-architecture-gaps (2026-11-10).
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Record file to gate | `rfc/discrimination/<stem>/<id>.json` read from disk | No |
+| Record file to gate | `standards/rfc/discrimination/<stem>/<id>.json` read from disk | No |
 
 ### Integration Points
 - To be written at design.

@@ -110,7 +110,7 @@ returns the existing index.
   → Constraint: [specific rule from the doc that applies here]
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfcNNNN.md` - [why relevant]
+- [ ] `standards/rfc/short/rfcNNNN.md` - [why relevant]
   → Constraint: [specific RFC rule that applies here]
 
 **Key insights:** (minimal context to resume after compaction)
@@ -325,7 +325,7 @@ returns the existing index.
 | 6 | Has a user guide page? | | `docs/guide/<topic>.md` |
 | 7 | Wire format changed? | | `docs/architecture/wire/*.md` |
 | 8 | Plugin SDK/protocol changed? | | `ai/rules/plugins.md`, `docs/architecture/api/process-protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | | `rfc/short/rfcNNNN.md` and the `docs/features/rfc-status.md` row, with source anchors |
+| 9 | RFC behavior implemented, changed, or newly proven? | | `standards/rfc/short/rfcNNNN.md` and the `docs/features/rfc-status.md` row, with source anchors |
 | 10 | Test infrastructure changed? | | `docs/functional-tests.md` |
 | 11 | Affects daemon comparison? | | `docs/comparison.md` |
 | 12 | Internal architecture changed? | | `docs/architecture/core-design.md` or subsystem doc |
@@ -437,7 +437,7 @@ constraints, message ordering, and every MUST/MUST NOT.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

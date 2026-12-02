@@ -66,12 +66,12 @@ The goal, incorporating the 2026-11-24 owner decision:
   → Constraint: destination-bound plugin commands carry `(DestinationOwner, DestinationSession)` via `DispatchDestinationCommand` and require `AcceptsDestinationSession: true` on the registered handler (`ze-bgp:peer-teardown`)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Section 4.5 (NOTIFICATION), Section 6.7 (Cease), Section 8.2.2 (AutomaticStop Event 8), and Section 9.2 (Update-Send Process)
+- [ ] `standards/rfc/short/rfc4271.md` - Section 4.5 (NOTIFICATION), Section 6.7 (Cease), Section 8.2.2 (AutomaticStop Event 8), and Section 9.2 (Update-Send Process)
   → Constraint: Section 9.2 requires all newly installed routes and all newly unfeasible routes with no replacement to be advertised via UPDATE; retaining a withdrawn route at a late client violates it
   → Constraint: Section 6.7 permits Cease NOTIFICATION for non-fatal session termination, and Section 8.2.2 Event 8 (AutomaticStop) increments `ConnectRetryCounter` so a stuck store backs off instead of tight-looping
-- [ ] `rfc/short/rfc7947.md` - Sections 2.1, 2.2, and 2.3 (route server forwarding and transparency)
+- [ ] `standards/rfc/short/rfc7947.md` - Sections 2.1, 2.2, and 2.3 (route server forwarding and transparency)
   → Constraint: route-server replay must deliver the same policy-admitted, unmodified client routes as live forwarding without leaking withdrawn or import-filtered routes
-- [ ] `rfc/short/rfc4724.md` - Section 2 (End-of-RIB marker)
+- [ ] `standards/rfc/short/rfc4724.md` - Section 2 (End-of-RIB marker)
   → Constraint: End-of-RIB indicates completion of the initial routing update; `bgp-rs` must not send its `sendEOR` / `signalSessionReady` when a loaded receive store failed to deliver the initial table
 
 **Key insights:**
@@ -402,7 +402,7 @@ No wire format, RPC message schema, JSON field, or BGP protocol encoding changes
 | 6 | Has a user guide page? | No | - |
 | 7 | Wire format changed? | No | - |
 | 8 | Plugin SDK/protocol changed? | No | Reuses existing `DispatchDestinationCommand` and `ReplayRoutesCommand` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc4271.md` Section 9.2 / Section 6.7 if a new unit test carries an RFC tag (and `./le rfc record` / `./le rfc check` if tagged) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4271.md` Section 9.2 / Section 6.7 if a new unit test carries an RFC tag (and `./le rfc record` / `./le rfc check` if tagged) |
 | 10 | Test infrastructure changed? | No | - |
 | 11 | Affects daemon comparison? | No | - |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/plugin-system.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/api/architecture.md` (AC-8) |
@@ -557,7 +557,7 @@ Add `// RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasib
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

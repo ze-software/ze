@@ -436,7 +436,7 @@ Three cited facts are unverified, rows of `onie-installer.md`, "Facts". The desi
    - Verify: A-4 is settled by reading each caller of `gptdisk.Parse`; the census's owed search of shell and Python files is run
 2. **Phase: Placement of a first install** -- the judgment, the placing operation on a disk with no run and over a lone boot partition, the copy, the mark builder, the superblock checksum
    - Tests: every test of the Unit Tests table
-   - Files: `place.go`, `rootarg.go`, `gptdisk.go`, `grow.go`, `superblock.go` and its fixture, `gptfixture.go`, `on-device-installer.md`, the two `rfc/short/` summaries
+   - Files: `place.go`, `rootarg.go`, `gptdisk.go`, `grow.go`, `superblock.go` and its fixture, `gptfixture.go`, `on-device-installer.md`, the two `standards/rfc/short/` summaries
    - Verify: runs after phases 4 and 5 of `spec-appliance-perm-grows-at-install` and after spec-onie-6 (Depends); `./le rfc record` for each added tag and `./le rfc check` are owed commands
 
 ### Critical Review Checklist
@@ -501,7 +501,7 @@ Three cited facts are unverified, rows of `onie-installer.md`, "Facts". The desi
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

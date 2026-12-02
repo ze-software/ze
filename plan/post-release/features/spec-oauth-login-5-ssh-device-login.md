@@ -58,8 +58,8 @@ tool to obtain the token.
   → Decision: per-use approval binds only an experimental module that implements cryptography (the Cloudflare `circl` module); "Every other module already in `go.mod`, `vishvananda/netlink` included, may be used in full." `charm.land/wish/v2` is neither experimental nor a cryptography module, so keyboard-interactive (`WithKeyboardInteractiveAuth`, present in `vendor/`) needs no approval
 
 ### RFC texts
-- RFC 8628 (OAuth 2.0 Device Authorization Grant) has no text under `rfc/full/` yet. The design phase adds `rfc/full/rfc8628.txt` (allowed by `ai/META-DECISIONS.md`, "RFC validation scope does not grow", which permits adding a text) and writes no summary, because no profile lists it
-- [ ] `rfc/full/rfc6749.txt` - text present; no profile lists it, so no summary
+- RFC 8628 (OAuth 2.0 Device Authorization Grant) has no text under `standards/rfc/full/` yet. The design phase adds `standards/rfc/full/rfc8628.txt` (allowed by `ai/META-DECISIONS.md`, "RFC validation scope does not grow", which permits adding a text) and writes no summary, because no profile lists it
+- [ ] `standards/rfc/full/rfc6749.txt` - text present; no profile lists it, so no summary
 - OpenID Connect Core 1.0 (ID token validation) is not an RFC; cite it by section from the OpenID Foundation text
 
 **Key insights:**
@@ -189,7 +189,7 @@ tool to obtain the token.
 - `docs/guide/authentication.md`, `ai/digests/cli-editor.md`
 
 ## Files to Create
-- `rfc/full/rfc8628.txt` (text only, no summary)
+- `standards/rfc/full/rfc8628.txt` (text only, no summary)
 - the device flow code in the SSH component (file at design)
 - the tests above
 

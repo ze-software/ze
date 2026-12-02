@@ -49,13 +49,13 @@ Goal: on a committed reload that changes an egress rule (whether in the peer's c
   → Constraint: ordinary selected destinations reconcile through `selectedDispatch.reofferExportPolicy(..., all=true)` (`ReasonExportPolicyAll`); non-selected local `ribOut` routes replay from `PrePolicyAttrHandle` via a hidden command without duplicating `bgp-adj-rib-in` received routes or `ConfigStatic` routes.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Sections 3.1, 3.2, 4.3, 9.1.3, and 9.2 (Adj-RIB-Out, replacement UPDATEs, exclusion withdrawals, and duplicate suppression)
+- [ ] `standards/rfc/short/rfc4271.md` - Sections 3.1, 3.2, 4.3, 9.1.3, and 9.2 (Adj-RIB-Out, replacement UPDATEs, exclusion withdrawals, and duplicate suppression)
   → Constraint: RFC 4271 Section 9.1.3 requires withdrawing a previously advertised route that is now excluded from Adj-RIB-Out; Section 3.1/4.3 forbids withdrawing a route never advertised on the connection and makes a replacement UPDATE update attributes in place; Section 9.2 suppresses unchanged local re-advertisements.
-- [ ] `rfc/short/rfc7911.md` - ADD-PATH per-path identification
+- [ ] `standards/rfc/short/rfc7911.md` - ADD-PATH per-path identification
   → Constraint: each advertised `(prefix, egress path id)` is re-evaluated and updated or withdrawn independently on ADD-PATH destinations.
-- [ ] `rfc/short/rfc7947.md` - Route Server selective forwarding and multi-source Decision Process
+- [ ] `standards/rfc/short/rfc7947.md` - Route Server selective forwarding and multi-source Decision Process
   → Constraint: contested prefixes on an RS destination without ADD-PATH route through `oweAnnouncement` / `owesWithdrawal` recovery election so a losing source never overwrites the winner.
-- [ ] `rfc/short/rfc9234.md` - BGP Roles and OTC egress procedures
+- [ ] `standards/rfc/short/rfc9234.md` - BGP Roles and OTC egress procedures
   → Constraint: `bgp-role` participates in `bgp:filter-definition-changed` so a committed edit to `role { export ... }` or `transit-asns` reconciles destination peers carrying `bgp-role:otc-egress` / `bgp-role:upstream`.
 
 **Key insights:**
@@ -572,7 +572,7 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

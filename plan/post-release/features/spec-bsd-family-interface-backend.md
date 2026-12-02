@@ -74,11 +74,11 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
   → Constraint: no rule says how BSD runtime tests run; the guest-kind spec owes `ai/rules/platform-bsd.md` (authored under `ai/rules/rule-format.md`) before P1 can claim a FreeBSD/OpenBSD runtime proof
 
 ### RFC Summaries (Scope: protocol, P3 only)
-- [ ] `rfc/short/rfc2385.md` - TCP MD5 signature option
+- [ ] `standards/rfc/short/rfc2385.md` - TCP MD5 signature option
   → Constraint: a configured password that does not reach the kernel must be reported (today `tcpMD5Supported()` answers false on FreeBSD for exactly this reason); P3 makes it true only when Ze itself writes the SA
-- [ ] `rfc/short/rfc5881.md` - BFD single-hop, TTL 255 on send and check on receive
+- [ ] `standards/rfc/short/rfc5881.md` - BFD single-hop, TTL 255 on send and check on receive
   → Constraint: the receive check needs the received TTL (`IP_RECVTTL` on BSD) and the receiving interface (`IP_RECVIF`); without both the session stays fail-closed
-- [ ] `rfc/short/rfc2328.md` - OSPFv2 runs directly over IP protocol 89 with multicast 224.0.0.5/6
+- [ ] `standards/rfc/short/rfc2328.md` - OSPFv2 runs directly over IP protocol 89 with multicast 224.0.0.5/6
   → Constraint: the BSD raw socket must learn the receiving interface per packet (`IP_RECVIF`) and the destination (`IP_RECVDSTADDR`), which BIRD uses on BSD in place of `IP_PKTINFO`
 
 ### Reference implementations (read in `tmp/session/2026-10-09-5620b26f-603e-4d57-826d-6ef92b7fcd64/scratch/upstream-src/`)
@@ -387,7 +387,7 @@ Each scenario owes the revert-and-red walk of `ai/rules/interop-and-goal-validat
 | 6 | Has a user guide page? | No | No `docs/guide/` page covers interfaces today; the per-platform support table lives in `docs/features/interfaces.md` (row 17) |
 | 7 | Wire format changed? | No | No protocol wire change; routing-socket layouts documented in the architecture page |
 | 8 | Plugin SDK/protocol changed? | No | None |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | P3: `rfc/short/rfc2385.md`, `rfc/short/rfc5881.md`, `rfc/short/rfc2328.md` support rows for BSD |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | P3: `standards/rfc/short/rfc2385.md`, `standards/rfc/short/rfc5881.md`, `standards/rfc/short/rfc2328.md` support rows for BSD |
 | 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (`test/bsd/`), via `plan/post-release/features/spec-bsd-qemu-guest-kind.md` |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md` platform rows |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md`, `docs/architecture/iface/netlink-monitor.md` |
@@ -506,7 +506,7 @@ RFC 5881, RFC 2328 transport code).
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -55,7 +55,7 @@ phase (Decisions for Owner, D-5). This spec writes both routes so either can run
   → Constraint: a new feature MUST register itself and be discovered; adding a feature MUST NOT edit a central list. A declaration directory discovered by listing meets this; a hand table does not.
   → Constraint: "A rule, a document or a comment MUST NOT carry a copy of what a command already prints." The contributing page explains the model and points at `./le feature report`; it does not restate the level list.
 - [ ] `ai/rules/architecture.md` - grep for the existing pattern first
-  → Decision: the existing pattern for "authored public support claim, checked, rendered into a public page" is the RFC ledger: `## Meta` table in each `rfc/short/<stem>.md`, parsed once by `ParseMeta` (`internal/le/rfc/meta.go`), rendered by `./le rfc update` into `docs/features/rfc-status.md`, gated by `./le rfc check` in the verify stages. This spec copies that shape for features.
+  → Decision: the existing pattern for "authored public support claim, checked, rendered into a public page" is the RFC ledger: `## Meta` table in each `standards/rfc/short/<stem>.md`, parsed once by `ParseMeta` (`internal/le/rfc/meta.go`), rendered by `./le rfc update` into `docs/features/rfc-status.md`, gated by `./le rfc check` in the verify stages. This spec copies that shape for features.
 - [ ] `internal/le/derived/derived.go` - package doc
   → Constraint: a file the checkout derives from its own tree is registered with `derived.Register` from its generator's own `init()`, is not committed (`docs/features/rfc-status.md` is listed in `.gitignore`), is deleted when an input is written and rebuilt when read. Generated `docs/features.md` follows the same rule: removed from git, ignored, registered.
 - [ ] `docs/architecture/testing/verify-freshness-scope.md` - verify stage population
@@ -65,7 +65,7 @@ phase (Decisions for Owner, D-5). This spec writes both routes so either can run
 - [ ] `docs/architecture/testing/interop.md` - interop suites and scenario identity
   → Constraint: a scenario directory name is its identity and `interoplab.Discover` (`internal/le/interoplab/discover.go`) matches it exactly; S2 evidence is a scenario name resolved through that function, never a hand list.
 - [ ] `docs/contributing/rfc-conformance-gates.md` - RFC ledger gates
-  → Constraint: S3 reads the ledger through `internal/le/rfc`'s own parse (Meta, requirement rows, extraction sign-off in `rfc/extraction/<stem>.json`). A second parser of `rfc/short/*.md` is banned by derive-once.
+  → Constraint: S3 reads the ledger through `internal/le/rfc`'s own parse (Meta, requirement rows, extraction sign-off in `standards/rfc/extraction/<stem>.json`). A second parser of `standards/rfc/short/*.md` is banned by derive-once.
 - [ ] `docs/architecture/core-design.md` - le areas and the doc drift gate
   → Constraint: `checkFeaturesMD` in `internal/le/doc/yangcontract/drift.go` (Design: core-design.md) validates the hand table's Status vocabulary. With a generated table there is nothing hand-written to validate; the check is deleted, not kept beside the generator (`ai/rules/no-layering.md`).
 
@@ -105,7 +105,7 @@ phase (Decisions for Owner, D-5). This spec writes both routes so either can run
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|------------------------------------------------------------------|
-| RFC conformance ledger, derived page registration, and verify stages | `internal/le/rfc/meta.go` (`ParseMeta`, `Meta`), `internal/le/rfc/render_ledger.go` (`renderStatusPage`), `internal/le/rfc/register.go`, `internal/le/derived/derived.go` (`derived.Register`), `internal/le/verify/engine/stages.go` | Parses per-RFC `## Meta` tables under `rfc/short/`, renders `docs/features/rfc-status.md` as an untracked derived artifact via `derived.Register`, and enforces ledger rules in `./le rfc check` | Extends this pattern to per-feature declarations under `features/<id>.md`, consumes `internal/le/rfc` directly for S3 without a second parser, registers generated `docs/features.md` via `derived.Register`, and adds a `feature check` verify stage |
+| RFC conformance ledger, derived page registration, and verify stages | `internal/le/rfc/meta.go` (`ParseMeta`, `Meta`), `internal/le/rfc/render_ledger.go` (`renderStatusPage`), `internal/le/rfc/register.go`, `internal/le/derived/derived.go` (`derived.Register`), `internal/le/verify/engine/stages.go` | Parses per-RFC `## Meta` tables under `standards/rfc/short/`, renders `docs/features/rfc-status.md` as an untracked derived artifact via `derived.Register`, and enforces ledger rules in `./le rfc check` | Extends this pattern to per-feature declarations under `features/<id>.md`, consumes `internal/le/rfc` directly for S3 without a second parser, registers generated `docs/features.md` via `derived.Register`, and adds a `feature check` verify stage |
 | Interop scenario discovery and spec journal reader | `internal/le/interoplab/discover.go` (`Discover`), `internal/le/spec/journal` | `interoplab.Discover` resolves named interop scenarios per suite, and `internal/le/spec/journal` parses journal rows | Extends both for mechanical S2 and S5 checks (adding per-suite `interoplab.RegisterCatalog` over `Discover` and `specjournal.HeadRows`) rather than maintaining hand-written scenario or defect lists |
 | Hand-authored feature status surfaces and duplicate vocabulary checks | `docs/features.md`, `website/data/features.json`, `internal/le/doc/yangcontract/drift.go` (`featureStatuses`, `checkFeaturesMD`), `internal/le/site/datapages.go` (`featureStatusLabels`, `shippedCards`), `internal/le/site/facts.go` (`factsFromSiteData`) | Declares feature maturity separately in `docs/features.md` and `website/data/features.json`, repeating the status vocabulary in `drift.go` and `datapages.go` | Replaces the hand-authored `docs/features.md` table, card `status` fields, `checkFeaturesMD`, and duplicate vocabulary maps with one declaration vocabulary in `internal/le/feature` that renders `docs/features.md` and derives site card state and counts |
 
@@ -151,14 +151,14 @@ phase (Decisions for Owner, D-5). This spec writes both routes so either can run
 
 ### The declaration: where it lives and why
 
-**Choice: one Markdown file per feature, `features/<id>.md`, a top-level directory beside `rfc/`, each carrying a `## Meta` table and the public description. Discovered by listing the directory.**
+**Choice: one Markdown file per feature, `features/<id>.md`, a top-level directory beside `standards/rfc/`, each carrying a `## Meta` table and the public description. Discovered by listing the directory.**
 
 | Option | For | Against | Verdict |
 |--------|-----|---------|---------|
 | Go registration from the feature's own package (`init()` in `register.go`) | literal reading of "registered by the feature's own package" | maturity is a claim about repository evidence (tests, scenarios, docs, specs, journal), never read by the shipped binary; it would put release metadata in `ze`, and the set would vary by build tag (a `ze_core` build drops every BGP row, so the rendered table would depend on tags); about 20 rows have no runtime package at all (Docker, netlab, `le perf`, interop suites, Chaos MCP, umbrella rows); 131 long prose descriptions would become Go string literals | rejected |
 | One data file holding all 131 features (JSON or one Markdown table) | one place to read | it is the hand table again under another name; every concurrent session edits the same file, so conflicts across the sessions sharing this checkout become routine; adding a feature edits a central list, which `ai/rules/principles.md` bans | rejected |
 | Meta table inside the existing `docs/features/<topic>.md` pages | prose and claim side by side | many rows have no page or share one (`docs/guide/configuration.md` backs several), so the declaration count would not equal the feature count; docs pages are published, so the Meta table would leak into the site | rejected |
-| **One file per feature, `features/<id>.md`** | the feature's own record: adding a feature adds one file and edits nothing else (registration by discovery); the same shape as `rfc/short/<stem>.md`, which the tooling already parses, renders and gates (uniformity); concurrent sessions touch different files; prose stays prose | a new top-level directory; Go packages do not point at their declaration (the `Components` field points the other way and is checked) | **chosen** |
+| **One file per feature, `features/<id>.md`** | the feature's own record: adding a feature adds one file and edits nothing else (registration by discovery); the same shape as `standards/rfc/short/<stem>.md`, which the tooling already parses, renders and gates (uniformity); concurrent sessions touch different files; prose stays prose | a new top-level directory; Go packages do not point at their declaration (the `Components` field points the other way and is checked) | **chosen** |
 
 The derive-once direction: the declaration names its producing packages
 (`Components`), and the check proves those paths exist. Whether every registered
@@ -178,7 +178,7 @@ plugin must be named by some declaration is D-10.
 | Components | Kind is not `umbrella` | list of repo paths | the packages or directories that produce the behavior | every path exists |
 | Real-path tests | S1 | list of test paths, a Go test as file plus function name | S1 evidence | path exists; the functional runner's own discovery includes it; a named Go test function exists |
 | Interop | S2 | list of suite plus scenario name | S2 evidence | resolves through `interoplab.Discover` |
-| RFCs | S3 | list of `rfc/short` stems | S3 evidence | stem exists; enrolment, implementation kind and open gap rows read from `internal/le/rfc` |
+| RFCs | S3 | list of `standards/rfc/short` stems | S3 evidence | stem exists; enrolment, implementation kind and open gap rows read from `internal/le/rfc` |
 | Docs | S4 | list of doc paths | the user-facing pages | path exists; each carries at least one source anchor that resolves |
 | Doc review | S4 attestation | date plus the claims checked at the producer | a reader compared the page and the row prose to the producing function | date present and not older than the newest change to a listed Docs path or the description (staleness, not truth) |
 | Defect review | S5 attestation | date plus the journal rows and specs judged, each with its verdict at the producer | a reader judged open defects at the producer, never from a journal Fix cell | date present and not older than the newest journal row or `plan/immediate/` spec that names a Components path |
@@ -302,9 +302,9 @@ audit's statement is a claim until then, `ai/rules/evidence.md`):
 | 126 IXP route server | (ledger) RFC 7947 Supported | `spec-rfc7947-adj-rib-in-accepts-filtered-updates` (closed in 15891c1127) records the Section 2.1 MUST unmet |
 | 128 Config Schema Stamp | prunes fields on a newer stamp | `RecoverConfig` (`internal/component/config/stamp.go`) loads the newest parseable rollback |
 | 133 Archive Pruning | prunes archives | the `commit-revisions` leaf in `ze-system-conf.yang` prunes `file://` archive copies only |
-| 139 RFC conformance ledger | "190 pages today" | `rfc/short` holds 202 summaries; a hand copy of tool output |
+| 139 RFC conformance ledger | "190 pages today" | `standards/rfc/short` holds 202 summaries; a hand copy of tool output |
 
-Row 126's ledger finding is an `rfc/short/rfc7947.md` correction owed under
+Row 126's ledger finding is an `standards/rfc/short/rfc7947.md` correction owed under
 `ai/rules/rfc-compliance.md`; this spec names it and does not edit the ledger.
 
 ## Decisions for Owner
@@ -317,7 +317,7 @@ Row 126's ledger finding is an `rfc/short/rfc7947.md` correction owed under
 | D-4 | Does a large surface get per-subset status (IKEv2 engine, EAP, BGP, CLI)? | (a) no; (b) yes, as child declarations under an umbrella, reusing worst-of | (b) where one open defect demotes a large surface; the mechanism already exists for umbrellas |
 | D-5 | Order: correct the false public claims now, or as this spec's migration? | (a) immediately in `docs/features.md`, before any tooling (`ai/rules/rfc-compliance.md`: "corrected immediately"); (b) in Phase 3 | owner is deciding; (a) satisfies the rule today and Phase 3 then moves already-correct prose |
 | D-6 | Does Supported require a recorded green run, not just an existing test? | (a) file existence suffices; (b) a recorded run (nightly evidence workflow `.github/workflows/evidence-nightly.yml`) newer than the last change to the test | (b) eventually; (a) for the first landing, with the report printing "exists, not run" |
-| D-7 | Declaration location | `features/<id>.md` (chosen) or another directory name | `features/`, beside `rfc/` |
+| D-7 | Declaration location | `features/<id>.md` (chosen) or another directory name | `features/`, beside `standards/rfc/` |
 | D-8 | A single false sentence fails S4: drop the level, or a distinct "doc fix owed" state? | (a) drop to Experimental; (b) keep the level, refuse the commit until the prose is fixed | (b): the check refuses a stale Doc review, which forces the fix rather than relabelling |
 | D-9 | How does a site card map to the two-state site (solid shipped, dashed experimental)? | (a) solid only when every named feature is complete and supported; (b) solid when supported, partial or not | (a) |
 | D-10 | Should every registered plugin be named by some declaration's Components? | (a) no; (b) the report lists unclaimed plugins; (c) the check refuses them | (b) first |
@@ -334,7 +334,7 @@ Row 126's ledger finding is an `rfc/short/rfc7947.md` correction owed under
 -> Constraint (implementer, 2026-10-07, run staleness (c)): NO CI WRITE PATH. The owner decision says the nightly evidence workflow re-records runs, but `.github/workflows/evidence-nightly.yml` holds `permissions: contents: read` and no workflow in `.github/workflows/` commits or pushes anything, so CI cannot land a run record. Not invented. Instead `./le feature run due <days>` (`internal/le/feature/due.go`, `RecordDue`) re-records every feature holding a run older than `<days>` days (at most 30), and `docs/contributing/feature-maturity.md` "Recorded runs" tells a maintainer to run it before a release and commit the records. Until the owner grants a CI write path (bot commit or PR), a run nobody re-records ages out and its feature drops below Supported.
 -> Decision (implementer, 2026-10-07, run staleness (c)): the bound is `runAgeDaysMax = 30` (`internal/le/feature/runrecord.go`), counted in UTC calendar days from the run's `date`: day 30 current, day 31 stale. "Today" is the check's one date source, `changeDates.today`, now a UTC calendar day passed in by `checkOn(tree, today)` (`Check` passes `calendarDay(time.Now())`), so a dirty path's change date is also UTC. The check says `<item> stale: older than 30 days (recorded <date>)` apart from `<item> stale: test changed since its recorded green run` (`scenario changed` for S2). A run whose date does not parse or falls after today refuses its record (it would never age out). Red observed then green: age branch disabled -> TestCheckCountsARealPathRunForThirtyDays and TestCheckCountsAnInteropRunForThirtyDays RED; `>` changed to `>=` -> both RED on day 30; future-date check disabled -> TestCheckRefusesARunDatedAfterToday RED; due `<=` changed to `<` -> TestRecordDueReRecordsOnlyARunOlderThanTheBound RED.
 
--> Decision (implementer, 2026-10-07, D-6 mechanism): no existing store records a green run per test. `.github/workflows/evidence-nightly.yml` writes nothing to the tree, `internal/le/test/functional` keeps only `tmp/ze-suite-map.json` (machine-local), and `rfc/discrimination/<stem>.json` records breaks, not green runs. The run record therefore follows the discrimination record's shape: committed `features/runs/<id>.json`, one entry per real-path test item carrying `test-blob`, the git blob id of the test file when it passed (`internal/le/feature/runrecord.go`). A run is current exactly when that id equals the file's blob id now: content, not dates, because a shallow CI checkout holds no history and a reverted edit is not a change. Only passes are recorded. The writer is `./le feature run feature <id>` (still owed), which runs each item through the repository's own runners (`./le test <suite> <name>` via `testfunctional.Suites`, `go test -run ^Name$` via `gotoolchain`) and writes the file only when every item passed.
+-> Decision (implementer, 2026-10-07, D-6 mechanism): no existing store records a green run per test. `.github/workflows/evidence-nightly.yml` writes nothing to the tree, `internal/le/test/functional` keeps only `tmp/ze-suite-map.json` (machine-local), and `standards/rfc/discrimination/<stem>.json` records breaks, not green runs. The run record therefore follows the discrimination record's shape: committed `features/runs/<id>.json`, one entry per real-path test item carrying `test-blob`, the git blob id of the test file when it passed (`internal/le/feature/runrecord.go`). A run is current exactly when that id equals the file's blob id now: content, not dates, because a shallow CI checkout holds no history and a reverted edit is not a change. Only passes are recorded. The writer is `./le feature run feature <id>` (still owed), which runs each item through the repository's own runners (`./le test <suite> <name>` via `testfunctional.Suites`, `go test -run ^Name$` via `gotoolchain`) and writes the file only when every item passed.
 -> Decision (implementer, 2026-10-07): S3 reads the ledger's own verdict. A counting stem must carry a `Support status` starting "Supported" (which `./le rfc check` already refuses over a known unmet MUST) and no gated requirement annotated `{gap}`. RFC 7947 shows why the status matters: its Section 2.1 MUST is unmet with no gap row yet, only prose in `Support remaining`.
 -> Decision (implementer, 2026-10-07): the `feature check` verify stage and `TestStagesIncludeFeatureCheck` land with Phase 3's declarations, not Phase 1. The check refuses an empty `features/` (an empty population proves nothing), so a stage added before the migration would redden every verify for every session.
 -> Decision (implementer, 2026-10-07, agent 2): S2 resolves through a per-suite catalog, `interoplab.RegisterCatalog` (`internal/le/interoplab/catalog.go`), registered by bgp, ipsec, l2tp, pppoe and radius from the same `Discover` call and checker map each runner uses. One resolution path; no hand list. S2 is required mechanically only for Kind `protocol`; for the other kinds the per-Kind S2 meaning is not an interop-lab scenario, so a feature that needs it carries it as an Extra criterion.
@@ -405,7 +405,7 @@ Row 126's ledger finding is an `rfc/short/rfc7947.md` correction owed under
 | AC-2 | a Kind, Scope or Level value outside the vocabulary | refused, naming the value and listing the vocabulary from the one declaration of it |
 | AC-3 | a Components, test, Docs or Page path that does not exist, or that escapes the repository | refused, naming the feature, field and path |
 | AC-4 | an Interop entry whose name `interoplab.Discover` does not resolve | refused, naming the suite and name |
-| AC-5 | an RFCs stem with no `rfc/short/<stem>.md` | refused |
+| AC-5 | an RFCs stem with no `standards/rfc/short/<stem>.md` | refused |
 | AC-6 | Level `supported` while a listed, counting stem (D-3) shows an open gap on an implemented MUST | refused; the message names the stem and the gap row ids |
 | AC-7 | Level `supported` while a `plan/immediate/` spec names a Components path in its Files to Modify | refused; the message names the spec |
 | AC-8 | Level `supported` while the newest journal row or immediate spec naming a Components path is newer than the Defect review date | refused as "re-review owed", naming the row |
@@ -519,7 +519,7 @@ N-A: tooling; no wire behavior changes.
 | 6 | Has a user guide page? | No | contributor page only: `docs/contributing/feature-maturity.md` |
 | 7 | Wire format changed? | No | none |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | row 126's `rfc/short/rfc7947.md` correction is named, owed under rfc-compliance, not done here |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | row 126's `standards/rfc/short/rfc7947.md` correction is named, owed under rfc-compliance, not done here |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/verify-freshness-scope.md` (new stage) |
 | 11 | Affects daemon comparison? | No | `docs/comparison.md` checked at Phase 4 for any maturity claim copied from the table |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` (le `feature` area) |
@@ -559,7 +559,7 @@ Gates owed by the implementer (the main thread or a fresh agent runs them): `./l
 |-------|------------------------------|
 | Completeness | Every AC-N has an implementation at file:line |
 | Feature completeness | the report, the page and the site all read the same parse |
-| Correctness | no second parser of `rfc/short`; scenario names only through `interoplab.Discover` |
+| Correctness | no second parser of `standards/rfc/short`; scenario names only through `interoplab.Discover` |
 | Naming | report JSON keys kebab-case; level and scope values lowercase in declarations, labels rendered once |
 | Data flow | `internal/le/site` holds no maturity vocabulary after Phase 4 |
 | Rule: no-layering | hand `docs/features.md` and card `status` are gone, not kept beside the derived ones |
@@ -616,7 +616,7 @@ Gates owed by the implementer (the main thread or a fresh agent runs them): `./l
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

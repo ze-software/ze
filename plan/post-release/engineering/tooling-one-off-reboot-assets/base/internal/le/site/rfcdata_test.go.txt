@@ -226,7 +226,7 @@ func TestProfileDataKeepsTheTiersApart(t *testing.T) {
 // rfcStemDataOf, the function under test.
 func TestDataIndexAndFilesAgree(t *testing.T) {
 	root, summary, marker := partialPublicationTree(t)
-	writePartialPublicationFile(t, root, "rfc/short/rfc9999.md", strings.ReplaceAll(summary, marker, "{gap: native sending absent}"))
+	writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.ReplaceAll(summary, marker, "{gap: native sending absent}"))
 	if err := rfc.FixtureProof(root, rfc.FixtureStem, map[string]string{"2:1": "RFC9999-2-1"}); err != nil {
 		t.Fatal(err)
 	}

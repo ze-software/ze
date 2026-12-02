@@ -32,7 +32,7 @@ prefix-list send|receive`; T9360 (vyos-1x `f6b3ee397`) renders FRR's
 (receive side, `ORF_TYPE_PREFIX`) and `bgp_capability_send` in
 `bgpd/bgp_packet.c`. BIRD implements no ORF, so FRR is the interop peer.
 
-### RFC text read (`rfc/full/rfc5291.txt`, `rfc/full/rfc5292.txt`)
+### RFC text read (`standards/rfc/full/rfc5291.txt`, `standards/rfc/full/rfc5292.txt`)
 
 - RFC 5291 Section 6: "A BGP speaker that implements the Outbound Route Filtering Capability MUST support the BGP ROUTE-REFRESH message, as defined in [BGP-RR]."
 - RFC 5291 Section 6: "If, on the other hand, for a given AFI/SAFI the intersection between these two sets is empty, the speaker MUST follow normal BGP procedures."
@@ -44,10 +44,10 @@ prefix-list send|receive`; T9360 (vyos-1x `f6b3ee397`) renders FRR's
 
 ## Required Reading
 
-- [ ] `rfc/full/rfc5291.txt`, `rfc/full/rfc5292.txt` in full
+- [ ] `standards/rfc/full/rfc5291.txt`, `standards/rfc/full/rfc5292.txt` in full
 - [ ] `docs/architecture/api/capability-contract.md` - how a capability plugin injects into OPEN
 - [ ] `docs/guide/bgp-policy.md` - per-peer export chains, where a received ORF becomes a member
-- [ ] `rfc/short/rfc2918.md`, `rfc/short/rfc7313.md` - the refresh this rides on
+- [ ] `standards/rfc/short/rfc2918.md`, `standards/rfc/short/rfc7313.md` - the refresh this rides on
 
 ## Current Behavior
 

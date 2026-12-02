@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | evidence |
-| Release reason | Adds proof and changes no producer. AC-1 is owed before the first release: `rfc/short/rfc4271.md` names `route-server` in its Use cases row, and `rfc/profiles/route-server.md` is a release profile. AC-2 may wait until after the first release: the Use cases row of `rfc/short/rfc2205.md` is `-` |
+| Release reason | Adds proof and changes no producer. AC-1 is owed before the first release: `standards/rfc/short/rfc4271.md` names `route-server` in its Use cases row, and `standards/rfc/profiles/route-server.md` is a release profile. AC-2 may wait until after the first release: the Use cases row of `standards/rfc/short/rfc2205.md` is `-` |
 | RFC gaps | RFC4271-5.1.2-2, RFC2205-3-40 |
 | Depends | - |
 | Phase | - |
@@ -45,7 +45,7 @@ Producer, read 2026-11-14: `reactorForwardRSSection`
 `facts.isEBGP`. Internal destinations reach this route-server rail. Every
 tagged forward unit passes `rs` false, and the other tagged units call the
 chain, the writers or the dry run directly. So changing either guard reddens no
-tagged unit (`rfc/audit/rfc4271/RFC4271-5.1.2-2.json`).
+tagged unit (`standards/rfc/audit/rfc4271/RFC4271-5.1.2-2.json`).
 
 ### RFC2205-3-40
 
@@ -60,7 +60,7 @@ which is correct. The tagged unit `TestIntegrationRSVPPathCarriage` already
 enforces the interface and the source. But the lab sets the frame's IP TTL from
 Send_TTL and diverts it before any decrement, so a producer that reported the
 RSVP common header's Send_TTL instead would pass too
-(`rfc/audit/rfc2205/RFC2205-3-40.json`).
+(`standards/rfc/audit/rfc2205/RFC2205-3-40.json`).
 
 ### RFC1332-2.1-3 and RFC1332-2.1-4
 
@@ -114,8 +114,8 @@ counter ACs and establishes no runtime Magic-Number defect.
 - [ ] `ai/doors/system.md`, `ai/doors/bgp-engine.md`, `ai/doors/routing-protocols.md` - the doors for the two producers
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` row RFC4271-5.1.2-2; `rfc/full/rfc4271.txt` Section 5.1.2
-- [ ] `rfc/short/rfc2205.md` row RFC2205-3-40; `rfc/full/rfc2205.txt` Section 3.11.5
+- [ ] `standards/rfc/short/rfc4271.md` row RFC4271-5.1.2-2; `standards/rfc/full/rfc4271.txt` Section 5.1.2
+- [ ] `standards/rfc/short/rfc2205.md` row RFC2205-3-40; `standards/rfc/full/rfc2205.txt` Section 3.11.5
 
 ## Current Behavior (MANDATORY)
 
@@ -183,7 +183,7 @@ counter ACs and establishes no runtime Magic-Number defect.
 
 ## Files to Modify
 - Test files only, in `internal/component/bgp/reactor/` and `internal/plugins/rsvpte/`
-- `rfc/discrimination/` and `rfc/audit/` records written by the tools
+- `standards/rfc/discrimination/` and `standards/rfc/audit/` records written by the tools
 
 ## Implementation Steps
 1. Write each unit, tag it, and run it green over the current producer.

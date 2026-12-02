@@ -32,11 +32,11 @@ Existing specs checked first: `spec-vrrp-owner-arp-rfc-defects` already owns the
 - [ ] `docs/guide/ospf.md`
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/full/rfc8362.txt` Sections 3.4, 3.6, 3.7, 4.2, 4.3, 4.5
-- [ ] `rfc/full/rfc8665.txt` Section 5, `rfc/full/rfc8666.txt` Section 6
-- [ ] `rfc/full/rfc5880.txt` Section 6.8.6
-- [ ] `rfc/full/rfc9568.txt` Section 1.7
-- [ ] ISO/IEC 10589 Section 10.4 (not in `rfc/full/`; quote from the standard at design)
+- [ ] `standards/rfc/full/rfc8362.txt` Sections 3.4, 3.6, 3.7, 4.2, 4.3, 4.5
+- [ ] `standards/rfc/full/rfc8665.txt` Section 5, `standards/rfc/full/rfc8666.txt` Section 6
+- [ ] `standards/rfc/full/rfc5880.txt` Section 6.8.6
+- [ ] `standards/rfc/full/rfc9568.txt` Section 1.7
+- [ ] ISO/IEC 10589 Section 10.4 (not in `standards/rfc/full/`; quote from the standard at design)
 
 ## Current Behavior (MANDATORY)
 

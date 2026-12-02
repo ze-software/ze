@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ipsec |
-| Release reason | - (the `vpn-concentrator` profile is `Release: no` in `rfc/profiles/vpn-concentrator.md`, so its RFC work waits until after the first release under the release-timing rule in `ai/META-DECISIONS.md`) |
+| Release reason | - (the `vpn-concentrator` profile is `Release: no` in `standards/rfc/profiles/vpn-concentrator.md`, so its RFC work waits until after the first release under the release-timing rule in `ai/META-DECISIONS.md`) |
 | RFC gaps | - |
 | Depends | - |
 | Phase | umbrella: three children, one in design, two skeletons |
@@ -50,8 +50,8 @@ umbrella adds no requirement and no code.
   → Constraint: "An RFC for an optional transport or feature is listed for the profile as optional, and it counts toward the profile's percentage only once Thomas brings it into scope. Every RFC a profile lists, required or optional, has a valid summary."
   → Constraint: "RFCs no release profile declares wait until after the first release." vpn-concentrator is `Release: no`, so every child is P3 in `post-release/features`
 - [ ] `docs/contributing/rfc-conformance-gates.md`, "Profiles and aggregates"
-  → Decision: membership of the profile is the summaries' Meta rows; this umbrella and its children never edit `rfc/profiles/vpn-concentrator.md`
-- [ ] `rfc/profiles/vpn-concentrator.md`
+  → Decision: membership of the profile is the summaries' Meta rows; this umbrella and its children never edit `standards/rfc/profiles/vpn-concentrator.md`
+- [ ] `standards/rfc/profiles/vpn-concentrator.md`
   → Decision: `Kind: use-case`, `Release: no`
 - [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/architecture/ike/ipsec-14-responder.md`
   → Constraint: the responder's EAP authenticator and the Digital Signature table are the mechanisms the children extend (Existing Mechanisms)
@@ -263,7 +263,7 @@ umbrella adds no requirement and no code.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced (RFC 8420: written by child 1)
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (RFC 8420: written by child 1)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests (N-A: umbrella)

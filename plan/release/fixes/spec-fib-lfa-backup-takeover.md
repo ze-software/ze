@@ -46,9 +46,9 @@ The goal of this spec is to settle the design choices with Thomas and deliver re
   → Constraint: preserve `BestChangeEntry` JSON compatibility (`omitempty`) and `rtprotZE` route ownership.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc5286.md` - Basic Specification for IP Fast Reroute: Loop-Free Alternates
+- [ ] `standards/rfc/short/rfc5286.md` - Basic Specification for IP Fast Reroute: Loop-Free Alternates
   → Constraint: `RFC5286-x-6` (§4.1, MUST) requires bounding how long an alternate next hop is used after primary failure; `RFC5286-x-18` (§4, SHOULD) removes the failed primary and installs the precomputed LFA; `RFC5286-x-21` and `RFC5286-x-22` (§4.1, SHOULD) specify hold-down / termination criteria.
-- [ ] `rfc/short/rfc8665.md` - OSPF Extensions for Segment Routing (TI-LFA repair label stacks)
+- [ ] `standards/rfc/short/rfc8665.md` - OSPF Extensions for Segment Routing (TI-LFA repair label stacks)
   → Constraint: TI-LFA repair labels carried on `Backup[i].Labels` must be pushed in order when the backup activates.
 
 **Key insights:**
@@ -195,7 +195,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | AC-3 | Activated backup stays in place after primary failure (`RFC5286-x-6`, §4.1) | Use of the alternate is strictly time-bounded by a hold-down / termination rule (new loop-free primary, hold-down expiry, or unrelated topology change), returning the prefix to the converged primary (or withdrawing it if unreachable) | None: an unbounded alternate violates RFC 5286 Section 4.1 MUST |
 | AC-4 | Moved on 2026-11-28 (VPP is post-release by the owner's ruling of that day) | Owed by AC-12 of `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, with C-2; the id is not renumbered | Nothing here: the kernel criteria stand without it |
 | AC-5 | OSPF `fast-reroute` is enabled and computes backups | `ze_ospf_fast_reroute_backups_installed` (or the metric pair settled in C-3) reports zero when no FIB writer has programmed/armed the backups and equals the actually programmed/armed backup count when a FIB writer has | SPF-computed backup count remains observable via `show ospf route fast-reroute` and/or a dedicated computed metric so operators can distinguish computed from FIB-programmed |
-| AC-6 | Operator visibility (`show warnings`, `docs/guide/ospf.md`, `rfc/short/rfc5286.md`) | `doctor-fib-backup-not-programmed` is raised only when installed routes hold backups the active FIB writer cannot arm/program, and cleared when backups are armed/programmed; docs and `rfc/short/rfc5286.md` match actual behavior | None: public claims and warnings must match live forwarding behavior |
+| AC-6 | Operator visibility (`show warnings`, `docs/guide/ospf.md`, `standards/rfc/short/rfc5286.md`) | `doctor-fib-backup-not-programmed` is raised only when installed routes hold backups the active FIB writer cannot arm/program, and cleared when backups are armed/programmed; docs and `standards/rfc/short/rfc5286.md` match actual behavior | None: public claims and warnings must match live forwarding behavior |
 
 ## End-to-End User Stories
 
@@ -236,7 +236,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 - `internal/plugins/ospf/spf/lfa.go` - separate SPF-computed stats from FIB-installed counts (per C-3)
 - `docs/guide/ospf.md` - update fast-reroute gap note and metrics description
 - `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` - update FIB backup programming decision
-- `rfc/short/rfc5286.md` - update `RFC5286-x-6` (and related SHOULD rows) once proven
+- `standards/rfc/short/rfc5286.md` - update `RFC5286-x-6` (and related SHOULD rows) once proven
 
 ## Files to Create
 - `internal/plugins/fib/kernel/backup_takeover_test.go` - unit tests for takeover, TI-LFA label push on failover, and hold-down termination
@@ -270,7 +270,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | 6 | Has a user guide page? | Yes | `docs/guide/ospf.md` (fast-reroute section) |
 | 7 | Wire format changed? | No | RFC 5286 defines no wire format |
 | 8 | Plugin SDK/protocol changed? | No | Uses existing EventBus handles |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc5286.md` and `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc5286.md` and `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | No | Uses existing QEMU and VPP harnesses |
 | 11 | Affects daemon comparison? | [design time] | `docs/comparison.md` |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/ospf/ospf-ext-6-ti-lfa.md`, `ai/digests/fib-programming.md` |
@@ -314,7 +314,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 2. **Phase: Wiring (MANDATORY FIRST)** -- register entry points and write failing wiring tests for `fib-kernel` takeover, `fib-vpp` backup handling, and FRR metric accounting.
 3. **Phase: Linux backup takeover + RFC 5286 §4.1 hold-down** -- implement C-1, update `doctor-fib-backup-not-programmed`, prove in unit tests and real-kernel QEMU `needs-linux` test.
 4. **Phase: VPP backup handling** -- post-release (owner's ruling of 2026-11-28), in `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` AC-12; phases 1 and 2 settle and wire only C-1 and C-3. The phase number is kept.
-5. **Phase: FRR metrics & docs** -- implement C-3, update `docs/guide/ospf.md`, `docs/architecture/ospf/ospf-ext-6-ti-lfa.md`, and `rfc/short/rfc5286.md` (+ `./le rfc record` for newly proven MUST tags).
+5. **Phase: FRR metrics & docs** -- implement C-3, update `docs/guide/ospf.md`, `docs/architecture/ospf/ospf-ext-6-ti-lfa.md`, and `standards/rfc/short/rfc5286.md` (+ `./le rfc record` for newly proven MUST tags).
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -327,14 +327,14 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | Spun out of `spec-fib-depth.md` into its own `release/fixes/` spec | Keep inside `spec-fib-depth.md` | `spec-fib-depth.md` is a validation spec awaiting its last parity proofs; LFA backup takeover requires fresh owner design choices across Linux, VPP, and OSPF metrics |
 
 ## Known Limitations
-- IS-IS LFA (`RFC5286-x-4`) and OSPFv3 multicast-AF backup exclusion (`RFC5286-x-5`) are separate RFC 5286 gaps recorded in `rfc/short/rfc5286.md` and are not silently folded into this FIB takeover spec unless widened at design time.
+- IS-IS LFA (`RFC5286-x-4`) and OSPFv3 multicast-AF backup exclusion (`RFC5286-x-5`) are separate RFC 5286 gaps recorded in `standards/rfc/short/rfc5286.md` and are not silently folded into this FIB takeover spec unless widened at design time.
 
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced (`rfc/short/rfc5286.md`, `rfc/short/rfc8665.md`)
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (`standards/rfc/short/rfc5286.md`, `standards/rfc/short/rfc8665.md`)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

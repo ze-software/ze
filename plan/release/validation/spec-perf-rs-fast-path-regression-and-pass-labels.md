@@ -186,13 +186,13 @@ pass, with the pass named in one declaration.
   → Decision: moving the bookkeeping to another goroutine is rejected (Key Design Decisions)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Section 9.2, quoted at `owesWithdrawal`
+- [ ] `standards/rfc/short/rfc4271.md` - Section 9.2, quoted at `owesWithdrawal`
   → Constraint: "All newly installed routes and all newly unfeasible routes for which there is no replacement route SHALL be advertised to its peers by means of an UPDATE message." The owed-withdrawal decision stays per key
-- [ ] `rfc/short/rfc7947.md` - Section 2.1, quoted at `oweAnnouncement`
+- [ ] `standards/rfc/short/rfc7947.md` - Section 2.1, quoted at `oweAnnouncement`
   → Constraint: the announcement election stays the RIB's
-- [ ] `rfc/short/rfc8212.md` - Section 3, quoted in `allow` and `recordSection`
+- [ ] `standards/rfc/short/rfc8212.md` - Section 3, quoted in `allow` and `recordSection`
   → Constraint: a receipt admitted under a superseded import policy stays refused; a released receipt keeps its slot
-- [ ] `rfc/short/rfc7911.md` - Sections 3 and 5, quoted at `key` and `allow`
+- [ ] `standards/rfc/short/rfc7911.md` - Sections 3 and 5, quoted at `key` and `allow`
   → Constraint: the path identifier is part of the key; an unseen withdrawn identifier is ignored
 
 **Key insights:**
@@ -525,7 +525,7 @@ No RFC behaviour changes. The existing quotes at `owesWithdrawal`, `oweAnnouncem
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

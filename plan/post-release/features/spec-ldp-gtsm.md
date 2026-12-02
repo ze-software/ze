@@ -34,7 +34,7 @@ flag in `send_hello` from `F_LDPD_AF_NO_GTSM` and negotiates it in
 `recv_hello` (`ldpd/hello.c`, "dynamic LDPv4 GTSM negotiation as per RFC
 6720"). BIRD has no LDP, so FRR is the interop peer.
 
-### RFC text read (`rfc/full/rfc6720.txt`, `rfc/full/rfc7552.txt`)
+### RFC text read (`standards/rfc/full/rfc6720.txt`, `standards/rfc/full/rfc7552.txt`)
 
 - RFC 6720 Section 2.1: the G flag is the third bit after T and R in the Common Hello Parameter TLV; "The G flag is meaningful only if the T flag is set to 0 (which must be the case for Basic Discovery); otherwise, the value of the G flag is ignored on receipt."
 - RFC 6720 Section 2.2: "Unless configured otherwise, an LSR that supports GTSM procedures MUST set the G flag (for GTSM) to 1 in the Common Hello Parameter TLV in the LDP Link Hello message [RFC5036]."
@@ -45,8 +45,8 @@ flag in `send_hello` from `F_LDPD_AF_NO_GTSM` and negotiates it in
 ## Required Reading
 
 - [ ] `docs/architecture/ldp/mpls-ldp.md` - discovery and session setup
-- [ ] `rfc/short/rfc5082.md` - GTSM as Ze implements it for BGP
-- [ ] `rfc/short/rfc5036.md` - Section 3.5.2, the Common Hello Parameters TLV
+- [ ] `standards/rfc/short/rfc5082.md` - GTSM as Ze implements it for BGP
+- [ ] `standards/rfc/short/rfc5036.md` - Section 3.5.2, the Common Hello Parameters TLV
 
 ## Current Behavior
 

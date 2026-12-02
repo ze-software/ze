@@ -91,13 +91,13 @@ This spec no longer plans the following, and builds on them (Depends):
 | New `subscriber/counters.go` seam (`RegisterCounterCapturer`, `CaptureSessionCounters`) and `pppoe/capture.go` | A counter source each transport registers in `subscriber/handler_registry.go` by access type: L2TP over `CaptureSession`, PPPoE over the `ppp.NetworkCounterReceipt` its subsystem captures in `onSessionIPAssigned`. A capture error refuses the assignment under `doctor-internal-defect` | AC-24, AC-30, Files to Modify (`handler_registry.go`, `session_capture.go`, `pppoe/subsystem.go`) |
 | AC-2 and AC-3: PPPoE Interim-Update counters from the original unit, Gigawords above 2^32 | All six counter attributes, Gigawords included, from the registered PPPoE source, measured from the network's baseline | AC-24, AC-32 |
 | A PPPoE Gigaword-boundary unit test (`bytes >> 32` into `Acct-Input-Gigawords` / `Acct-Output-Gigawords`, remainder octets, Gigawords omitted below 2^32, Interim-Update and Stop only) | Counts of 2^32 - 1, 2^32 and 3 x 2^32 + 7 above the baseline give octets modulo 2^32 and Gigawords none, 1 and 3 on Interim-Update and Stop; a Start carries none; a baseline above 2^32 counts wraps from the baseline | AC-32, TDD Test Plan (`TestAcctPPPoEGigawordBoundary`, `TestAcctPPPoEStartCarriesNoGigawords`) |
-| The PPPoE proof of RFC 2869 Sections 5.1 and 5.2 (Gigawords) in `rfc/short/rfc2869.md`, with its discrimination record | RFC2869-x-2 and RFC2869-5.2-1 gain the PPPoE tags of the two Gigaword tests, each with its `./le rfc record` discrimination record | AC-32, Phase 8, Files to Modify (`rfc/short/rfc2869.md`), RFC Documentation (RFC 2869 Sections 5.1 & 5.2) |
+| The PPPoE proof of RFC 2869 Sections 5.1 and 5.2 (Gigawords) in `standards/rfc/short/rfc2869.md`, with its discrimination record | RFC2869-x-2 and RFC2869-5.2-1 gain the PPPoE tags of the two Gigaword tests, each with its `./le rfc record` discrimination record | AC-32, Phase 8, Files to Modify (`standards/rfc/short/rfc2869.md`), RFC Documentation (RFC 2869 Sections 5.1 & 5.2) |
 | AC-4 (most of it): the Stop's pre-close terminal counters, and the causes User Request (PADT, LCP Terminate), Lost Carrier (echo), Idle Timeout (no-NCP bound), NAS Request (`Driver.StopSession`), NAS Error | The Stop reads the receipt's terminal sample after the session is gone; AC-27 names those causes, and the no-NCP bound's Idle Timeout comes from PPP's `EventSessionDown.Cause`. `handlePADT` records User Request on the admission | AC-24, AC-27, R-15, AC-17 |
 | AC-6 (accounting half): L2TP records unchanged | The L2TP Calling Number, baseline and cause are unchanged; L2TP labels and findings are unchanged | AC-27, AC-28 |
 | AC-7 (most of it): omit all six attributes on a failed or missing reading, log and raise `doctor-radius-accounting-counters` under a `pppoe:` subject | Omitted as for L2TP today; the PPPoE finding is named `pppoe:<interface>-<pppoe-session-id> <acct-session-id>`; the doctor description names `ze show pppoe session id` | AC-24, AC-28, Files to Modify (`acct_health.go`, `register_acct_doctor.go`) |
 | AC-9 (accounting half): no cross-attribution between equal numeric L2TP and PPPoE ids | Accounting records keyed by canonical `SubscriberID`. An L2TP `(tid=5, sid=1)` and a PPPoE `(ifindex=5, sid=1)` session accounting at once each keep their own Start, Interim-Updates, Stop, counters, Calling-Station-Id, Class and cause, and ending one leaves the other's records running | D-2, AC-33, TDD Test Plan (`TestAcctEqualNumericLabelsNeverCrossAttribute`) |
 | `test/pppoe/pppoe-accounting.ci` (accounting part) and interop scenario `radius-accounting-pppoe` | `test/pppoe/accounting-lifecycle.ci` and the `pppoe-accounting-freeradius` scenario (accel-ppp + FreeRADIUS) | Functional Tests, Interop Tests |
-| RFC 2866 PPPoE accounting proof in `rfc/short/rfc2866.md` | The tagged PPPoE accounting tests and the RFC 2866 rows they prove | RFC Documentation |
+| RFC 2866 PPPoE accounting proof in `standards/rfc/short/rfc2866.md` | The tagged PPPoE accounting tests and the RFC 2866 rows they prove | RFC Documentation |
 | Page edits: the gap note "PPPoE accounting is not connected to subscriber events." in `subscriber-session-model.md`; the PPPoE accounting paragraphs of `docs/guide/l2tp.md`; the PPPoE accounting examples of `docs/guide/pppoe.md`; `docs/guide/plugins.md`, `docs/plugin-overview.md`, `docs/comparison.md` and the `features/` entry for PPPoE accounting | Updated for PPPoE accounting on `subevents` and the PPPoE counter source | Files to Modify (`subscriber-session-model.md`, `docs/guide/l2tp.md`), Documentation Update Checklist rows 1, 5, 11, 15, 17 |
 | The accounting-subscription text of `docs/research/l2tpv2-ze-integration.md` (`l2tp-auth-radius` on `subevents` for both access types) | `6.4 l2tp-stats (telemetry)` (the RADIUS accounting bullet), the `session-up` and `session-down` consumer cells of `7.2 Event types`, and the accounting steps of `8.3` and `8.4` name `l2tp-auth-radius` on the `subscriber` session events for L2TP and PPPoE | Files to Modify (`docs/research/l2tpv2-ze-integration.md`), Design documents, Documents departed from item 5 |
 | Journal row `lifetime-ends-before-its-last-reader.md` 2026-10-28 (`Driver.StopSession` closes pppN before session-down reaches the counter reader) | The PPPoE Stop reads the `ppp.NetworkCounterReceipt` terminal sample; the row closes when AC-24's tests land | AC-24, Owned journal rows |
@@ -137,7 +137,7 @@ in `SessionDownPayload.Cause`.
   → Constraint: `netnsSelections` in `internal/le/test/qemu/netns_linux.go` is an explicit list, so each new PPPoE `.ci` must be added to `netnsSelections["pppoe"]`.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2866.md` - RADIUS Accounting
+- [ ] `standards/rfc/short/rfc2866.md` - RADIUS Accounting
   → Constraint: RFC 2866 Section 5.10 defines `Acct-Terminate-Cause` (Stop only) with Admin Reset (6) and Admin Reboot (7); the two PPPoE ends here report the value that is true of their path.
 
 **Key insights:**
@@ -345,7 +345,7 @@ The ids are this spec's original ones; AC-1, AC-2 and AC-3 moved whole to `spec-
 - `docs/architecture/l2tp/bng-1-radius-attributes.md` - add the six traffic-counter rows to "What every Accounting-Request carries", and the two PPPoE rows (interface removed or disabled by a reload: Admin Reset 6; PPPoE subsystem stopping: Admin Reboot 7) to "What each teardown path reports"
 - `docs/architecture/l2tp/bng-5-pppoe.md` - document the shared subscriber stats poller lifecycle and the two administrative causes
 - `docs/guide/l2tp.md` and `docs/guide/pppoe.md` - update per-session metric names to `ze_subscriber_session_*` with `access_type`, and document `ze_radius_acct_counters_omitted_total` and `ze_subscriber_session_stats_read_errors_total`
-- `rfc/short/rfc2866.md` - record the two PPPoE causes and their source anchors on the Section 5.10 row
+- `standards/rfc/short/rfc2866.md` - record the two PPPoE causes and their source anchors on the Section 5.10 row
 
 ## Files to Create
 - `test/pppoe/pppoe-session-metrics.ci` - functional test of `ze_subscriber_session_*` for PPPoE on a PPPoE-only daemon
@@ -379,7 +379,7 @@ The ids are this spec's original ones; AC-1, AC-2 and AC-3 moved whole to `spec-
 | 6 | Has a user guide page? | Yes | `docs/guide/pppoe.md` and `docs/guide/l2tp.md` |
 | 7 | Wire format changed? | No | Encodings unchanged; two PPPoE Stop cause values change |
 | 8 | Plugin SDK/protocol changed? | No | EventBus protocol unchanged |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc2866.md` Section 5.10 row: the two PPPoE causes, with source anchors and discrimination records |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc2866.md` Section 5.10 row: the two PPPoE causes, with source anchors and discrimination records |
 | 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` and `docs/labs/pppoe-interop.md` for the two `.ci` files and the extended scenario |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md` (accel-ppp per-session PPPoE telemetry parity) |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/l2tp/l2tp-10-metrics.md`, `docs/architecture/l2tp/bng-1-radius-attributes.md`, `docs/architecture/l2tp/bng-5-pppoe.md`, `docs/research/l2tpv2-ze-integration.md` |
@@ -458,7 +458,7 @@ none
 | Naming | The six per-session series are named `ze_subscriber_session_*` with `access_type` and no compatibility alias; L2TP-only gauges remain `ze_l2tp_*` |
 | Data flow | One shared poller over `subscriber.DefaultRegistry`; counters through the registered counter source; no `pppoe` import in `authradius` |
 | Rule: `ai/rules/principles.md` | An unreadable counter is never reported as zero on Prometheus |
-| Rule: `ai/rules/rfc-compliance.md` | `rfc/short/rfc2866.md` Section 5.10 proves the two PPPoE causes with recorded red/green discrimination |
+| Rule: `ai/rules/rfc-compliance.md` | `standards/rfc/short/rfc2866.md` Section 5.10 proves the two PPPoE causes with recorded red/green discrimination |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
@@ -528,7 +528,7 @@ constraints, message ordering, and every MUST/MUST NOT.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

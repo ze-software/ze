@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
-| Release reason | `rfc/short/rfc9234.md` names `route-server` in its Use cases row, and `rfc/profiles/route-server.md` is a release profile (its Release row is `yes`), so this MUST NOT is owed before the first release |
+| Release reason | `standards/rfc/short/rfc9234.md` names `route-server` in its Use cases row, and `standards/rfc/profiles/route-server.md` is a release profile (its Release row is `yes`), so this MUST NOT is owed before the first release |
 | RFC gaps | RFC9234-5-9 |
 | Depends | - |
 | Phase | - |
@@ -25,7 +25,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Provenance: AC-11 of `spec-rfc-verdict-test-fix-pass` (closed 2026-11-14, `plan/learned/051-rfc-verdict-test-fix-pass.md`)
 needs every `weak` audit verdict named in an owning spec's acceptance criteria.
-`rfc/audit/rfc9234/RFC9234-5-9.json` is `weak` and no spec named it. The
+`standards/rfc/audit/rfc9234/RFC9234-5-9.json` is `weak` and no spec named it. The
 closest existing spec, `plan/post-release/features/spec-bgp-deferred-confederation-otc.md`,
 has the same boundary rule for a confederation (its AC-2, RFC9234-5-8), but the
 edit gate refused it for its missing `## Existing Mechanisms` section, so this
@@ -70,8 +70,8 @@ approved, with the deciding function quoted.
   → Constraint: a procedure that a feature's config implies is a filter-list member, inserted by its plugin (`bgp-plugins.md`, Boundaries)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9234.md` - rows RFC9234-5-6 and RFC9234-5-9, and its "Coverage limits" section
-- [ ] `rfc/full/rfc9234.txt` Section 5 - the private-AS paragraph and the preserve rule
+- [ ] `standards/rfc/short/rfc9234.md` - rows RFC9234-5-6 and RFC9234-5-9, and its "Coverage limits" section
+- [ ] `standards/rfc/full/rfc9234.txt` Section 5 - the private-AS paragraph and the preserve rule
 
 ## Current Behavior (MANDATORY)
 
@@ -141,12 +141,12 @@ Candidates only. The design phase confirms or rejects each one.
 
 ## Files to Modify
 - `internal/component/bgp/plugins/role/otc.go` - candidate, confirmed at design
-- `rfc/short/rfc9234.md` - the "Coverage limits" section, once AC-1 is met
+- `standards/rfc/short/rfc9234.md` - the "Coverage limits" section, once AC-1 is met
 
 ## Implementation Steps
 1. Design phase: read FRR's and BIRD's OTC egress source, then answer the design question in the Task.
 2. Write the red negative unit, then the fix, then record the break with `./le rfc record`.
-3. Independent re-judge of `rfc/audit/rfc9234/RFC9234-5-9.json`.
+3. Independent re-judge of `standards/rfc/audit/rfc9234/RFC9234-5-9.json`.
 
 ## Known Limitations
 - Skeleton: no design yet.

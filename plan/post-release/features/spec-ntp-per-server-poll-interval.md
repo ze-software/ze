@@ -40,7 +40,7 @@ this spec.
 - [ ] `docs/guide/ntp.md` or the NTP section of the services guide (find with `ai/INDEX.md`) - what the operator writes today
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc5905.md` - summary exists; RFC 5905 is optional in fttx-edge
+- [ ] `standards/rfc/short/rfc5905.md` - summary exists; RFC 5905 is optional in fttx-edge
   → Constraint: RFC 5905 Section 5: "A client sends messages to each server with a poll interval of 2^tau seconds, as determined by the poll exponent tau.  In NTPv4, tau ranges from 4 (16 s) to 17 (36 h)."
   → Constraint: RFC 5905 Section 7.2, MINPOLL 4 and MAXPOLL 17
 
@@ -191,7 +191,7 @@ this spec.
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
 | 2 | Config syntax changed | Yes | the NTP guide page |
-| 9 | RFC behavior | Yes | `rfc/short/rfc5905.md` rows on the poll interval |
+| 9 | RFC behavior | Yes | `standards/rfc/short/rfc5905.md` rows on the poll interval |
 
 ## Implementation Steps
 1. **Phase: Wiring** - leaves parsed, schedule stub, wiring test red

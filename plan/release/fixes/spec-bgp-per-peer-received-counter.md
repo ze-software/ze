@@ -57,7 +57,7 @@ Enforcement metric count-mode labels (former AC-5) were split to `spec-bgp-prefi
   → Decision: this spec intentionally departs from Section 3.2's unconditional `route-counts.in` binding for `routes_received` and Section 7.3's unconditional "`routes_imported` MUST be expected to equal `routes_received`" for peers whose negotiated families enable `count installed`, and updates Sections 3.2, 7.3, and 8 in the same change.
 - [ ] `docs/architecture/behavior/fsm-established.md` - UPDATE receive order and prefix-limit route identity
   → Constraint: `checkPrefixLimits` runs after RFC 7606 validation and `receiveCeiling`, and before plugin/filter dispatch (`reactor_notify.go`), so `count installed` reflects admitted pre-policy distinct prefixes.
-- [ ] `rfc/short/rfc4271.md` Section 3.2 (Adj-RIB-In definition)
+- [ ] `standards/rfc/short/rfc4271.md` Section 3.2 (Adj-RIB-In definition)
   → Constraint: Adj-RIB-In (`routes-accepted` / `routes_imported`) remains post-policy; the pre-policy count is an opt-in pre-filter distinct-prefix cardinality.
 
 **Key insights:**

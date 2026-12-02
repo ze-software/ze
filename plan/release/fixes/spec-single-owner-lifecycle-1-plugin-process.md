@@ -119,10 +119,10 @@ on 2026-11-19 ("Rows moved to another spec").
 Not read by this design pass, each read by the phase that edits its subject, which records a conflict with this spec before coding: `docs/architecture/plugin/plugin-system.md`, `ai/digests/plugin-transport.md`, `docs/architecture/config/transaction-protocol.md`, `docs/architecture/core-design.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/api/ipc_protocol.md`, `docs/architecture/api/capability-contract.md`, `docs/architecture/plugin/component-boundaries.md`. The process-protocol section "Panic containment" was not located by this pass (A-7).
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/full/rfc9234.txt`, Sections 4.1 and 4.2 (read 2026-11-19)
+- [ ] `standards/rfc/full/rfc9234.txt`, Sections 4.1 and 4.2 (read 2026-11-19)
   → Constraint: Section 4.1: "If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message." So the OPEN ze sends to a role-configured peer carries the capability while its plugin is down (D-A).
   → Constraint: Section 4.2: "If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11)." A peer whose roles ze cannot confirm is refused with that pair, which `OpenValidationUnavailableError` already sends (owner decision, 2026-08-30).
-- [ ] `rfc/short/rfc9234.md` - the phase that adds the AC-11 tests reads it and tags them through `/ze-rfc`
+- [ ] `standards/rfc/short/rfc9234.md` - the phase that adds the AC-11 tests reads it and tags them through `/ze-rfc`
 
 **Key insights:**
 - The process pointer is the generation. Comparing the manager's process for a name with the process in hand is the currency test.
@@ -540,7 +540,7 @@ N-A: no new wire behavior. The NOTIFICATION of AC-11 is the one ze already sends
 - `docs/architecture/doctor-and-health-checks.md` - the down row's added sentence, where the page describes plugin state
 - `docs/guide/health-checks.md` - the `doctor-plugin-stopped` doctor row, the stale `plugins` row of "Registered Components", the report-bus row
 - `docs/guide/plugins.md` - what an `ignore` exit leaves and the two ways back
-- `rfc/short/rfc9234.md` - the test tag of AC-11, through `/ze-rfc`
+- `standards/rfc/short/rfc9234.md` - the test tag of AC-11, through `/ze-rfc`
 - `plan/journal/rollback-forgets-partial-apply.md`, `plan/journal/plugin-startup-barrier-deadlock.md`, `plan/journal/false-synchronization-claim.md`, `plan/journal/late-write-lands-on-the-successor.md`, `plan/journal/stop-leaves-the-work-running.md`, `plan/journal/guard-added-to-one-half-of-a-pair.md`, `plan/journal/wait-outlives-the-process-it-waits-on.md` - each owned row marked as its phase lands
 
 Read and left unchanged: `internal/component/bgp/server/events.go` and `internal/component/bgp/reactor/policy_reload.go` (AC-7 survivors), `internal/component/plugin/registration.go` (the replacement function exists), `cmd/ze/hub/main.go` (`SignalShutdownRequested` and `BeginDrain` already bracket the config fence), `internal/component/plugin/server/dispatch.go` and `internal/component/plugin/server/rpc_register.go` (nothing new is released from the cleanup body), `internal/component/plugin/server/reload_dataplane_writer.go` and `internal/component/plugin/server/startup_autoload.go` (`collectReloadStopProcesses` and `stopCollectedProcessesMode` already collect and schedule `processless` removed down plugins for acceptance-scoped unconfiguration), and `pkg/plugin/rpc/conn.go` / `pkg/plugin/rpc/mux.go` (`writeBatchWithDeadline` and `CallBatchRPC` already check `ctx.Err()` before writing).
@@ -586,7 +586,7 @@ Read and left unchanged: `internal/component/bgp/server/events.go` and `internal
 | 6 | Has a user guide page? | Yes | `docs/guide/health-checks.md` (three rows), `docs/guide/plugins.md` |
 | 7 | Wire format changed? | No | Census |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, the sections named in Files to Modify; `docs/plugin-development/handlers.md` if it states the unsubscribe contract (searched in phase 6) |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9234.md` and its `docs/features/rfc-status.md` row: the Section 4.2 refusal is newly proven for a policy plugin that is down |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9234.md` and its `docs/features/rfc-status.md` row: the Section 4.2 refusal is newly proven for a policy plugin that is down |
 | 10 | Test infrastructure changed? | Yes | The failure fixture gains an `ignore` mode and a validator mode (A-8); `docs/functional-tests.md` if it lists fixture modes (searched in phase 1) |
 | 11 | Affects daemon comparison? | No | - |
 | 12 | Internal architecture changed? | Yes | `ai/digests/plugin-transport.md` and `ai/digests/hub-engine.md` if they describe a generation's end, `Respawn` or the start of the respawn refusal (read in phases 3 and 7) |
@@ -671,7 +671,7 @@ Each phase is one commit, lands when its scoped tests pass, and edits its pages 
 2. **Phase: OPEN policy survives its plugin** -- AC-11
    - Constraint: the producer never moves to the running-only accessor. The declarations are kept only on a path that leaves the plugin configured; reload removals clear them only inside `finishRemovalScope` / `unconfigureProcessless` on reload acceptance (`accepted == true`), preserving them on reload rejection.
    - Tests: the six owed-record unit rows, `TestOpenRefusedWhileValidatorDown` with its RFC tag and record, both `.ci` files.
-   - Files: the release, the producer, `startup_removal.go` (`finishRemovalScope` / `unconfigureProcessless`), the Stage 3 capability call, the doctor snapshot and row; the process-protocol, capability-contract and doctor pages; `rfc/short/rfc9234.md`.
+   - Files: the release, the producer, `startup_removal.go` (`finishRemovalScope` / `unconfigureProcessless`), the Stage 3 capability call, the doctor snapshot and row; the process-protocol, capability-contract and doctor pages; `standards/rfc/short/rfc9234.md`.
    - Verify: A-5 confirmed or broken.
 3. **Phase: an ended generation is retired** -- AC-1, AC-2, AC-4, AC-5
    - Constraint: order is cleanup complete, slot removed by pointer comparison, process stopped and joined within its stop bound, registrations released (replacing `ignore`/unspecified/unknown's direct `RemovePluginCapabilities` calls), loaded mark cleared, stop recorded. Nothing of it runs once `stopUnderWay` is true.
@@ -808,7 +808,7 @@ The code AC-11 touches carries the RFC 9234 Section 4.2 quote already above `una
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -50,9 +50,9 @@ Meanwhile, `Session.observeReceivedFrame` (`internal/component/bgp/reactor/sessi
   → Constraint: derived policy continuation bodies are not physical receipts and MUST NOT increment peer receive or EOR counters.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Section 4.1 (Message Header Format), Section 4.3 (UPDATE Message Format), Section 6.1 (Message Header Error Handling)
+- [ ] `standards/rfc/short/rfc4271.md` - Section 4.1 (Message Header Format), Section 4.3 (UPDATE Message Format), Section 6.1 (Message Header Error Handling)
   → Constraint: a complete BGP UPDATE wire message has a validated 16-octet marker, length 23..4096 (or 23..65535 with RFC 8654 Extended Message), and type 2 (`TypeUPDATE`).
-- [ ] `rfc/short/rfc4724.md` - Section 2 (End-of-RIB marker is an empty UPDATE message)
+- [ ] `standards/rfc/short/rfc4724.md` - Section 2 (End-of-RIB marker is an empty UPDATE message)
   → Constraint: an End-of-RIB marker is an UPDATE message on the wire, so it increments both `updates-received` (wire layer) and `eor-received` (semantic dispatch layer).
 
 **Key insights:**
@@ -452,7 +452,7 @@ No new RFC MUST/MUST NOT wire enforcement is added or altered by this fix; exist
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

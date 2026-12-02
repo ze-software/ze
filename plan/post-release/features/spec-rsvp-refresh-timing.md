@@ -35,7 +35,7 @@ Fix the three unmet RFC 2205 Section 3.7 MUST/MUST NOT timing defects in Ze's im
 
 | Requirement | RFC text | Status at HEAD / Action in this spec |
 |---|---|---|
-| RFC2205-2-5 | "If this update results in modification of state to be forwarded in refresh messages, these refresh messages must be generated and forwarded immediately, so that state changes can be propagated end-to-end without delay." (§2.1) | Implemented in `handlePathTransit`, `handlePathEgress`, `acceptReservation`, `mergeBackupPath`, `handleResvErr`. Add positive + negative requirement-tagged tests and discrimination records, then close the `{gap}` row in `rfc/short/rfc2205.md` |
+| RFC2205-2-5 | "If this update results in modification of state to be forwarded in refresh messages, these refresh messages must be generated and forwarded immediately, so that state changes can be propagated end-to-end without delay." (§2.1) | Implemented in `handlePathTransit`, `handlePathEgress`, `acceptReservation`, `mergeBackupPath`, `handleResvErr`. Add positive + negative requirement-tagged tests and discrimination records, then close the `{gap}` row in `standards/rfc/short/rfc2205.md` |
 | RFC2205-3-26 | "Since RSVP sends periodic refresh messages, it must avoid message synchronization and ensure that any synchronization that may occur is not stable." (§3.7) | Defect fixed here: `register.go::runRefreshLoop` uses a fixed `time.Ticker`. Replace with per-cycle `[0.5R, 1.5R]` randomized `time.Timer` (`jitteredRefreshDelay`); prove with unit tests and freeRouter interop |
 | RFC2205-3.7-1 / RFC2205-x-2 | "For this reason, the refresh timer should be randomly set to a value in the range [0.5R, 1.5R]." (§3.7) | Open SHOULD rows satisfied directly by `jitteredRefreshDelay` in `runRefreshLoop`; cover with positive + negative unit tests |
 | RFC2205-3-27 | "To avoid premature loss of state, L must satisfy L >= (K + 0.5)*1.5*R, where K is a small integer." (§3.7) | Defect fixed here: `fsm.go::expiredPSBs` and `receivedRSBExpired` use `K * R`. Replace with `stateLifetime(R, K) = (K + 0.5) * 1.5 * R`; update `freeRtrResvLifetime` and existing expiry tests; close open journal row `plan/journal/bound-too-small-for-its-own-burst.md` (2026-08-29) |
@@ -59,7 +59,7 @@ Fix the three unmet RFC 2205 Section 3.7 MUST/MUST NOT timing defects in Ze's im
   → Constraint: `transit-resv-state-expires` waits `timeout + freeRtrResvLifetime`, which must reflect `(3 + 0.5) * 1.5 * 120s` (630 s).
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2205.md` and `rfc/full/rfc2205.txt` (Sections 2.1, 3.7, A.4) - exact normative language for immediate propagation on state change, synchronization avoidance, `[0.5R, 1.5R]` jitter, `L >= (K + 0.5) * 1.5 * R`, and `R2 / R1 <= 1 + Slew.Max` (`Slew.Max = 0.30`)
+- [ ] `standards/rfc/short/rfc2205.md` and `standards/rfc/full/rfc2205.txt` (Sections 2.1, 3.7, A.4) - exact normative language for immediate propagation on state change, synchronization avoidance, `[0.5R, 1.5R]` jitter, `L >= (K + 0.5) * 1.5 * R`, and `R2 / R1 <= 1 + Slew.Max` (`Slew.Max = 0.30`)
   → Constraint: Default `K = 3`, default `R = 30s`, `Slew.Max = 0.30`; `TIME_VALUES` carries nominal `R` in milliseconds (32-bit unsigned integer).
 
 **Key insights:**
@@ -233,7 +233,7 @@ The binary layout of the `TIME_VALUES` object (Class-Num 5, C-Type 1, 8 octets t
 | AC-5 | An operator commits a smaller `refresh-period` (e.g. `30s -> 10s`), an unchanged `refresh-period`, or an out-of-range period (`<= 0` or `> 65535s`) | A decrease is adopted in one step on the next `refreshTick` (`R2 = target`, `changed = true`) with matching wire `TIME_VALUES`; an unchanged or out-of-range value keeps the current running period (`changed = false`) | None: every valid decrease applies immediately and every invalid or unchanged input preserves the running period |
 | AC-6 | FreeRouter interop scenario `transit-resv-state-expires` freezes the freeRouter egress (`R = 120s`) behind a Ze transit (`refresh-multiplier 3`) | Ze transit retains its MPLS swap and sends no `ResvTear` past the old `3 * 120s` (360 s) mark, then sends `ResvTear` to the freeRouter ingress and withdraws its MPLS swap after `stateLifetime(120s, 3)` = 630 s | None: early teardown before 630 s or failure to tear down after 630 s fails the check |
 | AC-7 | FreeRouter interop scenario `ingress-refresh-jitter-and-slew` runs Ze ingress (`refresh-period 2`), freeRouter relay, Ze transit, freeRouter egress, then commits `refresh-period 10` on Ze ingress via `ze cli` | Captured PATH refreshes at freeRouter relay show randomized inter-refresh spacing within `[0.5R, 1.5R]` (plus scheduling slack, with non-zero spread across >= 6 refreshes), followed after reload by monotonically increasing `TIME_VALUES` values from `2000ms` to `10000ms` where every consecutive distinct pair obeys `R2 / R1 <= 1.30`, while the LSP remains Up | OS scheduling latency may add bounded positive slack above `1.5R` on a loaded host; the assertion allows positive scheduling headroom while refusing sub-`0.5R` bursts and fixed-period zero-spread spacing |
-| AC-8 | RFC conformance ledger (`rfc/short/rfc2205.md`, `docs/features/rfc-status.md`, `rfc/discrimination/rfc2205.json`) and open journal rows | `RFC2205-2-5`, `RFC2205-3-26`, `RFC2205-3-27`, `RFC2205-3-28`, `RFC2205-3.7-1`, and `RFC2205-x-2` have positive + negative tagged tests with fresh discrimination records (`./le rfc check` clean), `{gap}` annotations are removed from `rfc/short/rfc2205.md`, and both owned open journal rows are marked `fixed:` | None: every requirement row claimed by this spec must pass `./le rfc check` with recorded red-then-green discrimination |
+| AC-8 | RFC conformance ledger (`standards/rfc/short/rfc2205.md`, `docs/features/rfc-status.md`, `standards/rfc/discrimination/rfc2205.json`) and open journal rows | `RFC2205-2-5`, `RFC2205-3-26`, `RFC2205-3-27`, `RFC2205-3-28`, `RFC2205-3.7-1`, and `RFC2205-x-2` have positive + negative tagged tests with fresh discrimination records (`./le rfc check` clean), `{gap}` annotations are removed from `standards/rfc/short/rfc2205.md`, and both owned open journal rows are marked `fixed:` | None: every requirement row claimed by this spec must pass `./le rfc check` with recorded red-then-green discrimination |
 
 ## End-to-End User Stories
 
@@ -300,7 +300,7 @@ The binary layout of the `TIME_VALUES` object (Class-Num 5, C-Type 1, 8 octets t
 - `docs/architecture/rsvpte/mpls-rsvp-te.md` - update refresh-loop and state-expiry decisions and retire the open-timing-rules paragraph
 - `docs/architecture/testing/interop.md` - update `transit-resv-state-expires` row and add `ingress-refresh-jitter-and-slew` row in `The freeRouter RSVP-TE suite`
 - `docs/guide/rsvp-te.md` - update `refresh-period`, `refresh-multiplier`, and `What a commit changes`
-- `rfc/short/rfc2205.md` - remove `{gap}` from `RFC2205-2-5`, `RFC2205-3-26`, `RFC2205-3-27`, `RFC2205-3-28` and update `Enrolment reason`
+- `standards/rfc/short/rfc2205.md` - remove `{gap}` from `RFC2205-2-5`, `RFC2205-3-26`, `RFC2205-3-27`, `RFC2205-3-28` and update `Enrolment reason`
 - `docs/features/rfc-status.md` - update RFC 2205 proven MUST count and open-gap list
 - `plan/journal/bound-too-small-for-its-own-burst.md` - mark the 2026-08-29 RSVP-TE `expiredPSBs` row `fixed:`
 - `plan/journal/setting-changed-faster-than-its-consumer-allows.md` - mark the 2026-09-05 `adoptedRefreshPeriod` row `fixed:`
@@ -334,7 +334,7 @@ The binary layout of the `TIME_VALUES` object (Class-Num 5, C-Type 1, 8 octets t
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | `features/mpls-ldp-rsvp-te.md` keeps experimental maturity and existing scope; RFC gap count lives in `rfc/short/rfc2205.md` and `docs/features/rfc-status.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | `features/mpls-ldp-rsvp-te.md` keeps experimental maturity and existing scope; RFC gap count lives in `standards/rfc/short/rfc2205.md` and `docs/features/rfc-status.md` |
 | 2 | Config syntax changed? | No | `refresh-period` and `refresh-multiplier` syntax, types, and defaults are unchanged; descriptions updated in `ze-rsvp-te-conf.yang` and `docs/guide/rsvp-te.md` |
 | 3 | CLI command added/changed? | No | No CLI command added or changed |
 | 4 | API/RPC added/changed? | No | No RPC or API added or changed |
@@ -342,7 +342,7 @@ The binary layout of the `TIME_VALUES` object (Class-Num 5, C-Type 1, 8 octets t
 | 6 | Has a user guide page? | Yes | `docs/guide/rsvp-te.md` — update `refresh-period`, `refresh-multiplier`, and `What a commit changes` |
 | 7 | Wire format changed? | No | `TIME_VALUES` wire layout (Class-Num 5, C-Type 1) is unchanged |
 | 8 | Plugin SDK/protocol changed? | No | No changes under `pkg/plugin/` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc2205.md` and `docs/features/rfc-status.md` (with discrimination records in `rfc/discrimination/rfc2205.json`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc2205.md` and `docs/features/rfc-status.md` (with discrimination records in `standards/rfc/discrimination/rfc2205.json`) |
 | 10 | Test infrastructure changed? | No | Uses existing `interoplab/rsvpte` suite and scenario discovery |
 | 11 | Affects daemon comparison? | No | No daemon comparison matrix row affected |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/rsvpte/mpls-rsvp-te.md` and `docs/architecture/testing/interop.md` |
@@ -370,8 +370,8 @@ Ze's RSVP-TE engine becomes compliant with RFC 2205 Sections 2.1 and 3.7 for sof
    - Before: the next tick jumps `TIME_VALUES` and the loop ticker from `10000 ms` straight to `300000 ms` in one step; if that single packet is lost, the neighbor times out at its old lifetime while Ze waits 300 s.
    - After: successive refresh cycles step the running period and every locally emitted `TIME_VALUES` through `10000 -> 13000 -> 16900 -> 21970 -> 28561 -> 37129 -> 48267 -> 62747 -> 81571 -> 106042 -> 137854 -> 179210 -> 232973 -> 300000 ms` (`R2 / R1 <= 1.30` at every step). Lowering `refresh-period` (e.g. `30s -> 10s`) still adopts `10000 ms` on the next tick.
 4. **Immediate forwarding on state change (`RFC2205-2-5`):**
-   - Before: implemented in `handlePathTransit`, `handlePathEgress`, `acceptReservation`, and `mergeBackupPath`, but carried a `{gap}` row in `rfc/short/rfc2205.md` for lack of requirement-tagged positive and negative proof.
-   - After: proven with positive and negative `RFC requirement: RFC2205-2-5` unit tests and discrimination records, and `{gap}` removed from `rfc/short/rfc2205.md`.
+   - Before: implemented in `handlePathTransit`, `handlePathEgress`, `acceptReservation`, and `mergeBackupPath`, but carried a `{gap}` row in `standards/rfc/short/rfc2205.md` for lack of requirement-tagged positive and negative proof.
+   - After: proven with positive and negative `RFC requirement: RFC2205-2-5` unit tests and discrimination records, and `{gap}` removed from `standards/rfc/short/rfc2205.md`.
 
 ### Alternatives set aside
 
@@ -412,8 +412,8 @@ none
    - Tests: `TestParseTimeValuesFromTcpdump`, `./le test integration interop-rsvpte` (`transit-resv-state-expires`, `ingress-refresh-jitter-and-slew`, `plr-backup-path-to-egress-merge-point`)
    - Files: `internal/le/interoplab/rsvpte/checkers.go`, `internal/le/interoplab/rsvpte/rsvpte.go`, `internal/le/interoplab/rsvpte/rsvpte_test.go`, `test/interop-rsvpte/scenarios/ingress-refresh-jitter-and-slew/*`
    - Verify: prove each interop scenario goes red when its corresponding fix is reverted and green when restored.
-5. **Phase: YANG descriptions, docs, RFC conformance ledger, discrimination records, and journal rows** -- update `ze-rsvp-te-conf.yang`, `mpls-rsvp-te.md`, `interop.md`, `docs/guide/rsvp-te.md`, `rfc/short/rfc2205.md`, `docs/features/rfc-status.md`, and both journal files; record discrimination records for every new or re-aged RFC-tagged unit via `./le rfc record` and verify `./le rfc check` and `./le doc check all`
-   - Files: `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang`, `docs/architecture/rsvpte/mpls-rsvp-te.md`, `docs/architecture/testing/interop.md`, `docs/guide/rsvp-te.md`, `rfc/short/rfc2205.md`, `docs/features/rfc-status.md`, `plan/journal/bound-too-small-for-its-own-burst.md`, `plan/journal/setting-changed-faster-than-its-consumer-allows.md`
+5. **Phase: YANG descriptions, docs, RFC conformance ledger, discrimination records, and journal rows** -- update `ze-rsvp-te-conf.yang`, `mpls-rsvp-te.md`, `interop.md`, `docs/guide/rsvp-te.md`, `standards/rfc/short/rfc2205.md`, `docs/features/rfc-status.md`, and both journal files; record discrimination records for every new or re-aged RFC-tagged unit via `./le rfc record` and verify `./le rfc check` and `./le doc check all`
+   - Files: `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang`, `docs/architecture/rsvpte/mpls-rsvp-te.md`, `docs/architecture/testing/interop.md`, `docs/guide/rsvp-te.md`, `standards/rfc/short/rfc2205.md`, `docs/features/rfc-status.md`, `plan/journal/bound-too-small-for-its-own-burst.md`, `plan/journal/setting-changed-faster-than-its-consumer-allows.md`
    - Verify: `./le rfc check`, `./le doc check all`, `./le test rsvpte`, `./le test reload` (`rsvpte-reload`).
 
 ### Critical Review Checklist
@@ -497,7 +497,7 @@ Add `// RFC 2205 Section X.Y: "<quoted requirement>"` above enforcing code.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

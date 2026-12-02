@@ -149,10 +149,10 @@ them (the rows are in `plan/journal/`):
 - [ ] `internal/component/iface/yang/ze-iface-conf.yang` leaf `address` under an interface
   → Constraint: the existing MAC leaf shape is `type string` with pattern `[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}` plus `ze:validate "mac-address"` (validator registered in `internal/component/config/validators_register.go`); the two hardware-address leaves reuse that shape
 
-##### RFC Text (packet layouts only; filtering is operator policy, so no `rfc/short/` summary is owed and none exists for either RFC)
-- [ ] RFC 826 layout as drawn above `lowerARPOperationMatch` (`internal/plugins/firewall/nft/lower_linux.go`); `rfc/full/` holds no copy, fetch `rfc826.txt` before quoting it
+##### RFC Text (packet layouts only; filtering is operator policy, so no `standards/rfc/short/` summary is owed and none exists for either RFC)
+- [ ] RFC 826 layout as drawn above `lowerARPOperationMatch` (`internal/plugins/firewall/nft/lower_linux.go`); `standards/rfc/full/` holds no copy, fetch `rfc826.txt` before quoting it
   → Constraint: ar$op precedes the variable-length addresses; ar$sha sits at offset 8, ar$spa at 14, ar$tha at 18 and ar$tpa at 24 only for the Ethernet/IPv4 layout, which `lowerARPSenderAddressMatch` already guards with one compare of offsets 0 to 5
-- [ ] `rfc/full/rfc4861.txt` - ND message formats, Sections 4.3 and 4.4
+- [ ] `standards/rfc/full/rfc4861.txt` - ND message formats, Sections 4.3 and 4.4
   → Constraint: the Target Address sits at ICMPv6 octet 8 in both Neighbor Solicitation (135) and Neighbor Advertisement (136) and nowhere else, so any other ICMPv6 type puts different bytes at that offset
 
 **Key insights:**
@@ -539,7 +539,7 @@ All three were decided by Thomas on 2026-09-28. None remains open.
 ##### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

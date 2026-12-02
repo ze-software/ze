@@ -29,7 +29,7 @@ SPDs the IKE engine installs: the node-wide SPD at if_id 0 and the SPD of each
 XFRM interface a peer binds with `vti bind` (commit 78f09955aa, "every xfrm
 interface SPD gets its own DISCARD catch-all"). The row now carries
 `{partial: tested "a nominal, final entry ..."; gap "Every SPD"; ...}` in
-`rfc/short/rfc4301.md`. Two kinds of SPD remain without a final entry:
+`standards/rfc/short/rfc4301.md`. Two kinds of SPD remain without a final entry:
 
 1. **The VPP SPDs.** The VPP backend creates one SPD and binds it to each
    interface a policy names. No final entry is ever installed in it, and
@@ -59,9 +59,9 @@ paths the `{gap}` on `RFC4301-5.2-1` and `RFC4301-5.2-9` names.
 - [ ] `ai/doors/access-security.md`, `ai/doors/forwarding.md`, `ai/doors/routing-protocols.md` - `ike/dataplane` is the ungated seam OSPF also uses; VPP exact-or-refuse
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4301.md` - rows RFC4301-4.4.1-3 (`{partial}`), RFC4301-5.2-1 and RFC4301-5.2-9 (`{gap}`, the same two paths)
-- [ ] `rfc/full/rfc4301.txt` Sections 4.4.1 and 5.2 - the sentences quoted in Task
-- [ ] `rfc/short/rfc4552.md` - what the OSPFv3 manual-key SPD entries owe
+- [ ] `standards/rfc/short/rfc4301.md` - rows RFC4301-4.4.1-3 (`{partial}`), RFC4301-5.2-1 and RFC4301-5.2-9 (`{gap}`, the same two paths)
+- [ ] `standards/rfc/full/rfc4301.txt` Sections 4.4.1 and 5.2 - the sentences quoted in Task
+- [ ] `standards/rfc/short/rfc4552.md` - what the OSPFv3 manual-key SPD entries owe
 
 **Key insights:**
 - Each XFRM if_id is one SPD; the VPP backend holds one SPD per backend, bound per interface; the OSPF entries sit at if_id 0 with an interface selector.
@@ -170,7 +170,7 @@ paths the `{gap}` on `RFC4301-5.2-1` and `RFC4301-5.2-9` names.
 | AC-4 | OSPFv3 RFC 4552 manual keys configured, no `vpn ipsec` block | The SPD holding the OSPF entries carries a final DISCARD entry of the scope the design settles, installed before the OSPF entries and removed after them | Cleartext traffic outside that scope, with the RFC reading recorded |
 | AC-5 | OSPFv3 manual keys plus a `vpn ipsec` block, then the IKE engine releases its SPD | The OSPF entries keep a final entry throughout | None |
 | AC-6 | Close or reload removing all Ze IPsec config | No Ze final entry remains in VPP or the kernel | None |
-| AC-7 | `rfc/short/rfc4301.md` | RFC4301-4.4.1-3 carries no `{partial}` and has positive and negative tags with discrimination records over the VPP and OSPF producers; the two paths are removed from the RFC4301-5.2-1 and RFC4301-5.2-9 `{gap}` text | None |
+| AC-7 | `standards/rfc/short/rfc4301.md` | RFC4301-4.4.1-3 carries no `{partial}` and has positive and negative tags with discrimination records over the VPP and OSPF producers; the two paths are removed from the RFC4301-5.2-1 and RFC4301-5.2-9 `{gap}` text | None |
 
 ## End-to-End User Stories
 
@@ -205,7 +205,7 @@ Tests owed on the row: RFC4301-4.4.1-3 positive and negative over the VPP SPD an
 - `internal/component/ike/engine/unmatched.go` - `installUnmatched` and `verifyUnmatchedEnforceable` follow the new declaration
 - `internal/plugins/ospf/ipsec_install.go` - the OSPF final entry
 - `internal/component/ike/dataplane/policy_role.go` - a role if a new one is needed
-- `rfc/short/rfc4301.md` - remove `{partial}` from RFC4301-4.4.1-3; narrow RFC4301-5.2-1 and RFC4301-5.2-9
+- `standards/rfc/short/rfc4301.md` - remove `{partial}` from RFC4301-4.4.1-3; narrow RFC4301-5.2-1 and RFC4301-5.2-9
 - `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/guide/ipsec.md`, `docs/guide/vpp.md` - what each SPD holds
 - Done elsewhere: spec-lint-backlog-6-access-and-appliance's closure commit holds `xfrmInterfaceEntry` by pointer (`unmatched_xfrm_interface.go`, `apply.go`) and ranges `unmatched.go` by index, clearing the gocritic `rangeValCopy` findings once inherited here, and re-recorded the RFC4301-4.4.1-3 mutant records and the 4.4.1-3, 5.2-1 and 5.2-9 audit verdicts
 

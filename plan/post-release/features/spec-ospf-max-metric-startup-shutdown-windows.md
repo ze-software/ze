@@ -51,12 +51,12 @@ Re-verified against HEAD on 2026-11-26. Collision check: `spec-daemon-drain-befo
   → Constraint: a new scenario is a named directory under `test/interop/scenarios/` with no numeric prefix, declarative config files only, and its assertions live in `scenarioOperations` in `internal/le/interoplab/bgp/checkers.go`.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/full/rfc6987.txt` and `rfc/short/rfc6987.md` - OSPF stub router advertisement
+- [ ] `standards/rfc/full/rfc6987.txt` and `standards/rfc/short/rfc6987.md` - OSPF stub router advertisement
   → Constraint: RFC 6987 Section 2: "To address both problems, router X announces its router-LSA to the neighbors with the cost of all non-stub links (links of the types other than 3) being set to MaxLinkMetric (defined in Section 3)." Applies to both OSPFv2 and OSPFv3. The existing encoders (`OriginateFromTopology`, `v6OriginateSelf`) are not touched.
   → Constraint: RFC 6987 Section 3: "It is defined to be the 16-bit binary value of all ones: 0xffff."
   → Constraint: RFC 6987 defines no timer. Section 1 names the use case only: "Graceful introduction and removal of the router to/from the network." New implementing functions quote Section 1 and Section 2 above the code (`ai/rules/rfc-compliance.md`).
-  → Constraint: `rfc/short/rfc6987.md` is `Enrolment: backlog` with zero requirement rows, and RFC scope is frozen (2026-10-08), so no new `RFC requirement:` tag is added.
-- [ ] `rfc/full/rfc7770.txt` Section 2.5 - Router Information stub-router capability bit
+  → Constraint: `standards/rfc/short/rfc6987.md` is `Enrolment: backlog` with zero requirement rows, and RFC scope is frozen (2026-10-08), so no new `RFC requirement:` tag is added.
+- [ ] `standards/rfc/full/rfc7770.txt` Section 2.5 - Router Information stub-router capability bit
   → Decision: bit 2 ("OSPF Stub Router support [STUB]") announces support, not a window in force. `deriveRICapabilities` (`ri.go`) keeps raising it from any configured stub-router mode (`always`, `on-startup`, or `drain-on-shutdown`). `TestRICapabilityBitsFromState` (RFC7770-2.4-2) does not change.
 
 **Key insights:**
@@ -426,7 +426,7 @@ BIRD is not used: FRR already runs the OSPFv2 point-to-point scenarios and FRR i
 | 6 | Has a user guide page? | Yes | `docs/guide/ospf.md`: max-metric subsection (`always`, `on-startup` non-GR start window + OSPFv3 inheritance + GR/clear/reload rules, `ospf drain-on-shutdown` interim refusal) |
 | 7 | Wire format changed? | No | Router-LSA format unchanged; only when the existing `0xffff` value is sent |
 | 8 | Plugin SDK/protocol changed? | No | Daemon drain SDK (`OnDrain`) already landed in `spec-daemon-drain-before-stop.md` Phases 1–3; this spec touches no SDK or protocol files |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | RFC 6987 defines no timer and is `Enrolment: backlog`; RFC scope frozen, so `rfc/short/rfc6987.md` and `docs/features/rfc-status.md` are not edited |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | RFC 6987 defines no timer and is `Enrolment: backlog`; RFC scope frozen, so `standards/rfc/short/rfc6987.md` and `docs/features/rfc-status.md` are not edited |
 | 10 | Test infrastructure changed? | No | Reuses existing `scenarioOperations` op kinds in `checkers.go` |
 | 11 | Affects daemon comparison? | No | `docs/comparison.md` makes no OSPF max-metric parity claim (checked at HEAD 2026-11-26) |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/ospf/ospf-13-cli-diag-interop.md` (rewrite the "parsed and armed nowhere" bullet) and `docs/architecture/testing/interop.md` (add `ospf-max-metric-startup-frr` row) |
@@ -626,7 +626,7 @@ For this spec: `maxMetricActiveLocked` quotes RFC 6987 Section 2 ("router X anno
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

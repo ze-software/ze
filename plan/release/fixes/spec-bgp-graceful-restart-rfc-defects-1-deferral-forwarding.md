@@ -144,7 +144,7 @@ violating process boundaries for either `bgp-rib` or `sysrib`:
   → Constraint: `reselectDeferredFamily` publishes fresh best changes synchronously for dirty families before `SelectionFamilyComplete` / `SelectionComplete` fires; zero-route released families still emit `SelectionFamilyComplete`
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4724.md` and `rfc/full/rfc4724.txt` Section 4.1
+- [ ] `standards/rfc/short/rfc4724.md` and `standards/rfc/full/rfc4724.txt` Section 4.1
   → Constraint: `RFC4724-4.1-1` (retain BGP Loc-RIB forwarding state and mark stale), `RFC4724-4.1-3` (do not differentiate stale during forwarding), `RFC4724-4.1-6` (update forwarding state and remove remaining stale routes after route selection)
   → Constraint: `TestRFC4724RestartingSpeakerForwardingState` (`internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go`) is NOT edited; D7's proofs are new tests
 
@@ -662,7 +662,7 @@ Add `// RFC 4724 Section 4.1: "<quoted requirement>"` above enforcing code in
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, checkboxes kept unticked
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

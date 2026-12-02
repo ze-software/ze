@@ -80,7 +80,7 @@ and default route, while BGP peering and subscriber routing happen in the defaul
 
 | Area | Reason |
 |------|--------|
-| Route-target based VRF assignment | Moved to phase 9 (2026-11-08). No owner decision declined it, and RFC 4364 is enrolled with its PE obligations owed (`rfc/short/rfc4364.md`), so it is a gap with an owner, not an exclusion |
+| Route-target based VRF assignment | Moved to phase 9 (2026-11-08). No owner decision declined it, and RFC 4364 is enrolled with its PE obligations owed (`standards/rfc/short/rfc4364.md`), so it is a gap with an owner, not an exclusion |
 | MPLS/VPNv4 label distribution | Moved to phase 9 (2026-11-08). The original reason, "requires MPLS infrastructure", no longer holds: Ze has LDP, RSVP-TE and `(mpls-fib, entry)` label programming, and already encodes VPN-IPv4/IPv6 with RD, label and RT |
 | Per-subscriber VRFs (BNG) | Future, requires L2TP completion |
 
@@ -96,7 +96,7 @@ and default route, while BGP peering and subscriber routing happen in the defaul
 | 6 | `spec-vrf-6-dynamic.md` | Runtime VRF create/delete. Graceful drain. Hot reconfiguration | vrf-4 |
 | 7 | `spec-vrf-7-redistribution.md` | Route redistribution between VRFs. Import/export policy. Cross-VRF EventBus subscriptions | vrf-3 |
 | 8 | `spec-vrf-8-conntrack-zones.md` | Per-VRF conntrack zone assignment. VRF orchestrator assigns zone IDs, firewall generates `ct zone set` rules in raw/prerouting. Per-VRF `ct timeout` objects for timeout overrides. Depends on global conntrack (spec-cpe-4) for helpers and table-size | vrf-3, cpe-4 |
-| 9 | `spec-vrf-9-l3vpn.md` | BGP/MPLS IP VPN PE (RFC 4364): per-VRF RD, Route-Target import and export (an `import`, `export` or `both` form, the last written as both lists), VPN label allocation and the pop-into-VRF entry, VRF route export to VPN-IPv4/IPv6 and import back by RT with an import policy, the PE MUSTs `rfc/short/rfc4364.md` lists as owed, and VPN re-origination between two domains (VyOS T9338 `l3vpn-multi-domain-switching`). Interop against FRR as the remote PE | vrf-3, vrf-7 |
+| 9 | `spec-vrf-9-l3vpn.md` | BGP/MPLS IP VPN PE (RFC 4364): per-VRF RD, Route-Target import and export (an `import`, `export` or `both` form, the last written as both lists), VPN label allocation and the pop-into-VRF entry, VRF route export to VPN-IPv4/IPv6 and import back by RT with an import policy, the PE MUSTs `standards/rfc/short/rfc4364.md` lists as owed, and VPN re-origination between two domains (VyOS T9338 `l3vpn-multi-domain-switching`). Interop against FRR as the remote PE | vrf-3, vrf-7 |
 
 Phase 7 owes, beyond the row above (VyOS T9410, T9345): an import policy per
 address family on a leak, IPv6 as well as IPv4 (FRR `route-map vrf import`
@@ -140,9 +140,9 @@ Phases are strictly ordered within dependencies. Independent specs (5, 7) can pr
 - [ ] `plan/spec-policy-routing.md` -- cross-VRF flow steering (fwmark + ip rule)
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] `rfc/short/rfc4364.md` -- BGP/MPLS IP VPNs (L3VPN)
+- [ ] `standards/rfc/short/rfc4364.md` -- BGP/MPLS IP VPNs (L3VPN)
   --> Constraint: VRF is per-PE, route distinguisher makes routes unique across VRFs
-- [ ] `rfc/short/rfc4271.md` -- BGP-4: session management, UPDATE processing
+- [ ] `standards/rfc/short/rfc4271.md` -- BGP-4: session management, UPDATE processing
   --> Constraint: each BGP session belongs to exactly one routing context
 
 **Key insights:**

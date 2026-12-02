@@ -89,9 +89,9 @@ row.
   → Constraint: `pkg/plugin/rpc` and `pkg/plugin/sdk` are public API; external plugins must get identical enforcement over TLS RPC
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc5492.md` - Sections 3 and 5, Unsupported Capability NOTIFICATION
+- [ ] `standards/rfc/short/rfc5492.md` - Sections 3 and 5, Unsupported Capability NOTIFICATION
   → Constraint: NOTIFICATION error code 2 (OPEN Message Error), subcode 7 (Unsupported Capability), with Data carrying the causing capability TLV(s) encoded as in OPEN (from local OPEN for missing `require`, from peer OPEN for present `refuse`)
-- [ ] `rfc/short/draft-abraitis-bgp-version-capability.md` - Sections 3 and 4
+- [ ] `standards/rfc/short/draft-abraitis-bgp-version-capability.md` - Sections 3 and 4
   → Constraint: code 75 remains opt-in (default disabled when container absent); `draft` and `legacy` payload encodings remain unchanged
 
 **Key insights:**
@@ -364,7 +364,7 @@ N-A: OPEN wire format for code 75 is already proven against FRR in `test/interop
 - `docs/architecture/behavior/peer-lifecycle.md` - update `One immutable proposal for each OPEN` to state that reloading to `require` restarts a session whose peer omitted that code
 - `docs/architecture/core-design.md` - update `18a. BGP Peer Reload: Swap or Restart` to state that reloading to `require` restarts a session whose remote OPEN omitted that capability
 - `docs/plugin-development/protocol.md` - document optional `mode` field in the `CapabilityDecl` field table
-- `rfc/short/draft-abraitis-bgp-version-capability.md` - update Ze Implementation notes for `require` and `refuse`
+- `standards/rfc/short/draft-abraitis-bgp-version-capability.md` - update Ze Implementation notes for `require` and `refuse`
 
 ## Files to Create
 - `internal/component/bgp/plugins/softver/mode_test.go` - unit tests for `parseSoftverSetting` and `extractSoftverCapabilities` across all four modes
@@ -398,7 +398,7 @@ N-A: OPEN wire format for code 75 is already proven against FRR in `test/interop
 | 6 | Has a user guide page? | No | No dedicated softver guide page |
 | 7 | Wire format changed? | No | Existing RFC 5492 OPEN and NOTIFICATION 2/7 framing |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md` (optional `mode` field on `CapabilityDecl`) |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/draft-abraitis-bgp-version-capability.md` (Ze Implementation notes) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/draft-abraitis-bgp-version-capability.md` (Ze Implementation notes) |
 | 10 | Test infrastructure changed? | No | None |
 | 11 | Affects daemon comparison? | No | None |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/api/process-protocol.md` (Stage 3 `DeclareCapabilitiesInput` prose), `docs/architecture/behavior/peer-lifecycle.md` (`One immutable proposal for each OPEN`), `docs/architecture/core-design.md` (`18a. BGP Peer Reload: Swap or Restart`) |
@@ -458,7 +458,7 @@ none
 1. **Phase: Wiring (MANDATORY FIRST)** -- add `Mode` to `rpc.CapabilityDecl`, `plugin.InjectedCapability`, and `pluginCapabilitySnapshot`; write failing unit tests and failing `test/plugin/softver-capability-mode.ci`.
 2. **Phase: Plugin IPC and CapabilityInjector** -- implement `CapMode` JSON marshaling/validation, conflict checks, and non-advertised `CapModeRefuse` storage in `pkg/plugin/rpc`, `pkg/plugin/sdk`, `internal/component/plugin/registration.go`, and `internal/component/plugin/server/startup.go`.
 3. **Phase: Reactor and Core Capability Enforcement** -- update `capability.CheckRequiredCodes`, `grmarker.SetRBit`, `Peer.pluginCapabilitySnapshot`, `session_open_proposal.go` (`preparedOpen`), `session_negotiate.go`, `session_handlers.go`, and `peer_settings_negotiation.go` for initial OPEN and live reload enforcement.
-4. **Phase: Softver Plugin and Docs** -- update `softver.go` and `ze-softver.yang`, update `docs/architecture/api/process-protocol.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/core-design.md`, `docs/plugin-development/protocol.md`, and `rfc/short/draft-abraitis-bgp-version-capability.md`, verify all unit and functional tests pass.
+4. **Phase: Softver Plugin and Docs** -- update `softver.go` and `ze-softver.yang`, update `docs/architecture/api/process-protocol.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/core-design.md`, `docs/plugin-development/protocol.md`, and `standards/rfc/short/draft-abraitis-bgp-version-capability.md`, verify all unit and functional tests pass.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -540,7 +540,7 @@ Moved here on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-tru
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

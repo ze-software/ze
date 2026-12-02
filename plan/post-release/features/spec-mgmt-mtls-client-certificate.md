@@ -49,7 +49,7 @@ spec makes into criteria:
 - [ ] `docs/architecture/fleet-config.md` - the managed client trusts one named CA
 
 ### RFC texts
-- [ ] `rfc/full/rfc8705.txt` - Section 2.1, PKI mutual-TLS: "It relies on a validated certificate chain [RFC5280] and a single subject distinguished name (DN) or a single subject alternative name (SAN) to authenticate the client." No profile lists RFC 8705, so no `rfc/short/` summary is written; it guides the subject mapping only
+- [ ] `standards/rfc/full/rfc8705.txt` - Section 2.1, PKI mutual-TLS: "It relies on a validated certificate chain [RFC5280] and a single subject distinguished name (DN) or a single subject alternative name (SAN) to authenticate the client." No profile lists RFC 8705, so no `standards/rfc/short/` summary is written; it guides the subject mapping only
 
 **Key insights:**
 - `managed.clientTLSConfig` already builds a pool from exactly one `pki ca` certificate (`pki.GetCA`), never the system pool and never the issuer chain, and refuses a name that resolves to nothing. That is the trust rule this spec needs, on the server side.

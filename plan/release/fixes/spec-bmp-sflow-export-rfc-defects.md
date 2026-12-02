@@ -70,16 +70,16 @@ Goal:
   → Decision: `exabgpDownReasons` maps both `rpc.ReasonTCPFailure` and `rpc.ReasonLocalClose` to `"closing connection"`, and `closingNotificationWords` reads `direction`, `code`, `subcode` (ignoring optional `data`), so migrated ExaBGP scripts see zero behavior change.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7854.md` - BMP v3 Peer Down (Section 4.9), session lifecycle (Section 3.3), Route Monitoring (Sections 4.6, 5), Route Mirroring (Section 4.7)
+- [ ] `standards/rfc/short/rfc7854.md` - BMP v3 Peer Down (Section 4.9), session lifecycle (Section 3.3), Route Monitoring (Sections 4.6, 5), Route Mirroring (Section 4.7)
   → Constraint: `RFC7854-x-10` and `RFC7854-4.9-1` are already `enforced`; any edited tagged unit owes `ze-test-judge` approval (`./le rfc approve`), fresh `./le rfc record`, and `./le rfc check`.
-- [ ] `rfc/short/rfc4271.md` - Section 8.1 FSM event numbers (`ManualStop` 2, `AutomaticStop` 8, `HoldTimer_Expires` 10, `TcpConnectionFails` 18, `NotifMsgVerErr` 24, `NotifMsg` 25)
+- [ ] `standards/rfc/short/rfc4271.md` - Section 8.1 FSM event numbers (`ManualStop` 2, `AutomaticStop` 8, `HoldTimer_Expires` 10, `TcpConnectionFails` 18, `NotifMsgVerErr` 24, `NotifMsg` 25)
   → Constraint: `fsm.Event.Number()` already supplies the registered RFC 4271 event number (0 when unregistered).
-- [ ] `rfc/short/rfc4724.md` - Graceful Restart Section 4
+- [ ] `standards/rfc/short/rfc4724.md` - Graceful Restart Section 4
   → Constraint: `rpc.ReasonForbidsRetention` stays `true` only for `ReasonNotification` and `ReasonAdjRIBInInvalid`; moving Event 18 local closes from `ReasonTCPFailure` to `ReasonLocalClose` preserves GR retention unchanged.
-- [ ] `rfc/short/rfc9069.md` - Loc-RIB Peer Down reason 6
+- [ ] `standards/rfc/short/rfc9069.md` - Loc-RIB Peer Down reason 6
   → Constraint: untouched; `bmp_locrib.go` does not route through `peerDownFor`.
 
-### RFC text read (verbatim, `rfc/full/rfc7854.txt` and `rfc/full/rfc4271.txt`)
+### RFC text read (verbatim, `standards/rfc/full/rfc7854.txt` and `standards/rfc/full/rfc4271.txt`)
 
 | Source | Section | Verbatim quote |
 |--------|---------|----------------|
@@ -145,7 +145,7 @@ Goal:
 | Plugin close reasons and GR retention | `pkg/plugin/rpc/enums.go`, `ReasonLocalClose`, `ReasonTCPFailure`, `ReasonForbidsRetention`; `docs/architecture/api/architecture.md`, "Close Reasons" | Public reason constants read by every `state` subscriber; GR retains alike for `ReasonLocalClose` and `ReasonTCPFailure` | Extends (R-2): reuses existing `ReasonLocalClose` with no new reason name; updates `enums.go` comments and `architecture.md` "Close Reasons" table |
 | ExaBGP bridge down words | `internal/exabgp/bridge/bridge_event_state.go`, `exabgpDownReasons`, `closingNotificationWords` | Maps `tcp-failure`, `local-close`, `adj-rib-in-invalid` all to `"closing connection"` and formats `notification <dir> (<code>,<subcode>)` | Does not apply (checked unchanged): both `ReasonTCPFailure` and `ReasonLocalClose` produce `"closing connection"` and `closingNotificationWords` ignores optional `data` |
 | `pmacct` BMP interop lab | `test/interop/scenarios/bmp-locrib-pmacct/`; `internal/le/interoplab/bgp/checkers.go`, `names.go` (`pmacctPeerDownReasonSix`) | Runs FRR + Ze + `pmacct` `pmbmpd` and asserts decoded JSON `"reason_type": 6` | Extends (R-4): adds sibling `bmp-peerdown-reason-pmacct` asserting `"reason_type": 1`, `"reason_type": 3`, and `"reason_type": 4` (with `"reason_type": 2` absent) |
-| Landed D1 core (`4ef90497c6`, `ecba2d9147`, `b3dc0806e5`, `dce906c381`) | `peer_close.go`, `bmp_events.go`, `rfc7854_peerdown_data_test.go`, `rfc/audit/rfc7854/` | Already implements reason 4 on `ReasonTCPFailure`, reason 2 with `FSMEvent`, Section 3.3 `reported` guard, and `enforced` verdicts for `RFC7854-x-10` and `RFC7854-4.9-1` | Preserves (OD-0): baseline preserved and extended only for R-1..R-4 |
+| Landed D1 core (`4ef90497c6`, `ecba2d9147`, `b3dc0806e5`, `dce906c381`) | `peer_close.go`, `bmp_events.go`, `rfc7854_peerdown_data_test.go`, `standards/rfc/audit/rfc7854/` | Already implements reason 4 on `ReasonTCPFailure`, reason 2 with `FSMEvent`, Section 3.3 `reported` guard, and `enforced` verdicts for `RFC7854-x-10` and `RFC7854-4.9-1` | Preserves (OD-0): baseline preserved and extended only for R-1..R-4 |
 
 ## Design documents
 
@@ -420,7 +420,7 @@ Goal:
 - `docs/architecture/api/text-format.md` - document optional `data <hex>` on down state `notification`
 - `docs/guide/bmp.md` - add Peer Down reason-by-cause table, `notification`-grant independence, Peer Up gate on Route Monitoring, and `bmp-peerdown-reason-pmacct`
 - `docs/architecture/testing/interop.md` - document `bmp-peerdown-reason-pmacct`
-- `rfc/discrimination/rfc7854/RFC7854-x-10.json`, `rfc/discrimination/rfc7854/RFC7854-4.9-1.json` - updated by `./le rfc record` only (never by hand)
+- `standards/rfc/discrimination/rfc7854/RFC7854-x-10.json`, `standards/rfc/discrimination/rfc7854/RFC7854-4.9-1.json` - updated by `./le rfc record` only (never by hand)
 
 ## Files to Create
 - `test/interop/scenarios/bmp-peerdown-reason-pmacct/frr.conf` - FRR BGP peer configuration for `bmp-peerdown-reason-pmacct`
@@ -535,7 +535,7 @@ none
    - Files: `.ci` file, `test/interop/scenarios/bmp-peerdown-reason-pmacct/{frr.conf,pmbmpd.conf,ze.conf}`, `internal/le/interoplab/bgp/checkers.go`, `names.go`
    - Verify: run `.ci` test and `bmp-peerdown-reason-pmacct` (with red-then-green discrimination by reverting `peerDownFor`'s `ReasonTCPFailure` arm)
 5. **Phase: RFC records and docs** -- refresh discrimination records and update architecture/guide pages
-   - Files: `rfc/discrimination/rfc7854/*.json` (via `./le rfc record`), `docs/architecture/api/architecture.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/buffer-architecture.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/json-format.md`, `docs/architecture/api/text-format.md`, `docs/guide/bmp.md`, `docs/architecture/testing/interop.md`
+   - Files: `standards/rfc/discrimination/rfc7854/*.json` (via `./le rfc record`), `docs/architecture/api/architecture.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/buffer-architecture.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/json-format.md`, `docs/architecture/api/text-format.md`, `docs/guide/bmp.md`, `docs/architecture/testing/interop.md`
    - Verify: `./le rfc check` and `./le doc check all` pass
 
 ### Critical Review Checklist
@@ -611,7 +611,7 @@ Add `// RFC 7854 Section 4.9: "<quoted sentence>"` above `isLocalEvent18Cause` i
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

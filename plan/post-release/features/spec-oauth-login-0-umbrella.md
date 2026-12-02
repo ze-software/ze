@@ -121,9 +121,9 @@ falls into:
 - [ ] `ai/digests/aaa-auth.md` - how a login reaches the chain and RBAC
 
 ### RFC texts
-- [ ] `rfc/full/rfc9728.txt`, `rfc/full/rfc8414.txt`, `rfc/full/rfc8707.txt` - in the `oauth-mgmt` profile; summaries exist
-- [ ] `rfc/full/rfc6749.txt`, `rfc/full/rfc6750.txt`, `rfc/full/rfc7519.txt`, `rfc/full/rfc7636.txt`, `rfc/full/rfc8705.txt` - texts present; no profile lists them, so no `rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling them in `oauth-mgmt` is Thomas's decision
-- RFC 8628 (device authorization grant, child 5) has no text under `rfc/full/` yet; child 5 adds it, which the same META rule allows, and writes no summary
+- [ ] `standards/rfc/full/rfc9728.txt`, `standards/rfc/full/rfc8414.txt`, `standards/rfc/full/rfc8707.txt` - in the `oauth-mgmt` profile; summaries exist
+- [ ] `standards/rfc/full/rfc6749.txt`, `standards/rfc/full/rfc6750.txt`, `standards/rfc/full/rfc7519.txt`, `standards/rfc/full/rfc7636.txt`, `standards/rfc/full/rfc8705.txt` - texts present; no profile lists them, so no `standards/rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling them in `oauth-mgmt` is Thomas's decision
+- RFC 8628 (device authorization grant, child 5) has no text under `standards/rfc/full/` yet; child 5 adds it, which the same META rule allows, and writes no summary
 - OpenID Connect Core 1.0 is not an RFC; children 4 and 5 cite it by section from the OpenID Foundation text
 
 **Key insights:**

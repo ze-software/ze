@@ -24,7 +24,7 @@ Split from `plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md` per Thomas's 
 
 ## Task
 
-Implement the two unstarted RFC 4861 capabilities whose MUST rows remain `{gap}` in `rfc/short/rfc4861.md`:
+Implement the two unstarted RFC 4861 capabilities whose MUST rows remain `{gap}` in `standards/rfc/short/rfc4861.md`:
 
 | Row | Capability | What is missing |
 |-----|-----------|-----------------|
@@ -40,7 +40,7 @@ Implement the two unstarted RFC 4861 capabilities whose MUST rows remain `{gap}`
   → Constraint: XFRM transport-mode states are keyed by destination address (`plan/journal/unwired-feature.md` 2026-09-14 row)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4861.md` and `rfc/full/rfc4861.txt`, Sections 7.2.8 and 11.2
+- [ ] `standards/rfc/short/rfc4861.md` and `standards/rfc/full/rfc4861.txt`, Sections 7.2.8 and 11.2
   → Constraint: solicited-node multicast join for every proxied address; Override flag 0 on solicited proxy NAs; AH/ESP verification and silent discard of packets failing authentication
 
 ## Current Behavior (MANDATORY)
@@ -139,7 +139,7 @@ Skeleton: to be confirmed at design.
 - `internal/component/iface/yang/ze-iface-conf.yang` - ND proxy and AH/ESP ND configuration nodes
 - `internal/component/iface/config_sysctl.go` - `proxy_ndp` sysctl default emission
 - `internal/plugins/iface/netlink/` - proxy neighbour entry and solicited-node join management
-- `rfc/short/rfc4861.md` - remove `{gap}` from `RFC4861-7.2.8-1`, `RFC4861-7.2.8-2`, `RFC4861-11.2-1`, `RFC4861-11.2-2`
+- `standards/rfc/short/rfc4861.md` - remove `{gap}` from `RFC4861-7.2.8-1`, `RFC4861-7.2.8-2`, `RFC4861-11.2-1`, `RFC4861-11.2-2`
 - `docs/features/interfaces.md` - document ND proxy and AH/ESP ND
 
 ## Files to Create
@@ -160,7 +160,7 @@ Skeleton: to be ordered and confirmed at design.
 
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Current Behavior, Existing Mechanisms, Design documents, Design presentation, and Data Flow sections completed
 - [ ] AC-N rows carry testable positive assertions and Permitted Survivors
 

@@ -43,12 +43,12 @@ Standing architectural rules applied to every item here:
   → Constraint: pooled buffers are never returned to callers after release; idle 64K blocks yield budget to 4K demand.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Sections 4.3, 5 (Partial bit, combined withdraw/announce)
-- [ ] `rfc/short/rfc2545.md` - Section 3 (IPv6 link-local next hop scope)
-- [ ] `rfc/short/rfc6793.md` - Section 4.2.2 (AS_TRANS and AS4_PATH on two-octet sessions)
-- [ ] `rfc/short/rfc8654.md` - Section 6 (OPEN 4096-octet ceiling)
-- [ ] `rfc/short/rfc8955.md` - Section 4 (FlowSpec zero-length next hop)
-- [ ] `rfc/short/rfc9012.md`, `rfc/short/rfc9552.md`, `rfc/short/rfc7752.md` - Tunnel Encap, BGP-LS fixtures and length-sum validation
+- [ ] `standards/rfc/short/rfc4271.md` - Sections 4.3, 5 (Partial bit, combined withdraw/announce)
+- [ ] `standards/rfc/short/rfc2545.md` - Section 3 (IPv6 link-local next hop scope)
+- [ ] `standards/rfc/short/rfc6793.md` - Section 4.2.2 (AS_TRANS and AS4_PATH on two-octet sessions)
+- [ ] `standards/rfc/short/rfc8654.md` - Section 6 (OPEN 4096-octet ceiling)
+- [ ] `standards/rfc/short/rfc8955.md` - Section 4 (FlowSpec zero-length next hop)
+- [ ] `standards/rfc/short/rfc9012.md`, `standards/rfc/short/rfc9552.md`, `standards/rfc/short/rfc7752.md` - Tunnel Encap, BGP-LS fixtures and length-sum validation
 
 **Key insights:**
 - `spec-rfc2545-readvertise-on-condition-flip.md` owns condition-flip re-advertisement (`reactor_readvertise.go`); this child owns only the receiving-interface scope guard in `peerOnLink`.
@@ -391,7 +391,7 @@ Standing architectural rules applied to every item here:
 | 6 | Has a user guide page? | No | Existing guides unaffected |
 | 7 | Wire format changed? | Yes | `docs/architecture/wire/messages.md` and `docs/architecture/wire/attributes.md` if behavior descriptions change |
 | 8 | Plugin SDK/protocol changed? | No | Existing process protocol preserved |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc4271.md`, `rfc/short/rfc2545.md`, `rfc/short/rfc6793.md`, `rfc/short/rfc8654.md`, `rfc/short/rfc8955.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4271.md`, `standards/rfc/short/rfc2545.md`, `standards/rfc/short/rfc6793.md`, `standards/rfc/short/rfc8654.md`, `standards/rfc/short/rfc8955.md` |
 | 10 | Test infrastructure changed? | No | Uses existing test runners |
 | 11 | Affects daemon comparison? | No | No comparison change |
 | 12 | Internal architecture changed? | No | Bug fixes within existing architecture |
@@ -440,7 +440,7 @@ none
 ## Work Not Done
 
 - BGP plugin defects (`ai/doors/bgp-plugins.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md`.
-- Functional `.ci` reds, Docker interop scenarios, and `rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
+- Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
 - RFC 2545 condition-flip re-advertisement is owned by `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md`.
 - Already-fixed defects (33 journal rows) are retired in `plan/release/fixes/spec-bgp-one-off-defects.md`.
 

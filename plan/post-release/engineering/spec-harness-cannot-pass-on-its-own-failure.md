@@ -234,7 +234,7 @@ Each case MUST go red, and the corpus runs with the runner's own package tests.
 | `green-that-could-not-have-been-red.md` | 2026-10-05 | `stressrepro.run` claims 80 runs it did not execute |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-09-07 | ze-peer `generateOpen` overrides My AS but not the mirrored AS4 capability |
 | `mirrored-field-asserts-the-wrong-sender.md` | 2026-09-08 | ze-peer `buildOpen` mirrors capabilities 64, 70/71, 75, 76 and Hold Time |
-| `premature-closure.md` | 2026-08-26 | `rfc/short/rfc9552.md` keeps `./le test-health check` red |
+| `premature-closure.md` | 2026-08-26 | `standards/rfc/short/rfc9552.md` keeps `./le test-health check` red |
 | `rfc-discrimination-schema-refusal.md` | 2026-09-22 | `rfc discriminate-record` refuses the RFC2205-3-37 fingerprint key |
 | `rfc-discrimination-schema-refusal.md` | 2026-09-30 | `disableBody` finds no brace after a `//nolint` signature |
 | `test-against-broken-path.md` | 2026-09-02 | `TestRunExpandsEnvironmentInDriverArguments` hands a quoted argument |

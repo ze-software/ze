@@ -42,8 +42,8 @@ This spec owns three open items (four journal rows):
 - [ ] `ai/rules/rfc-compliance.md`, `ai/rules/interop-and-goal-validation.md`, `ai/rules/platform-linux.md`
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/full/rfc5036.txt` Section 2.5.2 (Transport Address TLV in Basic Discovery Hellos) and `rfc/short/rfc5036.md` row `RFC5036-2.5.2-1`
-- [ ] `rfc/full/rfc3209.txt` Section 2.6 (Path MTU vs label stack overhead)
+- [ ] `standards/rfc/full/rfc5036.txt` Section 2.5.2 (Transport Address TLV in Basic Discovery Hellos) and `standards/rfc/short/rfc5036.md` row `RFC5036-2.5.2-1`
+- [ ] `standards/rfc/full/rfc3209.txt` Section 2.6 (Path MTU vs label stack overhead)
 
 ## Current Behavior (MANDATORY)
 

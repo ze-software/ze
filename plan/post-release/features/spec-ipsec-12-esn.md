@@ -44,7 +44,7 @@ to No-ESN is superseded by the final amendment's refusal rule for both owners.
 **Re-read these after context compaction:**
 1. This spec file (you're reading it now)
 2. `.claude/rules/planning.md` -- workflow rules
-3. `rfc/short/rfc7296.md` (Section 3.3.2 Transform Type 5), `rfc/short/rfc4303.md` (Section 3.3.3 sequence numbers / anti-replay)
+3. `standards/rfc/short/rfc7296.md` (Section 3.3.2 Transform Type 5), `standards/rfc/short/rfc4303.md` (Section 3.3.3 sequence numbers / anti-replay)
 4. Source files: `internal/component/ike/engine/initiator.go` (`buildWireESPProposals`), `internal/component/ike/engine/auth.go`, `internal/component/ike/engine/fsm.go`, `internal/component/ike/engine/child.go`, `internal/component/ike/dataplane/{dataplane,xfrm_linux,vpp}.go`, `internal/component/ike/ipsec/{types,config}.go`, `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`
 
 ## Task
@@ -89,14 +89,14 @@ Section 3.3.2). This is a deliberate, documented limitation (see Known Limitatio
      the first ESP proposal, not from a negotiated selection.
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] `rfc/short/rfc7296.md` Section 3.3.2 -- Transform Type 5 (ESN)
+- [ ] `standards/rfc/short/rfc7296.md` Section 3.3.2 -- Transform Type 5 (ESN)
   -> Constraint: ESN transform IDs: 0 = "No Extended Sequence Numbers", 1 = "Extended
      Sequence Numbers". An AH/ESP proposal MUST contain an ESN transform. To offer a choice,
      include TWO ESN transforms (0 and 1) in the same proposal; the responder selects exactly
      one. Order of same-type transforms is not significant.
   -> Constraint: ESN transform MUST NOT appear in an IKE SA proposal (Transform Type 5 is
      valid only for AH and ESP). Existing code already omits it for IKE (`initiator.go`).
-- [ ] `rfc/short/rfc4303.md` Section 3.3.3 -- ESP sequence numbers / anti-replay
+- [ ] `standards/rfc/short/rfc4303.md` Section 3.3.3 -- ESP sequence numbers / anti-replay
   -> Constraint: With ESN, the high-order 32 bits of the 64-bit counter are maintained by
      each peer but not transmitted; both peers MUST agree on ESN use or anti-replay breaks.
 - [ ] (optional) RFC 4304 -- ESN addendum (historical, IKEv1 DOI). No summary present; not
@@ -369,7 +369,7 @@ mechanisms this spec's Current Behavior already names. It adds no design.
 | 1 | New user-facing feature? | [ ] yes | `docs/features.md` / IPsec feature page |
 | 2 | Config syntax changed? | [ ] yes | `docs/guide/configuration.md`, IPsec config doc |
 | 7 | Wire format changed? | [ ] yes | IPsec/IKEv2 wire doc -- ESN transform now emitted |
-| 9 | RFC behavior implemented? | [ ] yes | cite RFC 7296 Section 3.3.2 + RFC 4303 Section 3.3.3 in code; note in `rfc/short/rfc7296.md` if a gap |
+| 9 | RFC behavior implemented? | [ ] yes | cite RFC 7296 Section 3.3.2 + RFC 4303 Section 3.3.3 in code; note in `standards/rfc/short/rfc7296.md` if a gap |
 | 10 | Test infrastructure changed? | [ ] yes (if new interop dir) | `docs/functional-tests.md` |
 | 11 | Affects daemon comparison? | [ ] yes | `docs/comparison.md` (ESN support row) |
 | 16 | Changed source referenced by doc source anchors? | [ ] check | grep `docs/` for anchors on the changed files |
@@ -377,7 +377,7 @@ mechanisms this spec's Current Behavior already names. It adds no design.
 ## Files to Create
 - `test/interop-ipsec/...` -- strongSwan ESN interop scenario(s) (new dir mirroring `test/interop-pppoe`)
 - QEMU integration test entry under `test/` wired into `internal/le/integration/gates.go`
-- (optional) a short RFC 4304 summary under rfc/short/ only if the team wants the historical addendum summarized
+- (optional) a short RFC 4304 summary under standards/rfc/short/ only if the team wants the historical addendum summarized
 
 ## Implementation Steps
 
@@ -637,7 +637,7 @@ Consequences for the remaining work:
 - The two interop scenarios this spec planned exist under their final names,
   `esn-extended-only-refused` and `esn-both-offered`, and both pass against
   strongSwan 5.9.14. Phase 5 extends them rather than creating them.
-- `RFC7296-2.7-1` now carries unit and interop evidence in `rfc/requirements/rfc7296.md`.
+- `RFC7296-2.7-1` now carries unit and interop evidence in `standards/rfc/requirements/rfc7296.md`.
   The evidence ratchet holds both, so a later phase MUST keep them green.
 
 The malformed-selection requirement above must remain separate from the dated

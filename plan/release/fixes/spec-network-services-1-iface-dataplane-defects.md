@@ -60,7 +60,7 @@ This spec owns 13 open defects across the `forwarding.md` door. Items 7 and 13 w
 - [ ] `ai/rules/platform-linux.md`, `ai/rules/rfc-compliance.md`, `ai/rules/interop-and-goal-validation.md`
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/full/rfc2131.txt` Section 4.1 (option overload) and `rfc/short/rfc2131.md` rows `RFC2131-4.1-7` and `RFC2131-4.1-15` (`{partial}`; audit records `rfc/audit/rfc2131/RFC2131-4.1-7.json`, `RFC2131-4.1-15.json`)
+- [ ] `standards/rfc/full/rfc2131.txt` Section 4.1 (option overload) and `standards/rfc/short/rfc2131.md` rows `RFC2131-4.1-7` and `RFC2131-4.1-15` (`{partial}`; audit records `standards/rfc/audit/rfc2131/RFC2131-4.1-7.json`, `RFC2131-4.1-15.json`)
 
 ## Current Behavior (MANDATORY)
 
@@ -136,7 +136,7 @@ All producers read at HEAD on 2026-11-26:
 ### Integration Points
 - `internal/component/iface/backend.go` (`Backend.ListLinks` added across `ifacenetlink`, `ifacevpp`, and mock/fake backends)
 - `internal/core/diagnostic` (`diagnostic.RegisterEventCode` for `doctor-iface-mirror-destination-absent`)
-- `rfc/short/rfc2131.md` and `rfc/audit/rfc2131/{RFC2131-4.1-7,RFC2131-4.1-15}.json` (discrimination records via `./le rfc record`)
+- `standards/rfc/short/rfc2131.md` and `standards/rfc/audit/rfc2131/{RFC2131-4.1-7,RFC2131-4.1-15}.json` (discrimination records via `./le rfc record`)
 
 ### Architectural Verification
 - [ ] Every kernel Go integration test uses `//go:build linux` and `userns.Enter(t)`
@@ -241,7 +241,7 @@ All producers read at HEAD on 2026-11-26:
 - `docs/features/interfaces.md`
 - `docs/architecture/iface/logical-name-resolution.md`
 - `docs/architecture/iface/netlink-monitor.md`
-- `rfc/short/rfc2131.md`
+- `standards/rfc/short/rfc2131.md`
 
 ## Files to Create
 - `internal/plugins/iface/dhcp/rfc2131_overload_linux_test.go`
@@ -256,7 +256,7 @@ All producers read at HEAD on 2026-11-26:
 - [ ] `docs/features/interfaces.md` (AC-3 RA forwarding `mac/match`, AC-8/9 monitor behavior, AC-10 deferred mirror retry, AC-15 DHCPv4 client option overload)
 - [ ] `docs/architecture/iface/logical-name-resolution.md` (AC-2 burst delivery, AC-3 owned registries, AC-6 `ListLinks`)
 - [ ] `docs/architecture/iface/netlink-monitor.md` (AC-14 per-stream link table + tombstone)
-- [ ] `rfc/short/rfc2131.md` (promote `RFC2131-4.1-7` and `RFC2131-4.1-15` from `{partial}` once client proof and interop land)
+- [ ] `standards/rfc/short/rfc2131.md` (promote `RFC2131-4.1-7` and `RFC2131-4.1-15` from `{partial}` once client proof and interop land)
 - [ ] `ai/rules/repo-maintenance.md` (declared as `// Design:` by `internal/plugins/iface/ra/doctor.go`): reviewed and unaffected because AC-3 keeps the doctor check inside `internal/plugins/iface/ra` and adds no new verification gate or generated source.
 
 ## Implementation Steps
@@ -364,7 +364,7 @@ All producers read at HEAD on 2026-11-26:
 
 ### Documents departed from
 - `docs/architecture/iface/logical-name-resolution.md` ("Where the resolver lives, and what it returns"): currently notes that `mac/match` scans the full interface listing including addresses; AC-6 introduces `Backend.ListLinks` so `mac/match` uses link-only reads, and updates this section in the same commit.
-- All other documentation updates (`docs/features/interfaces.md`, `docs/architecture/iface/netlink-monitor.md`, `rfc/short/rfc2131.md`) extend existing pages in the same commit without departing from prior decisions.
+- All other documentation updates (`docs/features/interfaces.md`, `docs/architecture/iface/netlink-monitor.md`, `standards/rfc/short/rfc2131.md`) extend existing pages in the same commit without departing from prior decisions.
 
 ### Choices for Thomas
 none

@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | bgp |
-| Release reason | Adds a capability absent from the supported release: EVPN instances (EVI) with Route-Target import and export, including a `both` form. Ze carries EVPN routes as a BGP speaker and reflector today; the PE procedures of RFC 7432 that need an instance stay owed gaps (`rfc/short/rfc7432.md`). |
+| Release reason | Adds a capability absent from the supported release: EVPN instances (EVI) with Route-Target import and export, including a `both` form. Ze carries EVPN routes as a BGP speaker and reflector today; the PE procedures of RFC 7432 that need an instance stay owed gaps (`standards/rfc/short/rfc7432.md`). |
 | RFC gaps | - |
 | Depends | plan/post-release/features/spec-vrf-0-umbrella.md (phase 9 for the IP-VRF side of a symmetric IRB instance) |
 | Phase | - |
@@ -37,7 +37,7 @@ never disagree with what is applied.
 
 ## Required Reading
 
-- [ ] `rfc/short/rfc7432.md` - which PE procedures Ze lacks
+- [ ] `standards/rfc/short/rfc7432.md` - which PE procedures Ze lacks
 - [ ] `docs/architecture/wire/nlri-evpn.md` - the EVPN NLRI plugin
 - [ ] `plan/post-release/features/spec-bgp-evpn-route-type-match.md` - route-type policy, a separate need
 - [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - phase 9, the L3VPN RT model to share
@@ -45,7 +45,7 @@ never disagree with what is applied.
 ## Current Behavior
 
 - [ ] `internal/component/bgp/plugins/nlri/evpn/types.go` - the EVPN NLRI plugin models the route types (RFC 7432, RFC 9136); it holds no instance.
-- [ ] `rfc/short/rfc7432.md` - records that checking the Type 4 fields "does not implement segment membership, automatic import rules or DF election".
+- [ ] `standards/rfc/short/rfc7432.md` - records that checking the Type 4 fields "does not implement segment membership, automatic import rules or DF election".
 
 ## Existing Mechanisms
 

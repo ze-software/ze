@@ -132,5 +132,5 @@ Items homed here (zero items dropped; all other legacy `spec-finish-l2tp` items 
   - L43 (IPCP DNS Configure-Reject absorb): done in `TestIPCPDNSIsOptional` (`internal/component/l2tp/ppp/ncp_test.go`) and `TestIPCPDNSRequestWithoutServer` (`internal/component/l2tp/ppp/ncp_dns_reject_test.go`).
   - L163 (LCP restart counter / IRC-ZRC + AckRcvd): done by closed `spec-lcp-restart-counters` (`f4bb002b35`, `internal/component/l2tp/ppp/rfc1661_lcp_restart_counter_test.go`).
   - L164 (`docs/architecture/core-design.md` `ppp` row): done (`docs/architecture/core-design.md`, section 19 component-imports table).
-  - `RFC2661-4.1-1` AVP reserved bits 2-5 on receive: done (`internal/component/l2tp/avp.go`, `rfc2661_avp_test.go`, `rfc/discrimination/rfc2661/RFC2661-4.1-1.json`).
+  - `RFC2661-4.1-1` AVP reserved bits 2-5 on receive: done (`internal/component/l2tp/avp.go`, `rfc2661_avp_test.go`, `standards/rfc/discrimination/rfc2661/RFC2661-4.1-1.json`).
   - Fencing `test/l2tp/rfc2661-emitted-control-shape.ci`: done in commit `89af0cc45e`.

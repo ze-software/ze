@@ -54,9 +54,9 @@ When the sixth design judge approved the previous multi-owner table-0 design, Th
 - [ ] `docs/architecture/rsvpte/mpls-rsvp-te.md` - RSVP-TE dataplane, Implicit NULL handling, FRR facility bypasses, and `PathMTU`
 - [ ] `docs/architecture/ldp/mpls-ldp.md` - LDP dataplane and `ldp-label-entries` doctor check
 - [ ] `docs/architecture/core-design.md` - FIB Kernel, System RIB, administrative distance seam, and `## Design decisions`
-- [ ] `rfc/full/rfc5036.txt`, `rfc/short/rfc5036.md` - Section 3.5.7 (LDP FEC-to-label binding applies only when the advertising peer is the route's next hop; Implicit NULL forwards unlabeled)
-- [ ] `rfc/full/rfc3032.txt`, `rfc/short/rfc3032.md` - Section 2.1 (Implicit NULL label 3 never appears on the wire) and Section 2.4.3 (TTL propagation)
-- [ ] `rfc/full/rfc4724.txt`, `rfc/short/rfc4724.md` - Section 4.1 (restarting BGP speaker retains forwarding state until `SelectionComplete`, then sweeps stale routes)
+- [ ] `standards/rfc/full/rfc5036.txt`, `standards/rfc/short/rfc5036.md` - Section 3.5.7 (LDP FEC-to-label binding applies only when the advertising peer is the route's next hop; Implicit NULL forwards unlabeled)
+- [ ] `standards/rfc/full/rfc3032.txt`, `standards/rfc/short/rfc3032.md` - Section 2.1 (Implicit NULL label 3 never appears on the wire) and Section 2.4.3 (TTL propagation)
+- [ ] `standards/rfc/full/rfc4724.txt`, `standards/rfc/short/rfc4724.md` - Section 4.1 (restarting BGP speaker retains forwarding state until `SelectionComplete`, then sweeps stale routes)
 - [ ] `docs/architecture/api/process-protocol.md` - "Persistent runtime state" (`StateKeys` 5-second timeout, 1 MiB value limit, 4096-key list limit) and "System routing views"
 
 ## Current Behavior

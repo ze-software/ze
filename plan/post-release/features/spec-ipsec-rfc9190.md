@@ -52,11 +52,11 @@ RFC 9190 enrolment.
 The original task began with `exportEAPTLSMSK` selecting the RFC 9190 export
 parameters and `eap-tls13` exercising that path against strongSwan. The
 implementation and tagged evidence have since expanded through phase 8, but
-`rfc/not-enrolled.txt` still records RFC 9190 as backlog. Individual tests and
+`standards/rfc/not-enrolled.txt` still records RFC 9190 as backlog. Individual tests and
 dated interop results do not clear the complete-RFC publication barrier.
 
-`rfc/short/rfc9190.md` was written on 2026-08-01 (94 rows, 51 MUST-level) and
-recorded `backlog` in `rfc/not-enrolled.txt`, because enrolment demands every
+`standards/rfc/short/rfc9190.md` was written on 2026-08-01 (94 rows, 51 MUST-level) and
+recorded `backlog` in `standards/rfc/not-enrolled.txt`, because enrolment demands every
 gated MUST proven in both polarities or annotated, and annotating is the
 conformance judgement `ai/rules/rfc-compliance.md` reserves to the owner.
 
@@ -84,16 +84,16 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
 | Session resumption and NewSessionTicket | 2.1.2, 2.1.3, 5.7 | IMPLEMENTED 2026-09-08 (phase 5), both roles, with the §5.4 revocation check carried across a resumed handshake. No interop counterpart exists; see the Interop Tests table |
 | OCSP stapling and revocation | 5.4 (five MUSTs) | IMPLEMENTED. 5.4-1 landed 2026-09-05 (phase 4), and 5.4-2 through 5.4-5 landed 2026-09-08 (phase 6): the authenticator staples the operator's `ocsp-response`, the peer enforces the stapled status under `certificate-status-request`, and it re-checks the chain over https once the Child SA is up. That last one also closed RFC5216-5.4-2, which was a published gap on an enrolled RFC |
 | Anonymous and privacy-friendly NAIs | 2.1.8, 5.8 | IMPLEMENTED 2026-09-08 (phase 5b), peer and server. The peer derives an anonymous NAI in `NewPeerSessionTLS`. Section 5.8's three MUSTs begin "If anonymous NAIs are not used", whose antecedent is false on that path; the declared rows remain mapped in the extraction, as step 6 explains, and no owner annotation is inferred |
-| Key derivation and the export | 2.3 | Implemented; `rfc/not-enrolled.txt` records both-polarity proof in its 2026-09-08 evidence inventory |
+| Key derivation and the export | 2.3 | Implemented; `standards/rfc/not-enrolled.txt` records both-polarity proof in its 2026-09-08 evidence inventory |
 | Known attack mitigation | 5.10-1 ("MUST mitigate known attacks") | IMPLEMENTED and PROVEN 2026-09-08. The requirement points at RFC 7457 and BCP 195, so the list is the test: `internal/core/eap/rfc9190_attack_mitigation_test.go` carries sixteen tagged units over the nine RFC 7457 Section 2 attacks an EAP-TLS implementation can hold a property against, both polarities, each with a discrimination record. Owner ruling, Thomas, 2026-09-08: "in that case we need to ensure we run these nine test in our suite (positive and negative)" |
 
 ## Required Reading
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9190.md` - the whole obligation set, already extracted
+- [ ] `standards/rfc/short/rfc9190.md` - the whole obligation set, already extracted
   → Constraint: Section 2.5's protected success indication is wire-visible and
     changes the state machine on BOTH roles.
-- [ ] `rfc/short/rfc5216.md` if present - what RFC 9190 supersedes for TLS 1.3
+- [ ] `standards/rfc/short/rfc5216.md` if present - what RFC 9190 supersedes for TLS 1.3
   → Constraint: `exportEAPTLSMSK` must keep selecting by negotiated version. A
     TLS 1.2 peer still gets the RFC 5216 label.
 
@@ -109,7 +109,7 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
     first.
 - [ ] `docs/architecture/testing/interop.md` - how a scenario is discovered, named and checked
 - [ ] `ai/rules/rfc-compliance.md` - Extraction Completeness, and the enrolment gates
-  → Constraint: a new enrolment needs a hand-classified `rfc/extraction/rfc9190.json`
+  → Constraint: a new enrolment needs a hand-classified `standards/rfc/extraction/rfc9190.json`
     sign-off. A generated skeleton can never pass, by design.
 
 **Key insights:**
@@ -125,7 +125,7 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
   authenticator; `tlsFragmenter` handles RFC 5216 Section 2.1.5 fragmentation.
 - [ ] `internal/core/eap/peer.go` - the peer side, `startTLSClient` and
   `readAndSendTLS`.
-- [ ] `rfc/not-enrolled.txt` - carries the `backlog` row and its evidence.
+- [ ] `standards/rfc/not-enrolled.txt` - carries the `backlog` row and its evidence.
 
 **Behavior to preserve:**
 - Preserve successful TLS 1.2 RFC 5216 MSK derivation and compatibility (AC-3).
@@ -224,7 +224,7 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
 | AC-6 | An anonymous NAI | ze accepts it per Section 2.1.8 |
 | AC-7 | `./le rfc check` | RFC 9190 is enrolled, and no gated MUST carries `{gap}` or `{not-applicable}` for a feature this spec built |
 | AC-8 | Scenarios eap-tls and eap-tls13 | both green at every phase boundary. **GREEN again on 2026-09-08**, with responder-eap-tls13 and responder-eap-tls13-revoked-client green in the same tree. The red between phase 5b and here was charon, not ze: `process_cert_verify` (strongSwan 5.9.14 `src/libtls/tls_server.c`) looks the peer certificate up by the EAP identity, which `load_method` (`src/libcharon/sa/ikev2/authenticators/eap_authenticator.c`) takes from the wire whenever `eap_id` is `%any`, so the anonymous NAI RFC 9190 Section 2.1.8 requires can never name a certificate. Each scenario's `swanctl.conf` now names `eap_id = ze-test-client`, which keys that lookup on the configuration. `anonymousNAI` is unchanged. Phase 5, 2026-09-08: eap-tls, eap-tls13 AND responder-eap-tls13 recorded green after resumption landed, which is the evidence that issuing a ticket is invisible to a peer that never offers `psk_dhe_ke` |
-| AC-9 | the R-7 verdicts of RFC9190-1-1, RFC9190-2.1.8-2, RFC9190-2.1.8-3, RFC9190-2.1.8-4, RFC9190-5.4-1, RFC9190-5.4-2, RFC9190-5.4-3 and RFC9190-5.7-5 (`weak`), and RFC9190-2.1.8-5 (`wrong`) | each id is enrolled in `rfc/audit/rfc9190.json` and reaches `enforced`: a tagged test proves the quoted sentence, and an agent that did not write that test judges it through `./le rfc audit-stamp`. Moved here from "Blocked by" in `spec-rfc-verdict-fix-ike-eap` (parent P-3, 2026-09-28) |
+| AC-9 | the R-7 verdicts of RFC9190-1-1, RFC9190-2.1.8-2, RFC9190-2.1.8-3, RFC9190-2.1.8-4, RFC9190-5.4-1, RFC9190-5.4-2, RFC9190-5.4-3 and RFC9190-5.7-5 (`weak`), and RFC9190-2.1.8-5 (`wrong`) | each id is enrolled in `standards/rfc/audit/rfc9190.json` and reaches `enforced`: a tagged test proves the quoted sentence, and an agent that did not write that test judges it through `./le rfc audit-stamp`. Moved here from "Blocked by" in `spec-rfc-verdict-fix-ike-eap` (parent P-3, 2026-09-28) |
 | AC-10 | TLS 1.3 EAP-TLS completes in either role | Derive Method-Id with the RFC 9190 Section 2.3 exporter label, Type context and 64-octet length, and Session-Id as Type followed by Method-Id. Prove RFC9190-2.3-1 and RFC9190-2.3-4 completely with discriminating tests and independent judgments; the existing MSK/EMSK proof remains. Owns these currently partial and unimplemented rows from spec-rfc-verdict-fix-ike-eap |
 
 ## End-to-End User Stories
@@ -334,11 +334,11 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
 - `internal/component/pki/config.go`, `types.go`, `store.go`, `yang/ze-pki-conf.yang` - the `crl` leaf-list a CA carries, and `CACertEntry.CRLPEM`.
 - `internal/component/ike/engine/responder_eap.go`, `fsm.go` - the lists reaching each EAP-TLS role.
 - `internal/le/interoplab/ipsec/checkers.go` - the revoked-client checker.
-- `rfc/enrolled.txt`, `rfc/not-enrolled.txt` - move the row at the end.
+- `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` - move the row at the end.
 - `docs/features/rfc-status.md` - the public row.
 
 ## Files to Create
-- `rfc/extraction/rfc9190.json` - the hand-classified sign-off enrolment requires.
+- `standards/rfc/extraction/rfc9190.json` - the hand-classified sign-off enrolment requires.
 - `internal/core/eap/rfc9190_test.go` - created, phase 1.
 - `internal/core/eap/revocation.go` - created, phase 4. The RFC 9190 Section 5.4
   chain walk both roles run.
@@ -350,7 +350,7 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
   Section 2.1.9 L-bit pair on send and the accept-both-shapes pair on receive.
 - `internal/core/eap/rfc9190_version_cap_test.go` - created, phase 8. The RFC 9190
   Section 1 TLS version ceiling on both roles.
-- `rfc/full/rfc7542.txt` - fetched, phase 5b. RFC 9190 Section 2.1.8 makes the
+- `standards/rfc/full/rfc7542.txt` - fetched, phase 5b. RFC 9190 Section 2.1.8 makes the
   NAI grammar normative, and a summary is never the authority for it.
 - `internal/component/pki/config_crl_test.go` - created, phase 4.
 - `internal/component/ike/engine/rfc9190_crl_wiring_test.go` - created, phase 4.
@@ -448,16 +448,16 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
    IT ALSO CLOSED RFC5216-5.4-2, which is the same obligation stated without a version
    condition: proven on TLS 1.2 by `TestEAPTLS12PeerKeepsTheChainItAcceptedForTheLaterCheck`
    and on the engine path by the two `TestPostAuthenticationCheck*` tests, each with a
-   discrimination record in `rfc/discrimination/rfc5216.json`.
+   discrimination record in `standards/rfc/discrimination/rfc5216.json`.
 
-   IT ALSO CLOSED A GAP ON ANOTHER RFC, 2026-09-07. `rfc/short/rfc5216.md` recorded
+   IT ALSO CLOSED A GAP ON ANOTHER RFC, 2026-09-07. `standards/rfc/short/rfc5216.md` recorded
    RFC5216-5.4-1, "CRL checking MUST be supported", as `{gap: no CRL logic exists
    anywhere in the EAP-TLS path}`, and RFC 5216 is ENROLLED, so that annotation was a
    published claim about a behaviour the same producer now performs. The obligation
    carries no version condition, unlike RFC 9190 Section 5.4, so it is proven on
    TLS 1.2: `TestEAPTLS12RefusesARevokedClientCertificate` and
    `TestEAPTLS12CompletesWithAnUnrevokedChain`, each with a discrimination record in
-   `rfc/discrimination/rfc5216.json`. At the 2026-09-07 checkpoint,
+   `standards/rfc/discrimination/rfc5216.json`. At the 2026-09-07 checkpoint,
    RFC5216-5.4-2 was still a gap. The 2026-09-08 post-authentication work above
    subsequently covered it alongside RFC9190-5.4-4 and 5.4-5.
 5. Anonymous and privacy-friendly NAIs.
@@ -494,10 +494,10 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
    they are exclusions rather than gaps and `TestEAPTLSPeerAnonymizesEveryConfiguredIdentity`
    is what holds their antecedent false. RFC9190-5.8-4 (record padding) is a SHOULD
    that `crypto/tls` exposes no control for; it is untouched by this step.
-6. Write `rfc/extraction/rfc9190.json` by hand and run `./le rfc check`.
+6. Write `standards/rfc/extraction/rfc9190.json` by hand and run `./le rfc check`.
    DONE 2026-09-08. 52 sites in 36 sections, register `prose`, 48 mapped and 4 excluded
    (0.08 of every site). `./le rfc check` reports no finding against
-   `rfc/extraction/rfc9190.json`. The four exclusions are the IETF Trust boilerplate at
+   `standards/rfc/extraction/rfc9190.json`. The four exclusions are the IETF Trust boilerplate at
    `front:1`, the indicative consequence of the Section 2.1.3 MAY at `2.1.3:2`, step 3 of the
    Section 2.5 procedure at `2.5:2` (`duplicate-of` RFC9190-2.5-1), and the accounting
    rationale at `5.7:5`. No site carries `binds-another-role` and none carries
@@ -517,7 +517,7 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
    `anonymousNAI` (`internal/core/eap/nai.go`) has exactly two return values, `"@"+realm` and
    the constant `anonymousUser`, and `NewPeerSessionTLS` (`peer.go`) is the one constructor of
    an EAP-TLS peer session and applies it unconditionally, so ze never emits a
-   privacy-friendly username. But `rfc/short/rfc9190.md` DECLARES RFC9190-5.8-1, 5.8-2 and
+   privacy-friendly username. But `standards/rfc/short/rfc9190.md` DECLARES RFC9190-5.8-1, 5.8-2 and
    5.8-3, and `evaluateExtraction` (`internal/le/rfc/signoff.go`) refuses a sign-off in which
    a declared gated requirement is the target of no site and appears in no `unsourced-ids`.
    Excluding the three sites would therefore fail the gate. The precedent is RFC 8671 site
@@ -526,9 +526,9 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
    at site `5.8:1`, and the annotation that would retire the three rows is the owner's to
    authorise.
 7. Complete the remaining evidence before moving the row from
-   `rfc/not-enrolled.txt` to `rfc/enrolled.txt` or publishing the support row.
+   `standards/rfc/not-enrolled.txt` to `standards/rfc/enrolled.txt` or publishing the support row.
    ENROLMENT IS NOT DONE. The latest recorded inventory in
-   `rfc/not-enrolled.txt`, dated 2026-09-08 after phase 8, has 52 gated MUST-level
+   `standards/rfc/not-enrolled.txt`, dated 2026-09-08 after phase 8, has 52 gated MUST-level
    requirements: 19 with both polarities, 7 with a positive only, and 26 with no
    tagged test. Its 33 remaining requirements supersede the earlier count of 36.
    These are the ledger's dated counts, not a new measurement from this planning
@@ -561,9 +561,9 @@ five Section 5.4 MUSTs (5.4-1 to 5.4-5), their proof, and the two SHOULD NOTs
 | Section 5.4 revocation is enforced against a real third-party peer | interop | `test/interop-ipsec/scenarios/responder-eap-tls13-revoked-client`, green. Red phase measured 2026-09-05: with `checkChainRevocation` returning nil charon reaches `CHILD_SA ze-child{1} established`; restored, charon logs `received fatal TLS alert 'bad certificate'` and neither end installs an XFRM state |
 | Successful TLS 1.2 compatibility is preserved (AC-3) | interop | Current positive carrier and result still owed. The dated successful runs do not change the current `eap-tls` checker's refusal-only contract |
 | Ze emits an anonymous NAI on every EAP-TLS exchange, so no permanent identifier reaches the wire | functional | `TestEAPTLSPeerAnonymizesEveryConfiguredIdentity` over 12 identity shapes, with `TestNAIGrammarMatchesRFC7542Section22` refusing 19 strings as its negative, and `TestEAPMSCHAPv2PeerSendsItsConfiguredIdentity` showing a password method is unchanged. Producer verified: `anonymousNAI` (`internal/core/eap/nai.go`) has two return values and `NewPeerSessionTLS` (`peer.go`) is its only caller |
-| Section 5.10-1, "MUST mitigate known attacks", is proven rather than declared untestable | functional | 16 tagged units in `internal/core/eap/rfc9190_attack_mitigation_test.go` over the nine RFC 7457 Section 2 attacks an EAP-TLS implementation can hold a property against, both polarities, each with a record in `rfc/discrimination/rfc9190.json` |
-| Every normative sentence of RFC 9190 is accounted for, so nothing the summary missed can hide | extraction sign-off | `rfc/extraction/rfc9190.json`, signed 2026-09-08: 52 sites in 36 sections, 48 mapped and 4 excluded, `./le rfc check` reporting no finding against it. It FOUND a miss: RFC9190-1-1, the Section 1 MUST on the maximum TLS version, was undeclared until this walk |
-| RFC 9190 is enrolled with no `{gap}` and no `{not-applicable}` covering a feature ze could have built | `./le rfc check` | NOT ACHIEVED. The latest dated inventory in `rfc/not-enrolled.txt` (2026-09-08, after phase 8) records 33 of 52 gated MUSTs lacking both polarities: 7 positive-only and 26 untagged. The former L-bit and TLS-ceiling code defects are fixed and have tagged pairs. Re-derive the remaining ID/polarity list and obtain fresh gate evidence before enrolment |
+| Section 5.10-1, "MUST mitigate known attacks", is proven rather than declared untestable | functional | 16 tagged units in `internal/core/eap/rfc9190_attack_mitigation_test.go` over the nine RFC 7457 Section 2 attacks an EAP-TLS implementation can hold a property against, both polarities, each with a record in `standards/rfc/discrimination/rfc9190.json` |
+| Every normative sentence of RFC 9190 is accounted for, so nothing the summary missed can hide | extraction sign-off | `standards/rfc/extraction/rfc9190.json`, signed 2026-09-08: 52 sites in 36 sections, 48 mapped and 4 excluded, `./le rfc check` reporting no finding against it. It FOUND a miss: RFC9190-1-1, the Section 1 MUST on the maximum TLS version, was undeclared until this walk |
+| RFC 9190 is enrolled with no `{gap}` and no `{not-applicable}` covering a feature ze could have built | `./le rfc check` | NOT ACHIEVED. The latest dated inventory in `standards/rfc/not-enrolled.txt` (2026-09-08, after phase 8) records 33 of 52 gated MUSTs lacking both polarities: 7 positive-only and 26 untagged. The former L-bit and TLS-ceiling code defects are fixed and have tagged pairs. Re-derive the remaining ID/polarity list and obtain fresh gate evidence before enrolment |
 
 ## Critical Review Checklist
 
@@ -599,7 +599,7 @@ carried no such table, which `/ze-implement` needs before it may run.
 
 ## RFC Documentation (Scope: protocol)
 
-`rfc/short/rfc9190.md` holds the obligations, including RFC9190-1-1 added by
+`standards/rfc/short/rfc9190.md` holds the obligations, including RFC9190-1-1 added by
 the 2026-09-08 extraction walk. This spec implements and proves them before
 enrolment; the latest dated ledger inventory contains 52 gated MUSTs.
 
@@ -616,7 +616,7 @@ evidence and enrolment gate stay open under the owner's implement-and-prove ruli
 - [ ] Tests PASS after implementation
 - [ ] A-1 validated against strongSwan's source before Section 2.5 lands
 - [ ] Scenarios eap-tls and eap-tls13 green at every phase boundary
-- [ ] `rfc/extraction/rfc9190.json` hand-classified -- DONE 2026-09-08, 52 sites in 36
+- [ ] `standards/rfc/extraction/rfc9190.json` hand-classified -- DONE 2026-09-08, 52 sites in 36
   sections, 48 mapped and 4 excluded, and `./le rfc check` reports no finding against it
 - [ ] `./le rfc check` green with RFC 9190 enrolled: NOT DONE. Re-derive and prove
   every missing polarity from the current ledger population; the latest dated

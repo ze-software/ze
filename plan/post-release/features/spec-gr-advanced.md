@@ -15,7 +15,7 @@
 **Re-read these after context compaction:**
 1. This spec file (you're reading it now)
 2. `.claude/rules/planning.md` - workflow rules
-3. `rfc/short/rfc4724.md`, `rfc/short/rfc9494.md` - GR/LLGR summaries already in the repo
+3. `standards/rfc/short/rfc4724.md`, `standards/rfc/short/rfc9494.md` - GR/LLGR summaries already in the repo
 4. `internal/component/bgp/plugins/gr/gr.go`, `gr_state.go` - current GR implementation
 5. `internal/component/bgp/message/notification.go` - NOTIFICATION codes
 
@@ -86,7 +86,7 @@ needs a separate fix owner; the optional extensions below do not discharge it.
   work lands, the Selection Deferral Timer item, its data flow, its files and
   its tests here are re-read against it, and the helper-side bound above reuses
   its bound if Q-1 allows.
-- The same uncommitted work edits `rfc/short/rfc4724.md` to claim "all 26
+- The same uncommitted work edits `standards/rfc/short/rfc4724.md` to claim "all 26
   MUST-level requirements are implemented and proven" with no spec claimed.
   That claim must be reviewed against this spec when it lands.
 
@@ -105,12 +105,12 @@ needs a separate fix owner; the optional extensions below do not discharge it.
   → Constraint: any RFC behaviour newly implemented updates this ledger with source anchors.
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] `rfc/short/rfc4724.md` - Graceful Restart Mechanism for BGP (base GR + Section 4.1 deferral timer)
+- [ ] `standards/rfc/short/rfc4724.md` - Graceful Restart Mechanism for BGP (base GR + Section 4.1 deferral timer)
   → Constraint: Restarting Speaker MUST defer route selection until EOR-from-all-peers or the deferral timer fires (Section 4.1).
-- [ ] `rfc/short/rfc9494.md` - Long-Lived Graceful Restart (already shipped; interacts with retention gating)
+- [ ] `standards/rfc/short/rfc9494.md` - Long-Lived Graceful Restart (already shipped; interacts with retention gating)
   → Constraint: N-bit / retention decisions must not regress the existing LLGR path.
 - [ ] RFC 8538 - Notification Message Support for BGP Graceful Restart (N-bit, Cease subcode 9 Hard Reset)
-  → Constraint: short summary is NOT yet in `rfc/short/`; generate it with the `ze-rfc` skill (`/ze-rfc rfc8538`) BEFORE this spec moves from `skeleton` to `ready`. Do not summarise from memory.
+  → Constraint: short summary is NOT yet in `standards/rfc/short/`; generate it with the `ze-rfc` skill (`/ze-rfc rfc8538`) BEFORE this spec moves from `skeleton` to `ready`. Do not summarise from memory.
 - [ ] RFC 6368 - Internal BGP as the PE-CE Protocol (ATTR_SET, attribute type 128) — DEFERRED
   → Constraint: `plan/post-release/features/spec-bgp-vpn-attr-set.md` owns its L3VPN design, RFC reading and proof; it is outside this spec's GR feature ACs.
 
@@ -204,7 +204,7 @@ the Hard Reset and Restarting-Speaker items are owed when the spec leaves
 | R-2 | Selection Deferral Timer interacts badly with LLGR/EOR purge timing | stale routes linger or are advertised early | reuse existing EOR tracking; add explicit timer-expiry test |
 | R-3 | Hard Reset unwrap on malformed/short data panics or mis-reports | fuzz/boundary tests on the NOTIFICATION parser | length-check before unwrap; boundary tests |
 | R-4 | The helper bound removes routes of a slow but healthy peer that had not finished sending its table | routes of a large peer flap once after each of its restarts | Q-1 fixes the bound and its start instant; the bound is configurable and the expiry is logged with the peer and family |
-| R-5 | Another session's uncommitted `rfc/short/rfc4724.md` claims "all 26 MUST-level requirements are implemented and proven" with no spec claimed, while this spec still lists RFC 4724 work as absent | the summary and this spec disagree once that work lands | review that claim against this spec when it lands, and correct whichever side the producing code shows wrong |
+| R-5 | Another session's uncommitted `standards/rfc/short/rfc4724.md` claims "all 26 MUST-level requirements are implemented and proven" with no spec claimed, while this spec still lists RFC 4724 work as absent | the summary and this spec disagree once that work lands | review that claim against this spec when it lands, and correct whichever side the producing code shows wrong |
 
 ## Open Questions
 

@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 Split out of spec-bgp-unowned-rfc-rows on 2026-11-14 (owner: "split
 bgp-unowned-rfc-rows"). Its row 10, `RFC7606-5.1-1`, has unit evidence for
 managed builders and forwarding. The nine tagged units and
-`rfc/discrimination/rfc7606/RFC7606-5.1-1.json` record those subjects and
+`standards/rfc/discrimination/rfc7606/RFC7606-5.1-1.json` record those subjects and
 their breaks; they do not establish every reachable sender. The row carried
 no annotation when this spec was split. The source finding below qualifies
 that historical whole-row claim without discarding the managed evidence.
@@ -48,9 +48,9 @@ product defect in this owning spec before claiming whole-sender enforcement.
 
 | Quote | Read at |
 |-------|---------|
-| "The MP_REACH_NLRI or MP_UNREACH_NLRI attribute (if present) SHALL be encoded as the very first path attribute in an UPDATE message." | `rfc/full/rfc7606.txt` §5.1 |
-| "An UPDATE message MUST NOT contain more than one of the following: non-empty Withdrawn Routes field, non-empty Network Layer Reachability Information field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute." | `rfc/full/rfc7606.txt` §5.1 |
-| "Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination." | `rfc/full/rfc7606.txt` §5.1; receiver tolerance does not waive the two sender obligations |
+| "The MP_REACH_NLRI or MP_UNREACH_NLRI attribute (if present) SHALL be encoded as the very first path attribute in an UPDATE message." | `standards/rfc/full/rfc7606.txt` §5.1 |
+| "An UPDATE message MUST NOT contain more than one of the following: non-empty Withdrawn Routes field, non-empty Network Layer Reachability Information field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute." | `standards/rfc/full/rfc7606.txt` §5.1 |
+| "Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination." | `standards/rfc/full/rfc7606.txt` §5.1; receiver tolerance does not waive the two sender obligations |
 
 ### How FRR and BIRD handle it
 
@@ -72,7 +72,7 @@ lab runs before a check is written.
   → Constraint: unaffected by this spec, which adds proofs only
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7606.md` - row `RFC7606-5.1-1`
+- [ ] `standards/rfc/short/rfc7606.md` - row `RFC7606-5.1-1`
   → Constraint: an interop checker that carries an `RFC requirement: RFC7606-5.1-1` tag is a tagged unit and owes a discrimination record in the same change
 
 **Key insights:**
@@ -123,7 +123,7 @@ their actual subjects.
 | Bounded native packet capture in an interop lab | `internal/le/interoplab/bgp/check_packet_capture.go`, `packetCapture` | Captures what the Ze container sends and receives, with an explicit time and packet bound | Extends by use: the two scenarios capture TCP port 179 and the checker reads the first path attribute of each UPDATE Ze sent |
 | Scenario-to-checker binding | `internal/le/interoplab/bgp/check_special.go`, `specialCheckers` | Maps a scenario directory name to the Go checker that judges it | Extends: two entries, no second map |
 | Exact-hex functional test | `test/plugin/*.ci` with a ze-peer expectation (`ai/patterns/functional-test.md`) | Asserts the bytes Ze sends to a test peer through the real daemon | Extends by use: `rfc7606-mp-reach-first.ci` is one more such test |
-| Tagged units and their discrimination record | `rfc/discrimination/rfc7606/RFC7606-5.1-1.json` | Records the break under which each tagged unit goes red | Extends: a tagged interop checker joins the record through `./le rfc record` |
+| Tagged units and their discrimination record | `standards/rfc/discrimination/rfc7606/RFC7606-5.1-1.json` | Records the break under which each tagged unit goes red | Extends: a tagged interop checker joins the record through `./le rfc record` |
 | Raw/generic origination and ordinary shaping | `internal/component/bgp/reactor/session_aigp.go`, `writeOriginatedRawUpdate`; `session_write.go`, `writeOrdinaryUpdateBody` and `writeUpdateBody` | Healthy raw/generic input reaches the final writer without ordinary override shaping | Investigates the existing boundaries through the minimal probes; extension or replacement awaits design review, with no parallel writer approved |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
@@ -236,7 +236,7 @@ Every scenario owes the revert, rebuild, red, restore, green walk with the red r
 
 ## Files to Modify
 - `internal/le/interoplab/bgp/check_special.go` - the `specialCheckers` entries binding `bgp-mp-reach-first-frr` and `bgp-mp-reach-first-bird` to their checker
-- `rfc/discrimination/rfc7606/RFC7606-5.1-1.json` - through `./le rfc record`, when the checker carries the tag
+- `standards/rfc/discrimination/rfc7606/RFC7606-5.1-1.json` - through `./le rfc record`, when the checker carries the tag
 
 ## Files to Create
 - `test/plugin/rfc7606-mp-reach-first.ci`
@@ -279,7 +279,7 @@ Every scenario owes the revert, rebuild, red, restore, green walk with the red r
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/testing/interop.md` is declared by `check_special.go` and `check_packet_capture.go`: affected only by item 10. `docs/architecture/wire/attributes.md` and `rfc/short/rfc4271.md` are declared by `origin.go`, which this spec reads and does not change: unaffected. Re-derive with `./le spec citation anchors spec plan/release/validation/spec-bgp-mp-attribute-first-wire-proof.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/testing/interop.md` is declared by `check_special.go` and `check_packet_capture.go`: affected only by item 10. `docs/architecture/wire/attributes.md` and `standards/rfc/short/rfc4271.md` are declared by `origin.go`, which this spec reads and does not change: unaffected. Re-derive with `./le spec citation anchors spec plan/release/validation/spec-bgp-mp-attribute-first-wire-proof.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | No | none |
 
 ## Implementation Steps
@@ -350,7 +350,7 @@ The checker quotes RFC 7606 Section 5.1 above the assertion and carries the
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

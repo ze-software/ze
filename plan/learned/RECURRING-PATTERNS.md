@@ -1106,13 +1106,13 @@ mid-run.
 **Occurrences.** `plan/journal/concurrent-rfc-gate-stale.md` holds the live occurrences.
 
 **Symptom.** `./le rfc check` fails with the violation
-`rfc/requirements/<stem>.md is stale vs its sources`. You changed no tagged
+`standards/rfc/requirements/<stem>.md is stale vs its sources`. You changed no tagged
 test. `./le doc check verify`, `./le doc wiring`, `./le repository generated-check`
 and `TestRFCLedgerFresh` all go red at the same time, because each one
 reads the same freshness fact.
 
 **Cause.** Each RFC's `file:line` records sit in one generated file under
-`rfc/requirements/`. One session adds or removes a single line above a
+`standards/rfc/requirements/`. One session adds or removes a single line above a
 tagged test. That shifts the line numbers and stales that RFC's file for
 every other session. This repository runs concurrent sessions by design,
 so the window is not rare.

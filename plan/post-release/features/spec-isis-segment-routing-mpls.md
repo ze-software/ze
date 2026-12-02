@@ -30,7 +30,7 @@ VyOS `protocols isis segment-routing global-block`, `local-block`,
 an SRv6-only IS-IS instance does not turn SR-MPLS on. Ze must keep the two
 apart the same way (AC-8).
 
-### RFC text read (`rfc/full/rfc8667.txt`)
+### RFC text read (`standards/rfc/full/rfc8667.txt`)
 
 - Section 2.1: "A Prefix-SID sub-TLV is associated to a prefix advertised by a node and MAY be present in any of the following TLVs:" TLV-135, 235, 236 and 237. Type 3, length 5 or 6, flags R, N, P, E, V, L.
 - Section 2.2: Adj-SID and LAN-Adj-SID sub-TLVs. Section 2.4: SID/Label Binding TLV (mapping server). Section 3: SR-Capabilities, SR-Algorithm, SR Local Block and SRMS Preference sub-TLVs of the Router Capability TLV (242).

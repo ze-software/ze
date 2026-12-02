@@ -92,7 +92,7 @@ reach are the reason this programme re-observes every `revert` record it upgrade
 | MUST-level in un-enrolled or out-of-count summaries | 391 = 4459 - 4068 | sum of the Gated column over the 16 non-enrolled rows of "Coverage by RFC" |
 | Outstanding MUST rows | 257, all in 8 non-enrolled summaries | sum of the Outstanding column |
 | "Enrollable now" | 8: rfc2003, rfc2473, rfc2784, rfc2890, rfc4862, rfc6071, rfc6482, rfc9319 (75 MUSTs, every one `{not-applicable}`, zero tests) | "Coverage by RFC" |
-| Discrimination records on disk | 1651: revert 1576, mutant 73, no-break 2 | `jq` over `rfc/discrimination/*.json` |
+| Discrimination records on disk | 1651: revert 1576, mutant 73, no-break 2 | `jq` over `standards/rfc/discrimination/*.json` |
 | Revert records by carrier | Go unit 1559, `.ci` 16, interop 1 | same, keyed on the unit path |
 | Revert records: distinct producers, producer packages | 597 functions in 251 files across 72 packages; 6 of the 251 files carry a build constraint | same, plus the file header |
 | Verified proofs | 1643 proven (mutant 73, revert 1570), 2 escaped, 6 orphans removable | `./le rfc check`; `ai/RFC-REQUIREMENTS.md` "Claim discrimination" |
@@ -100,7 +100,7 @@ reach are the reason this programme re-observes every `revert` record it upgrade
 | Tagged units added since origin/main without a proof | 511 | `./le rfc check` |
 | Extraction sign-offs | 174 enrolled, 174 signed, backlog 0; register rfc2119 98, prose 73, manual-walk 3 | `./le rfc extraction report` |
 | Signed walks uncounted because the stem is not enrolled | 13 | `./le rfc check`, `extraction:` line |
-| `unsourced-ids` entries in enrolled prose-register walks | 731, in 71 of the 72 prose stems the ledger lists as enrolled | `jq` over `rfc/extraction/*.json` joined to the enrolled rows |
+| `unsourced-ids` entries in enrolled prose-register walks | 731, in 71 of the 72 prose stems the ledger lists as enrolled | `jq` over `standards/rfc/extraction/*.json` joined to the enrolled rows |
 | `unsourced-ids` entries in enrolled rfc2119-register walks | 794, in 87 of 98 stems | same |
 | Reviewer field of the enrolled prose walks | 44 read `claude`; every other one names an agent phase | same |
 | Go fuzz targets | 88 `func Fuzz` in 51 files under `internal/` and `pkg/` | `grep` |
@@ -158,7 +158,7 @@ owner called them later phases and the release can go out without them.
 | D-2 | What makes a `mutant` break "targeted" | (a) the mutated line lies in the recorded producer function, which `functionAtLine` already guarantees; (b) (a) plus a gate check that the tag's claim names at least one symbol the mutated line touches (`claimSymbols` and `touchedSymbols` in `discriminate_propose.go`); (c) (a) plus a sampled human audit | (b) for NEW records. It is decidable, and the proposer already computes it. Its cost: a claim that names no symbol must be reworded, and a reworded claim stales `claim-sha` |
 | D-3 | `.ci` and interop carriers, which gomu cannot reach (17 revert records) | (a) keep `revert` with its `citation` for these carriers, which is the documented stronger route; (b) extend the `mutant` route to `.ci` carriers through the overlay `functional.Prepare` already takes | (a) in child 1. (b) for `.ci` only, as its own spec in `plan/pre-release/` if the owner chooses it. The interop observation costs about 576 s per record and has one record |
 | D-4 | A tagged test that kills no targeted mutant of its producer | (a) strengthen the test, which `writeWeakening` blocks until the owner approves each unit with `./le rfc approve`; (b) record it as a finding row and leave the revert record standing | (a). A standing revert record over a test that checks nothing is the weak claim this programme exists to remove. The owner's per-unit approval is the cost, and child 2 batches the approvals per document |
-| D-5 | A requirement row the second walk finds in no sentence of the RFC | (a) a new `{retracted}` disposition, recorded in `rfc/corrections/<stem>.md` and leaving the gated population, owner-approved; (b) keep the id and rewrite its text to an obligation the RFC does state | (a) for a row with no source sentence, (b) where a real obligation sits nearby. `checkRetiredRequirements` refuses a deleted id, and the level-correction escape needs a verbatim quote that a fabricated row cannot give |
+| D-5 | A requirement row the second walk finds in no sentence of the RFC | (a) a new `{retracted}` disposition, recorded in `standards/rfc/corrections/<stem>.md` and leaving the gated population, owner-approved; (b) keep the id and rewrite its text to an obligation the RFC does state | (a) for a row with no source sentence, (b) where a real obligation sits nearby. `checkRetiredRequirements` refuses a deleted id, and the level-correction escape needs a verbatim quote that a fabricated row cannot give |
 | D-6 | The 794 `unsourced-ids` entries in rfc2119-register walks | (a) leave them to a later second walk; (b) put them in child 4's scope | (a) as its own spec after child 4 measures the fabrication rate on the prose stems |
 | D-8 | Who performs the second walk in child 4 | (a) a fresh agent context that is not given the first walk; (b) (a) plus one stem per tranche walked by a person, to calibrate the agent's agreement rate | (b). Two model walks can share a model's blind spot, and one human-walked stem per tranche measures it |
 | D-7 | The 4206 tagged units that carry no proof at all | (a) leave them grandfathered, as today; (b) a separate burn-down after child 2 | Not in the approved brief. Named here so that it is a decision and not an omission |
@@ -168,12 +168,12 @@ after the 54, move the 424 to D-7: every test this spec touched is proven; the
 424 tags on untouched tests become scheduled proof work under M2"). This is owned
 work, scheduled as owed RFC coverage, not a backlog left grandfathered. Measured 2026-10-21 at
 `3444b9d8f2` over the 60 BGP stems of `spec-rfc-verdict-fix-bgp`'s 2026-09-28
-population (360 ids rebuilt from `git show cb4801b4cc:rfc/audit/*.json` with that
+population (360 ids rebuilt from `git show cb4801b4cc:standards/rfc/audit/*.json` with that
 spec's "Derived listing" filter plus the pre-rename paths
 `internal/plugins/fib/kernel/nexthop_srv6_linux_test.go` and
 `internal/plugins/isis/bgpls_export_rfc9552_test.go`): on the verdicts that child
 moved to `enforced`, 478 unit tags over 320 distinct units carry no discrimination
-record (joined to `rfc/discrimination/<stem>.json` on requirement id and unit with
+record (joined to `standards/rfc/discrimination/<stem>.json` on requirement id and unit with
 the `#n` suffix stripped). Of the 54 tags on the 13 units that child's own commits
 changed, it recorded 52 (`31b0b2c235`); the other 2, RFC4271-5.1.2-3 positive and
 negative on the interop carrier `checkRelayWithdrawalShape`, are owed by that child
@@ -195,19 +195,19 @@ inputs are written here.
 
 | Step | What to do | Input | Expected result (2026-10-21) |
 |------|-----------|-------|------------------------------|
-| 1 | Rebuild the 2026-09-28 population from the audit files as they stood at `cb4801b4cc`, read with `git show cb4801b4cc:rfc/audit/<stem>.json`, and keep the weak or wrong verdicts the filter below selects | the filter below, with the two pre-rename paths `internal/plugins/fib/kernel/nexthop_srv6_linux_test.go` and `internal/plugins/isis/bgpls_export_rfc9552_test.go` added to its package pattern | 360 ids over 60 stems |
-| 2 | Take the ids of step 1 that read `enforced` in `rfc/audit/<stem>.json` at HEAD, and join each of their tagged units to `rfc/discrimination/<stem>.json` on the pair (requirement id, unit), with the `#n` suffix stripped from the unit name | step 1's ids, the HEAD audit and discrimination files | 337 ids read `enforced` (RFC7296-2.4-2 included); 1541 unit tags, of which 722 miss on the exact audit key and 244 of those are `#n` second tags whose base unit carries a record, so 478 unrecorded tags over 320 distinct units |
+| 1 | Rebuild the 2026-09-28 population from the audit files as they stood at `cb4801b4cc`, read with `git show cb4801b4cc:standards/rfc/audit/<stem>.json`, and keep the weak or wrong verdicts the filter below selects | the filter below, with the two pre-rename paths `internal/plugins/fib/kernel/nexthop_srv6_linux_test.go` and `internal/plugins/isis/bgpls_export_rfc9552_test.go` added to its package pattern | 360 ids over 60 stems |
+| 2 | Take the ids of step 1 that read `enforced` in `standards/rfc/audit/<stem>.json` at HEAD, and join each of their tagged units to `standards/rfc/discrimination/<stem>.json` on the pair (requirement id, unit), with the `#n` suffix stripped from the unit name | step 1's ids, the HEAD audit and discrimination files | 337 ids read `enforced` (RFC7296-2.4-2 included); 1541 unit tags, of which 722 miss on the exact audit key and 244 of those are `#n` second tags whose base unit carries a record, so 478 unrecorded tags over 320 distinct units |
 | 3 | For each unrecorded unit, compare its function body (the whole file for a `.ci` carrier) at `cb4801b4cc` and at HEAD, follow renames with `git log --follow --name-status -- <file>`, and name each commit whose change to that body it is | the 320 units of step 2 | 410 tags on units no commit changed; 14 tags on units changed only by other specs' producer commits (`82591173b6`, `69b67933a2`, `6019dd0675`, `dce906c381`); 54 tags (32 id-unit pairs, 13 units) on units the child changed, through 6 commits that name the child or carry its D-15 trailers (`af69577952`, `2537d86228`, `acc3725f45`, `a718a73607`, `4d6ce3df02`, `320f590011`) plus `a936e853c7`, which writes owned-stem audit files |
 | 4 | Drop the 13 units the child changed (listed below); what remains is the D-7 transfer | step 3's attribution | 424 tags (410 plus 14) |
 
 The filter of step 1, from the child's "Derived listing", is a `jq -r` program run
-over `rfc/audit/*.json` with three arguments. `pk` matches a tagged test path in
+over `standards/rfc/audit/*.json` with three arguments. `pk` matches a tagged test path in
 the BGP group's packages:
 `^(internal/component/bgp/|internal/core/bgp/|internal/le/interoplab/bgp/|internal/mrt/|internal/plugins/mrt/|test/plugin/|test/reload/|internal/core/network/|internal/plugins/flowspec-firewall/|internal/component/sysrib/|internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go|internal/plugins/isis/rfc9552_router_id_test.go|internal/plugins/ospf/rfc9552_router_id_test.go)`.
 `own` adds owned stems tagged from another group's packages and is `^$`, which
 matches none. `fo` drops stems another group owns and is `^(rfc5882)$`. The program
 is:
-`input_filename as $f | ($f|ltrimstr("rfc/audit/")|rtrimstr(".json")) as $s | .requirements | to_entries[] | select(.value.verdict=="weak" or .value.verdict=="wrong") | select(.key|IN("RFC1071-1-4","RFC4303-2.1-1","RFC5882-4.4-1","RFC905-x-3","RFC905-x-4")|not) | select((($s|test($own)) or ([(.value.tests // {})|keys[]|test($pk)]|any)) and ($s|test($fo)|not)) | "\($s)\t\(.key)\t\(.value.verdict)"`.
+`input_filename as $f | ($f|ltrimstr("standards/rfc/audit/")|rtrimstr(".json")) as $s | .requirements | to_entries[] | select(.value.verdict=="weak" or .value.verdict=="wrong") | select(.key|IN("RFC1071-1-4","RFC4303-2.1-1","RFC5882-4.4-1","RFC905-x-3","RFC905-x-4")|not) | select((($s|test($own)) or ([(.value.tests // {})|keys[]|test($pk)]|any)) and ($s|test($fo)|not)) | "\($s)\t\(.key)\t\(.value.verdict)"`.
 The five ids it drops are the parent's cross-group verdicts.
 
 The 13 units of step 4, with the ids they carry:
@@ -269,13 +269,13 @@ says it does with each one; it adds no design decision.
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Recording one observed proof (`./le rfc record`) | `internal/le/rfc/actions.go`, the `record` action; `internal/le/rfc/discriminate_action.go`, `recordDiscrimination` | Applies a break through a Go overlay, runs the tagged unit, requires a failure that names it, and only then seals and writes the record; the route is taken from `request.route` as the caller gives it | Extends. Historical Task item 1: "A ratchet that moves discrimination proofs from `revert` to a targeted `mutant`. New tags use `mutant` or a documented stronger route." Key insights: "The route is chosen by the author today: `recordDiscrimination` takes `request.route` as given". Current Behavior: "Behavior to change: see each child" |
-| Storing a record in its requirement file | `internal/le/rfc/discriminate_action.go`, `mergeDiscrimination` | Rewrites only that requirement's file under `rfc/discrimination/<stem>/`, replacing any row with the same cover and sorting by unit key | Uses it as it stands. Key insights: "`mergeDiscrimination` replaces a record with the same cover, so an upgrade overwrites the revert record in place" |
+| Storing a record in its requirement file | `internal/le/rfc/discriminate_action.go`, `mergeDiscrimination` | Rewrites only that requirement's file under `standards/rfc/discrimination/<stem>/`, replacing any row with the same cover and sorting by unit key | Uses it as it stands. Key insights: "`mergeDiscrimination` replaces a record with the same cover, so an upgrade overwrites the revert record in place" |
 | The per-stem proof report (`./le rfc discriminate`) | `internal/le/rfc/actions.go`, the `discriminate` action | Reports what one stem or requirement id has proven and which tags carry no record | Not stated in this spec |
 | Re-verifying stored proofs and counting them | `internal/le/rfc/discriminate.go`, `verifyDiscrimination` and `discriminationRouteCounts` | Re-checks every record's fingerprints against the tree without executing anything, and counts proven and escaped records apart, with no split by route | Extends. Historical Task item 1: "The gate reports the route mix." Current Behavior lists `discriminationRouteCounts` as "(proven and escaped only, no split by route)". Required Reading: "nothing in `./le rfc check` starts a mutation run; the gate reads stored records only" |
 | The discrimination ratchet and the owed-proof refusal | `internal/le/rfc/check_ratchets.go`, `checkDiscriminationRatchet`, `discriminationOwedErrors`, `proofRouteFor`, `discriminationBacklog` | Refuses a tag the tip commit added without a proof, names the route its carrier admits (`proofRouteFor` offers `mutant` or `revert` to a unit carrier, `revert` with a citation to any other), and publishes the unpushed backlog as a measurement only | Extends. Historical Task item 1 (above). Current Behavior: "`proofRouteFor` (offers `revert` to a unit carrier)" and "Behavior to preserve: every existing ratchet, the change-scoped obligation, the published backlog lines, and the record schema's closed vocabulary" |
 | The escape refusal for a mutatable unit | `internal/le/rfc/discriminate_escape.go`, `escapeCheck.gomuCanBreak` | Refuses a `no-break` escape whatever its reason when the unit is a unit carrier whose producer resolves in a file gomu mutates | Key insights: "only the `no-break` escape is refused for a mutatable unit (`escapeCheck.gomuCanBreak`)". Whether this spec changes it is not stated in this spec |
 | The test-judge approval route (`./le rfc approve`) | `internal/le/rfc/actions.go`, the `approve` action | Records an independent ze-test-judge agent's approval of a change to one RFC-tagged unit, as a row the edit hook and `./le commit create` read, carried as an `RFC-approved:` trailer | Owner Decisions D-4, recommendation (a): "strengthen the test, which `writeWeakening` blocks until the owner approves each unit with `./le rfc approve`" |
-| Audit verdicts and their fingerprints (`./le rfc audit-stamp`, `./le rfc reseal`) | `internal/le/rfc/actions.go`, the `audit-stamp` and `reseal` actions | `audit-stamp` writes newly judged verdicts into `rfc/audit/<stem>/<requirement-id>.json` with computed fingerprints, and `mode rejudge` replaces a re-made verdict; `reseal` refreshes fingerprints a mechanical edit staled and refuses a verdict whose unit, producer or requirement text moved | Not stated in this spec |
+| Audit verdicts and their fingerprints (`./le rfc audit-stamp`, `./le rfc reseal`) | `internal/le/rfc/actions.go`, the `audit-stamp` and `reseal` actions | `audit-stamp` writes newly judged verdicts into `standards/rfc/audit/<stem>/<requirement-id>.json` with computed fingerprints, and `mode rejudge` replaces a re-made verdict; `reseal` refreshes fingerprints a mechanical edit staled and refuses a verdict whose unit, producer or requirement text moved | Not stated in this spec |
 | The reverse arithmetic of a sign-off | `internal/le/rfc/signoff.go`, the `unsourced-ids` pass of the artifact check | Refuses an `unsourced-ids` entry that names no requirement of the summary, and a gated requirement that no site maps and no section lists as unsourced | Key insights: "The reverse arithmetic is enforced structurally (`signoff.go`: every gated row is mapped or listed in `unsourced-ids`), but an `unsourced-ids` entry needs no quote, so a fabricated row passes it". Historical Task item 3 gives the second walk to child 4; whether the check itself changes is not stated in this spec |
 | Enrolment and the rollup's "Enrollable now" sentence | `internal/le/rfc/meta.go`, `Meta.Enrolled` and `implementationCounts`; `internal/le/rfc/sections.go`, `renderRollup` | `Enrolled` gates a summary only when it declares `enrolled` and an implementation kind that counts; `renderRollup` orders and labels the per-RFC rollup | Execution Order step 2 (child 3): "It fixes a false ledger sentence". The Measured table names the sentence in `renderRollup`. A change to `Meta.Enrolled` is not stated in this spec |
 | The gate's page | `docs/contributing/rfc-conformance-gates.md`, "The discrimination record" and "Producing a record: the two proof routes" | Documents the record's fields, the `mutant`, `revert` and `no-break` routes, and the ratchets | Extends. Documentation Update Checklist row 10: "Test infrastructure changed? Yes: `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, per child" |
@@ -283,7 +283,7 @@ says it does with each one; it adds no design decision.
 ### Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 #### Entry Point
-- `./le rfc record` writes `rfc/discrimination/<stem>.json`; `./le rfc extraction classify` writes `rfc/extraction/<stem>.json`; authors write `rfc/short/<stem>.md`
+- `./le rfc record` writes `standards/rfc/discrimination/<stem>.json`; `./le rfc extraction classify` writes `standards/rfc/extraction/<stem>.json`; authors write `standards/rfc/short/<stem>.md`
 - `./le rfc check` reads all three plus the tags in test files, and prints the summary lines; `./le rfc update` renders `ai/RFC-REQUIREMENTS.md`
 
 #### Transformation Path
@@ -397,7 +397,7 @@ says it does with each one; it adds no design decision.
 | 6 | Has a user guide page? | No | - |
 | 7 | Wire format changed? | No | - |
 | 8 | Plugin SDK/protocol changed? | No | - |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | per child: `rfc/short/<stem>.md` and the generated `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | per child: `standards/rfc/short/<stem>.md` and the generated `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, per child |
 | 11 | Affects daemon comparison? | No | - |
 | 12 | Internal architecture changed? | No | - |
@@ -456,7 +456,7 @@ says it does with each one; it adds no design decision.
 #### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Current Behavior and Data Flow sections completed

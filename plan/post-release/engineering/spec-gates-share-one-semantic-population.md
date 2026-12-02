@@ -376,7 +376,7 @@ with the reason, instead of being matched or missed by a pattern.
 | gate-red-where-nothing-blocks-on-it | 2026-10-09 | `internal/component/bgp/config` tests red in an untagged export |
 | guard-message-teaches-the-violation | 2026-08-31 | `validateID` blocks the whole index write on one section mismatch |
 | guard-message-teaches-the-violation | 2026-08-31 | `checkAnnotatedButTested` names the remedy for one of its two causes |
-| guard-message-teaches-the-violation | 2026-08-31 | `rfc/extraction/README.md` over `createExtraction` overwriting a first walk |
+| guard-message-teaches-the-violation | 2026-08-31 | `standards/rfc/extraction/README.md` over `createExtraction` overwriting a first walk |
 | plugin-list-hardcoded | 2026-09-09 | `netnsSelections[netnsPPPoE]` hand list against `test/pppoe/*.ci` |
 | test-against-broken-path | 2026-08-17 | `internal/component/config/infra` bare-core tests parse optional schemas |
 | test-against-broken-path | 2026-09-04 | `TestFlowSpecConfigToPlugin`, `...VPN`, `TestReservedPeerNamesSyncWithRPCs` red together |

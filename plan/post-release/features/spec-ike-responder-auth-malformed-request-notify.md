@@ -44,7 +44,7 @@ handshake.
   → Constraint: an unprotected request stays silent and counted (`discardUnauthenticatedHandshakeRequest`)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7296.md` - RFC7296-2.21.2-1, RFC7296-3.10.1-1
+- [ ] `standards/rfc/short/rfc7296.md` - RFC7296-2.21.2-1, RFC7296-3.10.1-1
   → Constraint: INVALID_SYNTAX goes out only when the Message ID and the checksum are valid (Section 3.10.1)
 
 ## Current Behavior (MANDATORY)

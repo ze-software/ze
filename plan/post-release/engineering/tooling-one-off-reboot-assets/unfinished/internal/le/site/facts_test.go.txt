@@ -117,7 +117,7 @@ func stubTestHealth(t *testing.T, record string) {
 	}
 }
 
-// stubRFCLedger states the ledger a build reads instead of parsing rfc/short.
+// stubRFCLedger states the ledger a build reads instead of parsing standards/rfc/short.
 //
 // A synthetic checkout carries no records or sign-offs, so the figures beside
 // a stated ledger are stated too: every RFC walked, its gated rows owed and
@@ -715,8 +715,8 @@ func manyRFCRequirements(total, gated int) rfc.Collected {
 // VALIDATES: AC-70 -- no published provenance string names a GENERATED file as
 // an input.
 //
-// `_sources["rfc"]` said `internal/le/rfc.Collect, over rfc/short/*.md and
-// rfc/enrolled.txt` after Collect had stopped reading that file, which is now
+// `_sources["rfc"]` said `internal/le/rfc.Collect, over standards/rfc/short/*.md and
+// standards/rfc/enrolled.txt` after Collect had stopped reading that file, which is now
 // generated from the same summaries (independent review, 2026-09-01). A false
 // provenance claim in machine-readable data is worse than a stale comment,
 // because a consumer acts on it. Every other entry in that map is built from
@@ -729,11 +729,11 @@ func TestNoPublishedSourceNamesAGeneratedLedgerFile(t *testing.T) {
 	}
 	for key, source := range facts.Sources {
 		for _, generated := range []string{
-			"rfc/enrolled.txt", "rfc/not-enrolled.txt", "docs/features/rfc-status.md",
+			"standards/rfc/enrolled.txt", "standards/rfc/not-enrolled.txt", "docs/features/rfc-status.md",
 		} {
 			if strings.Contains(source, generated) {
 				t.Errorf("_sources[%q] names %s as an input, and that file is GENERATED "+
-					"from rfc/short/*.md by ./le rfc update", key, generated)
+					"from standards/rfc/short/*.md by ./le rfc update", key, generated)
 			}
 		}
 	}

@@ -36,18 +36,18 @@ VyOS `protocols ospf compatibility rfc1583`, rendered as FRR's
 BIRD's equivalent is the OSPF `rfc1583compat` option; read its source before
 an interop test asserts BIRD's choice.
 
-### RFC text read (`rfc/full/rfc2328.txt`)
+### RFC text read (`standards/rfc/full/rfc2328.txt`)
 
 - Section 16.4 step (3): "If RFC1583Compatibility is set to "disabled", prune the set of routing table entries for the ASBR as described in Section 16.4.1."
 - Section 16.4 step (6)(c): "If the new AS external path is still indistinguishable from the current paths in the N's routing table entry, and RFC1583Compatibility is set to "disabled", select the preferred paths based on the intra-AS paths to the ASBR/forwarding addresses, as specified in Section 16.4.1."
 - Section 16.4.1: "Intra-area paths using non-backbone areas are always the most preferred." and "The other paths, intra-area backbone paths and inter-area paths, are of equal preference."
 - Appendix C.1: "Set to "enabled" by default."
-- RFC 3101 Section 2.5 step (3) repeats the pruning for Type-5 LSAs on an NSSA border router (`rfc/full/rfc3101.txt`).
+- RFC 3101 Section 2.5 step (3) repeats the pruning for Type-5 LSAs on an NSSA border router (`standards/rfc/full/rfc3101.txt`).
 
 ## Required Reading
 
 - [ ] `docs/architecture/ospf/ospf-8-spf-rib.md` - how SPF results reach the Loc-RIB
-- [ ] `rfc/short/rfc2328.md` - Section 16.4 prose, Appendix C table, row RFC2328-C.1-1
+- [ ] `standards/rfc/short/rfc2328.md` - Section 16.4 prose, Appendix C table, row RFC2328-C.1-1
 - [ ] `plan/post-release/features/spec-ospfv3-external-path-preference.md` - the shared 16.4.1 implementation
 
 ## Current Behavior
@@ -124,7 +124,7 @@ Config leaf under the OSPFv2 instance; a reload re-runs the external computation
 
 - `internal/plugins/ospf/yang/ze-ospf-conf.yang`, `internal/plugins/ospf/config.go`
 - `internal/plugins/ospf/spf/external.go`
-- `docs/guide/ospf.md`, `rfc/short/rfc2328.md` (row annotation)
+- `docs/guide/ospf.md`, `standards/rfc/short/rfc2328.md` (row annotation)
 
 ## Implementation Steps
 

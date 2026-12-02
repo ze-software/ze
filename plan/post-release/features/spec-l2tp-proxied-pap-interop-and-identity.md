@@ -68,14 +68,14 @@ and proxied PAP is proven against a real client.
   → Constraint: subscriber billing reads User-Name.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2661.md` - Proxy Authen AVPs
+- [ ] `standards/rfc/short/rfc2661.md` - Proxy Authen AVPs
   → Constraint: RFC 2661 Section 4.4.5: "The Proxy Authen Name AVP, Attribute Type 30, specifies the name of the authenticating client when using proxy authentication." Ze does not use proxy authentication, so the name is a claim.
   → Constraint: RFC 2661 Section 4.4.5: "Note that the LNS policy may be to enter an additional round of LCP negotiation and/or authentication if the LAC is not trusted."
-- [ ] `rfc/short/rfc2865.md`, `rfc/short/rfc2866.md` - User-Name
+- [ ] `standards/rfc/short/rfc2865.md`, `standards/rfc/short/rfc2866.md` - User-Name
   → Constraint: RFC 2865 Section 5.1: "This Attribute indicates the name of the user to be authenticated." RFC 2866's attribute table lists User-Name as 0-1 in an Accounting-Request, so omitting it is valid, and Section 5 already omits zero-length text. Sending the LAC's claim there is the owner's decision; the guide says the name is the LAC's, not authenticated.
-- [ ] `rfc/short/rfc1661.md`, `rfc/short/rfc1334.md` - renegotiation and PAP
+- [ ] `standards/rfc/short/rfc1661.md`, `standards/rfc/short/rfc1334.md` - renegotiation and PAP
   → Constraint: RFC 1661 Section 4.3: "The Down followed by an Up will cause an orderly renegotiation of the link, by progressing through the Starting to the Request-Sent state."
-- [ ] `rfc/short/rfc5072.md` - IPv6CP
+- [ ] `standards/rfc/short/rfc5072.md` - IPv6CP
   → Constraint: RFC 5072 Section 3: IPv6CP is exactly the same as LCP with the listed exceptions, so it runs anew on each LCP lifetime.
 
 **Key insights:**
@@ -346,7 +346,7 @@ and proxied PAP is proven against a real client.
 | 6 | Has a user guide page? | Yes | `docs/guide/l2tp.md`, `docs/guide/radius.md` |
 | 7 | Wire format changed? | No | |
 | 8 | Plugin SDK/protocol changed? | No | |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc2661.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc2661.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/labs/l2tp-interop.md` |
 | 11 | Affects daemon comparison? | No | |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/l2tp/subscriber-session-model.md` |
@@ -485,7 +485,7 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. `ses
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

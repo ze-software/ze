@@ -48,7 +48,7 @@ identity from a forwarded header: AC-3 here, for the web.
 - [ ] `ai/digests/aaa-auth.md` - how a login reaches the chain and RBAC
 
 ### RFC texts
-- [ ] `rfc/full/rfc6749.txt` (Section 4.1, authorization code grant; Section 10.12, CSRF and `state`), `rfc/full/rfc7636.txt` (PKCE) - texts present; no profile lists them, so no `rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling them in `oauth-mgmt` is Thomas's decision
+- [ ] `standards/rfc/full/rfc6749.txt` (Section 4.1, authorization code grant; Section 10.12, CSRF and `state`), `standards/rfc/full/rfc7636.txt` (PKCE) - texts present; no profile lists them, so no `standards/rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling them in `oauth-mgmt` is Thomas's decision
 - OpenID Connect Core 1.0 (ID token validation, `nonce`) is not an RFC; cite it by section from the OpenID Foundation text
 
 **Key insights:**

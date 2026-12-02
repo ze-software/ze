@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-`rfc/extraction/rfc5176.json` records sign-off on 2026-09-01. That source-walk
+`standards/rfc/extraction/rfc5176.json` records sign-off on 2026-09-01. That source-walk
 milestone is delivered; it does not prove that every CoA or Disconnect lookup
 honours the request's full NAS and session identification selector across a
 single subscriber table or rejects unknown CoS profiles with the RFC-specified
@@ -44,11 +44,11 @@ this spec have already landed at HEAD and are preserved rather than rebuilt:
 | T-2 / AC-8 atomic multi-change application and rollback | landed | `coa_transaction.go::confirmCoA` runs two-phase `prepare` / `apply` / `commit` / reverse `rollback` across `request l2tp shaper rate` and `request class-of-service session` via `cl.cfg.Dispatch`, NAKs 506 and raises `doctor-radius-coa-apply` (`coa_health.go`) on failure; proven by `rfc5176_atomic_owners_test.go` and `rfc5176_owner_apply_test.go`. `internal/plugins/cos/shared_access.go` and `session_transaction.go` store `profileName` only after `access.write` succeeds |
 | `interop-radius-subscriber` FreeRADIUS lab | landed | `internal/le/interoplab/radiussubscriber/` and `test/interop-radius-subscriber/scenarios/` already exist with 7 scenarios including `radius-coa-disconnect-freeradius` and `radius-coa-duplicate-freeradius` |
 | Event ordering race (2026-10-14 journal row) | landed | `plan/journal/late-write-lands-on-the-successor.md` (2026-10-14 row) fixed by `sessionNoticeTicket`, proven by `l2tp/session_event_order_test.go` |
-| Termination-Action (AC-9 / Q-6) | excluded (owner 2026-10-14) | `rfc/extraction/rfc5176.json` site 3.3:7 stays `feature-out-of-scope` (RFC 2865 Section 5.29 MAY); nothing implemented |
+| Termination-Action (AC-9 / Q-6) | excluded (owner 2026-10-14) | `standards/rfc/extraction/rfc5176.json` site 3.3:7 stays `feature-out-of-scope` (RFC 2865 Section 5.29 MAY); nothing implemented |
 
 ### Residual defects this spec owns at HEAD (verified 2026-11-26)
 
-| ID | Producer | RFC text (read in `rfc/full/rfc5176.txt`) | What Ze still does wrong at HEAD |
+| ID | Producer | RFC text (read in `standards/rfc/full/rfc5176.txt`) | What Ze still does wrong at HEAD |
 |----|----------|--------------------------------------------|----------------------------------|
 | S-2 | `coa.go::findSubscriberSession`, `oneSession`, `findSessions`, `handleCoA`, `handleDisconnect`; `subscriber/registry.go::LookupByAcctSessionID`; `subscriber/session.go` (`CallingStationID`, `NASPortID`); `subscriber_bridge.go` (`CallingStationID` copy); `acct.go` (`NASPortID` record) | Section 3: "The combination of NAS and session identification attributes included in a CoA-Request or Disconnect-Request packet MUST match at least one session in order for a Request to be successful; otherwise a Disconnect-NAK or CoA-NAK MUST be sent." Section 2.3: "A NAS that does not support dynamic authorization changes applying to multiple sessions MUST send a CoA-NAK or Disconnect-NAK in reply; an Error-Cause Attribute with value 508 (Multiple Session Selection Unsupported) SHOULD be included." | CoA/DM still splits selection across two tables: `findSubscriberSession` (which requires `AttrAcctSessionID` and calls `Registry.LookupByAcctSessionID`) followed by an L2TP-only fallback (`oneSession` / `findSessions` reading `l2tp.Snapshot()` and `acctInstance.currentSessionIDs()`). Meanwhile `subscriber_bridge.go` and `pppoe/subsystem.go` write the internal canonical `Session.ID` into `Session.AcctSessionID` using full-copy `Get`/`Add`, never the wire `Acct-Session-Id` (`T-S-bootTag-counter`). Consequently: (1) a real DAC's wire `Acct-Session-Id` always misses the registry and falls into the L2TP-only fallback, which NAKs every CoS change 506 ("no access interface") even when the registry entry carries an `AccessInterface` (AC-5); (2) an L2TP and a PPPoE session sharing a `User-Name` never reach 508 because the fallback sees L2TP only (AC-6); (3) a PPPoE session cannot be selected by `User-Name` or `Framed-IP-Address` because `findSubscriberSession` requires `Acct-Session-Id` (AC-12); (4) an accounting reload (`acct.go::detach`) drops live sessions from `currentSessionIDs()` (R-2). **Since 2026-11-29 the wire-id half of S-2 belongs to `spec-lifecycle-invariants`** (see "Moved to `spec-lifecycle-invariants`" below): it removes the cause of (1), and it settles (4) the other way, by clearing a retired id (its AC-29). This spec keeps the one selector over the registry, which answers (2) and (3), and keeps AC-5 as that selector's proof |
 
@@ -94,7 +94,7 @@ This spec keeps everything else in S-2, S-3 and T-1. That covers one selector ov
 
 ### Architecture Docs
 - [ ] `docs/contributing/rfc-conformance-gates.md` - extraction sign-off, tagged-test routes, discrimination records
-  → Constraint: every tagged unit whose body or producer changes stales its `rfc/discrimination/rfc5176.json` record; re-record with `./le rfc record`, never by hand. Every changed RFC-tagged unit is judged by an independent `ze-test-judge` agent (`ai/META-DECISIONS.md`).
+  → Constraint: every tagged unit whose body or producer changes stales its `standards/rfc/discrimination/rfc5176.json` record; re-record with `./le rfc record`, never by hand. Every changed RFC-tagged unit is judged by an independent `ze-test-judge` agent (`ai/META-DECISIONS.md`).
   → Constraint: the 2026-09-01 extraction sign-off is not re-signed unless a site's disposition changes; no new requirement rows are added, so S-2, S-3 and T-1 are proven under existing rows RFC5176-3.3-1, RFC5176-2.3-5, RFC5176-2.3-6, RFC5176-2.3-7, RFC5176-3.6-1, RFC5176-3-1 and RFC5176-3.5-8.
 - [ ] `docs/guide/l2tp.md` CoA/DM listener section (lines 1244-1365) - operator page for the CoA/DM listener
   → Constraint: at HEAD the page documents the 3-attribute matcher, 401 for `NAS-Identifier` / `Framed-IP-Address`, and the L2TP-only fallback using `currentSessionIDs`. `spec-lifecycle-invariants` rewrites that `findSessions` paragraph to the registry's issued id and drops the `currentSessionIDs` anchor; this spec rewrites it again when the unified selector deletes `findSessions`. Each phase that changes a behaviour updates that section and its source anchors in the same phase (`ai/rules/documentation.md`, AC-11).
@@ -112,9 +112,9 @@ This spec keeps everything else in S-2, S-3 and T-1. That covers one selector ov
   → Constraint: `Calling-Station-Id` already rides `SessionIPAssignedPayload` into `acct.go`; this spec carries the same value onto `subscriber.Session` so CoA evaluates the exact value accounting sends.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc5176.md` - declared requirement IDs for RFC 5176
+- [ ] `standards/rfc/short/rfc5176.md` - declared requirement IDs for RFC 5176
   → Constraint: rows used: RFC5176-3.3-1 (Section 3 "MUST match at least one session"), RFC5176-2.3-5 (attributes mandatory, NAK when a change cannot be carried out), RFC5176-2.3-6 (atomic), RFC5176-2.3-7 (508), RFC5176-3.6-1 (identification only), RFC5176-3-1 (Disconnect carries identification and Section 3.6 table attributes only), RFC5176-3.5-8 (a NAS never sends 502 "Request Not Routable"). Every row whose producer changes owes an independent re-judge.
-- [ ] `rfc/full/rfc5176.txt` - Sections 2.2, 2.3, 3, 3.5, 3.6
+- [ ] `standards/rfc/full/rfc5176.txt` - Sections 2.2, 2.3, 3, 3.5, 3.6
   → Constraint: Section 3: "The combination of NAS and session identification attributes included in a CoA-Request or Disconnect-Request packet MUST match at least one session in order for a Request to be successful; otherwise a Disconnect-NAK or CoA-NAK MUST be sent."
   → Constraint: Section 3: "If all NAS identification attributes match, and more than one session matches all of the session identification attributes, then a CoA-Request or Disconnect-Request MUST apply to all matching sessions." Section 2.3 allows NAK 508 when multi-session changes are unsupported.
   → Constraint: Section 3.5: 403 (`ErrorCauseNASIdentificationMismatch`) when one or more NAS identification attributes do not match this NAS; 503 (`ErrorCauseSessionNotFound`) when session identification matches no session; 401 (`ErrorCauseUnsupportedAttribute`) for unsupported attributes; 407 (`ErrorCauseInvalidAttributeValue`) for invalid attribute values including an unregistered CoS profile.
@@ -250,7 +250,7 @@ This spec keeps everything else in S-2, S-3 and T-1. That covers one selector ov
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The 2026-09-01 signed extraction mappings remain accurate after the residual fixes | `rfc/extraction/rfc5176.json` signed 2026-09-01 | Signature masks stale evidence | Review affected sites, re-record discrimination records, and independently re-judge all 7 rows | unvalidated |
+| A-1 | The 2026-09-01 signed extraction mappings remain accurate after the residual fixes | `standards/rfc/extraction/rfc5176.json` signed 2026-09-01 | Signature masks stale evidence | Review affected sites, re-record discrimination records, and independently re-judge all 7 rows | unvalidated |
 | A-2 | The `NASPortID` this spec records with the issued id reaches the registry entry and survives the transports' later `Get` + `Add` updates, exactly as `spec-lifecycle-invariants` makes the issued `AcctSessionID` survive them | `spec-lifecycle-invariants` R-17: the transports add the entry before they publish the assignment the accountant reads, `Registry.SetAcctSessionID` is the only writer and `Add` keeps the stored value | The recorded `NASPortID` is lost, and a request carrying `NAS-Port-Id` answers 503 for a live session | `TestAcctIssuedSessionIDIsRecordedOnTheSubscriberSession` (a later `SessionUp` and `SessionIPAssigned` after the record keep `NASPortID`) | unvalidated |
 | A-3 | `subscriber_bridge.go` and `pppoe/subsystem.go` no longer write `AcctSessionID` | Delivered by `spec-lifecycle-invariants` (the four writes at HEAD lines 89, 181 of `subscriber_bridge.go` and 547, 600 of `pppoe/subsystem.go` go); this spec relies on it and does not edit those writes | A later `SessionUp` or `SessionIPAssigned` erases the wire ID | `spec-lifecycle-invariants` `TestRegistryKeepsIssuedAcctSessionID` | unvalidated |
 | A-4 | `LookupByAcctSessionID` has no non-test caller other than `coa.go::findSubscriberSession` once `spec-lifecycle-invariants` lands | Verified by repo grep 2026-11-26 (`internal/component/l2tp/`, `internal/plugins/cos/`); `spec-lifecycle-invariants` adds no production caller, but its tests `TestRegistryKeepsIssuedAcctSessionID` and `TestRegistrySetAcctSessionIDOnGoneEntry` assert through it | Removing `LookupByAcctSessionID` breaks another caller, or leaves those two tests unbuildable | Re-grep entire `internal/` and `cmd/` at implementation; those two tests are rewritten to read the entry with `Registry.Get` (see "Tests that `spec-lifecycle-invariants` adds and this spec changes") | unvalidated |
@@ -304,7 +304,7 @@ Note on retired ACs already landed at HEAD:
 | AC-5 | A CoA-Request for an L2TP session that has an `AccessInterface`, addressed by its wire `Acct-Session-Id` (`T-S-bootTag-N`), requesting a registered CoS profile (alone or beside a rate change) | Selected directly from `subscriber.Registry` by the unified selector, confirmed through `confirmCoA`, answered with CoA-ACK, and the requested VLAN QoS maps are installed on `AccessInterface`. The cause of the 506 at HEAD (the registry holding the internal ID) is removed by `spec-lifecycle-invariants`; this criterion proves the unified selector keeps the path | A pure L2TP LNS session with an empty `AccessInterface` still answers CoA-NAK 506 because there is no local access VLAN (`docs/architecture/traffic/cos-dynamic.md`) |
 | AC-6 | Supplied identification attributes match more than one live session in `subscriber.Registry`: (a) two L2TP sessions sharing `User-Name`; (b) one L2TP session and one PPPoE session sharing `User-Name` | Both cases answer CoA-NAK 508 / Disconnect-NAK 508 (`ErrorCauseMultiSessionUnsupported`) with zero changes and zero teardowns | None: Ze does not support multi-session dynamic authorization changes (RFC 5176 Section 2.3) |
 | AC-7 | A CoA-Request whose CoS profile (`cos:<name>` Filter-Id or vendor CoS VSA) is not registered in `internal/core/cos`, alone or beside a valid rate Filter-Id | Answered with CoA-NAK 407 (`ErrorCauseInvalidAttributeValue`) before session lookup, with zero backend calls, zero bus events, and no `doctor-radius-coa-apply` runtime finding. A registered profile continues to proceed to session selection and `confirmCoA` | Registered profiles whose backend apply fails still return 506 via `confirmCoA`, because 506 is the RFC 5176 cause for a backend resource failure rather than an invalid attribute value |
-| AC-9 | Termination-Action (RFC 2865 Section 5.29, Q-6 owner decision 2026-10-14) | `rfc/extraction/rfc5176.json` site 3.3:7 remains explicitly `feature-out-of-scope`; no reauthentication path is added and no completion is inferred from absence of attribute 29 | Explicit optional-feature exclusion retained by owner decision Q-6 |
+| AC-9 | Termination-Action (RFC 2865 Section 5.29, Q-6 owner decision 2026-10-14) | `standards/rfc/extraction/rfc5176.json` site 3.3:7 remains explicitly `feature-out-of-scope`; no reauthentication path is added and no completion is inferred from absence of attribute 29 | Explicit optional-feature exclusion retained by owner decision Q-6 |
 | AC-10 | RFC 5176 conformance evidence after all edits | Selector and value tests prove positive and negative polarities, every modified RFC-tagged test is approved by independent `ze-test-judge`, every staled discrimination record is refreshed with `./le rfc record`, rows RFC5176-3.3-1, -2.3-5, -2.3-6, -2.3-7, -3.6-1, -3-1 and -3.5-8 are independently re-judged, and `./le rfc check` passes for `rfc5176` | None: no stale record or unjudged row is permitted |
 | AC-11 | Operator and architecture documentation (`docs/guide/l2tp.md`, `docs/architecture/l2tp/subscriber-session-model.md`, `docs/architecture/l2tp/bng-5-pppoe.md`, `docs/architecture/traffic/cos-dynamic.md`, `docs/architecture/testing/interop.md`) | Updated in the same phase as each behaviour change: `docs/guide/l2tp.md` documents the 10 evaluated identification attributes, 4 unsupported (401), NAS identity mismatch (403 with `source-address` / `nas-identifier` fix), unified registry selection (including PPPoE by `User-Name` / `Framed-IP-Address`), unknown CoS profile 407, and updated source anchors; `subscriber-session-model.md` updates `CallingStationID`, `NASPortID` and the CoA/DM walk departure (wire `AcctSessionID`, `Registry.SetAcctSessionID` and `show subscriber` are documented there by `spec-lifecycle-invariants`); `bng-5-pppoe.md` documents PPPoE CoA/DM selection; `cos-dynamic.md` documents 407 in `setCoSProfile`; `interop.md` documents the new scenarios | None: docs stay synchronized with producing code |
 | AC-12 | A live PPPoE session in `subscriber.Registry` addressed by `User-Name` or (on CoA-Request only) `Framed-IP-Address`, and no `Acct-Session-Id` | The unified selector finds the PPPoE entry. A Disconnect-Request goes through the `DisconnectHandler` `spec-lifecycle-invariants` registers (I-4, AC-15) and answers Disconnect-ACK once the session is torn down. A CoA-Request enters `applySubscriberCoA` -> `confirmCoA`, reaches the PPPoE owners `spec-lifecycle-invariants` keys by canonical `SubscriberID` (AC-3), and answers CoA-ACK with the change applied. A Disconnect-Request carrying `Framed-IP-Address` answers 401 (AC-2). The same selector also matches the PPPoE session by the wire `Acct-Session-Id` `spec-lifecycle-invariants` records for it | An owner that cannot apply answers CoA-NAK 506 and a teardown that fails answers Disconnect-NAK 504, never a false ACK (RFC 5176 Section 2.3) |
@@ -368,7 +368,7 @@ Deleting `LookupByAcctSessionID` and the `findSessions` walk reaches tests the d
 | `TestCoAMatchesIssuedAcctSessionID` | `internal/component/l2tp/plugins/authradius/coa_test.go` | Runs through the unified selector instead of `findSubscriberSession` and `findSessions` | A CoA and a Disconnect-Request naming the issued id match; the canonical ID or an unknown id answers 503 |
 | `TestDisconnectL2TPMatchesRegistryIssuedID` | `internal/component/l2tp/plugins/authradius/coa_test.go` | Runs through the unified selector instead of `findSessions` | An L2TP Disconnect-Request naming the issued id tears the session down; another id answers 503 |
 | `TestCoAUserNameAloneStillMatchesL2TP` | `internal/component/l2tp/plugins/authradius/coa_test.go` | Runs through the unified selector instead of `findSessions` | User-Name and NAS-Port without Acct-Session-Id select the L2TP session; two matches answer 508 |
-- Because `coa.go` (the producer) changes, `./le rfc record` refreshes every staled discrimination record in `rfc/discrimination/rfc5176.json`.
+- Because `coa.go` (the producer) changes, `./le rfc record` refreshes every staled discrimination record in `standards/rfc/discrimination/rfc5176.json`.
 
 ### Boundary Tests (numeric inputs)
 
@@ -408,7 +408,7 @@ Each scenario records a forced red: revert the selector producer, rebuild the Ze
 - `docs/architecture/l2tp/bng-5-pppoe.md` - document PPPoE CoA/DM selection by `User-Name` and `Framed-IP-Address`
 - `docs/architecture/traffic/cos-dynamic.md` - add `setCoSProfile` `coreCos.Lookup` 407 refusal to Consequences
 - `docs/architecture/testing/interop.md` - add the two new scenarios to the `interop-radius-subscriber` table
-- `rfc/audit/rfc5176.json` - independently re-judged verdicts for the 7 rows; `rfc/discrimination/rfc5176.json` (tool-written via `./le rfc record`)
+- `standards/rfc/audit/rfc5176.json` - independently re-judged verdicts for the 7 rows; `standards/rfc/discrimination/rfc5176.json` (tool-written via `./le rfc record`)
 
 ## Files to Create
 - `internal/component/l2tp/plugins/authradius/rfc5176_session_selector_test.go` - AC-1..AC-6 and AC-12 unit tests
@@ -447,7 +447,7 @@ Each scenario records a forced red: revert the selector producer, rebuild the Ze
 | 6 | Has a user guide page? | Yes | `docs/guide/l2tp.md` CoA/DM section (AC-11) |
 | 7 | Wire format changed? | No | Standard RFC 5176 packets; corrected Error-Cause and attribute evaluation |
 | 8 | Plugin SDK/protocol changed? | No | None |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/audit/rfc5176.json`, `rfc/discrimination/rfc5176.json`; regenerate `docs/features/rfc-status.md` if any verdict moves |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/audit/rfc5176.json`, `standards/rfc/discrimination/rfc5176.json`; regenerate `docs/features/rfc-status.md` if any verdict moves |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` (`The FreeRADIUS subscriber suite` table); `docs/functional-tests.md` if fixtures are listed there |
 | 11 | Affects daemon comparison? | No | None |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/l2tp/subscriber-session-model.md` (CoA/DM unified registry walk, `CallingStationID`, `NASPortID`, removed `LookupByAcctSessionID`), `docs/architecture/l2tp/bng-5-pppoe.md` (PPPoE CoA/DM selection), `docs/architecture/traffic/cos-dynamic.md` (407 on unknown profile in `setCoSProfile`) |
@@ -527,7 +527,7 @@ none
    - Files: `internal/le/interoplab/radiussubscriber/radiussubscriber.go`, `check_coa_selection.go`, scenario directories under `test/interop-radius-subscriber/scenarios/`, `docs/architecture/testing/interop.md`
    - Verify: forced red observed by reverting selector producer and rebuilding image, then restored green
 5. **Phase: Evidence and independent re-judge (AC-9, AC-10)**
-   - Files: `rfc/audit/rfc5176.json`, `rfc/discrimination/rfc5176.json`
+   - Files: `standards/rfc/audit/rfc5176.json`, `standards/rfc/discrimination/rfc5176.json`
    - Verify: independent re-judge of RFC5176-3.3-1, -2.3-5, -2.3-6, -2.3-7, -3.6-1, -3-1 and -3.5-8; site 3.3:7 remains `feature-out-of-scope`; `./le rfc check` green
 
 ### Critical Review Checklist
@@ -623,7 +623,7 @@ Every MUST/MUST NOT this spec enforces carries `// RFC 5176 Section X.Y: "<quote
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

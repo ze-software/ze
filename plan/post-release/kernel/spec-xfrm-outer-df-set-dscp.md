@@ -65,7 +65,7 @@ feature.
 - [ ] `docs/architecture/doctor-and-health-checks.md` - "Kernel capabilities: one enrolment, three callers"
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4301.md` - RFC4301-8.1-2 and RFC4301-5.1.2.1-1
+- [ ] `standards/rfc/short/rfc4301.md` - RFC4301-8.1-2 and RFC4301-5.1.2.1-1
 
 ## Current Behavior (MANDATORY)
 
@@ -139,7 +139,7 @@ Still to read at design: `outer_header.go`, the kernel's
 | AC-2 | `dscp-map 46` on a tunnel-mode peer, Ze's kernel with the patch, IPv4 and IPv6 outer | the outer header carries DSCP 46 whatever the inner DSCP, with the ECN bits still derived from the inner packet as RFC 6040 asks, observed on the wire |
 | AC-3 | either option on a kernel without the patch (a stock distribution kernel) | the commit is refused naming the missing kernel feature and the fix, and `ze doctor` reports the capability absent; no SA is installed with another treatment |
 | AC-4 | the interop scenario `tunnel-df-treatment` extended with a `set` phase, and a DSCP phase | strongSwan's counters read DF set and the configured DSCP on the outer header; each phase proven red by breaking the producer |
-| AC-5 | `rfc/short/rfc4301.md` read after the change | RFC4301-8.1-2 and RFC4301-5.1.2.1-1 carry tagged tests for set and for a fixed value, with discrimination records |
+| AC-5 | `standards/rfc/short/rfc4301.md` read after the change | RFC4301-8.1-2 and RFC4301-5.1.2.1-1 carry tagged tests for set and for a fixed value, with discrimination records |
 | AC-6 (amended 2026-11-20, from the closure of spec-rfc4301-architecture-gaps, which homed the row here) | RFC4301-4.4.2.1-16 and RFC4301-5.1.2.1-1 "map to unprotected DSCP values (array)": a tunnel-mode peer configured with a per-value map from inner DSCP values to outer DSCP values | each inner DSCP the map names reaches the wire as its mapped outer value and an unnamed one takes the configured default, observed on the wire on Ze's kernel with the patch; a backend that cannot write a mapped value refuses the commit rather than installing another; both rows' `{partial}` annotations are replaced by tagged proof with discrimination records |
 | AC-7 (amended 2026-11-20, same origin) | RFC4301-4.4.2.1-17 "Path MTU: any observed path MTU and aging variables.": a tunnel-mode SA whose path MTU is lowered by an ICMP Fragmentation Needed or Packet Too Big | the SAD entry's observed path MTU and its aging are held for that SA (the per-SA MTU Linux XFRM caches on the SA's bundle is read first, as the candidate holder) and Ze reads it back per SA; a tagged positive and negative test proves the value and its expiry, and the row's `{gap}` is replaced by that proof |
 
@@ -154,7 +154,7 @@ Still to read at design: `outer_header.go`, the kernel's
 - `internal/component/ike/dataplane/xfrm_linux.go` - the two predicates and `xfrmStateFromParams`
 - `gokrazy/kernel/patches/series` - the new patch
 - `docs/architecture/linux-limitations.md` - LL-XFRM-OUTER-DF-SET-DSCP gains the Ze-kernel answer
-- `rfc/short/rfc4301.md` - RFC4301-8.1-2 and RFC4301-5.1.2.1-1
+- `standards/rfc/short/rfc4301.md` - RFC4301-8.1-2 and RFC4301-5.1.2.1-1
 
 ## Implementation Steps
 

@@ -40,7 +40,7 @@ Standing architectural constraints that every child spec enforces:
 |---|------|----------------|-----------|-------|--------|
 | 1 | `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` | `ai/doors/bgp-engine.md` | 60 | Reactor, FSM, wire/wireu, BGP config, BGP CLI decode, BGP server/format, core BGP attributes | design |
 | 2 | `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` | `ai/doors/bgp-plugins.md` | 24 | BGP plugins (`cmd/peer`, `cmd/announce`, `cmd/update`, `filter_community`, `filter_prefix`, `rib`, `adj_rib_in`, `rs`, `rr`, `bmp`, `rpki`, `nlri/*`) | design |
-| 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` | `ai/doors/le-tooling.md` | 15 | `.ci` functional tests, `test/interop/scenarios/`, `rfc/short/` enrollment, `docs/architecture/testing/interop.md` | design |
+| 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` | `ai/doors/le-tooling.md` | 15 | `.ci` functional tests, `test/interop/scenarios/`, `standards/rfc/short/` enrollment, `docs/architecture/testing/interop.md` | design |
 
 ## Required Reading
 
@@ -220,7 +220,7 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 | 6 | Has a user guide page? | No | Tracked per child |
 | 7 | Wire format changed? | No | Tracked per child |
 | 8 | Plugin SDK/protocol changed? | No | Tracked per child |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | Tracked in Child 1 and Child 3 (`rfc/short/`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | Tracked in Child 1 and Child 3 (`standards/rfc/short/`) |
 | 10 | Test infrastructure changed? | No | Tracked in Child 3 |
 | 11 | Affects daemon comparison? | No | No daemon comparison change |
 | 12 | Internal architecture changed? | No | Tracked per child |

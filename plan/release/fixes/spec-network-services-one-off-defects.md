@@ -53,9 +53,9 @@ Specifically, this spec fixes eight open defects:
 - [ ] `ai/rules/platform-linux.md`, `ai/rules/user-facing-errors.md`, `ai/rules/interop-and-goal-validation.md`
 
 ### RFC Summaries
-- [ ] `rfc/full/rfc6891.txt` Sections 6.1.1 and 6.1.3 (OPT RR count FORMERR, OPT echo, EDNS version BADVERS)
-- [ ] `rfc/full/rfc4035.txt` Section 3 (EDNS0 UDP receive buffer size, RFC4035-3-1 and RFC4035-3-2)
-- [ ] `rfc/full/rfc2131.txt` Section 4.1 (host address reachability for DHCPv4 ranges)
+- [ ] `standards/rfc/full/rfc6891.txt` Sections 6.1.1 and 6.1.3 (OPT RR count FORMERR, OPT echo, EDNS version BADVERS)
+- [ ] `standards/rfc/full/rfc4035.txt` Section 3 (EDNS0 UDP receive buffer size, RFC4035-3-1 and RFC4035-3-2)
+- [ ] `standards/rfc/full/rfc2131.txt` Section 4.1 (host address reachability for DHCPv4 ranges)
 
 ## Current Behavior (MANDATORY)
 

@@ -76,9 +76,9 @@ extends the key if an input differs).
   → Decision: compiler enforcement through unexported fields in a package of its own; no source gate.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7911.md`, read against `rfc/full/rfc7911.txt` Sections 2 and 5
+- [ ] `standards/rfc/short/rfc7911.md`, read against `standards/rfc/full/rfc7911.txt` Sections 2 and 5
   → Constraint: under ADD-PATH the path identifier is part of the route's identity.
-- [ ] `rfc/short/rfc4271.md`, Section 4.3 (a withdrawal pairs with the announcement it names)
+- [ ] `standards/rfc/short/rfc4271.md`, Section 4.3 (a withdrawal pairs with the announcement it names)
 
 **Key insights:**
 - RFC 7911 Section 2: "a new identifier (termed "Path Identifier" hereafter) needs to be introduced so that a particular path for an address prefix can be identified by the combination of the address prefix and the Path Identifier."
@@ -396,7 +396,7 @@ expectations are unverified.
 | 6 | Has a user guide page? | Yes | `docs/guide/route-reflection.md`: update deleted `walkUnicastNLRIs`/`walkVPNNLRIs` anchors and state that source down withdraws every reflected route of every family |
 | 7 | Wire format changed? | No | wire encodings unchanged |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc7911.md`, rows backed by the new reflector ADD-PATH tests |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc7911.md`, rows backed by the new reflector ADD-PATH tests |
 | 10 | Test infrastructure changed? | No | none |
 | 11 | Affects daemon comparison? | No | none |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` (withdrawal key), `docs/architecture/bgp/structural-forwarding.md` (forward key), `docs/architecture/config/syntax.md` (canonical peer config key), `docs/architecture/wire/nlri.md` (repoint deleted `walkNLRIsAllocating`/`walkVPNNLRIs` anchors), `docs/architecture/update-building.md` (repoint `fwdBodyCacheKey` anchor on line 1491) |
@@ -453,7 +453,7 @@ none
 2. **Phase: Route reflector key and proof** -- finalize `rr/routekey.New` on `nlrisplit.GetPrefixKey`, migrate `receive_owner_test.go` off `updateWithdrawalMapText`, complete unit tests, `test/plugin/rr-withdraw-equal-length-evpn.ci`, FRR source research, and interop scenario `bgp-rr-departure-equal-length-evpn-frr` (AC-2, AC-3, AC-4)
 3. **Phase: Forward body cache key** -- finalize `reactor/fwdkey` and `TestFwdBodyKeyDeterminesBuilderInputs`; if any builder input differs across equal keys, extend `fwdkey.Key` (or read from `bgpctx.Registry.Get(destCtxID)`); verify inlining and zero allocations with `-gcflags=-m` (AC-5, A-5)
 4. **Phase: Per-peer config key** -- canonical `PeerKey`, `AddrKey`, and `LookupPeerConfig` in `configjson/traverse.go`; delete duplicate canonicalizations in `blackholecfg.Parse` and `rpki` `parsePeerActions`; switch `rpki_status.go` and `filter_community/blackhole.go` to accessors and delete `filter_community`'s dead `dest.Name` lookup; canonicalize `role/config.go` (`configs`, `nameToIP`, `configuredPeerKeys`, `CapabilityDecl.Peers`); verify `test/plugin/rpki-per-peer-address-spelling.ci` and unit tests (AC-6, AC-7)
-5. **Phase: Docs and RFC annotations** -- update `docs/architecture/core-design.md`, `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/config/syntax.md`, `docs/architecture/wire/nlri.md`, `docs/architecture/update-building.md`, `docs/guide/route-reflection.md`, and `rfc/short/rfc7911.md` with discrimination records
+5. **Phase: Docs and RFC annotations** -- update `docs/architecture/core-design.md`, `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/config/syntax.md`, `docs/architecture/wire/nlri.md`, `docs/architecture/update-building.md`, `docs/guide/route-reflection.md`, and `standards/rfc/short/rfc7911.md` with discrimination records
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -547,7 +547,7 @@ Add `// RFC 7911 Section 2: "<quoted text>"` above `rr/routekey`'s Path Identifi
 
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] No code snippets
 - [ ] FRR source read for the interop scenario (owed research above)
 

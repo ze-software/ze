@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | bfd-vrrp |
-| Release reason | RFC 9568 is declared by no release profile (`rfc/short/rfc9568.md` Use cases `-`), and suppressing the final advertisement is an operator option Ze lacks, so both wait until after the first release |
+| Release reason | RFC 9568 is declared by no release profile (`standards/rfc/short/rfc9568.md` Use cases `-`), and suppressing the final advertisement is an operator option Ze lacks, so both wait until after the first release |
 | RFC gaps | RFC9568-6.4.3-4, RFC9568-6.4.2-3, RFC9568-8.2.3-1 |
 | Depends | - |
 | Phase | - |
@@ -62,8 +62,8 @@ today (AC-5).
   Advertisement for the virtual router leaves from it
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9568.md` - rows RFC9568-6.4.2-3, RFC9568-6.4.3-4, RFC9568-8.2.3-1, all `{gap}` today
-- [ ] `rfc/short/rfc4861.md` - Section 6.2.5, the final advertisement
+- [ ] `standards/rfc/short/rfc9568.md` - rows RFC9568-6.4.2-3, RFC9568-6.4.3-4, RFC9568-8.2.3-1, all `{gap}` today
+- [ ] `standards/rfc/short/rfc4861.md` - Section 6.2.5, the final advertisement
 
 RFC text read for this spec:
 
@@ -229,7 +229,7 @@ sent.
 - `internal/component/iface/reconcile_ra.go` - carry the leaf
 - `internal/plugins/iface/ra/sender_linux.go` - honor the leaf; virtual-router source
 - `internal/plugins/vrrp/instance.go` - start and stop the virtual router's advertisement on state change
-- `rfc/short/rfc9568.md` - the three rows leave `{gap}`
+- `standards/rfc/short/rfc9568.md` - the three rows leave `{gap}`
 
 ## Files to Create
 - the functional test `ra-final-advertisement-off` under `test/plugin/`

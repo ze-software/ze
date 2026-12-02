@@ -31,7 +31,7 @@ VPP's nat64 plugin.
 |----------|---------------------|----------------------------|
 | D1: which layer translates | Both data planes translate: Jool, carried in Ze's kernel, on the kernel backend, and VPP's nat64 plugin on the VPP backend. A userspace TUN translator is not built | Two backend design sections below, each with its own ACs. Neither backend refuses NAT64 for want of a translator |
 | D2: govpp `binapi/nat64` | No approval needed: every module already in `go.mod` may be used in full, except experimental crypto modules such as Cloudflare's `circl`, and `go.fd.io/govpp` is already required | The vendored govpp tree gains `binapi/nat64` (today it carries `nat44_ed` and `nat_types` only). It is a new package of an already-required module, so `go mod vendor` adds it in the same commit as the code that first imports it |
-| D3: RFC enrolment | RFC 6146 (stateful NAT64), RFC 6052 (address format) and RFC 7915 (SIIT) are not enrolled in any profile and get no `rfc/short/` summary: RFC validation scope does not grow, and RFCs no profile lists wait until after the first release | The feature ships with no conformance figure, ledger rows or discrimination records; code still quotes the RFC sentences it implements |
+| D3: RFC enrolment | RFC 6146 (stateful NAT64), RFC 6052 (address format) and RFC 7915 (SIIT) are not enrolled in any profile and get no `standards/rfc/short/` summary: RFC validation scope does not grow, and RFCs no profile lists wait until after the first release | The feature ships with no conformance figure, ledger rows or discrimination records; code still quotes the RFC sentences it implements |
 
 ## Required Reading
 

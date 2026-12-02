@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | forwarding |
-| Release reason | Ze ships Router Advertisement origination, Router Solicitation answering and VRRP unsolicited Neighbor Advertisements, so shipped code must meet the RFC 4861 MUSTs of those capabilities. The nine rows below are `{gap}` in `rfc/short/rfc4861.md`; ND Proxy and AH/ESP-secured ND were split into `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per the 2026-11-24 owner decision |
+| Release reason | Ze ships Router Advertisement origination, Router Solicitation answering and VRRP unsolicited Neighbor Advertisements, so shipped code must meet the RFC 4861 MUSTs of those capabilities. The nine rows below are `{gap}` in `standards/rfc/short/rfc4861.md`; ND Proxy and AH/ESP-secured ND were split into `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per the 2026-11-24 owner decision |
 | RFC gaps | RFC4861-6.1.1-2, RFC4861-4.6-1, RFC4861-4.4-3, RFC4861-6.2.1-1, RFC4861-6.2.1-8, RFC4861-6.2.4-1, RFC4861-6.2.5-2, RFC4861-7.2.6-1, RFC4861-9-7 |
 | Depends | - |
 | Phase | - |
@@ -67,7 +67,7 @@ FRR (`FRRouting/frr`, `zebra/rtadv.c`) and BIRD (`labs/bird`, `proto/radv/packet
   → Decision: `internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation` is already wired into both kernel and VPP carriers and delegates to shared `internal/core/ndp`
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4861.md` and `rfc/full/rfc4861.txt`, Sections 4.4, 4.6, 4.6.4, 6.1.1, 6.2.1 to 6.2.5, 7.2.6, 9, and 10
+- [ ] `standards/rfc/short/rfc4861.md` and `standards/rfc/full/rfc4861.txt`, Sections 4.4, 4.6, 4.6.4, 6.1.1, 6.2.1 to 6.2.5, 7.2.6, 9, and 10
   → Constraint: every MUST/MUST NOT row listed in `RFC gaps` receives both positive and negative tagged tests and recorded discrimination verdicts via `./le rfc record`
 
 **Key insights:**
@@ -167,7 +167,7 @@ FRR (`FRRouting/frr`, `zebra/rtadv.c`) and BIRD (`labs/bird`, `proto/radv/packet
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 (`docs/architecture/core-design.md`) | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP "is refused at daemon start", is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix. A commit, a reload and `ze config validate` still refuse such a configuration, by the same verdict as before. Thomas was asked whether the rule that ze always starts replaces the refusal at start, "(a) yes, ze starts, that feature stays off and ze doctor reports the mismatch, while commit and reload still refuse it; (b) no", and answered "2a" (voice-transcribed). The reason is the one of the row above: a daemon that does not start brings up no networking, so the operator cannot reach the box to correct the mismatch." | agrees | `link-mtu` sits inside `router-advertisement` (`ze:backend "kernel"`), so at start under VPP it is excluded with the container and reported under `doctor-dataplane-mismatch`, while commit, reload, and `ze config validate` still refuse it. |
 | `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` | Consequences | the `// Design:` page of `internal/plugins/vrrp/*`; a page this spec modifies | "Cross-leaf config rules need sibling context, so they live in the plugin's `InProcessConfigVerifier` and `OnConfigVerify`, not in per-leaf `ze:validate`." | agrees | Refusing multicast IPv6 `virtual-address` entries belongs in `validateGroup` (executed by both `InProcessConfigVerifier` and `OnConfigVerify`), keeping `ze config validate` offline and matching the existing first-VIP link-local rule. |
 | `docs/architecture/doctor-and-health-checks.md` | Every finding names the command that fixes it | the `// Design:` page of `internal/plugins/iface/ra/register_doctor_codes.go` | "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label, as an operator error holds its fix (`internal/core/opererr`)." | agrees | `doctor-iface-ra-forwarding` stays registered at `DoctorPhasePostConfig` and keeps its explicit `Fix` command (`set ipv6 forwarding true on the unit`). |
-| `ai/rules/repo-maintenance.md` | Directives | the `// Design:` page of `internal/plugins/iface/ra/doctor.go` | "A change that adds or changes a surface future agents use, verify, document or avoid MUST update its discovery path in the same work" | agrees | This spec updates `docs/features/interfaces.md`, `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/guide/configuration.md`, `docs/config-reference.md`, `docs/plugin-development/metrics.md`, and `rfc/short/rfc4861.md` alongside the code changes. |
+| `ai/rules/repo-maintenance.md` | Directives | the `// Design:` page of `internal/plugins/iface/ra/doctor.go` | "A change that adds or changes a surface future agents use, verify, document or avoid MUST update its discovery path in the same work" | agrees | This spec updates `docs/features/interfaces.md`, `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/guide/configuration.md`, `docs/config-reference.md`, `docs/plugin-development/metrics.md`, and `standards/rfc/short/rfc4861.md` alongside the code changes. |
 | `docs/research/l2tpv2-ze-integration.md` | 9.5 IPv6 Routes | the `// Design:` page of `internal/component/l2tp/ppp/router_solicitation.go` | "Solicitation admission checks the received interface index and Hop Limit before it signals the RA scheduler. The shared body validator checks the type, code, minimum length and bounded option lengths, and rejects a source link-layer option with an unspecified source." | agrees | Delegating `ppp.ValidRouterSolicitation` to `ndp.ValidRouterSolicitation` preserves the exact validation contract while sharing one validator with `internal/plugins/iface/ra`. |
 | `docs/config-reference.md` | IPv6 Router Advertisements | a page this spec modifies | "Sending is separate from accepting. Set `forwarding true` on an advertising interface, and leave `accept-ra` at 0 unless the same interface also learns from another router." | agrees | Keeping `forwarding` and `accept-ra` separate remains unchanged; this spec adds `link-mtu` and `ze_iface_ra_rs_discarded_total` to this section and notes forwarding suppression of non-zero Router Lifetime RAs alongside `doctor-iface-ra-forwarding`. |
 | `docs/plugin-development/metrics.md` | Full Inventory | a page this spec modifies | "`ze_iface_ra_sent_total` counts every Router Advertisement put on the wire." | agrees | `ze_iface_ra_rs_discarded_total` follows the `ze_iface_ra_<event>_total` naming policy with `{interface, reason}` labels and is registered in the same `iface-ra` `SetMetricsRegistry` hook. |
@@ -249,7 +249,7 @@ FRR (`FRRouting/frr`, `zebra/rtadv.c`) and BIRD (`labs/bird`, `proto/radv/packet
 |----------|--------|
 | What breaks if this is wrong? | IPv6 hosts on LAN links fail to receive RAs (if forwarding detection false-negatives), keep stale default routes (if final Router Lifetime 0 RA fails on forwarding loss), receive oversized RAs (if `SplitRA` miscomputes header size), or VRRP IPv6 failover announcements stall/break |
 | How is it reverted? | Single commit revert; `link-mtu` defaults to 0 so existing configs remain valid either way |
-| Who else touches this path? | `plan/post-release/features/spec-ra-vrrp-virtual-router.md` (skeleton, touches `sender_linux.go` and `reconcile_ra.go`); `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` (split sibling, touches `ze-iface-conf.yang` and `rfc/short/rfc4861.md`) |
+| Who else touches this path? | `plan/post-release/features/spec-ra-vrrp-virtual-router.md` (skeleton, touches `sender_linux.go` and `reconcile_ra.go`); `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` (split sibling, touches `ze-iface-conf.yang` and `standards/rfc/short/rfc4861.md`) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -275,7 +275,7 @@ FRR (`FRRouting/frr`, `zebra/rtadv.c`) and BIRD (`labs/bird`, `proto/radv/packet
 | AC-5 | Enabled `router-advertisement` unit with `hop-limit 128`, `reachable-time 45000`, `retransmit-timer 2000`, then updated to `reachable-time 0` or disabled | `applyRASysctl` emits `net.ipv6.conf.<dev>.hop_limit=128`, `net.ipv6.neigh.<dev>.base_reachable_time_ms=45000`, and `net.ipv6.neigh.<dev>.retrans_time_ms=2000` over EventBus under source `interface-ra` (overridable by explicit `sysctl` config); setting a leaf to `0` or disabling RA clears stale `interface-ra` defaults so `sysctl` restores the original kernel value (`RFC4861-6.2.1-8`) | Explicit operator `sysctl { setting ... }` overrides `interface-ra` defaults because Ze's `sysctl` precedence is `config > transient > default`; leaves set to `0` ("unspecified") do not overwrite the kernel default |
 | AC-6 | Unit with `router-advertisement enabled true` and non-zero `router-lifetime` (default 1800) when IPv6 forwarding is off, when forwarding turns on, and when forwarding turns off again (via config reload, `sysctl` EventBus, or direct procfs change), plus explicit `router-lifetime 0` with forwarding off | With forwarding off and `router-lifetime > 0`, no non-zero Router Lifetime RA is sent, `reconcileRA` suppresses the sender and logs WARN, and `ze doctor` reports `doctor-iface-ra-forwarding`; when forwarding turns on, advertising starts with the configured Router Lifetime; when forwarding turns off, one final RA with Router Lifetime 0 leaves immediately (within `ndp.CeaseWait`) and further non-zero Router Lifetime RAs are suppressed; explicit `router-lifetime 0` still advertises prefixes/RDNSS with Router Lifetime 0 (`RFC4861-6.2.4-1`, `RFC4861-6.2.5-2`, Thomas's 2026-11-24 D-6 reversal) | Explicit `router-lifetime 0` continues to advertise with Router Lifetime 0 while forwarding is off, as explicitly preserved by Thomas's ruling ("suppress non-zero Router Lifetime RAs when IPv6 forwarding is off") and RFC 4861 Section 6.2.5 |
 | AC-7 | `router-advertisement` unit carrying 50 prefixes (plus SLLA, MTU, routes, and RDNSS) on a 1500-octet link, and on a 1280-octet link, vs a 1-prefix unit | `ndp.SplitRA` and `Sender.run` transmit multiple valid RAs whose union contains every prefix, route, and RDNSS address in order and where every individual packet satisfies `40 + len(icmpv6Payload) <= effectiveMTU`; a 1-prefix advertisement produces a single unchanged RA (`RFC4861-9-7`) | none |
-| AC-8 | All nine RFC 4861 MUST gaps in `RFC gaps` | Each gap row in `rfc/short/rfc4861.md` has its `{gap}` removed, carries positive and negative RFC-tagged tests with discrimination records produced by `./le rfc record`, and passes `./le rfc check` | The four unstarted ND Proxy and AH/ESP-secured ND gaps (`RFC4861-7.2.8-1`, `7.2.8-2`, `11.2-1`, `11.2-2`) remain `{gap}` and are owned by `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per Thomas's 2026-11-24 ruling |
+| AC-8 | All nine RFC 4861 MUST gaps in `RFC gaps` | Each gap row in `standards/rfc/short/rfc4861.md` has its `{gap}` removed, carries positive and negative RFC-tagged tests with discrimination records produced by `./le rfc record`, and passes `./le rfc check` | The four unstarted ND Proxy and AH/ESP-secured ND gaps (`RFC4861-7.2.8-1`, `7.2.8-2`, `11.2-1`, `11.2-2`) remain `{gap}` and are owned by `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per Thomas's 2026-11-24 ruling |
 
 ## End-to-End User Stories
 
@@ -359,7 +359,7 @@ Note: the 2026-10-26 `rfc-extension-not-implemented.md` row (`IPv6 Neighbor Disc
 - `internal/plugins/vrrp/transport/announce.go` - family-specific repeat interval, round-by-round burst across VIPs, stop-interruptible sleep
 - `internal/plugins/vrrp/transport/transport.go` - pass `RetransTimer`-floored interval for IPv6 announcer and reject multicast VIP in `frameBuilder`
 - `internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go` - add `TestRFC4861UnsolicitedNASpacedByRetransTimer`
-- `rfc/short/rfc4861.md` - remove `{gap}` on the nine closed rows and update stale `ra_linux.go` pointers on those rows
+- `standards/rfc/short/rfc4861.md` - remove `{gap}` on the nine closed rows and update stale `ra_linux.go` pointers on those rows
 - `docs/features/interfaces.md` - document D-6 reversal, `link-mtu`, router own ND sysctls, link-MTU RA splitting, and `ze_iface_ra_rs_discarded_total`
 - `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` - document multicast IPv6 VIP refusal and `>= RetransTimer` unsolicited NA repeat spacing
 - `docs/guide/configuration.md` - document `link-mtu` under `router-advertisement`
@@ -404,7 +404,7 @@ Note: the 2026-10-26 `rfc-extension-not-implemented.md` row (`IPv6 Neighbor Disc
 | 6 | Has a user guide page? | Yes | `docs/guide/configuration.md` (`router-advertisement` section) |
 | 7 | Wire format changed? | Yes | `docs/features/interfaces.md` (MTU option and split RAs) and `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` (unsolicited NA spacing and target check); no `docs/architecture/wire/` page covers NDP |
 | 8 | Plugin SDK/protocol changed? | No | No `pkg/plugin/` change |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc4861.md` (remove `{gap}` on the nine closed rows with tagged test evidence) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4861.md` (remove `{gap}` on the nine closed rows with tagged test evidence) |
 | 10 | Test infrastructure changed? | No | Uses existing Go unit/userns/QEMU and `.ci` test runners |
 | 11 | Affects daemon comparison? | No | `docs/comparison.md` makes no per-row RFC 4861 claim altered by these fixes |
 | 12 | Internal architecture changed? | Yes | `docs/features/interfaces.md` (D-6 reversal, own ND sysctls, RA splitting) and `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` |
@@ -474,7 +474,7 @@ none
    - Tests: `TestRFC4861MTUOptionEncoded`, `TestRFC4861AdvertisementInsideLinkMTU`, `TestRFC4861WireAdvLinkMTUOption`, `TestRFC4861ForwardingLossSendsFinalZeroLifetimeRA`, `TestRFC4861WireRASplitsToFitLinkMTU`, `test/plugin/iface-ra-link-mtu-and-forwarding.ci`
    - Files: `internal/plugins/iface/ra/sender_linux.go`, `doctor.go`, `register_doctor_codes.go`, `rfc4861_ra_integration_linux_test.go`, `internal/core/ndp/rfc4861_router_advertisement_test.go`, `test/plugin/iface-ra-link-mtu-and-forwarding.ci`, `docs/features/interfaces.md`, `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/guide/configuration.md`, `docs/config-reference.md`, `docs/plugin-development/metrics.md`
    - Verify: wire captures confirm MTU option, forwarding suppression/final RA, and split RAs all `<= linkMTU`.
-5. **Phase: RFC records and summary update** -- remove `{gap}` on the nine closed rows of `rfc/short/rfc4861.md`, record discrimination verdicts via `./le rfc record` (including re-recording `TestRASolicitedResponse` if modified), and confirm `./le rfc check` passes.
+5. **Phase: RFC records and summary update** -- remove `{gap}` on the nine closed rows of `standards/rfc/short/rfc4861.md`, record discrimination verdicts via `./le rfc record` (including re-recording `TestRASolicitedResponse` if modified), and confirm `./le rfc check` passes.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -556,7 +556,7 @@ To be populated by independent `/ze-review` and `/ze-review-spec` rounds after i
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] FRR `zebra/rtadv.c` and BIRD `proto/radv/` checked and deciding functions quoted
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets

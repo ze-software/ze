@@ -36,11 +36,11 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 - [ ] `ai/rules/no-layering.md` - delete the copy, do not wrap it
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc7705.md` - migration AS and the IBGP rule
-- [ ] `rfc/short/rfc6811.md` - Route Origin ASN derivation
-- [ ] `rfc/short/rfc8277.md` - withdrawal Compatibility field
-- [ ] `rfc/short/rfc4271.md` - LOCAL_PREF, simultaneous announce and withdraw
-- [ ] `rfc/short/rfc7999.md` - BLACKHOLE readvertisement
+- [ ] `standards/rfc/short/rfc7705.md` - migration AS and the IBGP rule
+- [ ] `standards/rfc/short/rfc6811.md` - Route Origin ASN derivation
+- [ ] `standards/rfc/short/rfc8277.md` - withdrawal Compatibility field
+- [ ] `standards/rfc/short/rfc4271.md` - LOCAL_PREF, simultaneous announce and withdraw
+- [ ] `standards/rfc/short/rfc7999.md` - BLACKHOLE readvertisement
 
 **Key insights:**
 - The analysis named "JSON rail and raw rail" as a source of copies: a plugin that decodes event JSON reimplements what the raw accessor already answers. The fix makes JSON output-only for BGP semantics.
@@ -257,7 +257,7 @@ Another agent closes these in the journal; listed here so they are not re-owned.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Producers read for at least three owned rows (`neighborAS`, `originASFromParsed` and `rpkiOriginASFromASPath`, LOCAL_PREF literals, `protoName`, govpp `NewChannel` sites)

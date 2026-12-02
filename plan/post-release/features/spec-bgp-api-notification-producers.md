@@ -47,7 +47,7 @@ row to `fixed:`.
   → Constraint: producers register their notification types rather than hardcoding lists
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - BGP FSM state transitions for `peer-state-change`, `session-established`, and `session-closed`
+- [ ] `standards/rfc/short/rfc4271.md` - BGP FSM state transitions for `peer-state-change`, `session-established`, and `session-closed`
   → Constraint: emitted state names match RFC 4271 Section 8.2.2 FSM states
 
 **Key insights:**

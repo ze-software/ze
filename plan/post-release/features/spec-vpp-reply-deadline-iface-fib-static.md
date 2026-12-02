@@ -543,7 +543,7 @@ Populated during `/ze-review` and `/ze-review-spec` before closure (`plan/templa
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced (N-A: vendor GoVPP binary API, no RFC)
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (N-A: vendor GoVPP binary API, no RFC)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

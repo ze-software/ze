@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | bfd-vrrp |
-| Release reason | `rfc/short/rfc5882.md` names no release profile in its Use cases row (it is `-`), so the unproven part of RFC5882-4.4-1 waits until after the first release |
+| Release reason | `standards/rfc/short/rfc5882.md` names no release profile in its Use cases row (it is `-`), so the unproven part of RFC5882-4.4-1 waits until after the first release |
 | RFC gaps | RFC5882-4.4-1 |
 | Depends | - |
 | Phase | - |
@@ -27,7 +27,7 @@ RFC 5882 Section 4.4: "If multiple control protocols wish to establish BFD
 sessions with the same remote system for the same data protocol, all MUST share
 a single BFD session."
 
-What is proven (`rfc/audit/rfc5882/RFC5882-4.4-1.json`, tested selector "all
+What is proven (`standards/rfc/audit/rfc5882/RFC5882-4.4-1.json`, tested selector "all
 MUST share a single BFD session"): requests that reach one canonical key share
 one session at refcount 2, and that session lives until the last release. A
 request to a different remote system gets its own session.
@@ -61,8 +61,8 @@ quoted.
 - [ ] `docs/architecture/bfd.md` - the BFD service and session sharing
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc5882.md` - row RFC5882-4.4-1 and its `{partial}` marker
-- [ ] `rfc/full/rfc5882.txt` Section 4.4; `rfc/full/rfc5883.txt` Section 4.1; `rfc/full/rfc5881.txt` Section 2
+- [ ] `standards/rfc/short/rfc5882.md` - row RFC5882-4.4-1 and its `{partial}` marker
+- [ ] `standards/rfc/full/rfc5882.txt` Section 4.4; `standards/rfc/full/rfc5883.txt` Section 4.1; `standards/rfc/full/rfc5881.txt` Section 2
 
 ## Current Behavior (MANDATORY)
 
@@ -128,12 +128,12 @@ Candidates only. The design phase confirms or rejects each one.
 
 ## Files to Modify
 - `internal/component/bfd/engine/shared_session.go` - candidate, confirmed at design
-- `rfc/short/rfc5882.md` - the `{partial}` marker, once AC-1 is met
+- `standards/rfc/short/rfc5882.md` - the `{partial}` marker, once AC-1 is met
 
 ## Implementation Steps
 1. Design phase: read FRR's and BIRD's session-sharing source, then answer the design question in the Task.
 2. Write the red unit, then the fix, then record the break with `./le rfc record`.
-3. Independent re-judge of `rfc/audit/rfc5882/RFC5882-4.4-1.json`.
+3. Independent re-judge of `standards/rfc/audit/rfc5882/RFC5882-4.4-1.json`.
 
 ## Known Limitations
 - Skeleton: no design yet.

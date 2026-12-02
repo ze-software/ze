@@ -58,7 +58,7 @@ cycling Connect to Idle (RFC 4271 Section 8.2.2, Connect state, Event 18:
   → Constraint: the ExaBGP bridge can run as an external process; it reads peer state only through the `show bgp peer detail` command answer, so it follows the key rename and nothing else
 
 ### RFC Summaries
-- [ ] `rfc/short/rfc4271.md` - Section 8.2.2 state names (display-only reference; `Scope: cli`, no wire change)
+- [ ] `standards/rfc/short/rfc4271.md` - Section 8.2.2 state names (display-only reference; `Scope: cli`, no wire change)
   → Constraint: RFC 4271 Section 8.2.2, Connect state, Event 18 with no DelayOpenTimer: "changes its state to Idle." A peer retrying an unreachable address is in Idle between attempts, and the display must say Idle, not a Ze-invented name
 
 **Key insights:** (minimal context to resume after compaction)
@@ -589,7 +589,7 @@ none
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

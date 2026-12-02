@@ -66,7 +66,7 @@ escape, with `AddRoute` named in a `ze-state-excluded` entry.
 The population is every discrimination record whose `reason` is
 `kernel-producer`. `./le rfc discriminate stem <stem>` lists a stem's records
 with their `reason`, `kernel-functions` and `later-route` columns, and the files
-are `rfc/discrimination/<stem>/<rid>.json`. No second list is kept: a new
+are `standards/rfc/discrimination/<stem>/<rid>.json`. No second list is kept: a new
 `kernel-producer` escape joins the population when it is recorded, and a row
 leaves it when its proof record replaces the escape.
 
@@ -77,7 +77,7 @@ leaves it when its proof record replaces the escape.
   → Constraint: a record is written only from an observed red that names the tagged unit; a hand-written fingerprint is refused
   → Constraint: a paired break carries solo runs proving each break is needed
   → Decision: `kernel-producer` names `kernel-functions` and `later-route: patched-kernel`; this route consumes both
-- [ ] `rfc/discrimination/README.md` - the artifact contract, derived versus authored fields
+- [ ] `standards/rfc/discrimination/README.md` - the artifact contract, derived versus authored fields
   → Constraint: a new field is either authored or derived, and the page says which
 - [ ] `ai/rules/platform-linux.md` - kernel work and the runtime kernel
   → Constraint: kernel work uses the architecture of the machine the agent is on; the other architecture's kernel is never cross-compiled or emulated locally (`ai/META-DECISIONS.md`, "Test systems and labs")
@@ -85,7 +85,7 @@ leaves it when its proof record replaces the escape.
   → Constraint: the route proves the unit discriminates the kernel's behavior; it does not change which layer the summary declares
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc792.md` - the first population's summary
+- [ ] `standards/rfc/short/rfc792.md` - the first population's summary
   → Constraint: its `Implementation reason` names each kernel function in the spelling a record uses
 
 **Key insights:**
@@ -234,7 +234,7 @@ rows describe current mechanisms, not implementation of this proposal.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| the seven RFC 792 recordings | `rfc/discrimination/rfc792/` | an author records each row on the Mac and `./le rfc check` verifies it | |
+| the seven RFC 792 recordings | `standards/rfc/discrimination/rfc792/` | an author records each row on the Mac and `./le rfc check` verifies it | |
 
 ## Files to Modify
 - `internal/le/rfc/rfc.go` - the `patched-kernel` route in `discriminationRoutes`
@@ -243,7 +243,7 @@ rows describe current mechanisms, not implementation of this proposal.
 - `internal/le/rfc/discriminate_action.go` - the route in `observeFor`, the escape replaced on write
 - `internal/le/rfc/actions.go` - the `patch` keyword
 - `docs/contributing/rfc-conformance-gates.md` - the third proof route
-- `rfc/discrimination/README.md` - the new fields
+- `standards/rfc/discrimination/README.md` - the new fields
 
 ## Files to Create
 - `internal/le/rfc/discriminate_kernel_patch.go` - the patch shape check, the build and the two boots
@@ -303,7 +303,7 @@ rows describe current mechanisms, not implementation of this proposal.
    - Verify: one first-population row recorded end to end
 4. **Phase: Population** -- the seven RFC 792 rows recorded and their escapes removed
    - Tests: `./le rfc check`, `./le rfc discriminate stem rfc792`
-   - Files: the patch files and records under `rfc/discrimination/rfc792/`
+   - Files: the patch files and records under `standards/rfc/discrimination/rfc792/`
    - Verify: escaped count for RFC 792 falls by seven, proven count rises by seven
 
 ### Critical Review Checklist
@@ -357,7 +357,7 @@ rows describe current mechanisms, not implementation of this proposal.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests
@@ -774,7 +774,7 @@ protocol peer; the IPsec spec retains its existing interop obligations.
 | 0. Preparation wiring, completed with phases 1 and 2 | New `internal/le/rfc/kernel-proof/register.go`, action/prepare sources and tests, linked by `internal/le/register.go`; new `internal/appliance/runtimekernel_proof.go` and tests; `cache.go`, `runtimekernel_existing.go` | Wire the separate prepare action and typed native seam first; refuse until receipt/build/image dependencies are available. Complete distinct proof publication and validated cache hits with phases 1 and 2; preserve ordinary cache and shared staging. Update `docs/architecture/appliance/build-artifacts.md`, `docs/contributing/rfc-conformance-gates.md` and `ai/INDEX.md` |
 | 1. Native receipt and additive patch | `internal/appliance/kernelbuilder/recipe.go`, `driver.go`, `worker.go`; `tools/kernel-builder/main.go`; native Docker/QEMU request transports/tests and existing `internal/test/fixture/install_fixture.go` callers; new receipt output/type and strict Build decoder in kernelbuilder | Complete worker-derived build receipts, actual immutable builder/package/toolchain binding and confined extra patch; extend `docs/architecture/appliance/kernel-profiles.md` at the same time; preserve plain kernel.version readers and normal fixture requests |
 | 2. Explicit selected-tree image | `internal/le/setup/docker/host/actions.go`, `build.go`, `pins.go` and warm-hit/key tests; `internal/le/build/gokrazy/gokrazy.go`; `internal/appliance/instance` package/copy seams, SetGokGoEnv/ExecuteGok and vendored packing/localtime producers | Carry one tree through actual kernel/module/symlink/DTB/overlay packing and raw base-image acquisition. Bind non-kernel Go/module/package/localtime inputs and full output manifest plus typed native receipt identity where available. Ordinary legacy inputs use artifact-only; proof requires native-build. Verify cached image receipt/raw bytes before hit return; update `docs/architecture/appliance/docker-host.md`, `build-artifacts.md` and `kernel-profiles.md` |
-| 3. Record wiring and offline contract | `internal/le/rfc/actions.go`, `rfc.go`, `discriminate.go`, `discriminate_action.go`, `discriminate_validate.go`; new `discriminate_kernel_patch.go` and focused tests; existing `internal/le/build/compile/inputs.go` collector and shared toolchain/population seams where needed | Typed route, strict old-route compatibility, one binary, pre-compilation compiler-derived observer source/membership/context snapshot, pair and exact assertion/control selection. Preserve existing daemon/lint collectors; update `rfc/discrimination/README.md`, `docs/contributing/rfc-conformance-gates.md`, `ai/INDEX.md` and collector architecture anchors in `docs/contributing/preview-artifacts.md` only where the shared collector contract changes |
+| 3. Record wiring and offline contract | `internal/le/rfc/actions.go`, `rfc.go`, `discriminate.go`, `discriminate_action.go`, `discriminate_validate.go`; new `discriminate_kernel_patch.go` and focused tests; existing `internal/le/build/compile/inputs.go` collector and shared toolchain/population seams where needed | Typed route, strict old-route compatibility, one binary, pre-compilation compiler-derived observer source/membership/context snapshot, pair and exact assertion/control selection. Preserve existing daemon/lint collectors; update `standards/rfc/discrimination/README.md`, `docs/contributing/rfc-conformance-gates.md`, `ai/INDEX.md` and collector architecture anchors in `docs/contributing/preview-artifacts.md` only where the shared collector contract changes |
 | 4. Observe and preserve guards | `internal/le/rfc/discriminate_guest.go`, `discriminate_observe.go`, strict event parser; `internal/le/test/qemu/dockerlab_command.go`, `dockerlab.go`, joined stop/cleanup seams and tests | Dedicated native selected-toolchain test2json stream, exact event attribution, one-package/binary prerequisite binding and two guarded boots; joined typed lifecycle receipts distinguish unset from completed zero. Enforce complete single-assertion matrix admission; consumer owns independently judged fixture-safe instrumentation. Update `docs/architecture/testing/qemu-integration.md` and `docs/contributing/rfc-conformance-gates.md` with event/lifecycle, pure-leaf/owner-thread and private-child-log contracts; consumer updates `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` for its retained fixture/control contract |
 | 5. Consumers and generic proof | Census-listed Text/JSON action report, check/baseline/ratchet, all record writer publication, audit/coverage/rename/split/fixture/weekly/site consumers, generated aggregate/browser fixtures and scoped tests | Every reader retains or presents typed provenance correctly; shared same-RID RMW protection, conservative bound-move invalidation and typed committed/uncommitted drift diagnostics; one authorized native proof and offline freshness. Consumer instrumentation/records belong to the IPsec spec |
 | Later population | Original RFC792 patch/record files and AC-7 | Seven original rows remain post-release, with the same native validation and review requirements |
@@ -995,7 +995,7 @@ changing ordinary normal selection.
 
 | Preparation boundary | Concrete proposed contract |
 |----------------------|----------------------------|
-| Command registration | New owner package `internal/le/rfc/kernel-proof` registers area `rfc kernel-proof` and `prepare` action through `leroot.Register`/`RegisterActions`, with declared map answer shape, help and completion; one blank import in `internal/le/register.go`, following `rfc/extraction` |
+| Command registration | New owner package `internal/le/rfc/kernel-proof` registers area `rfc kernel-proof` and `prepare` action through `leroot.Register`/`RegisterActions`, with declared map answer shape, help and completion; one blank import in `internal/le/register.go`, following `standards/rfc/extraction` |
 | Authored request | Required native `arch`, explicit `builder`, tracked `patch`, and unique `kernel-function`; root comes from the selected checkout. Version, runtime target/profile, production series and fragments/requirements derive from the owning native declarations, not a replacement private recipe |
 | Native callable seam | A typed `appliance.PrepareRuntimeKernelProof` request/result in new `runtimekernel_proof.go` resolves normal inputs and immutable builder/toolchain identities once, and passes normal/fault role plus optional extra patch to `kernelbuilder.Build`. It imports no le package |
 | Kernel preparation result | Two typed selected trees and native receipts with normal/fault roles, common baseline/input identity, proof-patch/function identity, full artifact manifests and receipt digests. Each result names exactly what was built or validated on hit |

@@ -42,12 +42,12 @@ Standing architectural rules applied to every item here:
   → Constraint: `ExtractSRv6SIDFull` and `formatNLRIAsPrefix` preserve family-specific RFC layouts.
 
 ### RFC Summaries (Scope: plugin)
-- [ ] `rfc/short/rfc9003.md` - Section 2 & 3 (Shutdown Communication length and UTF-8 rules)
-- [ ] `rfc/short/rfc7999.md` - Section 3.1 (BLACKHOLE community agreement)
-- [ ] `rfc/short/rfc6514.md` - Section 4.4 (MVPN Leaf A-D type 4 layout without RD)
-- [ ] `rfc/short/rfc9252.md` - Sections 5 & 7 (SRv6 L3 Service TLV vs L2 Service TLV)
-- [ ] `rfc/short/rfc9552.md` - Table 7 (BGP-LS Node Flag Bits bit 6 `A`)
-- [ ] `rfc/short/rfc9830.md` - Section 4.2.1 (SR Policy receive validation)
+- [ ] `standards/rfc/short/rfc9003.md` - Section 2 & 3 (Shutdown Communication length and UTF-8 rules)
+- [ ] `standards/rfc/short/rfc7999.md` - Section 3.1 (BLACKHOLE community agreement)
+- [ ] `standards/rfc/short/rfc6514.md` - Section 4.4 (MVPN Leaf A-D type 4 layout without RD)
+- [ ] `standards/rfc/short/rfc9252.md` - Sections 5 & 7 (SRv6 L3 Service TLV vs L2 Service TLV)
+- [ ] `standards/rfc/short/rfc9552.md` - Table 7 (BGP-LS Node Flag Bits bit 6 `A`)
+- [ ] `standards/rfc/short/rfc9830.md` - Section 4.2.1 (SR Policy receive validation)
 
 **Key insights:**
 - `AC-63` (`declareShapes` in `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go`) touches only `adj_rib_in` and delegates to the existing `command.PluginShapesFromDecls` helper.
@@ -348,7 +348,7 @@ Standing architectural rules applied to every item here:
 | 6 | Has a user guide page? | No | Existing guides remain accurate |
 | 7 | Wire format changed? | No | Wire codecs brought into RFC compliance |
 | 8 | Plugin SDK/protocol changed? | Yes | AC-15 added the update-route `failure-cause` field and `rpc.ErrTargetSessionRetired` (2b3833fa5f), documented in `docs/architecture/api/process-protocol.md`; every other AC uses the existing SDK and process protocol |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9003.md`, `rfc/short/rfc7999.md`, `rfc/short/rfc6514.md`, `rfc/short/rfc9252.md`, `rfc/short/rfc9552.md`, `rfc/short/rfc9830.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9003.md`, `standards/rfc/short/rfc7999.md`, `standards/rfc/short/rfc6514.md`, `standards/rfc/short/rfc9252.md`, `standards/rfc/short/rfc9552.md`, `standards/rfc/short/rfc9830.md` |
 | 10 | Test infrastructure changed? | No | Existing functional runner used |
 | 11 | Affects daemon comparison? | No | No comparison change |
 | 12 | Internal architecture changed? | No | Repairs inside existing plugin architecture |
@@ -397,7 +397,7 @@ none
 ## Work Not Done
 
 - BGP engine defects (`ai/doors/bgp-engine.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md`.
-- Functional `.ci` reds, Docker interop scenarios, and `rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
+- Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
 - Already-fixed defects (33 journal rows, including AC-6, AC-59, AC-60, and all MRT rows) are retired in `plan/release/fixes/spec-bgp-one-off-defects.md`.
 
 ## Owned journal rows
@@ -434,7 +434,7 @@ none
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

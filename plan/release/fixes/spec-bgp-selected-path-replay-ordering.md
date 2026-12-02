@@ -83,19 +83,19 @@ validation worker in `bgp-rs`.
   → Constraint: unticketed `MsgID == 0` never acquires withdrawal authority; ticket-validated absent-path retirement may retire only the exact `(SourceOwner, SourceConnectionID, PathID)` slot and never touches foreign, local, or `adjOutSelected` slots.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4271.md` - Section 3.2 Adj-RIB-Out, Section 9.2 Update-Send Process
+- [ ] `standards/rfc/short/rfc4271.md` - Section 3.2 Adj-RIB-Out, Section 9.2 Update-Send Process
   → Constraint: only current selected/feasible routes are advertised and stale/superseded state must never overwrite or resurrect withdrawn routes.
-- [ ] `rfc/short/rfc7947.md` - Section 2.1 pre-policy Adj-RIB-In retention and Decision Process
+- [ ] `standards/rfc/short/rfc7947.md` - Section 2.1 pre-policy Adj-RIB-In retention and Decision Process
   → Constraint: import-filtered paths remain excluded from advertisement; single-path replay must report retained filtered paths truthfully as withdrawn with their original `MsgID`.
-- [ ] `rfc/short/rfc4456.md` - Section 6 Route Reflection
+- [ ] `standards/rfc/short/rfc4456.md` - Section 6 Route Reflection
   → Constraint: revalidated paths reflected by `bgp-rr` obey reflection client/non-client rules and must not displace newer reflected or selected winners.
-- [ ] `rfc/short/rfc7911.md` - Sections 2–5 ADD-PATH Path Identifier ownership
+- [ ] `standards/rfc/short/rfc7911.md` - Sections 2–5 ADD-PATH Path Identifier ownership
   → Constraint: single-path replay preserves per-source received Path Identifiers (including zero) without releasing or colliding with live destination ADD-PATH bindings.
-- [ ] `rfc/short/rfc4724.md` - Section 4.2 End-of-RIB stale route retirement
+- [ ] `standards/rfc/short/rfc4724.md` - Section 4.2 End-of-RIB stale route retirement
   → Constraint: an inbound EOR marker retiring stale routes for a source family invalidates any active source replay ticket for that peer/family before retirement proceeds.
-- [ ] `rfc/short/rfc6811.md` - Section 4 RPKI re-validation
+- [ ] `standards/rfc/short/rfc6811.md` - Section 4 RPKI re-validation
   → Constraint: RPKI cache updates still propagate eligible revalidated announcements and ineligible withdrawals without delayed replays resurrecting withdrawn state.
-- [ ] `rfc/short/draft-ietf-sidrops-aspa-verification.md` - Section 5.7 retained ineligible paths
+- [ ] `standards/rfc/short/draft-ietf-sidrops-aspa-verification.md` - Section 5.7 retained ineligible paths
   → Constraint: retained ineligible paths re-evaluated on ASPA change are relayed through the same ticket-ordered single-path replay boundary.
 
 **Key insights:**
@@ -584,7 +584,7 @@ none
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

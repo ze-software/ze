@@ -119,7 +119,7 @@ per-session discriminator (OD-1, OD-3).
 
 **What the ruling means for this file.** The criteria the sibling took are
 closed work and are not listed below. The ten RFC 7296 rows live in
-`rfc/short/rfc7296.md` under these ids: `RFC7296-2.19-5`, `RFC7296-2.19-6`,
+`standards/rfc/short/rfc7296.md` under these ids: `RFC7296-2.19-5`, `RFC7296-2.19-6`,
 `RFC7296-2.19-7`, `RFC7296-2.19-8`, `RFC7296-3.15.1-8`, `RFC7296-3.15.1-9`,
 `RFC7296-3.15.1-10`, `RFC7296-4-6`, `RFC7296-4-7`, `RFC7296-1.7-3`, and the
 Section 3.15.4 obligation is `RFC7296-3.15.4-1`.
@@ -150,23 +150,23 @@ Section 3.15.4 obligation is `RFC7296-3.15.4-1`.
   → Constraint: a config the backend cannot apply exactly is refused at verify.
 
 ### RFC Summaries (Scope: protocol)
-The authority is `rfc/full/`. Every sentence below was read there.
-- [ ] `rfc/short/rfc7296.md`
+The authority is `standards/rfc/full/`. Every sentence below was read there.
+- [ ] `standards/rfc/short/rfc7296.md`
   → Constraint (Section 2.16): "For this reason, these protocols are typically used to authenticate the initiator to the responder and MUST be used in conjunction with a public-key-signature-based authentication of the responder to the initiator."
   → Constraint (Section 2.16): "It is important that policy lookups and access control decisions use the actual authenticated identity."
   → Constraint (Section 2.6, descriptive, no keyword): "These attacks can be made less effective if a responder uses minimal CPU and commits no state to an SA until it knows the initiator can receive packets at the address from which it claims to be sending them."
   → Constraint (Section 2.6): "When a responder detects a large number of half-open IKE SAs, it SHOULD reply to IKE_SA_INIT requests with a response containing the COOKIE notification."
   → Constraint (Section 2.19): "In the case where the IRAS's configuration requires that CP be used for a given identity IDi, but IRAC has failed to send a CP(CFG_REQUEST), IRAS MUST fail the request, and terminate the Child SA creation with a FAILED_CP_REQUIRED error."
   → Constraint (Section 3.16): "Note that since IKE passes an indication of initiator identity in the first message in the IKE_AUTH exchange, the responder SHOULD NOT send EAP Identity requests (type 1)."
-- [ ] `rfc/short/rfc3948.md`
+- [ ] `standards/rfc/short/rfc3948.md`
   → Constraint (Section 5.1): two concurrent clients behind one NAT (or two devices of one user) MUST NOT hold the same inner address.
-- [ ] `rfc/short/rfc5216.md`
+- [ ] `standards/rfc/short/rfc5216.md`
   → Constraint (Section 5.3, MUST): "Once a TLS session is established, EAP-TLS peer and server implementations MUST validate that the identities represented in the certificate are appropriate and authorized for use with EAP-TLS."
   → Constraint (Section 5.3, SHOULD, not MUST): "Since the EAP-TLS server is typically connected to the Internet, it SHOULD support validating the peer certificate using RFC 3280 [RFC3280] compliant path validation, including the ability to retrieve intermediate certificates that may be necessary to validate the peer certificate." Ze makes the validation mandatory by its own choice (`eapTLSServerConfig`), because an authenticator with no trust anchor authenticates nobody.
-- [ ] `rfc/short/rfc3748.md`
+- [ ] `standards/rfc/short/rfc3748.md`
   → Constraint (Section 5.1): "It is RECOMMENDED that the Identity Response be used primarily for routing purposes and selecting which EAP method to use."
   → Constraint (Section 5.1): "EAP Methods SHOULD include a method-specific mechanism for obtaining the identity, so that they do not have to rely on the Identity Response."
-- [ ] `rfc/short/rfc4301.md`
+- [ ] `standards/rfc/short/rfc4301.md`
   → Constraint (Section 4.4.3.4): "It is necessary to impose these constraints on creation of child SAs to prevent an authenticated peer from spoofing IDs associated with other, legitimate peers."
 
 **Key insights:**
@@ -613,7 +613,7 @@ EAP scenarios (`responder-eap-mschapv2`, `responder-eap-tls13`,
 | 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md` |
 | 7 | Wire format changed? | No | no IKE payload binary format changes; OD-4 drops an optional EAP round |
 | 8 | Plugin SDK/protocol changed? | No | uses existing SDK callbacks and `OnDoctorCheck` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc7296.md` (Sections 2.16 and 3.16), `rfc/short/rfc5216.md` (`RFC5216-5.3-2`, with the Depends spec), `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc7296.md` (Sections 2.16 and 3.16), `standards/rfc/short/rfc5216.md` (`RFC5216-5.3-2`, with the Depends spec), `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`, the new scenarios |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md`, the remote-access VPN row |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-14-responder.md`, `ipsec-9-ikev2-eap-nat.md`, `ipsec-7-ikev2-engine.md`, `ipsec-3-data-model.md`, `ipsec-10-cli-diag.md`, `docs/architecture/doctor-and-health-checks.md` |
@@ -844,7 +844,7 @@ stateless cookie).
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

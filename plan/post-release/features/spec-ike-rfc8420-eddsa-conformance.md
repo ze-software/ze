@@ -17,7 +17,7 @@ Parent: plan/post-release/features/spec-vpn-concentrator-0-umbrella.md (written 
 
 Implementation came from `spec-home-cpe-5-ike-eddsa`, closed 2026-11-08 (commits `987f0e052b` Ed25519, `bfc6dfe868` circl vendor, `091e347f4b` Ed448). This spec answers that spec's open decision O-1.
 
-RFC gaps: no RFC 8420 requirement is known unmet in code (Current Behavior). The cell carries `-` because no `rfc/short/rfc8420.md` exists yet, and the cell takes only listed requirement ids or summary stems. The testing gaps this spec closes are in the TDD Test Plan.
+RFC gaps: no RFC 8420 requirement is known unmet in code (Current Behavior). The cell carries `-` because no `standards/rfc/short/rfc8420.md` exists yet, and the cell takes only listed requirement ids or summary stems. The testing gaps this spec closes are in the TDD Test Plan.
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -30,8 +30,8 @@ spec brings it onto the RFC ledger:
 1. List RFC 8420 in the vpn-concentrator profile as OPTIONAL (owner decision
    O-1, 2026-11-08). The vpn-endpoint profile stays as
    Thomas left it: this spec decides nothing there and lists nothing there.
-2. Write `rfc/short/rfc8420.md` with verbatim row quotes, walk the RFC text, and
-   record the extraction sign-off `rfc/extraction/rfc8420.json`.
+2. Write `standards/rfc/short/rfc8420.md` with verbatim row quotes, walk the RFC text, and
+   record the extraction sign-off `standards/rfc/extraction/rfc8420.json`.
 3. Map each MUST, MUST NOT, SHOULD and SHOULD NOT to the existing tests with
    `// RFC requirement:` tags, write the tests that are missing, and record each
    tagged unit's discrimination record with `./le rfc record`.
@@ -50,28 +50,28 @@ spec brings it onto the RFC ledger:
   → Constraint: "RFC validation scope does not grow: no summary is written or enrolled for an RFC that no profile lists". Listing RFC 8420 in vpn-concentrator (step 1) is what licenses the summary, so step 1 and the summary land in one commit.
   → Constraint: "A requirement counts as covered only when a recorded break proved its test goes red."
 - [ ] `docs/contributing/rfc-conformance-gates.md`, "The artifacts", "Profiles and aggregates", "The row quote", "The extraction sign-off", "Producing a record: the two proof routes"
-  → Constraint: a use-case profile lists no member; the summary's `Use cases` and `Optional use cases` Meta rows are the declaration (`readUseCases`, `checkUseCases`). Step 1 is a Meta row in `rfc/short/rfc8420.md`, and `rfc/profiles/vpn-concentrator.md` is not edited.
-  → Constraint: a row quote is a verbatim span of the cited section, at least 24 characters, matched case-sensitively after whitespace collapse (`checkRowQuotes`). The five quotes in AC-3 were copied from `rfc/full/rfc8420.txt` Sections 2 and 3.
-  → Constraint: the extraction skeleton comes from `./le rfc extraction create stem rfc8420`, is classified in scratch, and is moved into `rfc/extraction/` only when every site and section carries a disposition. A sign-off is a precondition of enrolment (`checkEnrolment`).
+  → Constraint: a use-case profile lists no member; the summary's `Use cases` and `Optional use cases` Meta rows are the declaration (`readUseCases`, `checkUseCases`). Step 1 is a Meta row in `standards/rfc/short/rfc8420.md`, and `standards/rfc/profiles/vpn-concentrator.md` is not edited.
+  → Constraint: a row quote is a verbatim span of the cited section, at least 24 characters, matched case-sensitively after whitespace collapse (`checkRowQuotes`). The five quotes in AC-3 were copied from `standards/rfc/full/rfc8420.txt` Sections 2 and 3.
+  → Constraint: the extraction skeleton comes from `./le rfc extraction create stem rfc8420`, is classified in scratch, and is moved into `standards/rfc/extraction/` only when every site and section carries a disposition. A sign-off is a precondition of enrolment (`checkEnrolment`).
   → Constraint: `./le rfc record` is the only writer of a discrimination record, it must SEE the tagged unit's own `--- FAIL:` line, and records land in the same commit as the tag. `./le rfc check` refuses a tagged unit added against `HEAD^` with no record.
-  → Constraint: derived files (`rfc/enrolled.txt`, `rfc/not-enrolled.txt`, `docs/features/rfc-status.md`, `rfc/requirements/`, `ai/RFC-REQUIREMENTS.md`, `rfc/graph.tsv`) are untracked; `./le commit create` refuses one.
-- [ ] `rfc/profiles/vpn-concentrator.md`, `rfc/profiles/vpn-endpoint.md`
+  → Constraint: derived files (`standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt`, `docs/features/rfc-status.md`, `standards/rfc/requirements/`, `ai/RFC-REQUIREMENTS.md`, `standards/rfc/graph.tsv`) are untracked; `./le commit create` refuses one.
+- [ ] `standards/rfc/profiles/vpn-concentrator.md`, `standards/rfc/profiles/vpn-endpoint.md`
   → Decision: vpn-concentrator is `Release: no`; vpn-endpoint is `Release: yes`. Listing RFC 8420 in vpn-concentrator therefore changes no release figure.
 - [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md`, "The method Ze signs with follows the peer's SIGNATURE_HASH_ALGORITHMS notify"
   → Constraint: the page already says the notify carries SHA2-256, SHA2-384, SHA2-512 and Identity; this spec changes no behaviour, so the page is not edited.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/full/rfc8420.txt` - present (added by `987f0e052b`). Sections 1, 1.1, 2, 3, 4 (IANA), 5 (references), Appendix A, A.1, A.2.
+- [ ] `standards/rfc/full/rfc8420.txt` - present (added by `987f0e052b`). Sections 1, 1.1, 2, 3, 4 (IANA), 5 (references), Appendix A, A.1, A.2.
   → Constraint: RFC 8420 Section 2: "Ed25519 and Ed448 are only defined with the "Identity" hash and MUST NOT be sent to a receiver that has not indicated support for the "Identity" hash."
   → Constraint: RFC 8420 Section 2: "The prehashed versions of Ed25519 and Ed448 (Ed25519ph and Ed448ph, respectively) MUST NOT be used in IKE."
   → Constraint: RFC 8420 Section 3: "It MUST NOT be used if none of the supported and configured algorithms have this property."
   → Constraint: RFC 8420 Section 3: "For this reason, implementations MUST have the "Identity" value in the SIGNATURE_HASH_ALGORITHMS notification when EdDSA is supported and configured."
   → Constraint: RFC 8420 Section 3: "Implementations SHOULD NOT have other hash algorithms in the notification if all supported and configured signature algorithms have this property."
   → Decision: Appendix A carries no keyword; it repeats RFC 8410's objects for convenience ("[RFC8410] is the normative reference for the ASN.1 objects for Ed25519 and Ed448."). Its "Parameters are absent." is RFC 8410's obligation, so it is not a row here, and the existing parameter tests (`TestVerifyRefusesEdDSAAlgIDWithParameters`, `TestVerifyRefusesEd448AlgIDWithParameters`) stay untagged. RFC 8410 has no summary and no profile lists it.
-- [ ] `rfc/short/rfc7427.md` - enrolled, `Use cases: vpn-concentrator, vpn-endpoint`, `Aggregate: ikev2-ipsec`, `Implementation: ze`
+- [ ] `standards/rfc/short/rfc7427.md` - enrolled, `Use cases: vpn-concentrator, vpn-endpoint`, `Aggregate: ikev2-ipsec`, `Implementation: ze`
   → Decision: RFC 8420 joins the same aggregate (`ikev2-ipsec`) with its own `Support area`, and declares `Implementation: ze`, as RFC 7427 does. Every RFC 8420 obligation is IKE logic in Ze's Go; the EdDSA arithmetic (Go's `crypto/ed25519`, circl through `internal/core/ed448`) is RFC 8032's, which is not a row here.
   → Constraint: `TestRFC7427IKESAInitSendsTheSignatureHashAlgorithmsNotify` already carries `RFC requirement: RFC7427-3-4 positive`. A second tag on it for RFC8420-3-2 leaves the RFC 7427 tag and its record untouched.
-- [ ] `rfc/short/rfc7634.md`, `rfc/short/rfc8031.md`, `rfc/short/rfc7383.md` - IKE algorithm and extension RFCs already listed for vpn-concentrator
+- [ ] `standards/rfc/short/rfc7634.md`, `standards/rfc/short/rfc8031.md`, `standards/rfc/short/rfc7383.md` - IKE algorithm and extension RFCs already listed for vpn-concentrator
   → Decision: each is an optional algorithm or extension and is listed under `Optional use cases`, never `Use cases`. RFC 7634 is implemented and so is `Enrolment: enrolled` while optional; RFC 8031 and 7383 are unimplemented and `out-of-scope`. RFC 8420 is the RFC 7634 case: optional and enrolled (Key Design Decisions; owner decision O-1, 2026-11-08).
 
 **Key insights:**
@@ -115,22 +115,22 @@ spec brings it onto the RFC ledger:
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Summary Meta use-case rows | `internal/le/rfc/meta.go` `readUseCases`, `checkUseCases`; `rfc-conformance-gates.md` "Profiles and aggregates" | A summary declares the profiles that require it and those that list it as optional | extends: `rfc/short/rfc8420.md` declares `Optional use cases: vpn-concentrator`; no profile file is edited |
-| Technology aggregate | `rfc/profiles/ikev2-ipsec.md`, `meta.go` `readSupport`, `checkAggregate` | Groups the IKE and IPsec summaries on the status page | extends: RFC 8420 joins `ikev2-ipsec` through its `Support` cell |
-| Extraction sign-off | `./le rfc extraction create`, `./le rfc extraction classify`; `rfc/extraction/README.md` | Records the walk of the RFC text and bounds the gate | extends: one new artifact, `rfc/extraction/rfc8420.json` |
-| Requirement tags and the row checklist | `// RFC requirement:` lines read by `internal/le/rfc`; `rfc/short/<stem>.md` Compliance Checklist | Ties each gated row to its tests | extends: five rows, tags on existing and new tests |
-| Discrimination records | `./le rfc discriminate stem <stem> report <path>`, `./le rfc record`; `rfc/discrimination/<stem>/<id>.json` | Proves a tagged unit goes red under a break of its producer | extends: one record per tagged unit and polarity |
+| Summary Meta use-case rows | `internal/le/rfc/meta.go` `readUseCases`, `checkUseCases`; `rfc-conformance-gates.md` "Profiles and aggregates" | A summary declares the profiles that require it and those that list it as optional | extends: `standards/rfc/short/rfc8420.md` declares `Optional use cases: vpn-concentrator`; no profile file is edited |
+| Technology aggregate | `standards/rfc/profiles/ikev2-ipsec.md`, `meta.go` `readSupport`, `checkAggregate` | Groups the IKE and IPsec summaries on the status page | extends: RFC 8420 joins `ikev2-ipsec` through its `Support` cell |
+| Extraction sign-off | `./le rfc extraction create`, `./le rfc extraction classify`; `standards/rfc/extraction/README.md` | Records the walk of the RFC text and bounds the gate | extends: one new artifact, `standards/rfc/extraction/rfc8420.json` |
+| Requirement tags and the row checklist | `// RFC requirement:` lines read by `internal/le/rfc`; `standards/rfc/short/<stem>.md` Compliance Checklist | Ties each gated row to its tests | extends: five rows, tags on existing and new tests |
+| Discrimination records | `./le rfc discriminate stem <stem> report <path>`, `./le rfc record`; `standards/rfc/discrimination/<stem>/<id>.json` | Proves a tagged unit goes red under a break of its producer | extends: one record per tagged unit and polarity |
 | Signature-family table | `ike/engine/auth_signature_scheme.go` `signatureSchemes`, `registerSignatureScheme`, `announcedHashAlgos` | Derives the notify list, selection and verification from registered families | does not apply as a change: the new Section 3 tests swap this table for the test's duration, the registry's own shape, rather than adding a seam |
 | The interop scenarios | `internal/le/interoplab/ipsec/checkers.go` `scenarioCheckers`, `eddsa.go` | Prove Ze signs and verifies Ed25519 and Ed448 against strongSwan | does not apply as a change: they are this spec's goal-validation evidence; the unit tests carry the tags, because a unit record is cheap and an interop record runs a lab per break |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Ledger: `rfc/short/rfc8420.md` read by `./le rfc check` and `./le rfc update`.
+- Ledger: `standards/rfc/short/rfc8420.md` read by `./le rfc check` and `./le rfc update`.
 - Product (unchanged): the peer's SIGNATURE_HASH_ALGORITHMS notify in IKE_SA_INIT and its AUTH payload in IKE_AUTH; Ze's own notify and AUTH; the `pki` config that loads an EdDSA key.
 
 ### Transformation Path
-1. `./le rfc check` loads the profiles, then the summary's Meta (`ParseMeta`), the rows (`checkRowQuotes` against `rfc/full/rfc8420.txt`), the sign-off, the tags and the records.
+1. `./le rfc check` loads the profiles, then the summary's Meta (`ParseMeta`), the rows (`checkRowQuotes` against `standards/rfc/full/rfc8420.txt`), the sign-off, the tags and the records.
 2. `./le rfc update` regenerates the derived files, so `docs/features/rfc-status.md` gains an `ikev2-ipsec` row for RFC 8420 and the vpn-concentrator optional figure gains its rows.
 3. Product path, unchanged: `announcedHashAlgos` → notify; `selectSignatureAlgorithm` → family `choose` → `sign`; `verifyX509Auth` → `requireKeyFamilyNamesAlgorithm` → family `verify`.
 
@@ -162,14 +162,14 @@ spec brings it onto the RFC ledger:
 | No duplicated functionality (extends existing, does not recreate) | Yes | The table swap reuses `signatureSchemes`; no second notify builder |
 | Zero-copy preserved where applicable (refs, not copies) | N-A | No product code changes |
 | Registration over hardcoding, outbound | Yes | No producer change; the notify list stays derived from registered families |
-| Registration over hardcoding, inbound | Yes | The summary declares its own profile membership; `rfc/profiles/vpn-concentrator.md` lists no member and is not edited |
+| Registration over hardcoding, inbound | Yes | The summary declares its own profile membership; `standards/rfc/profiles/vpn-concentrator.md` lists no member and is not edited |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | RFC 8420 belongs under `Optional use cases`, not `Use cases`, for vpn-concentrator | META "Goal and scope": an RFC for an optional feature is listed as optional; RFC 7634, 8031 and 7383 are listed that way; RFC 8420 adds an optional signature algorithm, and RFC 8247 (the IKE algorithm requirements, listed as required) names no EdDSA requirement (grep of `rfc/full/rfc8247.txt` for Ed25519 and Ed448 found none) | The row moves to `Use cases`, and RFC 8420 counts in vpn-concentrator's required figure. Nothing else changes | Thomas's answer to O-1: optional (2026-11-08) | validated (O-1) |
+| A-1 | RFC 8420 belongs under `Optional use cases`, not `Use cases`, for vpn-concentrator | META "Goal and scope": an RFC for an optional feature is listed as optional; RFC 7634, 8031 and 7383 are listed that way; RFC 8420 adds an optional signature algorithm, and RFC 8247 (the IKE algorithm requirements, listed as required) names no EdDSA requirement (grep of `standards/rfc/full/rfc8247.txt` for Ed25519 and Ed448 found none) | The row moves to `Use cases`, and RFC 8420 counts in vpn-concentrator's required figure. Nothing else changes | Thomas's answer to O-1: optional (2026-11-08) | validated (O-1) |
 | A-2 | Ze's EdDSA support counts as "supported and configured" in every build, so Section 3's MUST holds unconditionally | Both EdDSA families register from `ike/engine` with no config knob, and Ze verifies an EdDSA AUTH from any peer; the notify goes out before the peer's certificate is known. strongSwan 6.1.0 announces Identity the same way (`spec-home-cpe-5-ike-eddsa.md` A-4, source-read) | A config knob would be owed, and the MUST NOT row's test would gain a config case | Read `feature-gates.txt` for any tag that drops one EdDSA family alone | unvalidated |
 | A-3 | A test that swaps `signatureSchemes` proves the derivation rule the shipped code runs | `announcedHashAlgos` reads only the table; the shipped build is one population among those the rule covers | The Section 3 MUST NOT and SHOULD NOT rows would need an exclusion instead (Key Design Decisions) | The record: a break in `announcedHashAlgos` turns the swapped-table test red | unvalidated |
 | A-4 | `crypto/ed25519` produces an Ed25519ph signature for the verify-half test through `ed25519.PrivateKey.Sign` with `ed25519.Options` naming SHA-512, over a SHA-512 digest | Go standard library documentation of `ed25519.Options` | The test takes RFC 8032 Section 7.3's Ed25519ph vector instead | The test, cross-checked against RFC 8032 Section 7.3 | unvalidated |
@@ -181,7 +181,7 @@ spec brings it onto the RFC ledger:
 | R-1 | A single break of one family's `announce` leaves Identity announced by the other, so the RFC8420-3-2 record sees no red | `./le rfc record` reports the unit stayed green | Break `announcedHashAlgos` (drop identifier 5), or take a paired record over both families' `announce`, with its solo runs |
 | R-2 | The verify-half no-prehash break is hard to state: a pure verifier never accepts a ph signature, and the plausible regression is calling a ph verifier | No candidate in the `./le rfc discriminate` report | Mutant route on `verifyEd25519` (verify with SHA-512 options instead of pure); if no break exists, take the escape the gates page allows and say so in the row, never a claim the record does not support |
 | R-3 | The table-swap tests poison sibling tests | Unrelated `ike/engine` tests fail only when run together | Snapshot and restore in `t.Cleanup`; no `t.Parallel` in those tests |
-| R-4 | A row quote misses by whitespace or a quote mark | `checkRowQuotes` refuses "Not verbatim" | Copy from `rfc/full/rfc8420.txt`, which uses ASCII double quotes around Identity |
+| R-4 | A row quote misses by whitespace or a quote mark | `checkRowQuotes` refuses "Not verbatim" | Copy from `standards/rfc/full/rfc8420.txt`, which uses ASCII double quotes around Identity |
 | R-5 | The extraction counts keyword sites in Section 1.1's boilerplate, or reads Section 1's lower-case "not recommended" | Skeleton lists sites outside Sections 2 and 3 | Classify 1.1 as boilerplate; a lower-case word is not a BCP 14 keyword, and the walk records that reason |
 | R-6 | Enrolling makes `./le rfc check` demand an artifact this spec did not plan (an audit verdict, a status-page field) | `./le rfc check` names it | Produce it here: it is part of enrolling, not new scope |
 
@@ -201,21 +201,21 @@ spec brings it onto the RFC ledger:
 | Peer list without Identity, Ed25519 certificate | → | `computeX509Auth` → `chooseEd25519Signature` | `TestEdDSARefusedWithoutIdentity` |
 | Peer AUTH under id-Ed25519 carrying an Ed25519ph signature | → | `verifyX509Auth` → `verifyEd25519` | `TestVerifyRefusesEd25519phSignature` |
 | `pki` config with an Ed448 key | → | PKI load and match | `test/parse/pki-ed448-certificate-accepted.ci` |
-| `rfc/short/rfc8420.md` | → | `./le rfc check` (`ParseMeta`, `checkRowQuotes`, `checkEnrolment`) | `./le rfc check` green with RFC 8420 enrolled |
+| `standards/rfc/short/rfc8420.md` | → | `./le rfc check` (`ParseMeta`, `checkRowQuotes`, `checkEnrolment`) | `./le rfc check` green with RFC 8420 enrolled |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `rfc/short/rfc8420.md` Meta | `Use cases` is `-` and `Optional use cases` is `vpn-concentrator` (owner decision O-1); `vpn-endpoint` appears in neither row; `Support` is `ikev2-ipsec` with a `Support area`; `Implementation` is `ze` with a reason naming `ike/engine`; `Enrolment` is `enrolled` with a reason; `Depends on` names RFC 7296, 7427, 8032 and 8410 | `rfc/profiles/vpn-concentrator.md` and `vpn-endpoint.md` stay byte-identical, because a profile lists no member |
-| AC-2 | `rfc/extraction/rfc8420.json` | Every section has a disposition: 2 and 3 walked; front, 1, 1.1 (boilerplate), 4 (IANA), 5 (references), A, A.1, A.2 skipped or walked with a reason; every keyword site maps to one of the five rows; register `rfc2119`; `./le rfc check` accepts it | Appendix A's "Parameters are absent." is not a row: it is RFC 8410's obligation, repeated for convenience |
+| AC-1 | `standards/rfc/short/rfc8420.md` Meta | `Use cases` is `-` and `Optional use cases` is `vpn-concentrator` (owner decision O-1); `vpn-endpoint` appears in neither row; `Support` is `ikev2-ipsec` with a `Support area`; `Implementation` is `ze` with a reason naming `ike/engine`; `Enrolment` is `enrolled` with a reason; `Depends on` names RFC 7296, 7427, 8032 and 8410 | `standards/rfc/profiles/vpn-concentrator.md` and `vpn-endpoint.md` stay byte-identical, because a profile lists no member |
+| AC-2 | `standards/rfc/extraction/rfc8420.json` | Every section has a disposition: 2 and 3 walked; front, 1, 1.1 (boilerplate), 4 (IANA), 5 (references), A, A.1, A.2 skipped or walked with a reason; every keyword site maps to one of the five rows; register `rfc2119`; `./le rfc check` accepts it | Appendix A's "Parameters are absent." is not a row: it is RFC 8410's obligation, repeated for convenience |
 | AC-3 | Compliance Checklist | Exactly five rows, each quote verbatim. RFC8420-2-1 [MUST NOT] "Ed25519 and Ed448 are only defined with the "Identity" hash and MUST NOT be sent to a receiver that has not indicated support for the "Identity" hash." (§2). RFC8420-2-2 [MUST NOT] "The prehashed versions of Ed25519 and Ed448 (Ed25519ph and Ed448ph, respectively) MUST NOT be used in IKE." (§2). RFC8420-3-1 [MUST NOT] "It MUST NOT be used if none of the supported and configured algorithms have this property." (§3). RFC8420-3-2 [MUST] "For this reason, implementations MUST have the "Identity" value in the SIGNATURE_HASH_ALGORITHMS notification when EdDSA is supported and configured." (§3). RFC8420-3-3 [SHOULD NOT] "Implementations SHOULD NOT have other hash algorithms in the notification if all supported and configured signature algorithms have this property." (§3). `checkRowQuotes` accepts all five | No `{gap}` row, because the research found every requirement met in code; a row the walk shows unmet becomes `{gap}` naming the absent producer |
 | AC-4 | RFC8420-2-1 | Tagged `negative` on `TestEdDSARefusedWithoutIdentity` and `TestEd448RefusedWithoutIdentity`, `positive` on `TestComputeX509AuthSignsWithEd25519UnderIdentity` and `TestComputeX509AuthSignsWithEd448UnderIdentity`; each has a record whose break is the Identity check in that family's `choose` | none |
 | AC-5 | RFC8420-2-2 | Tagged on `TestEd25519SignsPureRFC8032Vector`; new `TestEd448SignRefusesPrehash` (engine: `signDigest` with an Ed448 key and a non-Identity h is refused, and under Identity the signature verifies with `ed448.Verify`); new `TestVerifyRefusesEd25519phSignature` (engine: an Ed25519ph signature over the signed octets under id-Ed25519 fails `verifyX509Auth`, while the pure signature over the same octets verifies); new `TestVerifyRefusesEd448phSignature` (`internal/core/ed448`: `Verify` refuses an Ed448ph signature over the message and accepts the pure one); each tagged and recorded | Where no break of the producer turns a verify-half test red (R-2), the row's claim says which half is proven, never more |
 | AC-6 | RFC8420-3-1 | New `TestIdentityNotAnnouncedWithoutAnArbitrarySizeFamily`: with the table holding only the RSA and ECDSA families, `announcedHashAlgos` answers 2, 3, 4 and the notify carries no 5; the table is restored after; tagged and recorded | none |
 | AC-7 | RFC8420-3-2 | Tagged `positive` on `TestSignatureHashNotifyAnnouncesIdentity` and `TestRFC7427IKESAInitSendsTheSignatureHashAlgorithmsNotify` (its RFC 7427 tag and record unchanged); recorded with a break that removes identifier 5 from the list (R-1) | none |
 | AC-8 | RFC8420-3-3 | New `TestOnlyIdentityAnnouncedWhenEveryFamilyIsArbitrarySize`: with the table holding only the Ed25519 and Ed448 families, `announcedHashAlgos` answers exactly 5; tagged and recorded | The shipped list carries 2, 3, 4 beside 5, which the SHOULD NOT permits because the RSA and ECDSA families are supported |
-| AC-9 | Stale comments | The "(no summary: no release profile lists RFC 8420)" and "(not enrolled ...)" notes in `auth.go`, `auth_signature_scheme.go`, `register_signature_eddsa.go`, `register_signature_ed448.go`, `internal/core/ed448/ed448.go`, `auth_eddsa_test.go` and `auth_ed448_test.go` point at `rfc/short/rfc8420.md` instead, as 96 other `ike/engine` files point at their summaries | none |
+| AC-9 | Stale comments | The "(no summary: no release profile lists RFC 8420)" and "(not enrolled ...)" notes in `auth.go`, `auth_signature_scheme.go`, `register_signature_eddsa.go`, `register_signature_ed448.go`, `internal/core/ed448/ed448.go`, `auth_eddsa_test.go` and `auth_ed448_test.go` point at `standards/rfc/short/rfc8420.md` instead, as 96 other `ike/engine` files point at their summaries | none |
 | AC-10 | `./le rfc check`, `./le rfc update` | Green for rfc8420; the derived `docs/features/rfc-status.md` shows the row under `ikev2-ipsec`; `./le rfc tree profile vpn-concentrator` lists RFC 8420 in the optional tier with 4 of 4 mandatory and 1 of 1 optional rows proven | none |
 | AC-11 | Interop goal validation | The four `x509-ed*` scenarios pass, and a reverted Ed25519 sign branch turns `x509-ed25519-ze-initiator` red, recorded in the Goal Validation table (or cited from `spec-home-cpe-5-ike-eddsa.md` if it recorded that red) | none |
 
@@ -270,9 +270,9 @@ The signature and AlgorithmIdentifier length boundaries are tested by the implem
 - none for `spec-home-cpe-5-ike-eddsa`: it closed on 2026-11-08 with its O-1 and Documentation row 9 already pointing to this spec
 
 ## Files to Create
-- `rfc/short/rfc8420.md` - the summary (AC-1, AC-3)
-- `rfc/extraction/rfc8420.json` - the sign-off (AC-2)
-- `rfc/discrimination/rfc8420/<id>.json` - one per requirement, written by `./le rfc record` (AC-4 to AC-8)
+- `standards/rfc/short/rfc8420.md` - the summary (AC-1, AC-3)
+- `standards/rfc/extraction/rfc8420.json` - the sign-off (AC-2)
+- `standards/rfc/discrimination/rfc8420/<id>.json` - one per requirement, written by `./le rfc record` (AC-4 to AC-8)
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -301,7 +301,7 @@ The signature and AlgorithmIdentifier length boundaries are tested by the implem
 | 6 | Has a user guide page? | No | `docs/guide/ipsec.md` already states the behaviour (`spec-home-cpe-5-ike-eddsa.md` AC-13); nothing changes |
 | 7 | Wire format changed? | No | |
 | 8 | Plugin SDK/protocol changed? | No | |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc8420.md`; the `docs/features/rfc-status.md` row is derived by `./le rfc update` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc8420.md`; the `docs/features/rfc-status.md` row is derived by `./le rfc update` |
 | 10 | Test infrastructure changed? | No | |
 | 11 | Affects daemon comparison? | No | no claim changes |
 | 12 | Internal architecture changed? | No | |
@@ -314,7 +314,7 @@ The signature and AlgorithmIdentifier length boundaries are tested by the implem
 ## Implementation Steps
 
 1. **Phase: Wiring and the summary**
-   - Through `/ze-rfc`: `./le rfc extraction create stem rfc8420`, classify in scratch, write `rfc/short/rfc8420.md` (AC-1, AC-3), move the sign-off in (AC-2).
+   - Through `/ze-rfc`: `./le rfc extraction create stem rfc8420`, classify in scratch, write `standards/rfc/short/rfc8420.md` (AC-1, AC-3), move the sign-off in (AC-2).
    - Tag the existing tests (AC-4, AC-5 sign half for Ed25519, AC-7) and take their records with `./le rfc discriminate stem rfc8420 report <path>`, then `./le rfc record`.
    - Rewrite the header notes (AC-9).
    - Verify: `./le rfc check` green; the scoped `ike/engine` package test under `./le job run`. One commit carries summary, sign-off, tags, records and comments, because the gate refuses a tag without a record and a listed RFC without a summary.
@@ -336,8 +336,8 @@ The signature and AlgorithmIdentifier length boundaries are tested by the implem
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| Summary and sign-off | `ls rfc/short/rfc8420.md rfc/extraction/rfc8420.json`; `./le rfc check` |
-| Records | `ls rfc/discrimination/rfc8420/` shows the five ids |
+| Summary and sign-off | `ls standards/rfc/short/rfc8420.md standards/rfc/extraction/rfc8420.json`; `./le rfc check` |
+| Records | `ls standards/rfc/discrimination/rfc8420/` shows the five ids |
 | Tags | `grep -rn "RFC8420-" internal/component/ike/engine internal/core/ed448` |
 
 ### Security Review Checklist
@@ -349,7 +349,7 @@ The signature and AlgorithmIdentifier length boundaries are tested by the implem
 ### Failure Routing
 | Failure | Route To |
 |---------|----------|
-| `checkRowQuotes` refuses a row | Re-copy from `rfc/full/rfc8420.txt` (R-4) |
+| `checkRowQuotes` refuses a row | Re-copy from `standards/rfc/full/rfc8420.txt` (R-4) |
 | `./le rfc record` stays green | R-1 or R-2; never widen a claim to fit, reword it to what is proven and re-record |
 | A walk finds an unmet requirement | Add a `{gap}` row naming the absent producer; the code fix is owed work under `ai/rules/rfc-compliance.md` |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
@@ -401,7 +401,7 @@ only what the test body checks.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced (RFC 8420: written by this spec)
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced (RFC 8420: written by this spec)
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

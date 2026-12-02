@@ -25,7 +25,7 @@ work (T9319 GBP, T9318 GPE validation). An operator must be able to enable
 either on a Ze VXLAN tunnel, with the conflicts VyOS found refused at verify.
 
 Neither extension is an RFC: GBP is `draft-smith-vxlan-group-policy`, GPE is
-`draft-ietf-nvo3-vxlan-gpe`. No `rfc/short/` summary is written for them
+`draft-ietf-nvo3-vxlan-gpe`. No `standards/rfc/short/` summary is written for them
 (`ai/META-DECISIONS.md`: RFC validation scope does not grow).
 
 | # | Operator need |

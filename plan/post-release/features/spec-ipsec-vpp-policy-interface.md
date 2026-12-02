@@ -102,7 +102,7 @@ Alternatives Thomas rejected for inbound cleartext on VPP (decision 3):
 - [ ] `ai/rules/config.md` - the interface comes from an existing YANG leaf; no new leaf
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4301.md` - Sections 4.4.1 (SPD), 5.1 and 5.2 (outbound and inbound processing)
+- [ ] `standards/rfc/short/rfc4301.md` - Sections 4.4.1 (SPD), 5.1 and 5.2 (outbound and inbound processing)
   → Constraint: RFC 4301 Section 5.2 inbound processing applies to every packet arriving on a protected interface, cleartext included, which is the first task's risk
 
 **Key insights:**
@@ -523,7 +523,7 @@ is owed before the design is presented, with every row it lists.
 | 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md` |
 | 7 | Wire format changed? | No | IKE and ESP unchanged |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc4301.md` rows for SPD processing on VPP, once measured |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4301.md` rows for SPD processing on VPP, once measured |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`, the VPP evidence run |
 | 11 | Affects daemon comparison? | No | none |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` |
@@ -719,7 +719,7 @@ none
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

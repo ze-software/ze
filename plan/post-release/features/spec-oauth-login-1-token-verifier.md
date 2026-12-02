@@ -54,8 +54,8 @@ timeout: AC-6).
 - [ ] `docs/architecture/api/commands.md`, "Which surfaces offer a command" - the status command reaches every surface through the registry
 
 ### RFC texts
-- [ ] `rfc/full/rfc8414.txt`, `rfc/full/rfc8707.txt`, `rfc/full/rfc9728.txt` - in the `oauth-mgmt` profile; summaries exist
-- [ ] `rfc/full/rfc7519.txt`, `rfc/full/rfc6750.txt` - texts present; no profile lists them, so no `rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling them in `oauth-mgmt` is Thomas's decision
+- [ ] `standards/rfc/full/rfc8414.txt`, `standards/rfc/full/rfc8707.txt`, `standards/rfc/full/rfc9728.txt` - in the `oauth-mgmt` profile; summaries exist
+- [ ] `standards/rfc/full/rfc7519.txt`, `standards/rfc/full/rfc6750.txt` - texts present; no profile lists them, so no `standards/rfc/short/` summary is written (`ai/META-DECISIONS.md`, "RFC validation scope does not grow"). Enrolling them in `oauth-mgmt` is Thomas's decision
   → Constraint: RFC 7519 Section 4.1.3: "If the principal processing the claim does not identify itself with a value in the "aud" claim when this claim is present, then the JWT MUST be rejected."
 
 **Key insights:**

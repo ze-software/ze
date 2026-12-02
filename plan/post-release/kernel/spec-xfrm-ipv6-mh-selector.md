@@ -45,8 +45,8 @@ not prove that the packet classifier reads the Type.
 - [ ] `docs/guide/ipsec.md` -- operator selector values and backend refusals
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4301.md` -- the selector requirement remains a gap, not an exclusion
-- [ ] `rfc/short/rfc7296.md` -- MH high-octet encoding and negotiation
+- [ ] `standards/rfc/short/rfc4301.md` -- the selector requirement remains a gap, not an exclusion
+- [ ] `standards/rfc/short/rfc7296.md` -- MH high-octet encoding and negotiation
 
 ## Current Behavior (MANDATORY)
 
@@ -145,7 +145,7 @@ all relevant readers/writers before advancing this skeleton to design.
 - `gokrazy/kernel/runtime.config`, `gokrazy/kernel/runtime.require` -- any proven runtime capability requirements
 - `internal/component/ike/ipsec/traffic_selector.go` -- capability-gated programmable selector acceptance
 - `internal/component/ike/engine/child.go` -- preserve the one installation path and exact values
-- `docs/guide/ipsec.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `rfc/short/rfc4301.md` -- feature scope and evidence
+- `docs/guide/ipsec.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `standards/rfc/short/rfc4301.md` -- feature scope and evidence
 
 ## Integration and Documentation Checklists
 This skeleton does not declare an approved capability probe, doctor code,

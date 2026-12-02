@@ -1133,12 +1133,12 @@ own repair and native proof. None of these open items is marked complete.
 - [ ] `third_party/vpp-linux-cp/README.md` - LCP pair semantics, v25.10
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2516.md` - PPPoE; the session-stage obligations that move into VPP (table below)
-- [ ] `rfc/short/rfc1661.md` - LCP stays in Ze; MRU vs VPP session MTU
-- [ ] `rfc/short/rfc1332.md`, `rfc/short/rfc5072.md` - IPCP and IPv6CP stay in Ze
-- [ ] `rfc/short/rfc4861.md`, `rfc/short/rfc4862.md` - RA/RS for subscribers
-- [ ] `rfc/short/rfc4638.md` - PPP-Max-Payload; the VPP session MTU must follow it (`plan/post-release/features/spec-pppoe-rfc4638-max-payload.md`)
-- [ ] `rfc/short/rfc2866.md`, `rfc/short/rfc5176.md` - accounting octets and CoA rate change must read VPP counters and re-program VPP policers
+- [ ] `standards/rfc/short/rfc2516.md` - PPPoE; the session-stage obligations that move into VPP (table below)
+- [ ] `standards/rfc/short/rfc1661.md` - LCP stays in Ze; MRU vs VPP session MTU
+- [ ] `standards/rfc/short/rfc1332.md`, `standards/rfc/short/rfc5072.md` - IPCP and IPv6CP stay in Ze
+- [ ] `standards/rfc/short/rfc4861.md`, `standards/rfc/short/rfc4862.md` - RA/RS for subscribers
+- [ ] `standards/rfc/short/rfc4638.md` - PPP-Max-Payload; the VPP session MTU must follow it (`plan/post-release/features/spec-pppoe-rfc4638-max-payload.md`)
+- [ ] `standards/rfc/short/rfc2866.md`, `standards/rfc/short/rfc5176.md` - accounting octets and CoA rate change must read VPP counters and re-program VPP policers
 
 #### RFC 2516 obligations whose performer changes
 
@@ -1447,7 +1447,7 @@ Goal validation: G-1 by the first scenario's VPP-counter and TAP-capture asserti
 - `internal/component/l2tp/` L2TP reactor kernel path - supplies the kernel handle (no behaviour change)
 - `internal/component/l2tp/plugins/shaper/` - rate application through the session handle; VPP policer mode
 - `internal/component/vpp/startupconf.go`, `config.go`, `yang/ze-vpp-conf.yang` - load `pppoe_plugin.so`; the patched `pppoe` startup section (OD-1 B)
-- `rfc/short/rfc2516.md` - performer per backend on the rows above
+- `standards/rfc/short/rfc2516.md` - performer per backend on the rows above
 - `feature-gates.txt` - dependent gate entry for the VPP session data plane
 
 ## Files to Create
@@ -1504,7 +1504,7 @@ parallel packages.
 | 1 | New user-facing feature | Yes | `features/` PPPoE entry, VPP data plane level |
 | 2 | Config syntax changed | No (OD-3) | `docs/guide/configuration.md` states PPPoE follows `interface backend` |
 | 6 | User guide page | Yes | `docs/guide/vpp.md` (status table, PPPoE section), PPPoE guide |
-| 9 | RFC behavior proven | Yes | `rfc/short/rfc2516.md` performer annotations |
+| 9 | RFC behavior proven | Yes | `standards/rfc/short/rfc2516.md` performer annotations |
 | 10 | Test infrastructure | Yes | `docs/labs/pppoe-interop.md` (VPP scenarios and proof), `docs/architecture/testing/qemu-integration.md` (manual QEMU carrier) |
 | 12 | Internal architecture | Yes | `ai/digests/subscriber.md`, `ai/digests/vpp-dataplane.md`, `ai/doors/access-security.md` |
 | 16 | Source anchors | Yes | Run `./le spec citation anchors spec plan/post-release/features/spec-pppoe-vpp-dataplane.md` at implementation |
@@ -1518,7 +1518,7 @@ parallel packages.
 5. **Phase 4: VPP backend, IPv6.** IPv6CP, RA, DHCPv6 IA_NA/IA_PD, delegated-prefix routes, through patch 0014's punt of RS and DHCPv6 to the cp (OD-1 B). Tests: AC-8.
 6. **Phase 5: Rate limiting.** VPP policers per session, CoA replace, verify refuses tc qdisc modes under VPP. Removal order on teardown and on a CoA swap: the `policer-input` features leave the four arcs before the policer is unbound and deleted (AC-15). Tests: AC-9, AC-10, AC-15.
 7. **Phase 6: VPP loss and restart.** OD-2 policy on `vpp/disconnected`/`vpp/reconnected`, cp map and LCP pair re-established, discovery resumes. Tests: AC-12, interop `pppoe-vpp-restart`.
-8. **Phase 7: Docs, RFC annotations, discrimination records.** `rfc/short/rfc2516.md` performers, `./le rfc record` for each tagged unit, guides and digests.
+8. **Phase 7: Docs, RFC annotations, discrimination records.** `standards/rfc/short/rfc2516.md` performers, `./le rfc record` for each tagged unit, guides and digests.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -1638,7 +1638,7 @@ section reference (`ai/rules/rfc-compliance.md`, functions added from 2026-09-24
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -47,7 +47,7 @@ re-advertise path.
 | Earlier claim | What HEAD source and ledger say now |
 |---------------|-------------------------------------|
 | `parseCapability` holds no case for 77 and no negotiated state is recorded | `internal/core/bgp/capability/capability.go` declares `CodeLinkLocalNextHop` (77) and parses `LinkLocalNextHop`; `Negotiate` in `internal/core/bgp/capability/negotiated.go` records `Negotiated.LinkLocalNextHop` |
-| Seven MUST-level rows (`-3-1`, `-4-1`, `-4-3`, `-4-4`, `-4-5`, `-4-6`, `-4-7`, `-4-9`) have no producer | `rfc/short/draft-ietf-idr-linklocal-capability.md` records each as met and names its producer; `-6-1` is met by `validateLinkLocalNextHopPair` (`internal/component/bgp/message/rfc7606_linklocal.go`); `-1-2` is the sole remaining `{gap}` and is owned here (AC-20, AC-21) |
+| Seven MUST-level rows (`-3-1`, `-4-1`, `-4-3`, `-4-4`, `-4-5`, `-4-6`, `-4-7`, `-4-9`) have no producer | `standards/rfc/short/draft-ietf-idr-linklocal-capability.md` records each as met and names its producer; `-6-1` is met by `validateLinkLocalNextHopPair` (`internal/component/bgp/message/rfc7606_linklocal.go`); `-1-2` is the sole remaining `{gap}` and is owned here (AC-20, AC-21) |
 | `addrList` in `internal/plugins/iface/netlink/show_linux.go` returns nil on error and needs a test seam | Already landed in HEAD: `addrList` retries `netlink.ErrDumpInterrupted` via package var `addrListOf`, returns errors to both `GetInterface` and `ListInterfaces`, and sets `AddressesRead: true` and `DADReported: true` |
 | `bgp` next-hop mode is configured under `session { next-hop ... }` | Retired on 2026-11-23 (`internal/component/bgp/config/register.go` `MustRegisterRetiredLeaf`); egress next-hop rewriting lives exclusively in the export filter chain (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`, and `policy { modify { set { next-hop ... } } }`) |
 
@@ -55,7 +55,7 @@ re-advertise path.
 
 `spec-bgp-unowned-rfc-rows` was split on 2026-11-14 so it could close on its
 proven rows. Its row 3, `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-1-2`
-(`rfc/drafts/draft-ietf-idr-linklocal-capability.txt` §1: "Since IPv6 Link-Local
+(`standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt` §1: "Since IPv6 Link-Local
 addresses are not required to be globally unique, implementations must ensure
 that they are strictly associated with a specific interface."), moved here as
 AC-20 and AC-21.
@@ -69,7 +69,7 @@ reachable.
 
 ## Required Reading
 
-- [ ] `rfc/short/draft-ietf-idr-linklocal-capability.md` and `rfc/drafts/draft-ietf-idr-linklocal-capability.txt` (revision -06)
+- [ ] `standards/rfc/short/draft-ietf-idr-linklocal-capability.md` and `standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt` (revision -06)
   → Constraint: the draft text is the authority; the summary is derived.
   → Constraint: §1 (lines 144-153): "Since IPv6 Link-Local addresses are not required to be globally unique, implementations must ensure that they are strictly associated with a specific interface." (`-1-2`) and "BGP speakers SHOULD NOT advertise a route whose Next Hop is a Link-Local address that is in the tentative state (Section 5.4 of [RFC4862]); this applies both to a first-party Next Hop (the speaker's own Link-Local address) and to a third-party Next Hop re-advertised from another peer." (`-1-1`).
   → Constraint: §2 (lines 188-191): "When the capability has not been negotiated, the procedures in this document do not apply."
@@ -78,14 +78,14 @@ reachable.
   → Constraint: §4 item 2 (external peer one IP hop away): "The Global IPv6 address, if one is present, SHOULD be included. If the BGP speaker is one IP hop away, the Link-Local IPv6 address SHOULD be included, and MAY be the only next hop address in the next hop." (`-4-12`).
   → Constraint: §4 item 3 (multihop external peer): "Link-Local IPv6 next hops MUST NOT be included." (`-4-8`), "By default, the BGP speaker SHOULD use the Global IPv6 address of the interface that the speaker uses in the next hop to establish the BGP connection to peer X." (`-4-14`), and "If a Global IPv6 next hop is not included, the route MUST NOT be advertised to the external peer (treat-as-withdraw)." (`-4-9`).
   → Constraint: §5: when both capability 77 and Extended Next Hop Encoding (RFC 8950) are negotiated, a 16-octet Link-Local-only Next Hop is permitted for IPv4 NLRI carried with an IPv6 Next Hop provided the receiving peer is directly attached.
-- [ ] `rfc/full/rfc2545.txt` Section 3
+- [ ] `standards/rfc/full/rfc2545.txt` Section 3
   → Constraint: "A BGP speaker shall advertise to its peer in the Network Address of Next Hop field the global IPv6 address of the next hop, potentially followed by the link-local IPv6 address of the next hop."
   → Decision: this sentence governs every 2/1 and 2/2 withhold WITHOUT capability 77 (AC-12, AC-13): with no global on the source interface Ze holds no address satisfying it, and the IPv4-mapped field is RFC 4798's 6PE encoding, not an IPv6 global of Ze's. The draft's §4 quotes go above the capability-77 branch only, and RFC 2545 Section 3 goes above the non-capability-77 branch.
-- [ ] `rfc/full/rfc4798.txt` Section 2 (line 241)
+- [ ] `standards/rfc/full/rfc4798.txt` Section 2 (line 241)
   → Constraint: "The IPv4 address of the egress 6PE router MUST be encoded as an IPv4-mapped IPv6 address in the BGP Next Hop field" with label SAFI 4. 6PE (2/4) keeps the mapped field on every rail regardless of `interface` config.
-- [ ] `rfc/full/rfc4659.txt` Section 3.2.1 (lines 313-415)
+- [ ] `standards/rfc/full/rfc4659.txt` Section 3.2.1 (lines 313-415)
   → Decision: Section 3.2.1.1 encodes VPN-IPv6 with a global IPv6 address (plus link-local on a shared subnet, 48 octets, zero RDs); Section 3.2.1.2 permits the IPv4-mapped form with a zero RD for IPv4 tunneling. With a global on the configured source interface, Ze sends the interface global (matching FRR and BIRD); with no global on the source interface, 2/128 keeps today's mapped field with a zero RD (FRR's fallback, so 6VPE between IPv4 loopbacks keeps working).
-- [ ] `rfc/full/rfc4271.txt` Sections 9.1.3 and 9.2
+- [ ] `standards/rfc/full/rfc4271.txt` Sections 9.1.3 and 9.2
   → Constraint: Section 9.2 requires advertising newly installed and newly unfeasible routes via UPDATE; a route whose next hop Ze rewrites to a new own address or that transitions between withheld and feasible owes an in-place per-peer UPDATE (AC-17).
 - [ ] FRR `bgpd/bgp_zebra.c` (`if_get_ipv6_global`, `if_get_ipv6_local`, `bgp_zebra_nexthop_set`, `bgp_interface_address_add`, `bgp_interface_address_delete`), `bgpd/bgp_updgrp_packet.c`, `bgpd/bgp_attr.c` (checkout `cd39d029`) and BIRD `proto/bgp/bgp.c` (`bgp_start_neighbor`, `bgp_start_channel`), `proto/bgp/packets.c`, `nest/iface.c` (`if_recalc_preferred`) (checkout `02d082a7`)
   → Decision: where FRR and BIRD agree Ze matches both (source interface holding local IPv4 address; first non-link-local non-tentative non-temporary global; link-local appended when one hop; 6VPE uses interface global when present; tentative addresses dropped; received Link-Local without peer interface withdrawn). Where they differ, Thomas chose: (a) global present + one hop + capability 77 -> global plus link-local (BIRD's form, §4 item 2); (b) multihop with no global -> withhold for 2/1 and 2/2 (BIRD's form, §4 item 3); (c) one hop with no global + capability 77 -> link-local alone (FRR's form); (d) 6VPE with no global -> keep mapped field (FRR's form, RFC 4659 §3.2.1.2); (e) address change -> re-advertise in place without bouncing the session (FRR's form, RFC 4271 §9.2, using `spec-rfc2545-readvertise-on-condition-flip.md`).
@@ -400,7 +400,7 @@ AC-7 adds no new entry point; it re-reads tagged tests over existing producers.
 | AC-18 | BGP-only config (no `interface` root), unconfigured session interface, or failed/non-DAD address read carrying IPv6 routes with next-hop self over IPv4 or global-IPv6 | Every rail keeps today's exact answer (announce rail withheld over IPv4; forward rails emit 16-octet `::ffff:<IPv4>` for 2/1, 2/2, 2/4, 2/128; global-IPv6 uses leaf only); one coded Warn per peer names cause (f/g/h) and fix; `bgp-own-ipv6-next-hop-interface` (`doctor-bgp-own-ipv6-next-hop-interface`, `DoctorPhasePostConfig`) lists affected peers in `ze doctor --json config <file>`. Proven by `TestForwardRailsIPv4SessionMappedNextHopToday`, `TestOwnIPv6NextHopWithoutInterfaceConfig`, and `test/plugin/bgp-own-ipv6-next-hop-without-interface.ci` | `bgp-linklocal-only-multihop-withdraw-frr` stays green as regression only (uses `next-hop:unchanged`, not next-hop self) |
 | AC-19 | Kernel address dump fails (`GetInterface` error) OR active backend reports `!AddressesRead` / `!DADReported` (e.g. VPP) | `internal/component/iface/resolve.go` exact lookup and `network.ReadConfiguredDeviceAddresses` return `ReadFailed` or `AddressesNotReported` / `DADReported: false` (never an empty address list); reactor treats it as cause (f) "not in use", preserving today's rail behavior and logging one coded Warn. `TestDeviceLookupExact` and cause (f) of `TestOwnIPv6NextHopWithoutInterfaceConfig` prove it | `show_linux.go`'s `addrList` retry and error propagation already landed in HEAD and stay untouched |
 | AC-20 | Row `-1-2`: (a) a Link-Local next hop (16-octet or Link-Local half of 32) arrives on a session over a known one-hop interface vs no known one-hop interface; (b) `session link-local` is configured and verified at commit, start, and runtime | (a) `linkScope.oneHopInterface` crosses via `PeerInfo` -> `StructuredEvent` / JSON `bgp.peer.interface` -> `bgp-rib` -> `locrib.Path.Interface` & `ribevents.BestChangeEntry.Interface` -> `sysrib` -> FIB so the installed kernel route names that device (`bgp-linklocal-capability-interface-frr`, `linklocal-capability-nexthop-interface.ci`, `TestLinkLocalNextHopCarriesSessionInterface`); when `oneHopInterface` is empty, `bgp-rib` treats the route as withdrawn and logs a Warn naming peer, prefix, and reason (`TestLinkLocalNextHopNoInterfaceWithdrawn`). (b) Commit/reload/validate (`OnConfigVerify` / `InProcessConfigVerifier`) refuses non-`fe80::/10` `session link-local` (`TestLinkLocalSessionAddressMustBeLinkLocal`), while `ze start` (`FatalOnConfigError: false`) skips capability 77 for that bad peer, logs `Error` under `doctor-bgp-llnh-invalid-config` (+ `OnStarted` `RaiseIssue`), and reports the peer in `ze doctor` via `bgp-llnh-invalid-config` under `doctor-bgp-llnh-invalid-config` (`TestLLNHDoctorInvalidConfig`); at runtime, when the session interface does not hold the leaf (at establishment or after change), Ze withholds its own Link-Local, sends the 16-octet global (or withholds if no global), logs one coded AC-13 (d) Warn naming peer, leaf, interface, and `configjson.PeerOrigin` fix, and resumes 32-octet form when the interface gains the address (`TestLinkLocalOwnAddressWithheldOffInterface`, `linklocal-session-address-off-interface-warn.ci`) | Global-only next hops and non-Link-Local routes leave `Interface` empty so recursive next-hop resolution in `sysrib` is unchanged |
-| AC-21 | AC-20 and AC-7..AC-19 met | `rfc/short/draft-ietf-idr-linklocal-capability.md` drops `{gap}` on `-1-2`, carries positive/negative tags and `./le rfc record` discrimination records for `-1-2` and moved `-4-3`, updates `-4-12`, `-4-14`, `-4-8`, `-4-9`, `-4-11`, `-2-1`, and keeps `-1-1` as a counted `{gap}` for its third-party half only; `rfc/short/rfc2545.md` updates Section 3 second-address producer; `./le rfc check` exits clean for both stems | `-1-1` (third-party tentative link-local) and `-4-15` (peer-own withheld by RFC 4271 §5.1.3) remain explicitly documented |
+| AC-21 | AC-20 and AC-7..AC-19 met | `standards/rfc/short/draft-ietf-idr-linklocal-capability.md` drops `{gap}` on `-1-2`, carries positive/negative tags and `./le rfc record` discrimination records for `-1-2` and moved `-4-3`, updates `-4-12`, `-4-14`, `-4-8`, `-4-9`, `-4-11`, `-2-1`, and keeps `-1-1` as a counted `{gap}` for its third-party half only; `standards/rfc/short/rfc2545.md` updates Section 3 second-address producer; `./le rfc check` exits clean for both stems | `-1-1` (third-party tentative link-local) and `-4-15` (peer-own withheld by RFC 4271 §5.1.3) remain explicitly documented |
 
 ## End-to-End User Stories
 
@@ -492,7 +492,7 @@ N-A: this spec introduces no numeric configuration leaves or range-bounded numer
 - `internal/component/bgp/plugins/llnh/llnh_test.go` and `internal/component/bgp/plugins/llnh/draft_ietf_idr_linklocal_capability_llnh_refusal_test.go` — AC-15 and AC-20 I4 commit tests (moving `-4-3` tags to `TestOwnIPv6NextHopInternalDirectlyConnected`).
 - `internal/component/bgp/config/register.go` and `internal/component/bgp/config/register_doctor_codes.go` — register `bgp-own-ipv6-next-hop-interface` (`doctor-bgp-own-ipv6-next-hop-interface`) check and code metadata (AC-18).
 - `internal/le/interoplab/bgp/check_special.go` and `internal/le/interoplab/bgp/prepare.go` — register the five new interop scenarios.
-- `rfc/short/draft-ietf-idr-linklocal-capability.md`, `rfc/short/rfc2545.md`, `rfc/discrimination/draft-ietf-idr-linklocal-capability.json` — AC-7, AC-11, AC-16, AC-21.
+- `standards/rfc/short/draft-ietf-idr-linklocal-capability.md`, `standards/rfc/short/rfc2545.md`, `standards/rfc/discrimination/draft-ietf-idr-linklocal-capability.json` — AC-7, AC-11, AC-16, AC-21.
 - `docs/architecture/core-design.md` — document IPv4-session own IPv6 next hop, link-scope snapshot, and `internal/core/network` device-address seam.
 - `docs/architecture/update-building.md` — update `Path 1: Build Path (Local Origination)` for IPv6 default origination over IPv4 sessions with configured source interface, interface-derived speaker Link-Local (without requiring `session link-local`, including single-hop IPv4 sessions), and VPN-IPv6 (`2/128`) interface global / 48-octet next hop under `next-hop:self` on IPv4 sessions (keeping zero-RD IPv4-mapped fallback only when no global or unconfigured).
 - `docs/architecture/bgp/interface-event-reactions.md` — document unmasked per-peer comparison and DAD-completion refresh on `addressWatchWorker`.
@@ -544,7 +544,7 @@ N-A: this spec introduces no numeric configuration leaves or range-bounded numer
 
 | # | Question | Applies? | File to update |
 |---|----------|----------|----------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `docs/guide/configuration.md` and `rfc/short/draft-ietf-idr-linklocal-capability.md` interop evidence |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `docs/guide/configuration.md` and `standards/rfc/short/draft-ietf-idr-linklocal-capability.md` interop evidence |
 | 2 | Config syntax changed? | Yes | `link-local-nexthop` no longer requires `session link-local`: `docs/guide/configuration.md`, `docs/guide/route-injection.md`, `ze-link-local-nexthop.yang` |
 | 3 | CLI command added/changed? | No | None |
 | 4 | API/RPC added/changed? | Yes | `docs/architecture/api/json-format.md` and `docs/architecture/api/ipc_protocol.md` (additive optional `bgp.peer.interface`), and `docs/architecture/api/update-syntax.md` (`next-hop self` IPv6 derivation over IPv4 sessions) |
@@ -552,7 +552,7 @@ N-A: this spec introduces no numeric configuration leaves or range-bounded numer
 | 6 | Has a user guide page? | Yes | `docs/guide/configuration.md`, `docs/guide/route-injection.md` |
 | 7 | Wire format changed? | No | BGP wire format unchanged (16/24/32/48-octet forms already exist; Ze emits them in more cases) |
 | 8 | Plugin SDK/protocol changed? | Yes | Additive `OneHopInterface` on `rpc.StructuredEvent` (`pkg/plugin/rpc/bridge.go`) and optional `bgp.peer.interface` in `docs/architecture/api/json-format.md` and `docs/architecture/api/ipc_protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/draft-ietf-idr-linklocal-capability.md`, `rfc/short/rfc2545.md`, `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/draft-ietf-idr-linklocal-capability.md`, `standards/rfc/short/rfc2545.md`, `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`: five scenario paragraphs |
 | 11 | Affects daemon comparison? | Yes | FRR and BIRD comparison documented in `## Key Design Decisions`; check `docs/comparison.md` if next-hop self appears there |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md`, `docs/architecture/update-building.md`, `docs/architecture/bgp/interface-event-reactions.md`, `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/api/update-syntax.md`, `docs/architecture/doctor-and-health-checks.md` |
@@ -639,7 +639,7 @@ none
 4. **Phase 4: Own IPv6 Next Hop, `llnh` Refusal Removal, and DAD/Change Re-Advertise (AC-9..AC-19)**
    - Prerequisite: `spec-rfc2545-readvertise-on-condition-flip.md` landed (`p.scheduleReadvertise(session)` available).
    - Tests: `TestOwnIPv6NextHopGlobalOverIPv4Session`, `TestOwnIPv6NextHopLinkLocalOnlyOverIPv4Session`, `TestOwnIPv6NextHopInternalDirectlyConnected` (with moved `-4-3` tags + fresh `./le rfc record`), `TestOwnIPv6NextHopMultihop`, `TestOwnIPv6NextHopRefusals`, `TestOwnIPv6NextHopUnchanged`, `TestOwnIPv6NextHopWithoutInterfaceConfig`, `TestOwnIPv6NextHopArmFamilies`, `TestLinkScopeOwnAddresses`, `TestRefreshPeerLinkScopesOwnAddressChange`, `TestAddressWatchAppliesDADCompletionWithoutPrefixChange`, `TestRefreshPeerLinkScopesSkipsAnUnchangedTable`, `TestLinkLocalCapabilityAcceptedWithoutLinkLocalAddress`, `test/plugin/llnh-accepts-without-link-local.ci`, `test/plugin/bgp-own-ipv6-next-hop-without-interface.ci`.
-   - Files: `link_scope.go`, `peer.go`, `peer_forward_facts.go`, `forward_next_hop.go`, `reactor_iface.go`, `reactor_address_watch.go`, `peer_initial_sync.go`, `llnh.go`, `register.go`, `ze-link-local-nexthop.yang`, `rfc/short/draft-ietf-idr-linklocal-capability.md`, `rfc/short/rfc2545.md`, `rfc/discrimination/draft-ietf-idr-linklocal-capability.json`, and all docs in `Files to Modify`.
+   - Files: `link_scope.go`, `peer.go`, `peer_forward_facts.go`, `forward_next_hop.go`, `reactor_iface.go`, `reactor_address_watch.go`, `peer_initial_sync.go`, `llnh.go`, `register.go`, `ze-link-local-nexthop.yang`, `standards/rfc/short/draft-ietf-idr-linklocal-capability.md`, `standards/rfc/short/rfc2545.md`, `standards/rfc/discrimination/draft-ietf-idr-linklocal-capability.json`, and all docs in `Files to Modify`.
    - Verify: all scoped unit/functional tests green; `./le rfc check` clean; `./le arch tier check`, `./le plugin boundary check`, and `./le doc check all` clean.
 5. **Phase 5: Own-Next-Hop Interop Proof (AC-9..AC-11, AC-17)**
    - Tests: `bgp-ipv4-session-ipv6-global-next-hop-frr`, `bgp-ipv4-session-ipv6-global-next-hop-bird`, `bgp-linklocal-own-next-hop-frr`, each with revert-rebuild-red-restore-green walk recorded; regression check on `bgp-linklocal-only-multihop-withdraw-frr`.
@@ -739,7 +739,7 @@ none
 
 ## RFC Documentation (Scope: protocol)
 
-`rfc/short/draft-ietf-idr-linklocal-capability.md` and `rfc/short/rfc2545.md` carry the gated rows; `rfc/drafts/draft-ietf-idr-linklocal-capability.txt`, `rfc/full/rfc2545.txt`, `rfc/full/rfc4798.txt`, `rfc/full/rfc4659.txt`, and `rfc/full/rfc4271.txt` are the authorities. Every enforcing branch in `ownIPv6NextHop`, `resolveNextHop`, `applySelfMPNextHop`, `egressNextHopWithheldWithSelf`, and `bgp-rib` carries verbatim RFC quotes above its code (`draft` §1, §4, §4 items 1–3 above capability-77 branches; `RFC 2545` §3 above non-capability-77 branches; `RFC 4659` §3.2.1.2 above 2/128 mapped fallback; `RFC 4798` §2 above 2/4 exclusion; `RFC 4271` §9.2 above the re-advertise schedule).
+`standards/rfc/short/draft-ietf-idr-linklocal-capability.md` and `standards/rfc/short/rfc2545.md` carry the gated rows; `standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt`, `standards/rfc/full/rfc2545.txt`, `standards/rfc/full/rfc4798.txt`, `standards/rfc/full/rfc4659.txt`, and `standards/rfc/full/rfc4271.txt` are the authorities. Every enforcing branch in `ownIPv6NextHop`, `resolveNextHop`, `applySelfMPNextHop`, `egressNextHopWithheldWithSelf`, and `bgp-rib` carries verbatim RFC quotes above its code (`draft` §1, §4, §4 items 1–3 above capability-77 branches; `RFC 2545` §3 above non-capability-77 branches; `RFC 4659` §3.2.1.2 above 2/128 mapped fallback; `RFC 4798` §2 above 2/4 exclusion; `RFC 4271` §9.2 above the re-advertise schedule).
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
@@ -760,7 +760,7 @@ Independent implementation review runs remain empty until implementation complet
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

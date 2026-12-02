@@ -37,8 +37,8 @@ However, `(*Originator).Originate` (`internal/plugins/isis/lsdb/origination.go`)
 - [ ] `docs/architecture/isis/isis-6-lsdb.md` - own-LSP origination and purge (`purge is not expiry`, `a purge must strip the body and be re-signed`)
 
 ### RFC / ISO References (Scope: protocol)
-- [ ] `rfc/full/rfc1142.txt` Section 7.3.16 (IETF republication of ISO/IEC 10589 clause 7.3.16: LSP purging by setting Remaining Lifetime to 0, stripping TLVs except authentication if configured, and flooding over circuits)
-- [ ] `rfc/short/rfc5304.md` / `rfc/short/rfc5310.md` (signing purged LSPs when authentication is enabled)
+- [ ] `standards/rfc/full/rfc1142.txt` Section 7.3.16 (IETF republication of ISO/IEC 10589 clause 7.3.16: LSP purging by setting Remaining Lifetime to 0, stripping TLVs except authentication if configured, and flooding over circuits)
+- [ ] `standards/rfc/short/rfc5304.md` / `standards/rfc/short/rfc5310.md` (signing purged LSPs when authentication is enabled)
 
 ## Current Behavior (MANDATORY)
 

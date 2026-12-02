@@ -50,7 +50,7 @@ This spec delivers four cohesive parts:
   → Constraint: every bar segment declared in `rfcBars` must have a glossary meaning in `rfcSegmentMeanings` (`rfcreader.go`), WCAG 4.5:1 CSS rules in `website/assets/css/30-components.css` (`TestRFCSegmentColoursAreReadableInBothThemes`), and matching field validation/rendering in `website/assets/js/rfc-map.js` and `website/assets/rfc-map.css`
 
 ### RFC Summaries
-- [ ] `rfc/short/rfc9582.md` - pilot RFC (16 MUST rows currently `{gap}` under `Implementation: ze`)
+- [ ] `standards/rfc/short/rfc9582.md` - pilot RFC (16 MUST rows currently `{gap}` under `Implementation: ze`)
   → Constraint: RFC 9582 obliges Relying Party validation of CMS-signed ROA objects (OID, version 0, AFI, no IPv4-mapped IPv6, maxLength, RFC 6488, RFC 3779 EE cert containment, no inherit, no AS ext); StayRTR alone only serves pre-validated JSON VRPs and cannot prove RFC 9582
 
 **Key insights:**
@@ -79,7 +79,7 @@ This spec delivers four cohesive parts:
 - [ ] `test/interop/Dockerfile.stayrtr` and `internal/le/interoplab/discover.go` - StayRTR v0.6.4 pinned image (serves static `vrps.json`, no CMS/X.509 ROA validation) and interop scenario discovery.
 
 **Behavior to preserve:**
-- Existing `{lower-layer}` rows, `OS verified` / `OS testing gap` counts, `linux:`/`go:`/`vendor/` checks, and `rfc/exclusion-evidence-backlog.txt` counts remain byte-for-byte unchanged.
+- Existing `{lower-layer}` rows, `OS verified` / `OS testing gap` counts, `linux:`/`go:`/`vendor/` checks, and `standards/rfc/exclusion-evidence-backlog.txt` counts remain byte-for-byte unchanged.
 - `Ze proven` counts ONLY requirements proven by Ze's own Go code; an `{external-program}` row is never counted in `Ze proven` or `OS verified`.
 - `Implementation: third-party` remains available for RFCs Ze neither implements nor verifies with a pinned external helper program.
 - Existing StayRTR scenarios (`rtr-stayrtr`, `rtr-stayrtr-preference`, `live-rpki`) remain unchanged.
@@ -104,7 +104,7 @@ This spec delivers four cohesive parts:
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | The core knows nothing, and everything registers | system door | "A feature registers from `init()` in its own `register.go` and is discovered." | agrees | The pilot interop scenario registers via `init()` in `internal/le/interoplab/bgp/register_rpki_roa_validator.go`; `AnnotationExternalProgram` is declared once in `annotationKinds` (`internal/le/rfc/rfc.go`). |
-| `ai/doors/le-tooling.md` | Where it sits | door covering `internal/le/` and `internal/test/` | "A shipped `ze` never links an `internal/le` package." | agrees | Every change stays inside `internal/le/`, `internal/test/fixture/`, `test/interop/`, `website/`, `rfc/`, and `docs/`; no shipped `ze` package imports `internal/le`. |
+| `ai/doors/le-tooling.md` | Where it sits | door covering `internal/le/` and `internal/test/` | "A shipped `ze` never links an `internal/le` package." | agrees | Every change stays inside `internal/le/`, `internal/test/fixture/`, `test/interop/`, `website/`, `standards/rfc/`, and `docs/`; no shipped `ze` package imports `internal/le`. |
 | `docs/architecture/core-design.md` | Command engine and composition roots | `// Design:` page of `rfc.go`, `summary.go`, `check_core.go`, `render_ledger.go`, `actions.go` | "The closed vocabularies the gate reads are EXPORTED, and every publisher of a verdict reads them rather than spelling one." | agrees | `AnnotationExternalProgram` and `ExternalMet` are declared once in `internal/le/rfc/rfc.go` and exported via `AnnotationKinds` and `AnnotationTraitsOf`; `./le rfc check` reads stored records and never executes Docker interop. |
 | `docs/contributing/rfc-conformance-gates.md` | Coverage figures | `// Design:` page of `check_evidence.go`, `intent.go`, `profilecoverage.go`, `sectioncounts.go`, `implemented.go`, `tree.go`, `rollup_published.go`, `next.go`, and UI fixtures; modified by this spec | "The MUST bar is, in order, Ze proven (the mandatory proven rows), OS verified, proof pending, OS testing gap, exclusion unchecked, not assessed and not built." | departs | Expands the 7-segment MUST bar to 9 segments (`Ze proven`, `OS verified`, `External verified`, `proof pending`, `OS testing gap`, `External testing gap`, `exclusion unchecked`, `not assessed`, `not built`), adds `ExternalVerified` to `MustProven()` and `MustSections.Proven()`, adds `external` to the Evidence cell, and gates `Rollup.mandatoryComplete()` on `ExternalGap == 0` (owner decisions, 2026-11-23). |
 | `docs/architecture/site-facts.md` | RFC completion data | `// Design:` page of `rfcdata.go`, `rfcfallback.go`; anchored to `sectioncounts.go`; modified by this spec | "`must.kept` is the MUST bar: `ze-proven + os-verified + proof-pending + os-gap + exclusion-unchecked + not-assessed + not-built`, drawn in that order." | departs | Adds `external-verified` and `external-gap` to `data/rfc/<stem>.json` (`must` and `should`), `rfcBars`, `rfcRegisterOpenSections`, `registerOpenSections`, `proven-by-kind` (`external`), and the `complete` register check, while keeping `rfcBars` as the single Go declaration published in `data/rfc/index.json` (owner decisions, 2026-11-23). |
@@ -120,8 +120,8 @@ This spec delivers four cohesive parts:
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Checklist lines in `rfc/short/<stem>.md` carrying `{external-program: <program>, interop:<path>; <path>.go::<Symbol> ...}`.
-- Discrimination records in `rfc/discrimination/<stem>/<rid>.json` produced by `./le rfc record` over tagged interop/integration units.
+- Checklist lines in `standards/rfc/short/<stem>.md` carrying `{external-program: <program>, interop:<path>; <path>.go::<Symbol> ...}`.
+- Discrimination records in `standards/rfc/discrimination/<stem>/<rid>.json` produced by `./le rfc record` over tagged interop/integration units.
 
 ### Transformation Path
 1. `ParseSummaryText` (`internal/le/rfc/summary.go`) parses `{external-program: ...}` into `Annotation{Kind: AnnotationExternalProgram, Layer: <program>, LayerPath: <interop:path>, Producer: <path::Symbol>, Reason: <full>}`, refusing empty program, missing `interop:<path>`, missing producer, or `_test.go` producer.
@@ -133,7 +133,7 @@ This spec delivers four cohesive parts:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `rfc/short/*.md` → `internal/le/rfc` | Checklist annotation parser and evidence checks | No |
+| `standards/rfc/short/*.md` → `internal/le/rfc` | Checklist annotation parser and evidence checks | No |
 | `internal/le/rfc` → `internal/le/site` & `internal/le/test/health` | Typed `Sections`, `StemFigures`, `ImplementedSections`, `AnnotationTraits` | No |
 | `internal/le/site` → `website/assets/js/*` | Published JSON (`data/rfc/<stem>.json`, `data/rfc/index.json`, `data/rfc-requirements.json`) | No |
 | External ROA validator container ↔ StayRTR / Ze `bgp-rpki` | Validated VRP export + RTR (RFC 8210) over Docker interop network | No |
@@ -180,7 +180,7 @@ This spec delivers four cohesive parts:
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | A real Relying Party ROA validator (`rpki-client` or `Routinator`) can validate a locally generated offline trust anchor + synthetic `.roa` files inside Docker with zero internet access | `test/interop/Dockerfile.stayrtr` requires deterministic offline scenarios; `rpki-client` / `Routinator` support local TAL + local repository files | Pilot scenario would fail offline or depend on external internet state | Offline Docker build and run of the pilot scenario with network disabled to external hosts | unvalidated |
 | A-2 | Breaking Ze's integration producer (`rtr_pdu.go::parsePrefixPDU`) turns the pilot positive check red, and bypassing external ROA validation (serving the invalid ROA's payload directly as a VRP) turns the negative checks red | `internal/le/rfc/profilecoverage.go::osVerified` requires a verifying discrimination record; negative proof requires showing invalid ROAs would reach Ze if validation were skipped | A break of Ze's RTR parser alone could leave negative ROA assertions vacuous | `./le rfc record` break run on `parsePrefixPDU` plus explicit bypass red observation for negative ROA cases | unvalidated |
-| A-3 | Existing `rfc/exclusion-evidence-backlog.txt` needs no new backlog line for `{external-program}` because zero legacy `{external-program}` rows exist | `docs/contributing/rfc-conformance-gates.md` (`{feature-declined}` carries no backlog line because every row is checked immediately) | Adding a backlog line would complicate the ratchet unnecessarily | Unit test refusing any `{external-program}` row without valid `interop:<path>` and `<path>.go::<Symbol>` | unvalidated |
+| A-3 | Existing `standards/rfc/exclusion-evidence-backlog.txt` needs no new backlog line for `{external-program}` because zero legacy `{external-program}` rows exist | `docs/contributing/rfc-conformance-gates.md` (`{feature-declined}` carries no backlog line because every row is checked immediately) | Adding a backlog line would complicate the ratchet unnecessarily | Unit test refusing any `{external-program}` row without valid `interop:<path>` and `<path>.go::<Symbol>` | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -202,7 +202,7 @@ This spec delivers four cohesive parts:
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `rfc/short/<stem>.md` `{external-program: ...}` line | → | `ParseSummaryText` → `parseExternalProgram` → `checkExternalProgramProducer` → `externalArtifactGap` | `TestCheckExternalProgramAnnotationEndToEnd` (`internal/le/rfc/external_program_test.go`) |
+| `standards/rfc/short/<stem>.md` `{external-program: ...}` line | → | `ParseSummaryText` → `parseExternalProgram` → `checkExternalProgramProducer` → `externalArtifactGap` | `TestCheckExternalProgramAnnotationEndToEnd` (`internal/le/rfc/external_program_test.go`) |
 | `le rfc tree` and `le help rfc tree` CLI | → | `StemFiguresOf` → `SectionsOf` → `Sections.String` → `actions.go` | `test/ui/le-help-rfc-tree-sections.ci` (`leHelpRFCTreeSections`) |
 | `le rfc update` → `docs/features/rfc-status.md` | → | `StemFigures.MustProven` → `MandatoryByKind[kindExternal]` → `render_ledger.go` | `test/ui/le-rfc-derived-proof-render.ci` (`leRFCDerivedProofRender`) |
 | `le site build` → `data/rfc/*.json`, `data/rfc/index.json`, HTML/CSS/JS | → | `rfcDataOf` → `rfcBars` → `rfcSegmentMeanings` → `rfc-figures.js` & `rfc-map.js` | `TestRFCExternalProgramSiteAndHealthRendering` (`internal/le/site/rfcdata_test.go`) and `TestRFCSegmentColoursAreReadableInBothThemes` |
@@ -217,7 +217,7 @@ This spec delivers four cohesive parts:
 | AC-3 | `TreeRow.MarshalJSON`/`UnmarshalJSON`, `Rollup.MarshalJSON`/`UnmarshalJSON`, `le rfc tree`, `le help rfc tree`, and `docs/features/rfc-status.md` render an RFC with non-zero `ZeProven`, `OSVerified`, and `ExternalVerified` | JSON round-trip preserves exact `ZeProven`, `OSVerified`, and `ExternalVerified` and refuses corrupted counts where `OSVerified + ExternalVerified > mandatory-proven`; `Sections.String` and `le help rfc tree` name `External verified` and `External testing gap` in exact bar order; Evidence cell renders `external N` after `os N` | Existing `le-help-rfc-tree-sections.ci` and `le-rfc-derived-proof-render.ci` updated to verify the 9-segment MUST bar and `external` evidence kind |
 | AC-4 | Site build (`internal/le/site/`), `/quality/health/` (`internal/le/test/health/`), and client JS/CSS (`rfc-figures.js`, `rfc-map.js`, `30-components.css`, `rfc-map.css`) render the updated sections | `rfcBars` publishes `external-verified` and `external-gap` on both Must and Overview bars; `rfcSegmentMeanings` defines both; `rfcRegisterOpenSections` and `rfc-figures.js::registerOpenSections` both include `external-gap`; `rfc-map.js` validates and sums `ze-proven + os-verified + external-verified`; CSS classes pass `TestRFCSegmentColoursAreReadableInBothThemes`; health proof-density text reports `ExternalVerified` and `ExternalGap` accurately | Existing `ze-proven`, `os-verified`, `os-gap`, and `not-owed` segments keep their current labels, colors, and meanings |
 | AC-5 | Pilot scenario `bgp-rpki-roa-validator` runs offline in Docker with a pinned Relying Party ROA validator (`rpki-client` or `Routinator`, optionally feeding StayRTR) connected to Ze `bgp-rpki` | Valid synthetic CMS-signed `.roa` produces a VRP in Ze and validates a matching BGP route `Valid`; deliberately malformed/forged `.roa` objects covering RFC 9582's 16 MUST requirements are rejected before reaching Ze so their prefixes remain `NotFound`; breaking Ze's `rtr_pdu.go::parsePrefixPDU` turns the positive check red; bypassing ROA validation turns the negative checks red | Existing StayRTR scenarios (`rtr-stayrtr`, `rtr-stayrtr-preference`, `live-rpki`) remain unchanged and continue proving RFC 8210 / RFC 6811 |
-| AC-6 | `rfc/short/rfc9582.md` is updated to `Implementation: mixed` with `{external-program}` rows, tagged interop checks, recorded discrimination proofs, and independent `/ze-rfc-audit` verdicts | `./le rfc check` passes clean; `rfc9582` moves from 16 `not built` to `External verified` on proven rows (and `External testing gap` on any row still awaiting proof), with `Ze proven = 0` | `rfc/short/rfc6482.md` (obsoleted by RFC 9582) remains `Implementation: third-party` unchanged |
+| AC-6 | `standards/rfc/short/rfc9582.md` is updated to `Implementation: mixed` with `{external-program}` rows, tagged interop checks, recorded discrimination proofs, and independent `/ze-rfc-audit` verdicts | `./le rfc check` passes clean; `rfc9582` moves from 16 `not built` to `External verified` on proven rows (and `External testing gap` on any row still awaiting proof), with `Ze proven = 0` | `standards/rfc/short/rfc6482.md` (obsoleted by RFC 9582) remains `Implementation: third-party` unchanged |
 
 ## 🧪 TDD Test Plan
 
@@ -262,7 +262,7 @@ This spec delivers four cohesive parts:
 - `internal/le/test/health/collect_rfc.go` - include `ExternalVerified`, `ExternalGap`, and `AnnotationExternalProgram` counts in proof-density metric
 - `website/assets/js/rfc-figures.js`, `website/assets/js/rfc-map.js`, `website/assets/css/30-components.css`, `website/assets/rfc-map.css` - client-side completeness, RFC map validation/bars, and WCAG-checked CSS colors
 - `internal/test/fixture/ui_fixture_le_help_rfc_tree_sections.go` and `internal/test/fixture/ui_fixture_le_rfc_derived_proof.go` - update expected 9-segment MUST bar order and `external` evidence kind
-- `rfc/short/rfc9582.md` - move to `Implementation: mixed` with `{external-program}` rows once pilot scenario and proofs pass
+- `standards/rfc/short/rfc9582.md` - move to `Implementation: mixed` with `{external-program}` rows once pilot scenario and proofs pass
 - `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/rfc-implementation-guide.md`, `docs/contributing/feature-maturity.md`, `docs/architecture/site-facts.md`, `docs/architecture/testing/test-health.md`, `docs/contributing/gh-pages.md`, `docs/architecture/testing/interop.md`, `website/AI.md`, `ai/rules/rfc-conformance.md` - document `{external-program}`, `External verified`, `External testing gap`, updated bar/density definitions, and the ROA validator pilot
 
 ## Files to Create
@@ -299,7 +299,7 @@ This spec delivers four cohesive parts:
 | 6 | Has a user guide page? | No | `docs/guide/rpki.md` unchanged (external validator is interop proof, not new Ze config) |
 | 7 | Wire format changed? | No | No protocol wire format change |
 | 8 | Plugin SDK/protocol changed? | No | No SDK/protocol change |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9582.md` (and generated `docs/features/rfc-status.md`) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9582.md` (and generated `docs/features/rfc-status.md`) |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` (new ROA validator image and scenario) |
 | 11 | Affects daemon comparison? | No | No daemon comparison change |
 | 12 | Internal architecture changed? | Yes | `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/rfc-implementation-guide.md`, `docs/contributing/feature-maturity.md`, `docs/architecture/site-facts.md`, `docs/architecture/testing/test-health.md`, `docs/contributing/gh-pages.md`, `website/AI.md`, `ai/rules/rfc-conformance.md` |
@@ -324,7 +324,7 @@ Ze's RFC conformance ledger gains a dedicated **External verified** / **External
 2. **`docs/features/rfc-status.md` Evidence cell for RFC 9582**
    - Before: `0 of 16 MUST proven` | `-` | `RFC9582-3-1, ...`
    - After: `16 of 16 MUST proven` | `external 16` | `-`
-3. **Summary row in `rfc/short/rfc9582.md`**
+3. **Summary row in `standards/rfc/short/rfc9582.md`**
    - Before: `{gap: ROA validation is wanted after the first release (owner ruling 2026-11-20) and is not built today...}`
    - After: `{external-program: rpki-client, interop:test/interop/Dockerfile.rpkiclient; internal/component/bgp/plugins/rpki/rtr_pdu.go::parsePrefixPDU consumes the validated VRP stream while rpki-client validates the RFC 9582 CMS/X.509 ROA object}`
 
@@ -359,7 +359,7 @@ Ze's RFC conformance ledger gains a dedicated **External verified** / **External
 1. **Phase 1: Wiring & Core Annotation (`internal/le/rfc/`)** -- declare `AnnotationExternalProgram` + `ExternalMet` in `rfc.go`, parser in `summary.go`, producer check in `check_core.go`, pinned artifact check in `check_evidence.go`, intent refusal in `intent.go`, and failing wiring unit tests in `external_program_test.go`.
 2. **Phase 2: Figures, Sections, Round-Trip & CLI (`internal/le/rfc/`)** -- extend `StemFigures`, `MustSections`, `ShouldSections`, `SectionsOf`, `Sections.String`, `ImplementedSections`, `TreeRow`, `Rollup`, `render_ledger.go`, `actions.go`, and `next.go`; update UI fixtures `ui_fixture_le_help_rfc_tree_sections.go` and `ui_fixture_le_rfc_derived_proof.go`.
 3. **Phase 3: Site, Health, JS & CSS (`internal/le/site/`, `internal/le/test/health/`, `website/`)** -- extend `rfcBars`, `rfcSegmentMeanings`, `rfcRegisterOpenSections`, `rfccompliance.go`, `rfcledger.go`, `rfcprofiles.go`, `collect_rfc.go`, `rfc-figures.js`, `rfc-map.js`, `30-components.css`, and `rfc-map.css`; verify WCAG contrast and site build tests.
-4. **Phase 4: RFC 9582 ROA Validator Pilot (`test/interop/`, `internal/le/interoplab/bgp/`, `rfc/short/rfc9582.md`)** -- build pinned offline validator Dockerfile + synthetic TA/ROA test fixtures + registered `bgp-rpki-roa-validator` interop scenario covering positive and negative cases for all 16 RFC 9582 MUST rows; record discrimination proofs and obtain independent `/ze-rfc-audit` verdicts.
+4. **Phase 4: RFC 9582 ROA Validator Pilot (`test/interop/`, `internal/le/interoplab/bgp/`, `standards/rfc/short/rfc9582.md`)** -- build pinned offline validator Dockerfile + synthetic TA/ROA test fixtures + registered `bgp-rpki-roa-validator` interop scenario covering positive and negative cases for all 16 RFC 9582 MUST rows; record discrimination proofs and obtain independent `/ze-rfc-audit` verdicts.
 5. **Phase 5: Documentation & Verification** -- update `docs/contributing/rfc-conformance-gates.md`, `docs/architecture/site-facts.md`, `docs/architecture/testing/interop.md`, `website/AI.md`, `ai/rules/rfc-conformance.md`, and run scoped Go + UI + interop checks.
 
 ### Critical Review Checklist
@@ -423,7 +423,7 @@ Ze's RFC conformance ledger gains a dedicated **External verified** / **External
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

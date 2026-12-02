@@ -58,10 +58,10 @@ criteria:
   → Constraint: a segment chooses the handler; a handler never chooses itself (`segment.go`)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc2131.md` and `rfc/short/rfc2132.md`
+- [ ] `standards/rfc/short/rfc2131.md` and `standards/rfc/short/rfc2132.md`
 - RFC 3046 has no summary and none is written here: no release profile lists it
   (`ai/META-DECISIONS.md`, RFC validation scope). Its text is in
-  `rfc/full/rfc3046.txt`.
+  `standards/rfc/full/rfc3046.txt`.
 
 RFC text read for this spec:
 

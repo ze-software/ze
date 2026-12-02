@@ -86,11 +86,11 @@ before any fix is written against it.
   → Constraint: a change to a plugin's failure handling selects scenarios from that table and proves each in both modes. The selection is in the Test Plan below.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc4724.md`, row `RFC4724-4.2-3`, and `rfc/full/rfc4724.txt` Section 4.2
+- [ ] `standards/rfc/short/rfc4724.md`, row `RFC4724-4.2-3`, and `standards/rfc/full/rfc4724.txt` Section 4.2
   → Constraint: RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information."
   → Constraint: RFC 4724 Section 4.2: "To deal with possible consecutive restarts, a route (from the peer) previously marked as stale MUST be deleted."
   → Constraint: `RFC4724-4-2` (Section 4): "It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message." This is the negative twin of the retention test.
-- [ ] `rfc/short/rfc6811.md`
+- [ ] `standards/rfc/short/rfc6811.md`
   → Constraint: the validation-state tests in `adj_rib_in` carry `RFC6811-2-1` tags. A tagged test is not edited to match code (`ai/rules/testing.md`); the two old-contract tests named below are judged before any edit.
 
 **Key insights:**
@@ -480,7 +480,7 @@ Peer source read before the scenario is written (BIRD 3.2.1, local BIRD checkout
 - `docs/architecture/forked-route-install.md` - the Sink's context
 - `docs/architecture/ospf/ospf-8-spf-rib.md`, `docs/architecture/isis/isis-9-spf-rib.md`, `docs/architecture/static-routes.md` - declared by the changed wiring files' `// Design:` headers and not read for this spec: Phase 3 reads each and edits it where it describes the forked Sink, else records it unaffected with the reason
 - `docs/guide/graceful-restart.md`, `docs/architecture/plugin/plugin-relationships.md` - what a failed peer-down delivery costs and does
-- `rfc/short/rfc4724.md` - `RFC4724-4.2-3` proof state (through the `ze-rfc` skill)
+- `standards/rfc/short/rfc4724.md` - `RFC4724-4.2-3` proof state (through the `ze-rfc` skill)
 - `plan/journal/late-write-lands-on-the-successor.md`, `plan/journal/stop-leaves-the-work-running.md`, `plan/journal/unwired-feature.md` - each owned row's status, in the commit that fixes it
 - `internal/le/interoplab/bgp/names.go` and the scenario's register file - the new scenario's name and checker
 
@@ -488,7 +488,7 @@ Peer source read before the scenario is written (BIRD 3.2.1, local BIRD checkout
 - `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go`
 - `test/plugin/rpki-unversioned-decision-after-withdraw.ci`, `test/plugin/gr-retained-count-on-tcp-loss.ci`, `test/plugin/gr-retained-count-on-tcp-loss-forked.ci`, `test/plugin/gr-notification-retains-no-route.ci`, and their compiled observers under `internal/test/fixture/`
 - `test/interop/scenarios/bgp-gr-retention-bird/` (`ze.conf`, `bird.conf`) and its checker under `internal/le/interoplab/bgp/`
-- `rfc/discrimination/` record for the tagged carrier, written by `./le rfc record`
+- `standards/rfc/discrimination/` record for the tagged carrier, written by `./le rfc record`
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -518,7 +518,7 @@ Peer source read before the scenario is written (BIRD 3.2.1, local BIRD checkout
 | 6 | Has a user guide page? | Yes | `docs/guide/graceful-restart.md`; `docs/guide/rpki.md` if it describes third-party validators |
 | 7 | Wire format changed? | No | No BGP bytes change |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc4724.md` row `RFC4724-4.2-3`, with the discrimination record |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4724.md` row `RFC4724-4.2-3`, with the discrimination record |
 | 10 | Test infrastructure changed? | No | New tests use existing runner features |
 | 11 | Affects daemon comparison? | No | |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/rib-storage-design.md` "Validation eligibility"; `docs/architecture/plugin/plugin-relationships.md`. `docs/architecture/core-design.md` is declared by a changed file's `// Design:` header and was not read for this spec: the phase that edits that file reads the section the header names and edits it if the peer-state delivery or validation text there becomes wrong, else records it unaffected with the reason |
@@ -697,7 +697,7 @@ The retention tests cite RFC 4724 Section 4.2 and Section 4 with the sentences q
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

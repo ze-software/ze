@@ -38,9 +38,9 @@ RFC9915-21.23-1, -5, -6, -7, RFC9915-21.25-2, -3, -4.
   → Constraint: a new leaf takes the strongest native validation and a description naming its effect; the refusal of `stateless` beside `pd` says what is wrong and how to fix it (`ai/rules/user-facing-errors.md`)
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc9915.md` - the 12 rows, RFC9915-21.23-2 (IRT never requested outside Information-request), RFC9915-21.7-1 (ORO in Information-request), RFC9915-16.12-1
+- [ ] `standards/rfc/short/rfc9915.md` - the 12 rows, RFC9915-21.23-2 (IRT never requested outside Information-request), RFC9915-21.7-1 (ORO in Information-request), RFC9915-16.12-1
   → Constraint: today one Option Request option (`requestOptions`) serves every message; RFC9915-21.23-2 forbids the Information Refresh Time option in any ORO but the Information-request's, so the ORO becomes per message kind
-- [ ] `rfc/full/rfc9915.txt` - Sections 18.2.6, 18.2.9, 18.2.10, 18.2.10.4, 18.2.10.5, 18.2.12, 21.23, 21.25, 7.6
+- [ ] `standards/rfc/full/rfc9915.txt` - Sections 18.2.6, 18.2.9, 18.2.10, 18.2.10.4, 18.2.10.5, 18.2.12, 21.23, 21.25, 7.6
   → Constraint: Section 18.2.6 "The client MUST include an Elapsed Time option", "MUST include an Option Request option ... to request the INF_MAX_RT option ..., the Information Refresh Time option ..., and any other options the client is interested in receiving", "The first Information-request message from the client on the interface MUST be delayed by a random amount of time between 0 and INF_MAX_DELAY"; IRT INF_TIMEOUT 1 s, MRT INF_MAX_RT (default 3600 s), MRC 0, MRD 0
   → Constraint: Section 18.2.6 "The client SHOULD include a Client Identifier option"; ze includes it, so the Reply may carry client-specific options
   → Constraint: Section 21.23 "If the Reply to an Information-request message does not contain this option, the client MUST behave as if the option with the value IRT_DEFAULT was provided" (86400 s); "A client MUST use the refresh time IRT_MINIMUM if it receives the option with a value less than IRT_MINIMUM" (600 s); refresh delayed by RAND times INF_MAX_DELAY
@@ -220,7 +220,7 @@ RFC9915-21.23-1, -5, -6, -7, RFC9915-21.25-2, -3, -4.
 - `internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go` - Information-request builder, per-kind ORO, INF_MAX_RT parse in Advertise and Reply
 - `internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go` - `noteMove` for a stateless worker
 - `docs/features/interfaces.md` - stateless paragraph, source anchors
-- `features/interfaces.md`, `rfc/short/rfc9915.md`, `docs/features/rfc-status.md`, `docs/architecture/testing/interop.md`
+- `features/interfaces.md`, `standards/rfc/short/rfc9915.md`, `docs/features/rfc-status.md`, `docs/architecture/testing/interop.md`
 
 ## Files to Create
 - `test/plugin/iface-dhcpv6-stateless-config.ci`, `test/plugin/iface-dhcpv6-stateless-pd-refused.ci`
@@ -253,7 +253,7 @@ RFC9915-21.23-1, -5, -6, -7, RFC9915-21.25-2, -3, -4.
 | 6 | Has a user guide page? | No | none |
 | 7 | Wire format changed? | No | summary carries formats |
 | 8 | Plugin SDK/protocol changed? | No | none |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9915.md`, `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9915.md`, `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` |
 | 11 | Affects daemon comparison? | No | none |
 | 12 | Internal architecture changed? | No | none |
@@ -327,7 +327,7 @@ Add `// RFC 9915 Section 18.2.6: "..."`, `// RFC 9915 Section 21.23: "..."`, `//
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

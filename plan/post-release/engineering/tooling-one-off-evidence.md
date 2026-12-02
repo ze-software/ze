@@ -1989,7 +1989,7 @@ passed (4m6s); with `applyFactsLocalPref` (`reactor/forward_local_pref.go`)
 no longer suppressing LOCAL_PREF, the overlay rebuilt the Ze image and the run
 failed in checker, "assertion 13: LOCAL_PREF appeared on the actual external
 destination wire". The record it wrote,
-`rfc/discrimination/rfc4271/RFC4271-5.1.5-2.json`, is byte-identical to the
+`standards/rfc/discrimination/rfc4271/RFC4271-5.1.5-2.json`, is byte-identical to the
 committed one from `22d430d39b`, so it re-observes that proof under the
 repaired checker. The overlay never touched the tree, so the clean run is the
 restored state. A checker-side break cannot be walked in the lab, because a
@@ -2248,7 +2248,7 @@ Green runs, each on the build carrying its fixes:
 | `bgp-rfc7606-typed-nlri-discard` | `ac1a28dc21` and `41fb15dad0` (the speaker redials while its deadline is live) | pass (3m12s), `lab2-nlri-green.log`. This is the restored-green run the #8 section above left owed |
 | `bgp-rfc7606-relay-shape-frr` | none to the checker | pass (1m36s), `lab2-mixed-green.log` |
 | `no-family-peer-eor-frr` | `bac7b11df7` (the FRR version fence accepted only `10.7.1` while the image prints `10.7.1_git`, and an identity read cut short by the window's end is no longer reported as a final exec failure; judged, RFC approval recorded) and `1c2ca3dea8` (the lab message) | pass (1m47s), `lab3-eor.log` |
-| `bgp-local-pref-strip-gobgp` | `7081cfdfa7` (observer orders by NLRI, RFC 4271 Section 4.3), `162bb3b7c5` (relay verdict in the dump), `0287ea3c8f` (a GoBGP-facing relay waits until GoBGP knows it, after GoBGP's "Can't find configuration for a new passive connection" race), `684b9f41f9` (the injector is released by assertion 16 only once Ze holds both peers), `ec0efa5c25` (a message file's await-file timeout reaches the peer) | pass (2m52s), `lab8-lp.log`; the `./le rfc record` clean pass took 3m25s, and the record is `22d430d39b` (`rfc/discrimination/rfc4271/RFC4271-5.1.5-2.json`) |
+| `bgp-local-pref-strip-gobgp` | `7081cfdfa7` (observer orders by NLRI, RFC 4271 Section 4.3), `162bb3b7c5` (relay verdict in the dump), `0287ea3c8f` (a GoBGP-facing relay waits until GoBGP knows it, after GoBGP's "Can't find configuration for a new passive connection" race), `684b9f41f9` (the injector is released by assertion 16 only once Ze holds both peers), `ec0efa5c25` (a message file's await-file timeout reaches the peer) | pass (2m52s), `lab8-lp.log`; the `./le rfc record` clean pass took 3m25s, and the record is `22d430d39b` (`standards/rfc/discrimination/rfc4271/RFC4271-5.1.5-2.json`) |
 
 Two findings correct earlier readings. The first #7 break was applied to
 `SplitWireUpdate`, which this scenario never reaches, so its green said
@@ -2883,7 +2883,7 @@ what goes red.
 | P-18 | `TestInstallPlanProgress` (`internal/le/setup/docker/kernel`) | `internal/le/setup/docker/kernel/dockerkernel.go` | reboot-sensitive diagnostic lacks "Do not reboot": setup docker kernel: install the kernel image: … -test.run=^TestInstallPlanProgress$ -- complete 0 |
 | P-20 | `TestComparisonRefusesLossBeforeSelection` (`internal/perf/report`) | `internal/perf/report/trend.go` | lossy raw row was ranked |
 | P-20 | `TestTrackCommandValidatesBeforeLast` (`internal/perf/cli`) | `internal/perf/cli/cmd_track.go` | --md exit = 0, want 1 |
-| P-25 | `TestOwnedDocumentDisposition` (`internal/le/rfc`) | `rfc/short/rfc8247.md` (in place) | Digital Signature method 14 must remain an optional SHOULD row |
+| P-25 | `TestOwnedDocumentDisposition` (`internal/le/rfc`) | `standards/rfc/short/rfc8247.md` (in place) | Digital Signature method 14 must remain an optional SHOULD row |
 | P-25 | `TestOwnedDocumentDisposition` (`internal/le/rfc`) | `internal/le/rfc/meta.go` | unlisted document rfc5080 entered the counted population |
 | P-29 | `TestApplyRefusesZeroContextPatch` (`internal/le/commit/hunks`) | `internal/le/commit/hunks/hunks.go` | a -U0 type change to a symlink, whose new side adds to an empty file: hunks link: the patch … has a hunk (@@ -0,0 +1 @@) with no context line after its change, so git can |
 | P-30 | `TestPreparedApprovalPublicationRefusesARewrittenTarget` (`internal/le/commit`) | `internal/le/commit/rfcchange.go` | prepared script published a target outside its actual parent history: [ebf104b] publish exact judge approval |
@@ -2965,7 +2965,7 @@ becomes `route.Hoplimit = 0`). In the guest,
 `TestGTSMTransmittedICMPErrorCarriesTTL255` passed clean (2.00s) and failed
 broken (1.95s); `TestGTSMTransmittedICMPv6ErrorCarriesHopLimit255` passed
 clean (1.80s) and failed broken (1.24s) (`p39-gtsm4.log`, `p39-gtsm6.log`).
-`rfc/discrimination/rfc5082/RFC5082-3-2.json` rewrote byte-identical, as the
+`standards/rfc/discrimination/rfc5082/RFC5082-3-2.json` rewrote byte-identical, as the
 recorded sources are unchanged since `e4bfeb7789`.
 
 `package-red-not-reproduced` 2026-10-27 (harnesstool): the red at the time was
@@ -3446,7 +3446,7 @@ cgo-linked binary exited 127 ("not found") in the guest; that run is void.
 
 ## P-39: the AS_PATH paired-break record (`cd0b42213c`)
 
-Entry 2 of `rfc/discrimination/rfc4271/RFC4271-5.1.2-3.json`, added by
+Entry 2 of `standards/rfc/discrimination/rfc4271/RFC4271-5.1.2-3.json`, added by
 `cd0b42213c` (2026-11-05) and unchanged since, records the owner-approved
 separate paired carrier:
 
@@ -3888,7 +3888,7 @@ purpose. Mac logs and proposals named here are copied to
 | P-16 positive criteria at both entries | `TestPositiveCriteriaReachCarriedCommit` (`internal/le/commit`) and `TestPositiveCriteriaReachPreWriteHook` (`internal/le/hookruntime`), verbatim; their fixtures and `internal/le/spec/mechanisms/criteria.go` are identical to the Mac's | Pass in `36d3cdf3f3`'s record; red at both entries on SERVER (2026-11-11), "SERVER unit red walks of the ported carriers" |
 | P-24 design-admission fixture | `internal/le/spec/testdata/design-admission.json` completed as recorded below; its `ai/skills/ze-spec.md` range is `211-275` here, because SERVER's `ze-spec.md` has three more lines above that section than the Mac's. The fixture here is SHA256 `4633cf2562f177c2b77b0cdd8cce43fa020488365ff8c5a5f129b33f347d316c`, not the Mac's `938f2f52...`. The nil-input correction (`p24-model-proof/nil-preservation-proposal.json`) was judged APPROVE (b) on SERVER by an independent `ze-test-judge` (2026-11-11) and applied: 84 leaves, 9 design fields in each of 8 design targets and 2 criterion fields in each of 6 AC-2 objects, no before-value mismatch; the fixture is now SHA256 `cdb562cc2d8c4e1c58d6bd1297c056d12c6073051249be2a9fd75c17290857fa`. No Go test reads it | The observations below ran on the Mac's pre-correction bytes; fresh observations over the corrected inputs are owed |
 | P-14 real vendor publication | `internal/le/setup/vendor_real_publication_test.go`, verbatim; `internal/le/setup` and `internal/le/vendorpatch` are identical to the Mac's | Passes in `36d3cdf3f3`'s record; red on SERVER (2026-11-11) under the forward-apply and rollback breaks, "SERVER unit red walks of the ported carriers" |
-| RFC 7296 correction provenance | `TestOwnedDocumentDisposition` (`internal/le/rfc`) also requires `RFC7296-2.1-1` retired, which `rfc/corrections/rfc7296.md` records | Passes in `36d3cdf3f3`'s record; red on SERVER (2026-11-11) when the retirement loses its provenance, "SERVER unit red walks of the ported carriers" |
+| RFC 7296 correction provenance | `TestOwnedDocumentDisposition` (`internal/le/rfc`) also requires `RFC7296-2.1-1` retired, which `standards/rfc/corrections/rfc7296.md` records | Passes in `36d3cdf3f3`'s record; red on SERVER (2026-11-11) when the retirement loses its provenance, "SERVER unit red walks of the ported carriers" |
 | P-12 (a) LOCAL_PREF batching | `internal/le/interoplab/bgp/check_local_pref_batch_test.go` with the repair Thomas authorized, committed in `d645d0357b`: `check_local_pref_wire.go` accepts the fence in either NLRI order inside the UPDATE that completes the three subjects (RFC 4271 Section 4.3: "An UPDATE message is used to advertise feasible routes that share common path attributes to a peer"), replacing `7081cfdfa7`'s in-UPDATE NLRI-order rule; "fence then third" is accepted, and a fence in an earlier UPDATE than the third subject is refused | Settled: the independent judge approved the change for `bgp.TestLocalPrefStripChecksDestinationWire` (the `Weakening-approved:` line in `d645d0357b`), which records `TestLocalPrefStrip*` passing. Owed: the lab red walk on `bgp-local-pref-strip-gobgp` (break the rule in the checker or in Ze's `applyFactsLocalPref`, rebuild, red, restore, green) and the discrimination record |
 
 Not ported. The P-32 ambient capture work (the generation guard in
@@ -4194,7 +4194,7 @@ needed a carrier, written for this round: `TestBgpUnknownVerbRefusalNamesIt`,
 `TestHeadlessDeclaredTimerIsNotWaitedInline`,
 `TestWebSuiteMissingBrowserFollowsVerifyMode` and `TestCompareHasNoJSONFormat`.
 Each walk broke the producer, and every carrier passed again on the restored
-bytes. The rfc/ data walks broke the file in place, because their carriers read
+bytes. The standards/rfc/ data walks broke the file in place, because their carriers read
 it from disk. Every other walk overlaid the Go source.
 
 | P | Observable | Carrier | Break | Red |

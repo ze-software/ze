@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | services |
-| Release reason | An absent RFC feature, not a defect: the read-only server is correct for what it ships, and no release profile declares RFC 1350, 2347, 2348, 2349 or 7440 (`rfc/profiles/dhcp-provisioning.md` is a technology profile, Release n/a), so the work waits for after the first release (`ai/META-DECISIONS.md`, release timing) |
+| Release reason | An absent RFC feature, not a defect: the read-only server is correct for what it ships, and no release profile declares RFC 1350, 2347, 2348, 2349 or 7440 (`standards/rfc/profiles/dhcp-provisioning.md` is a technology profile, Release n/a), so the work waits for after the first release (`ai/META-DECISIONS.md`, release timing) |
 | RFC gaps | RFC1350-4-2, RFC1350-5-1, RFC1350-5-5, RFC2349-x-4, RFC2348-x-4, RFC7440-4-2, RFC7440-4-6 |
 | Depends | - |
 | Phase | - |
@@ -38,7 +38,7 @@ file onto a Ze box. Nothing in Ze consumes an uploaded file (D-11).
 
 | Decision | Source | Where else recorded |
 |----------|--------|---------------------|
-| TFTP uploads (write requests) are in scope for Ze's TFTP server | Thomas, 2026-10-31 | `rfc/short/rfc1350.md` and `rfc/short/rfc2349.md`, `Enrolment reason` |
+| TFTP uploads (write requests) are in scope for Ze's TFTP server | Thomas, 2026-10-31 | `standards/rfc/short/rfc1350.md` and `standards/rfc/short/rfc2349.md`, `Enrolment reason` |
 
 ### Owner decisions this design needs
 
@@ -117,24 +117,24 @@ Decided without asking, with the source:
   → Constraint: a new diagnostic code is declared there with its summary and example so `ze show diagnostic doctor-tftp-upload-directory` answers; the page itself is unaffected
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc1350.md` - base TFTP
+- [ ] `standards/rfc/short/rfc1350.md` - base TFTP
   → Constraint: RFC1350-4-2: "Since the positive response to a write request is an acknowledgment packet, in this special case the block number will be zero." (§4)
   → Constraint: RFC1350-5-1: "A host which receives netascii mode data must translate the data to its own format." (§5)
   → Constraint: RFC1350-2-3: "All packets other than duplicate ACK's and those used for termination are acknowledged unless a timeout occurs [4]." (§5) The receiver ACKs every DATA, a duplicate of the last block included
   → Constraint: RFC1350-5-3, the length rule, now binds the server as receiver: a DATA of fewer than the block size ends the upload
   → Constraint: RFC1350-6-2 (SHOULD): "the host sending the final ACK will wait for a while before terminating in order to retransmit the final ACK if it has been lost" (§6); the server is that host in a WRQ
-  → Constraint: RFC1350-5-5: "If a host receives a octet file and then returns it, the returned file must be identical to the original." (§5) Extraction site 5:2 was excluded binds-another-role on 2026-09-30, its row RFC1350-5-2 retired; on 2026-11-14 commit 335e80c658 re-walked section 5 and mapped site 5:2 to RFC1350-5-5, a {gap} row under a fresh ordinal (RFC1350-5-2 stays retired) whose annotation names this spec as its owner (`rfc/extraction/rfc1350.json`, `rfc/corrections/rfc1350.md`). Under D-1 (a) the server never serves the upload directory over TFTP, so the stored file is the copy any return carries, and its byte identity is what AC-32 proves
-- [ ] `rfc/short/rfc2347.md` - option negotiation
+  → Constraint: RFC1350-5-5: "If a host receives a octet file and then returns it, the returned file must be identical to the original." (§5) Extraction site 5:2 was excluded binds-another-role on 2026-09-30, its row RFC1350-5-2 retired; on 2026-11-14 commit 335e80c658 re-walked section 5 and mapped site 5:2 to RFC1350-5-5, a {gap} row under a fresh ordinal (RFC1350-5-2 stays retired) whose annotation names this spec as its owner (`standards/rfc/extraction/rfc1350.json`, `standards/rfc/corrections/rfc1350.md`). Under D-1 (a) the server never serves the upload directory over TFTP, so the stored file is the copy any return carries, and its byte identity is what AC-32 proves
+- [ ] `standards/rfc/short/rfc2347.md` - option negotiation
   → Constraint: Negotiation Protocol, the WRQ answers: "OACK - acknowledge of Write Request and the options; ACK - acknowledge of Write Request, but not the options; ERROR - the request has been denied."
   → Constraint: "If the transfer was initiated with a Write Request, then the client begins the transfer with the first DATA packet, using the negotiated values. If the client rejects the OACK, then it sends an ERROR packet, with error code 8, to the server and the transfer is terminated."
   → Constraint: RFC2347-x-1 (no unrequested option in the OACK) and x-3 (an unacknowledged option is ignored) hold for the WRQ OACK as for the RRQ one
-- [ ] `rfc/short/rfc2348.md` - blksize
+- [ ] `standards/rfc/short/rfc2348.md` - blksize
   → Constraint: RFC2348-x-1 and x-3 apply to a WRQ unchanged (the RFC modifies "The TFTP Read Request or Write Request packet"); RFC2348-x-4, "The reception of a data packet with a data length less than the negotiated blocksize is the final packet.", binds the server once it receives
-- [ ] `rfc/short/rfc2349.md` - timeout and tsize
+- [ ] `standards/rfc/short/rfc2349.md` - timeout and tsize
   → Constraint: RFC2349-x-4: "In Write Request packets, the size of the file, in octets, is specified in the request and echoed back in the OACK." (Transfer Size Option Specification)
   → Constraint: RFC2349-x-6 (MAY): "If the file is too large for the server to handle, it may abort the transfer with an Error packet (error code 3)."
   → Constraint: RFC2349-x-1 and x-2 (timeout echoed unchanged, 1 to 255) apply to a WRQ unchanged
-- [ ] `rfc/short/rfc7440.md` - windowsize
+- [ ] `standards/rfc/short/rfc7440.md` - windowsize
   → Constraint: RFC7440-4-2: "The DRCV MUST send to the DSND the ACK of the last data block of the window in order to confirm a successful data block window reception." (§4) The server is the DRCV in a WRQ
   → Constraint: RFC7440-4-6 (SHOULD): "In the case of a data block sequence error, the DRCV SHOULD notify the DSND by sending an ACK corresponding to the last data block correctly received." (§4)
   → Constraint: RFC7440-3-3: the granted windowsize is at most the request; Ze grants at most `max-windowsize` (`grantWindowsize`), the same for both directions
@@ -415,7 +415,7 @@ These rows were read at their producers on 2026-11-14; they record what this spe
 - `docs/functional-tests.md` - the `client/tftp-put` fixture
 - `docs/architecture/testing/interop.md` - the two upload interop tests
 - `features/installation.md` - the tftpserver sentence names uploads
-- `rfc/short/rfc1350.md`, `rfc2347.md`, `rfc2348.md`, `rfc2349.md`, `rfc7440.md` - through `/ze-rfc`: gap annotations removed, server-receiver claims and tags added, Enrolment reasons updated; the RFC1350-5-5 gap annotation removed once its tag lands (site 5:2 in `rfc/extraction/rfc1350.json` already maps to it since 335e80c658)
+- `standards/rfc/short/rfc1350.md`, `rfc2347.md`, `rfc2348.md`, `rfc2349.md`, `rfc7440.md` - through `/ze-rfc`: gap annotations removed, server-receiver claims and tags added, Enrolment reasons updated; the RFC1350-5-5 gap annotation removed once its tag lands (site 5:2 in `standards/rfc/extraction/rfc1350.json` already maps to it since 335e80c658)
 - `docs/features/rfc-status.md` - regenerated from the summaries
 
 ## Files to Create
@@ -453,7 +453,7 @@ These rows were read at their producers on 2026-11-14; they record what this spe
 | 6 | Has a user guide page? | Yes | `docs/guide/configuration.md` is the guide for it |
 | 7 | Wire format changed? | No | TFTP's wire format is the RFC's; the architecture page covers the receiver |
 | 8 | Plugin SDK/protocol changed? | No | no SDK change |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc1350.md`, `rfc2347.md`, `rfc2348.md`, `rfc2349.md`, `rfc7440.md`, generated `docs/features/rfc-status.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc1350.md`, `rfc2347.md`, `rfc2348.md`, `rfc2349.md`, `rfc7440.md`, generated `docs/features/rfc-status.md` |
 | 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` names the `client/tftp-put` fixture beside `client/tftp-get` |
 | 11 | Affects daemon comparison? | No | `docs/comparison.md` names no TFTP server |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/provisioning/tftp-server.md` |
@@ -562,7 +562,7 @@ constraints, message ordering, and every MUST/MUST NOT.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -298,7 +298,7 @@ Runner to admission registry; runner to child (progress signal); fixture to daem
 | full-disk-false-red.md | 2026-10-21 | Mac root /dev/disk3s1s1, 391M free of 927G |
 | full-disk-false-red.md | 2026-10-15 | TMPDIR (~/.cache/tmp on /dev/sdb) |
 | full-disk-false-red.md | 2026-10-08 | Proof artifacts after owner-reported disk exhaustion |
-| full-disk-false-red.md | 2026-09-21 | test/ui/le-rfc-answers.ci, extracting rfc/short into its own temporary tree |
+| full-disk-false-red.md | 2026-09-21 | test/ui/le-rfc-answers.ci, extracting standards/rfc/short into its own temporary tree |
 | full-disk-false-red.md | 2026-09-19 | ./le commit debt-clear all of 6 run repeatedly without a clean between |
 | full-disk-false-red.md | 2026-09-04 | cacheClean (internal/le/scratch/), and the Edit tool's atomic rename |
 | full-disk-false-red.md | 2026-09-03 | three phase agents at once, and what a full device does to a DISCRIMINATION |

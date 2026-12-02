@@ -63,7 +63,7 @@ native owner of each hook family is listed in `.claude/hooks/README.md`.
 | `pretool-bash` identity rewrite (`updatedInput`) voided by auto mode | about 490 (three weeks to 2026-11-11) | Rewrite removed 2026-11-11; live probe passed the same day, retired | [entry](#the-bash-hook-rewrote-every-subagent-command-and-auto-mode-voided-the-call-2026-11-11) |
 | `pretool-bash` `bashSystemTmp` and `bashSubagentHeavy` read a here-document body a reader writes to a file as commands | 2 (2026-11-14, 2026-11-16) | Fixed at the source 2026-11-22 | [entry](#the-bash-hook-read-a-report-saved-through-a-here-document-as-commands-2026-11-16) |
 | spec gates of `pretool-writeedit`, `validate-spec` and the commit gate judge a moved spec, and a one-path citation repair, as a new design | 15 specs and about 20 citations (2026-11-28) | Fixed at the source 2026-11-28 | [entry](#the-spec-hooks-refused-a-spec-move-for-text-it-held-at-head-2026-11-28) |
-| `pretool-bash` `preMaterializeDerived` took `plan/`, `ai/`, `docs/` or `rfc/` inside any path for the directory of an index, so `wc -c plan/templates/TEMPLATE.md` rebuilt, or was refused behind, `plan/release/roadmap.md` | several a day, both machines (2026-11-29) | Fixed at the source 2026-11-30 (`commandNamesArtifact` reads whole words, and a script handed to a shell by its text, `internal/le/hookruntime/derivednames.go`) | `docs/contributing/navigating-the-code.md`, "Which searches rebuild" |
+| `pretool-bash` `preMaterializeDerived` took `plan/`, `ai/`, `docs/` or `standards/rfc/` inside any path for the directory of an index, so `wc -c plan/templates/TEMPLATE.md` rebuilt, or was refused behind, `plan/release/roadmap.md` | several a day, both machines (2026-11-29) | Fixed at the source 2026-11-30 (`commandNamesArtifact` reads whole words, and a script handed to a shell by its text, `internal/le/hookruntime/derivednames.go`) | `docs/contributing/navigating-the-code.md`, "Which searches rebuild" |
 | `pretool-bash` `bashOwnerRecord` refused every line that named `tmp/spec-design/` and was not a reader line: a subagent's identity line, an `ls` beside `./le`, and a here-document note that mentioned the path | several (2026-11-29, and the Mac session's notes) | Fixed at the source 2026-11-30 (a line that names the directory passes when every command on it is a reader, `./le commit create` or a plain `./le` call, after the identity line, and its writes go elsewhere) | `docs/contributing/spec-workflow.md`, the `bashOwnerRecord` table |
 | `pretool-bash` `bashAgentIdentity` refused a function definition after the identity line, and `${PIPESTATUS[0]}` after a `timeout` pipeline, as "takes another identity" | 2+ (Mac session's notes) | Fixed at the source 2026-11-30 (`takesAnotherIdentity` walks a function's body; a literal array index assigns nothing, its slice and operator still judged) | `internal/le/hookruntime/afterline.go` |
 | `posttool-bash` `postBashGofmt` killed its `git status` at the 5 s budget after a plain grep ("could not be listed: signal: killed") | 2+ in one agent run (2026-11-29) | Fixed at the source 2026-11-30 (a read-only line runs no status) | `docs/contributing/testing.md`, "Post-tool hooks block only on the author's own files" |
@@ -847,7 +847,7 @@ package-qualifier rename in the tagged files triggered it.
 **Workaround used:** re-read both halves of the tagged test, confirm it still
 fails if the implementation stops complying (the negative feeds
 `message.SynthesizeWithdraw` of a malformed-ORIGIN re-announce and asserts
-`ribIn[peer].Len()==0`), then re-stamp the RFC 7606 verdicts (now `rfc/audit/rfc7606/`) with the new file
+`ribIn[peer].Len()==0`), then re-stamp the RFC 7606 verdicts (now `standards/rfc/audit/rfc7606/`) with the new file
 sha, verdict unchanged.
 
 **Proposed fix:** keep the coarse hash, improve the message. When
@@ -863,17 +863,17 @@ semantics change, and it would have removed the whole investigation both times.
 ### Retired: F11: `validate-spec.sh` RFC-existence check is dead code (regex typo)
 
 **Friction:** the RFC-summary existence check at the retired `validate-spec.sh`, current: `internal/le/hookruntime/lifecycle.go`,
-greps with the pattern `'\rfc/short/rfc[0-9]+\.md'`. The leading `\r` is a
+greps with the pattern `'\standards/rfc/short/rfc[0-9]+\.md'`. The leading `\r` is a
 carriage-return escape in grep -E, so the pattern can never match a literal
-`rfc/short/...` path; `RFC_REFS` is always empty and the check silently
+`standards/rfc/short/...` path; `RFC_REFS` is always empty and the check silently
 approves every spec. Found during the 2026-07-22 plan-folder review:
-`plan/spec-ike-post-quantum.md` references `rfc/short/rfc9370.md` and <!-- doc-links: ignore (the finding IS that this path does not exist) -->
-`rfc/short/rfc4304.md`, neither of which exists, and the hook said nothing. <!-- doc-links: ignore (same: deliberately nonexistent) -->
+`plan/spec-ike-post-quantum.md` references `standards/rfc/short/rfc9370.md` and <!-- doc-links: ignore (the finding IS that this path does not exist) -->
+`standards/rfc/short/rfc4304.md`, neither of which exists, and the hook said nothing. <!-- doc-links: ignore (same: deliberately nonexistent) -->
 
 **Pattern:** a fail-open guard (`ai/rules/evidence.md`): the check
 that cannot fire looks identical to the check that found nothing.
 
-**Proposed fix:** change the pattern to `'rfc/short/rfc[0-9]+\.md'` (drop the
+**Proposed fix:** change the pattern to `'standards/rfc/short/rfc[0-9]+\.md'` (drop the
 stray backslash). Before enabling, sweep existing specs for references to
 missing summaries (at least ike-post-quantum) so the newly-live check does not
 block unrelated edits; treat missing summaries as a warning or fix them first.
@@ -1327,7 +1327,7 @@ passes, and adding a tag drops none.
 
 **Suggested fix.** The guard protects a claim that `./le rfc check` already
 counts. When the requirement id the tag names is absent from every
-`rfc/short/*.md` checklist, the tag proves nothing and the block buys nothing.
+`standards/rfc/short/*.md` checklist, the tag proves nothing and the block buys nothing.
 Resolve the ids in the edited hunk against the summaries and let an edit through
 when none of them is a live requirement. That keeps the catch for every tag the
 gate reads and drops this class of false positive.

@@ -36,7 +36,7 @@ T8882 `44d216875` is the per-server poll work this spec depends on.
 | Decision | What Thomas decided | What it fixes in this spec |
 |----------|---------------------|----------------------------|
 | D1: release timing | NTS can come after the first release | The spec stays in `plan/post-release/` |
-| D2: RFC 8915 enrolment | Not enrolled: no profile lists RFC 8915 and no `rfc/short/rfc8915.md` is written (RFC validation scope does not grow for an RFC no profile lists) | The spec runs with RFC quotes in code but no ledger rows, tags or discrimination records |
+| D2: RFC 8915 enrolment | Not enrolled: no profile lists RFC 8915 and no `standards/rfc/short/rfc8915.md` is written (RFC validation scope does not grow for an RFC no profile lists) | The spec runs with RFC quotes in code but no ledger rows, tags or discrimination records |
 | D3: a library for NTS | "Any library we could use": a third-party Go module for NTS is approved, either an AES-SIV-CMAC-256 (RFC 5297) module for the authenticator or a whole NTS client such as `github.com/beevik/nts`. Cloudflare's `circl` is never used for it | Ze writes no RFC 5297 implementation of its own. Choosing the library is design work (below) |
 
 **Design work owed by D3: choose the library.** Go's standard library has no
@@ -58,11 +58,11 @@ The chosen module lands in a commit of its own (`go.mod`, `go.sum` and its
 ## Required Reading
 
 ### RFC texts
-- [ ] `rfc/full/rfc8915.txt` - NTS-KE and the NTS extension fields
+- [ ] `standards/rfc/full/rfc8915.txt` - NTS-KE and the NTS extension fields
   → Constraint: Section 3: "Implementations MUST NOT negotiate TLS versions earlier than 1.3 [RFC8446] and MAY refuse to negotiate any TLS version that has been superseded by a later supported version."
   → Constraint: Section 4.1.5: "Server implementations of NTS Extension Fields for NTPv4 (Section 5) MUST support AEAD_AES_SIV_CMAC_256 [RFC5297] (Numeric Identifier 15)." A client that offers only that algorithm reaches every conforming server
-- [ ] `rfc/short/rfc5905.md` - the NTPv4 client this extends
-- [ ] RFC 5297 (AES-SIV) - fetch to `rfc/full/rfc5297.txt` at design
+- [ ] `standards/rfc/short/rfc5905.md` - the NTPv4 client this extends
+- [ ] RFC 5297 (AES-SIV) - fetch to `standards/rfc/full/rfc5297.txt` at design
 
 **Key insights:**
 - The PKI store already holds named CA certificates (`internal/component/pki/store.go` `GetCA`), so the NTS-KE server can be verified against a named CA or the system pool.
@@ -213,7 +213,7 @@ The chosen module lands in a commit of its own (`go.mod`, `go.sum` and its
 | 1 | New user-facing feature | Yes | `features/` entry |
 | 2 | Config syntax changed | Yes | the NTP guide page |
 | 7 | Wire format | Yes | a `docs/architecture/wire/` page for NTS |
-| 9 | RFC behavior | No: RFC 8915 is not enrolled (D2), so no `rfc/short/` summary | - |
+| 9 | RFC behavior | No: RFC 8915 is not enrolled (D2), so no `standards/rfc/short/` summary | - |
 
 ## Implementation Steps
 1. **Phase: Wiring** - config and status, test red

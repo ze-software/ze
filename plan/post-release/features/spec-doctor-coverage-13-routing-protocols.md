@@ -439,7 +439,7 @@ function of every site before it edits it.
 | 9 | RFC behavior implemented, changed, or newly proven? | No | no RFC-tagged behavior changes |
 | 10 | Test infrastructure changed? | No | none |
 | 11 | Affects daemon comparison? | No | none |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/doctor-and-health-checks.md` (BFD port check owner), `docs/architecture/ldp/mpls-ldp.md` (port check UDP only), `docs/architecture/bfd.md`, `docs/architecture/rsvpte/mpls-rsvp-te.md`, `docs/architecture/ospf/ospf-4-component-config.md` and `docs/architecture/ospf/ospf-13-cli-diag-interop.md` (the OSPF doctor checks), `docs/architecture/isis/isis-4-component-config.md` (IS-IS start no longer stops on one circuit, `isis-state`). Declared by changed files and unaffected: `docs/features/ai-first.md` (names doctor as a surface, not these checks) and `rfc/short/rfc5880.md` (no BFD requirement or test claim changes) |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/doctor-and-health-checks.md` (BFD port check owner), `docs/architecture/ldp/mpls-ldp.md` (port check UDP only), `docs/architecture/bfd.md`, `docs/architecture/rsvpte/mpls-rsvp-te.md`, `docs/architecture/ospf/ospf-4-component-config.md` and `docs/architecture/ospf/ospf-13-cli-diag-interop.md` (the OSPF doctor checks), `docs/architecture/isis/isis-4-component-config.md` (IS-IS start no longer stops on one circuit, `isis-state`). Declared by changed files and unaffected: `docs/features/ai-first.md` (names doctor as a surface, not these checks) and `standards/rfc/short/rfc5880.md` (no BFD requirement or test claim changes) |
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | Yes | the owners' telemetry pages for the S3 counters |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | no registration of those kinds |
@@ -540,7 +540,7 @@ before the checks that read them.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests

@@ -83,16 +83,16 @@ him what it is rather than losing routes in silence.
     forced by reverting the change and rebuilding before the green is claimed.
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfc6811.md` - the requirement rows this spec closes
+- [ ] `standards/rfc/short/rfc6811.md` - the requirement rows this spec closes
   → Constraint: RFC6811-2-2 and RFC6811-3-1 are both bound to one test today,
-    `TestBuildDecisionsOriginInvalidAction`, in `rfc/requirements/rfc6811.md`. Each needs
+    `TestBuildDecisionsOriginInvalidAction`, in `standards/rfc/requirements/rfc6811.md`. Each needs
     a positive and a negative tag after this work, and RFC6811-3-1 needs the set half it
     has never had.
   → Decision: the summary records that the validation state does not travel in BGP
     UPDATEs and that RFC 8097 standardizes the extended community which would carry it.
     Ze implements no part of RFC 8097 (no source hit under `internal/`), so a state this
     spec sets stays a local property, which is what Section 2 calls it.
-- [ ] `rfc/full/rfc6811.txt` - the requirement text itself, read at Sections 2, 3 and 5
+- [ ] `standards/rfc/full/rfc6811.txt` - the requirement text itself, read at Sections 2, 3 and 5
   → Constraint: Section 2 also says "The implementation should consider the validation
     state as described in the document as a local property or attribute of the Route",
     so a set must write the route's stored state and must not attempt a wire encoding.
@@ -100,7 +100,7 @@ him what it is rather than losing routes in silence.
     implemented include filtering routes based on validation state (for example,
     rejecting all 'invalid' routes)". The drop is not removed by this spec, it is moved
     from a default to a stated policy.
-- [ ] `rfc/extraction/rfc6811.json` - the landed, signed extraction
+- [ ] `standards/rfc/extraction/rfc6811.json` - the landed, signed extraction
   → Constraint: the file is landed and signed. No derived field is edited, no id is
     renumbered or removed. Site `3:1` records the set half as an open ask, and this spec
     answers it by implementing it.
@@ -143,7 +143,7 @@ him what it is rather than losing routes in silence.
 - [ ] `internal/component/bgp/plugins/rpki/rpki_batch_test.go` - `TestBuildDecisionsOriginInvalidAction` is the sole test bound to RFC6811-2-2 and RFC6811-3-1, in both polarities.
 - [ ] `test/plugin/rpki-validate-reject.ci` - states a cache server and no `action` block, so its expected reject comes from the default this spec removes.
 - [ ] `test/interop/scenarios/rpki-frr/ze.conf` - states `action { invalid reject; not-found accept; }` explicitly.
-- [ ] `rfc/requirements/rfc6811.md` - the requirement-to-test binding table.
+- [ ] `standards/rfc/requirements/rfc6811.md` - the requirement-to-test binding table.
 - [ ] `docs/features/rfc-status.md` - the RFC 6811 row names "invalid-action reject/log-only/accept, default reject" as the current answer.
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
@@ -386,8 +386,8 @@ can observe it. A-7 records the grep that must confirm this before the claim is 
 - `test/interop/scenarios/rpki-frr/ze.conf` - the policy spelling
 - `test/plugin/rpki-validate-reject.ci`, `test/plugin/rpki-revalidate-late-sync.ci`, `test/plugin/rpki-per-peer-action.ci`, `test/plugin/rpki-group-action.ci`, `test/parse/coverage-rpki.ci` - convert to the policy spelling
 - `internal/component/bgp/plugins/rpki/rpki_batch_test.go` - replace `TestBuildDecisionsOriginInvalidAction` with the tagged tests above
-- `rfc/requirements/rfc6811.md` - rebind RFC6811-2-2 and RFC6811-3-1 to the new tests, both polarities
-- `rfc/short/rfc6811.md` - the two requirement rows and the implementation notes
+- `standards/rfc/requirements/rfc6811.md` - rebind RFC6811-2-2 and RFC6811-3-1 to the new tests, both polarities
+- `standards/rfc/short/rfc6811.md` - the two requirement rows and the implementation notes
 - `docs/features/rfc-status.md` - the RFC 6811 row, which names the reject default today
 - `docs/guide/rpki.md` - the Config Reference table, the Validation States default column, the per-peer section, the status example, and a migration section
 - `docs/guide/bgp-policy.md` - the RPKI paragraph, and the aspirational `rpki:validate` example
@@ -431,7 +431,7 @@ can observe it. A-7 records the grep that must confirm this before the claim is 
 | 6 | Has a user guide page? | Yes | `docs/guide/rpki.md` and `docs/guide/bgp-policy.md` |
 | 7 | Wire format changed? | N-A | No wire byte changes. The state is a local property and RFC 8097 is unimplemented |
 | 8 | Plugin SDK/protocol changed? | No | `rpc.ValidationDecision` keeps its fields. Its `ValState` comment names only states 1 and 2 while the code already writes 3, so the comment is corrected in place |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc6811.md`, `rfc/requirements/rfc6811.md`, `docs/features/rfc-status.md`, each with source anchors |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc6811.md`, `standards/rfc/requirements/rfc6811.md`, `docs/features/rfc-status.md`, each with source anchors |
 | 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` and `docs/architecture/testing/interop.md` name the new scenario |
 | 11 | Affects daemon comparison? | Yes | `docs/comparison.md`: ze's default now matches GoBGP, FRR and BIRD |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/rib-storage-design.md`, which `validate.go` names in its `// Design:` header |
@@ -449,7 +449,7 @@ can observe it. A-7 records the grep that must confirm this before the claim is 
    - Verify: `show policy` names `rpki-state` against `bgp-rpki`, `show bgp rpki policy` resolves, and every other wiring test fails because the feature is a stub. Run `./le spec citation anchors` here and record its blocking pages
 2. **Phase: Default flip** -- goal 1 alone, independently committable
    - Tests: `TestBuildDecisionsKeepsInvalidWithoutPolicy`, `test/plugin/rpki-invalid-kept-by-default.ci`, and the conversion of `test/plugin/rpki-validate-reject.ci` to state its reject
-   - Files: `rpki_config.go` default, `ze-rpki.yang` default, `docs/guide/rpki.md`, `docs/features/rfc-status.md`, `rfc/short/rfc6811.md`
+   - Files: `rpki_config.go` default, `ze-rpki.yang` default, `docs/guide/rpki.md`, `docs/features/rfc-status.md`, `standards/rfc/short/rfc6811.md`
    - Verify: the new test fails before the flip and passes after; the converted test passes both before and after, which is what proves the conversion is not a weakening
 3. **Phase: The policy object** -- YANG, parse, validators, evaluation
    - Tests: `TestParseRPKIStatePolicyDefinitions`, `TestParseRPKIStatePolicyRejectsSetOnReject`, `TestParseRPKIConfigResolvesPolicyName`, `TestParseRPKIConfigRefusesUnknownPolicyName`, `TestBuildDecisionsStatedPolicyRejectsInvalid`, `TestBuildDecisionsPolicySetsState`, `TestBuildDecisionsPolicySetIsStateSpecific`, `TestBuildDecisionsPolicyLogOnlyKeepsAndWarns`
@@ -486,7 +486,7 @@ can observe it. A-7 records the grep that must confirm this before the claim is 
 | Naming | JSON keys kebab-case: `policy`, `set-state`, `peer-policies`. The YANG enum values are `valid`, `invalid`, `not-found`, matching RFC 6811 Section 2 and the strings `validationStateString` already emits |
 | Data flow | The reactor stays unaware of validation state. No field is added to `rpc.FilterUpdateInput`, and nothing under `internal/component/bgp/reactor/` learns the word rpki |
 | Rule: `ai/rules/no-layering.md` | The origin action container is GONE from the YANG, from `rpkiConfig`, from `peerActionSet` and from every `.ci` and doc. A grep for `action {` under an rpki container returns only ASPA hits |
-| Rule: `ai/rules/rfc-compliance.md` | Every enforcing branch carries its `// RFC 6811 Section N: "quote"` comment, and both requirement ids are bound to a positive and a negative test in `rfc/requirements/rfc6811.md` |
+| Rule: `ai/rules/rfc-compliance.md` | Every enforcing branch carries its `// RFC 6811 Section N: "quote"` comment, and both requirement ids are bound to a positive and a negative test in `standards/rfc/requirements/rfc6811.md` |
 | Rule: `ai/rules/principles.md` | The drop is declared in exactly one place. An operator must have no second spelling that produces it |
 
 ### Deliverables Checklist
@@ -495,7 +495,7 @@ can observe it. A-7 records the grep that must confirm this before the claim is 
 | Invalid is kept by default | `grep -n 'default' internal/component/bgp/plugins/rpki/yang/ze-rpki.yang` shows no origin action default, and `test/plugin/rpki-invalid-kept-by-default.ci` passes |
 | The action container is gone, not kept | `grep -rn 'OriginInvalidAction\|OriginNotFoundAction' internal/` returns nothing |
 | The filter type is discovered, not listed | `ze cli -c "show policy"` names `rpki-state` against `bgp-rpki`, and `grep -rn 'rpki-state' internal/component/plugin/ internal/component/command/` returns nothing |
-| The set half exists | `TestBuildDecisionsPolicySetsState` passes, and `rfc/requirements/rfc6811.md` binds RFC6811-3-1 to it in both polarities |
+| The set half exists | `TestBuildDecisionsPolicySetsState` passes, and `standards/rfc/requirements/rfc6811.md` binds RFC6811-3-1 to it in both polarities |
 | The migration is loud | `test/parse/rpki-action-retired.ci` and `test/ui/doctor-rpki-no-origin-policy.ci` pass |
 | Interop proves the default | `./le test integration bgp-rpki-invalid-kept-gobgp` passes, with the recorded RED from the reverted build |
 | No page contradicts the code | `./le verify docs` passes and `grep -rn 'action {' docs/guide/rpki.md` returns only ASPA examples |
@@ -594,8 +594,8 @@ test alone is an end-to-end cache-to-selection proof.
 The main thread ran the two existing controls and four hand-written semantic
 faults for four-octet origin lookup and origin-cache-change dispatch. All four
 native clean-green/named-red observations succeeded; commit `ce329adfcd` retains
-them in `rfc/discrimination/rfc6811/RFC6811-3-2.json` and
-`rfc/discrimination/rfc6811/RFC6811-4-1.json`. The superseded scratch proposals,
+them in `standards/rfc/discrimination/rfc6811/RFC6811-3-2.json` and
+`standards/rfc/discrimination/rfc6811/RFC6811-4-1.json`. The superseded scratch proposals,
 command script and job output can now be removed. These records do not resolve
 the default-policy or RTR identity failures above, and do not prove policy
 state-setting or end-to-end cache-to-selection behavior. The new known-red
@@ -656,7 +656,7 @@ before that failure. The broken run does not reach the selected-system-view
 check; the clean case does. This is an assertion failure, not a startup
 failure, panic or outer test timeout.
 
-`rfc/discrimination/rfc6811/RFC6811-4-1.json` retains the native positive
+`standards/rfc/discrimination/rfc6811/RFC6811-4-1.json` retains the native positive
 observation. The clean and broken named results are in
 `tmp/session/2026-11-14-210034/scratch/job-rpki-selected-native-proof-cli-fixed-f115cdb9.log`.
 Both own-system VMs stopped after their runs, using Ze's 7.3.0 kernel with
@@ -684,7 +684,7 @@ The intended post-sync Invalid/ineligible assertion failed with
 `ZE-OBSERVER-FAIL` in
 `tmp/session/2026-11-14-210034/scratch/job-rpki-late-sync-native-proof-help-fixed-e5eaf04b.log`.
 The recorder wrote the functional positive observation to
-`rfc/discrimination/rfc6811/RFC6811-4-1.json`. This proves applied retained
+`standards/rfc/discrimination/rfc6811/RFC6811-4-1.json`. This proves applied retained
 validation, not selected-route publication. Neither carrier exercises
 mapping deletion.
 
@@ -717,7 +717,7 @@ result failed the corresponding Valid or Invalid assertion. Selecting the
 first AS_PATH segment failed only the two new multisegment cases, and using
 an AS_SET member as origin failed both final-set cases while the other
 controls passed. The observations are retained in
-`rfc/discrimination/rfc6811/RFC6811-2-1.json`; their clean/red receipt is
+`standards/rfc/discrimination/rfc6811/RFC6811-2-1.json`; their clean/red receipt is
 `tmp/session/2026-11-14-210034/scratch/job-rpki-origin-existing-native-proofs-e302411f.log`.
 Retain this receipt through review and commit, then remove it once the
 canonical records and independently rejudged audit preserve the decision.
@@ -762,7 +762,7 @@ constraints, message ordering, and every MUST/MUST NOT.
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
 - [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
 - [ ] Files to Modify names feature code, not only tests
