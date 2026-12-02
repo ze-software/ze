@@ -14,7 +14,7 @@ This file collects information for AI tools in one place. It describes the produ
 - Dataplane: Linux netlink sockets, nftables, eBPF, AF_PACKET, psample, optional VPP integrations, and namespace-aware testing.
 - Release state: pre-release, main-branch builds, no tagged stable release yet.
 - License and repos: AGPLv3. Canonical repository: https://github.com/ze-software/ze. Discord: https://discord.gg/T8s7CjPDne.
-- Current generated counts: 52 shipped or experimental feature cards, 653 CLI commands, 36 config sections, 98 plugin registrations, 66 direct Go dependencies, 48 update reports.
+- Current generated counts: 52 shipped or experimental feature cards, 654 CLI commands, 36 config sections, 98 plugin registrations, 66 direct Go dependencies, 48 update reports.
 - Test evidence counts: 55,900+ unit tests, 120+ fuzz targets, 3,400+ end-to-end transcript steps, 440+ interop scenarios across 8 lab suites; the main recorded set has 13 test images, and other suites use additional images.
 - Plans for the release and later improvements (a plan does not mean a feature is ready): [roadmap](https://ze-software.net/project/roadmap/index.md), [snapshot JSON](https://ze-software.net/data/release-roadmap.json).
 - Generated date: 2026-12-02.
@@ -246,7 +246,7 @@ Each registration comes from the Go runtime registry. Config roots come from plu
 
 ## CLI command surface
 
-The command catalog is generated from `ze help command --json`, not hand-written. Modes: 207 daemon, 16 daemon, offline, 5 offline, 355 read-only, 70 read-only, offline.
+The command catalog is generated from `ze help command --json`, not hand-written. Modes: 208 daemon, 16 daemon, offline, 5 offline, 355 read-only, 70 read-only, offline.
 `daemon` commands require a running Ze daemon. `read-only` commands query state. `offline` commands can run without daemon state. `pipes` groups operators as `always`, `with-rows`, `when-streaming`, or `local-only`; these qualifiers are part of the contract. An operator absent from those groups is refused by name.
 
 ### `clear` commands (37)
@@ -355,7 +355,7 @@ The command catalog is generated from `ze help command --json`, not hand-written
 - `plugin session ping` (read-only; wire ze-plugin:session-ping; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; usage `plugin session ping`): Answer a health check with the daemon process id\.
 - `plugin session ready` (read-only; wire ze-plugin:session-ready; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; usage `plugin session ready`): Signal that this plugin process finished its initialization\.
 
-### `request` commands (117)
+### `request` commands (118)
 - `request as112 healthcheck` (daemon; wire ze-as112:health; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; args target:string; usage `request as112 healthcheck [target <target>]`): Send one authoritative query and check the AS112 answer\.
 - `request bgp adj-rib-in accept-routes` (daemon; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; usage `request bgp adj-rib-in accept-routes`): Install one pending route under the validation state given\.
 - `request bgp adj-rib-in batch-validate` (daemon; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; usage `request bgp adj-rib-in batch-validate`): Apply up to 256 validation decisions in one call\.
@@ -461,6 +461,7 @@ The command catalog is generated from `ze help command --json`, not hand-written
 - `request peer refresh` (daemon; wire ze-bgp:peer-refresh; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; args selector:string; usage `request peer <selector> refresh`): Ask a peer to re\-send all routes \(RFC 2918\)\.
 - `request peer resume` (daemon; wire ze-bgp:peer-resume; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; args selector:string; usage `request peer <selector> resume`): Resume reading from a previously paused peer\.
 - `request peer teardown` (daemon; wire ze-bgp:peer-teardown; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; args selector:string, cease-subcode:uint; usage `request peer <selector> teardown <cease-subcode>`): Tear down a peer session\.
+- `request plugin conformance` (daemon; wire ze-plugin:request-conformance; pipes always: json ndjson table text yaml raw no-more save match count first last display fill, when-streaming: log, local-only: save; shape tab; args name:string; usage `request plugin conformance <name>`): Check a configured external plugin against the plugin protocol\.
 - `request plugin restart` (daemon; wire ze-plugin:system-plugin-restart; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; args name:string; usage `request plugin restart <name>`): Restart a plugin\, stopping it first if it runs\.
 - `request quiesce` (daemon; wire ze-plugin:system-quiesce; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; usage `request quiesce`): Block until every subsystem has drained pending async work\, then reply\.
 - `request reboot` (daemon; wire ze-plugin:system-daemon-reboot; pipes always: json ndjson table text yaml raw no-more save, with-rows: match count first last display fill, when-streaming: log, local-only: save; usage `request reboot`): Gracefully shutdown then reboot the system\.
@@ -1288,7 +1289,7 @@ Every link points to the page Markdown mirror first. The web URL is the human-re
 
 ### Live system
 - [Reference index](https://ze-software.net/reference/index.md): Commands, configuration, plugins, standards, and feature status (web: https://ze-software.net/reference/)
-- [CLI reference](https://ze-software.net/reference/cli/index.md): 653 commands, generated from Ze's live binary (web: https://ze-software.net/reference/cli/)
+- [CLI reference](https://ze-software.net/reference/cli/index.md): 654 commands, generated from Ze's live binary (web: https://ze-software.net/reference/cli/)
 - [Configuration reference](https://ze-software.net/reference/configuration/index.md): 36 sections, generated from Ze's YANG schemas (web: https://ze-software.net/reference/configuration/)
 - [Plugin catalog](https://ze-software.net/reference/plugins/index.md): Find runtime plugins by purpose, config, or dependency (web: https://ze-software.net/reference/plugins/)
 ### Standards and lookup

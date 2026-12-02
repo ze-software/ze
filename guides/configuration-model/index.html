@@ -86,7 +86,10 @@
 </ol></li>
 <li><a href="#hardware-tuning">Hardware Tuning</a></li>
 <li><a href="#kernel-crash-capture">Kernel Crash Capture</a></li>
-<li><a href="#message-bus-delivery">Message Bus Delivery</a></li>
+<li><a href="#message-bus-delivery">Message Bus Delivery</a>
+<ol>
+<li><a href="#opt-in-pre-policy-adj-rib-in-pre-policy-rib">Opt-in Pre-Policy Adj-RIB-In (pre-policy-rib)</a></li>
+</ol></li>
 <li><a href="#route-filters">Route Filters</a></li>
 <li><a href="#cross-protocol-redistribute">Cross-Protocol Redistribute</a>
 <ol>
@@ -1963,6 +1966,19 @@ example <code>rpki:update-rpki</code> from <code>bgp-rpki-decorator</code>). Com
 item, dynamic members included. A member that writes a field replaces only that
 field from its group. <code>show event delivery</code> prints the edges the running config
 produces, peer by peer.</p>
+<h3 id="opt-in-pre-policy-adj-rib-in-pre-policy-rib">Opt-in Pre-Policy Adj-RIB-In (<code>pre-policy-rib</code>)</h3>
+<p>Configure <code>bgp { pre-policy-rib { ... } }</code> to keep an independent read-only copy of received routes before inbound import filters change or reject them. The pool shares <code>maximum-paths</code> (<code>1..262144</code>, default <code>32768</code>) and <code>maximum-wire-bytes</code> (<code>1024..268435456</code>, default <code>33554432</code>) across the listed peers and families.</p>
+<pre><code>bgp {
+    pre-policy-rib {
+        maximum-paths 32768;
+        maximum-wire-bytes 33554432;
+        peer transit-a {
+            family [ ipv4/unicast ipv6/unicast ];
+        }
+    }
+}
+</code></pre>
+<p>Inspect retained routes with <code>show bgp adj-rib-in pre-policy</code> (<code>| peer</code>, <code>| family</code>, <code>| exact</code>). The view requires <code>bgp-adj-rib-in</code> in-daemon and reports <code>coverage</code> and <code>selection-totals</code> alongside the retained routes.</p>
 <h2 id="route-filters">Route Filters</h2>
 <p>Route filtering is configured via <code>filter</code> blocks at bgp, group, or peer level.
 Each direction is a presence container with an ordered <code>filters</code> list and a
@@ -6325,7 +6341,7 @@ match criteria, actions, reserved ranges, and CLI usage.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
                 </div>
             </div>
         </footer>

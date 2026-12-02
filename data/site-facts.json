@@ -60,7 +60,7 @@
   },
   "blog_articles": 13,
   "changes": 48,
-  "cli_commands": 653,
+  "cli_commands": 654,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
@@ -78,7 +78,7 @@
     "request-config": 38,
     "request-data": 5,
     "request-interface": 5,
-    "request-other": 28,
+    "request-other": 29,
     "request-peer": 12,
     "resolve": 11,
     "send": 9,
@@ -170,7 +170,7 @@
       "request": {
         "equivalent": 6,
         "reviewed": 9,
-        "total": 117
+        "total": 118
       },
       "resolve": {
         "equivalent": 5,
@@ -268,13 +268,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "55880",
+        "denominator": "55895",
         "numerator": "109",
         "percent": "0.2"
       },
       "value": {
         "1": "109",
-        "2": "55880",
+        "2": "55895",
         "3": "108"
       }
     },
@@ -289,14 +289,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "11979",
+        "1": "11982",
         "2": "124",
         "3": "167",
         "4": "3453",
         "5": "212"
       },
       "value": {
-        "1": "55926"
+        "1": "55941"
       }
     },
     "known-failures": {
@@ -309,13 +309,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "11979",
-        "numerator": "4996",
+        "denominator": "11982",
+        "numerator": "4997",
         "percent": "41.7"
       },
       "value": {
-        "1": "4996",
-        "2": "11979"
+        "1": "4997",
+        "2": "11982"
       },
       "worst": {
         "1": {
@@ -372,7 +372,7 @@
     },
     "rfc-proof-density": {
       "detail": {
-        "1": "66.3",
+        "1": "66.4",
         "10": "1293",
         "11": "78",
         "12": "2026",
@@ -394,23 +394,23 @@
         "27": "235",
         "28": "0",
         "29": "0",
-        "3": "3065",
+        "3": "3068",
         "30": "14",
         "31": "16",
         "4": "3",
         "5": "231",
-        "6": "1325",
-        "7": "5",
+        "6": "1322",
+        "7": "2",
         "8": "21",
         "9": "6"
       },
       "proof_density": {
         "denominator": "4624",
-        "numerator": "3068",
-        "percent": "66.3"
+        "numerator": "3071",
+        "percent": "66.4"
       },
       "value": {
-        "1": "3068",
+        "1": "3071",
         "2": "4624"
       },
       "worst": {
@@ -517,18 +517,18 @@
     "targets": 13
   },
   "plugin_registrations": 98,
-  "published_at": "2026-12-02T16:07:59Z",
+  "published_at": "2026-12-02T17:32:32Z",
   "release": null,
   "repo": {
-    "design_comments": 14722,
+    "design_comments": 14753,
     "design_comments_display": "14,700+",
-    "detail_comments": 15236,
+    "detail_comments": 15277,
     "detail_comments_display": "15,200+",
     "go_packages": 1096,
     "go_packages_display": "1,000+",
-    "go_source_lines": 2173138,
-    "go_source_lines_display": "2.17 million",
-    "go_test_lines": 2601981,
+    "go_source_lines": 2175901,
+    "go_source_lines_display": "2.18 million",
+    "go_test_lines": 2604984,
     "go_test_lines_display": "2.60 million",
     "go_vendor_lines": 2067130,
     "go_vendor_lines_display": "2.07 million"
@@ -561,14 +561,14 @@
         "built_width": 0.09006304413089163
       },
       "proof-pending": {
-        "display": "5",
-        "all_width": 0.10813148788927336,
-        "built_width": 0.15010507355148603
+        "display": "2",
+        "all_width": 0.04325259515570934,
+        "built_width": 0.06004202942059442
       },
       "ze-proven": {
-        "display": "3,065",
-        "all_width": 66.28460207612457,
-        "built_width": 92.01441008706094
+        "display": "3,068",
+        "all_width": 66.34948096885813,
+        "built_width": 92.10447313119184
       }
     },
     "enrolled": 210,
@@ -589,10 +589,10 @@
     "must_not_built_display": "1,293",
     "not_walked": 0,
     "not_walked_display": "0",
-    "proven": 3068,
-    "proven_built_percent": "92.1",
-    "proven_display": "3,068",
-    "proven_percent": "66.3",
+    "proven": 3071,
+    "proven_built_percent": "92.2",
+    "proven_display": "3,071",
+    "proven_percent": "66.4",
     "report_url": "quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
     "requirements": 7947,
     "requirements_display": "7,947",
@@ -606,7 +606,7 @@
     "editor_display": "210+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 55926,
+    "unit": 55941,
     "unit_display": "55,900+"
   }
 }

@@ -8,19 +8,19 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-monitoring.json](
 
 ## Figures
 
-- **MUST bar**: Ze verified 81, Tests awaiting verification 3
-- **Overview bar**: Ze MUST verified 81, SHOULD verified 8, Tests awaiting verification 3, Not assessed 6, Not built 1
+- **MUST bar**: Ze verified 84
+- **Overview bar**: Ze MUST verified 84, SHOULD verified 8, Not assessed 6, Not built 1
 
 | Figure | Rows |
 |---|---|
 | RFCs | 4 |
 | Requirements not reviewed | 0 |
-| Mandatory requirements complete | not complete |
+| Mandatory requirements complete | complete |
 | MUST rows | 84 |
 | MUST rows kept (the MUST bar) | 84 |
-| Ze verified | 81 |
+| Ze verified | 84 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -65,4 +65,4 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 8671](../../rfc8671/) | Support for Adj-RIB-Out in the BGP Monitoring Protocol (BMP) | Ze verified 11 | Ze MUST verified 11, Not assessed 1 |
-| [RFC 9069](../../rfc9069/) | Support for Local RIB in the BGP Monitoring Protocol (BMP) | Ze verified 13, Tests awaiting verification 3 | Ze MUST verified 13, Tests awaiting verification 3 |
+| [RFC 9069](../../rfc9069/) | Support for Local RIB in the BGP Monitoring Protocol (BMP) | Ze verified 16 | Ze MUST verified 16 |

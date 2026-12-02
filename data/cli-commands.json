@@ -30002,6 +30002,180 @@
     ]
   },
   {
+    "path": "request plugin conformance",
+    "short-help": "Check a configured external plugin against the plugin protocol.",
+    "description": "Starts one external plugin endpoint already accepted in the running\nconfiguration in declare mode, in its accepted working directory, and judges its output\nwith the daemon's Stage 1 check table. Unconfigured names, staged candidates, and removed\nendpoints are refused without starting any program. Requires edit authorization.",
+    "mode": "daemon",
+    "wire-method": "ze-plugin:request-conformance",
+    "args": [
+      {
+        "name": "name",
+        "type": "string",
+        "mandatory": true,
+        "short-help": "Name of the accepted external plugin endpoint to check.",
+        "description": "Configured external bus endpoint name accepted in the running\nconfiguration."
+      }
+    ],
+    "usage": "request plugin conformance <name>",
+    "grammar": [
+      {
+        "text": "request",
+        "kind": "keyword"
+      },
+      {
+        "text": "plugin",
+        "kind": "keyword"
+      },
+      {
+        "text": "conformance",
+        "kind": "keyword"
+      },
+      {
+        "text": "name",
+        "kind": "value"
+      }
+    ],
+    "pipe-operations": [
+      {
+        "name": "json",
+        "source": "generic",
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output"
+      },
+      {
+        "name": "ndjson",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line"
+      },
+      {
+        "name": "table",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table"
+      },
+      {
+        "name": "text",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns"
+      },
+      {
+        "name": "yaml",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output"
+      },
+      {
+        "name": "raw",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted"
+      },
+      {
+        "name": "no-more",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging"
+      },
+      {
+        "name": "log",
+        "source": "generic",
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering"
+      },
+      {
+        "name": "save",
+        "source": "generic",
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "local-only": true,
+        "description": "Write the answer to a file"
+      },
+      {
+        "name": "match",
+        "source": "generic",
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "overridable": true,
+        "description": "Keep the rows holding this text"
+      },
+      {
+        "name": "count",
+        "source": "generic",
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "overridable": true,
+        "description": "Count the rows"
+      },
+      {
+        "name": "first",
+        "source": "generic",
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "overridable": true,
+        "description": "Take first N rows"
+      },
+      {
+        "name": "last",
+        "source": "generic",
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "overridable": true,
+        "description": "Take last N rows"
+      },
+      {
+        "name": "display",
+        "source": "generic",
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "overridable": true,
+        "description": "Answer with these fields, in this order"
+      },
+      {
+        "name": "fill",
+        "source": "generic",
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "overridable": true,
+        "description": "Bring the remaining columns back, in the command's order or a named one"
+      }
+    ],
+    "answer-shape": "tab",
+    "column-orders": [
+      [
+        "check",
+        "stage",
+        "verdict",
+        "reason",
+        "fix"
+      ]
+    ]
+  },
+  {
     "path": "request plugin restart",
     "short-help": "Restart a plugin, stopping it first if it runs.",
     "description": "Starts a configured plugin again. A stopped one starts: one its failure\npolicy left stopped, one the respawn limit disabled (the order lifts the limit),\none whose restart or startup handshake failed. A running one is stopped first,\nwhich cuts the commands it was serving, and started again with the running\nconfiguration; its failure policy is not applied. ze doctor names this command\nas the fix of doctor-plugin-stopped and of the rows a new process clears. A name\nno configuration or auto-load started is refused, and so is a restart a plugin\nasks for itself (its own request would never end), a restart while a config\ntransaction is in flight, and a restart of a plugin whose removal by a reload\nis still pending. A restart whose old process has not finished its cleanup\nfails and leaves the plugin down until that cleanup ends.",

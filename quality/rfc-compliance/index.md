@@ -57,15 +57,15 @@ Failed. 125 unresolved check findings. Check results below lists them, up to the
 
 ### Status of the RFC requirements included in automatic checks
 
-- **MUST bar**: Ze verified 3,084, OS verified 3, Tests awaiting verification 11, OS testing gap 231, Exclusion unchecked 28, Not assessed 6, Not built 1,293
-- **Overview bar**: Ze MUST verified 3,084, OS verified 3, SHOULD verified 156, Not owed 78, Tests awaiting verification 20, OS testing gap 232, Exclusion unchecked 30, Not assessed 1,787, Not built 1,329
+- **MUST bar**: Ze verified 3,087, OS verified 3, Tests awaiting verification 8, OS testing gap 231, Exclusion unchecked 28, Not assessed 6, Not built 1,293
+- **Overview bar**: Ze MUST verified 3,087, OS verified 3, SHOULD verified 156, Not owed 78, Tests awaiting verification 17, OS testing gap 232, Exclusion unchecked 30, Not assessed 1,787, Not built 1,329
 
 
 | Total | Ze verified | OS verified | Tests awaiting verification | OS testing gap | Exclusion unchecked | Not assessed | Not built | Not owed | MUST rows |
 |---|---|---|---|---|---|---|---|---|---|
-| Total | 3,084 | 3 | 11 | 231 | 28 | 6 | 1,293 | 78 | 4,734 |
+| Total | 3,087 | 3 | 8 | 231 | 28 | 6 | 1,293 | 78 | 4,734 |
 
-Check: 3,084 + 3 + 11 + 231 + 28 + 6 + 1,293 + 78 = 4,734 mandatory requirements: the MUST bar's sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.
+Check: 3,087 + 3 + 8 + 231 + 28 + 6 + 1,293 + 78 = 4,734 mandatory requirements: the MUST bar's sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.
 
 Of the 201 RFCs included in automatic checks, 0 have not had their requirement lists reviewed, so their requirements are excluded from the figures above. Ze implements 193 of these RFCs, each with a public support entry. The standards/rfc/short/ directory holds 247 summary files, including RFCs excluded from automatic checks and summaries that list no requirements. They list 7,947 requirements across all levels. These totals describe the requirement inventory. Until 2026-10-31 this page led with a count of mandatory requirements, including requirements with explanatory annotations, and showed the percentage of that total verified by tests. The sections above replace those figures by classifying each mandatory requirement of a reviewed RFC included in automatic checks in exactly one section.
 
@@ -75,7 +75,7 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tests shown to detect a fault | 8,439 | 8,439 of 10,055 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 4 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 8,444 | 8,444 of 10,055 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -283,15 +283,15 @@ Every RFC included in Ze's automatic checks, with its own figures. Open an RFC t
 
 ### Every RFC listed
 
-- **MUST bar**: Ze verified 3,238, OS verified 3, Tests awaiting verification 15, OS testing gap 232, Exclusion unchecked 28, Not assessed 188, Not built 1,452
-- **Overview bar**: Ze MUST verified 3,238, OS verified 3, SHOULD verified 167, Not owed 79, Tests awaiting verification 25, OS testing gap 233, Exclusion unchecked 30, Not assessed 2,371, Not built 1,488
+- **MUST bar**: Ze verified 3,241, OS verified 3, Tests awaiting verification 12, OS testing gap 232, Exclusion unchecked 28, Not assessed 188, Not built 1,452
+- **Overview bar**: Ze MUST verified 3,241, OS verified 3, SHOULD verified 167, Not owed 79, Tests awaiting verification 22, OS testing gap 233, Exclusion unchecked 30, Not assessed 2,371, Not built 1,488
 
 
 | Total | Ze verified | OS verified | Tests awaiting verification | OS testing gap | Exclusion unchecked | Not assessed | Not built | Not owed | MUST rows |
 |---|---|---|---|---|---|---|---|---|---|
-| Total | 3,238 | 3 | 15 | 232 | 28 | 188 | 1,452 | 79 | 5,235 |
+| Total | 3,241 | 3 | 12 | 232 | 28 | 188 | 1,452 | 79 | 5,235 |
 
-Check: 3,238 + 3 + 15 + 232 + 28 + 188 + 1,452 + 79 = 5,235 mandatory requirements: the MUST bar's sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.
+Check: 3,241 + 3 + 12 + 232 + 28 + 188 + 1,452 + 79 = 5,235 mandatory requirements: the MUST bar's sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.
 
 247 RFCs, of which 13 have not had their requirement lists reviewed and are excluded from the figures.
 
@@ -495,7 +495,7 @@ Check: 3,238 + 3 + 15 + 232 + 28 + 188 + 1,452 + 79 = 5,235 mandatory requiremen
 | [`RFC 9003`](rfc9003/index.md) Extended BGP Administrative Shutdown Communication | Administrative Shutdown Communication update | Ze verified 4 | Ze MUST verified 4, Not assessed 7 | 4 | 0 | 0 | 0 |
 | [`RFC 9012`](rfc9012/index.md) The BGP Tunnel Encapsulation Attribute | Tunnel Encapsulation attribute | Ze verified 25, Not built 50 | Ze MUST verified 25, SHOULD verified 1, Not owed 1, Not assessed 21, Not built 50 | 76 | 50 | 0 | 0 |
 | [`RFC 905`](rfc905/index.md) ISO Transport Protocol Specification (ISO DP 8073) | Fletcher checksum (ISO Transport Annex B) | Ze verified 8, Not built 3 | Ze MUST verified 8, Not built 3 | 11 | 3 | 0 | 0 |
-| [`RFC 9069`](rfc9069/index.md) Support for Local RIB in the BGP Monitoring Protocol (BMP) | BMP Loc-RIB monitoring | Ze verified 13, Tests awaiting verification 3 | Ze MUST verified 13, Tests awaiting verification 3 | 16 | 0 | 0 | 0 |
+| [`RFC 9069`](rfc9069/index.md) Support for Local RIB in the BGP Monitoring Protocol (BMP) | BMP Loc-RIB monitoring | Ze verified 16 | Ze MUST verified 16 | 16 | 0 | 0 | 0 |
 | [`RFC 9072`](rfc9072/index.md) Extended Optional Parameters Length for BGP OPEN Message | Extended Optional Parameters Length for BGP OPEN | Ze verified 9 | Ze MUST verified 9, SHOULD verified 1, Not assessed 2 | 9 | 0 | 0 | 0 |
 | [`RFC 9085`](rfc9085/index.md) Border Gateway Protocol - Link State (BGP-LS) Extensions for Segment Routing | BGP-LS Segment Routing extensions | Ze verified 9 | Ze MUST verified 9, SHOULD verified 3, Not assessed 2 | 9 | 0 | 0 | 0 |
 | [`RFC 9086`](rfc9086/index.md) Border Gateway Protocol - Link State (BGP-LS) Extensions for Segment Routing BGP Egress Peer Engineering | BGP-LS Egress Peer Engineering SIDs | Ze verified 7, Not built 4 | Ze MUST verified 7, Not assessed 9, Not built 4 | 11 | 3 | 0 | 0 |

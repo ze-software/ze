@@ -225,6 +225,11 @@
           "summary": "Ze optionally integrates with VPP (the FD.io Vector Packet Processor) to forward packets at DPDK speed."
         },
         {
+          "title": "Data-Plane Features",
+          "slug": "dataplane-features",
+          "summary": "Ze forwards packets through the Linux kernel (kernel) or through VPP (vpp)."
+        },
+        {
           "title": "RPKI",
           "slug": "rpki",
           "summary": "Ze validates received BGP routes against RPKI ROA data."
@@ -237,7 +242,7 @@
         {
           "title": "Path MTU",
           "slug": "path-mtu",
-          "summary": "show mtu measures the path MTU to every configured IPsec peer and to a reference address, works out what each tunnel can carry from the transform it actually negotiated, and says whether each XFRM..."
+          "summary": "show mtu measures the path MTU to every configured IPsec peer, non-IPsec tunnel remote (gre, gretap, ip6gre, ip6gretap, vxlan, wireguard, ipip, sit, ip6tnl, ipip6), and a reference address on both..."
         },
         {
           "title": "TACACS+ AAA",
@@ -247,7 +252,7 @@
         {
           "title": "RADIUS AAA",
           "slug": "radius",
-          "summary": "Ze authenticates operator logins (SSH, web, MCP) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present."
+          "summary": "Ze authenticates operator logins (SSH and web) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present."
         },
         {
           "title": "AS112 DNS",
@@ -268,6 +273,11 @@
           "title": "Fleet",
           "slug": "fleet",
           "summary": "Fleet mode is Ze's answer to \"I have 20 boxes and I want to manage their config from one place\"."
+        },
+        {
+          "title": "Containers (Future)",
+          "slug": "containers",
+          "summary": "Ze includes an in-progress OCI container runtime behind the ze_container build tag."
         },
         {
           "title": "BGP",
@@ -363,6 +373,11 @@
           "title": "Flow Export",
           "slug": "flow-export",
           "summary": "Ze exports interface counters and per-flow records to external collectors over UDP."
+        },
+        {
+          "title": "Traffic Usage",
+          "slug": "traffic-usage",
+          "summary": "Ze counts bytes per port and protocol, and optionally per IP address, on operator-selected interfaces."
         },
         {
           "title": "DDoS Mitigation",
@@ -690,6 +705,11 @@
           "summary": "Programs the Linux kernel forwarding table via netlink."
         },
         {
+          "title": "fib-dummy",
+          "slug": "fib-dummy",
+          "summary": "fib { dummy { } } loads the fib-dummy plugin."
+        },
+        {
           "title": "fib-p4",
           "slug": "fib-p4",
           "summary": "Experimental P4 dataplane backend."
@@ -842,7 +862,7 @@
         {
           "title": "Repo Layout",
           "slug": "repo-layout",
-          "summary": "The Ze repo is organised around three top-level Go directories (cmd/, internal/, pkg/) and a set of supporting directories for docs, tests, schemas, and tooling."
+          "summary": "The Ze repo is organized around three top-level Go directories (cmd/, internal/, pkg/) and supporting directories for docs, tests, standards, and tooling."
         },
         {
           "title": "Coding Standards",

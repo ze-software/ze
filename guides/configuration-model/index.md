@@ -1682,6 +1682,26 @@ produces, peer by peer.
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- grouping participant-bus -->
 <!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph -->
 
+### Opt-in Pre-Policy Adj-RIB-In (`pre-policy-rib`)
+
+Configure `bgp { pre-policy-rib { ... } }` to keep an independent read-only copy of received routes before inbound import filters change or reject them. The pool shares `maximum-paths` (`1..262144`, default `32768`) and `maximum-wire-bytes` (`1024..268435456`, default `33554432`) across the listed peers and families.
+
+```
+bgp {
+    pre-policy-rib {
+        maximum-paths 32768;
+        maximum-wire-bytes 33554432;
+        peer transit-a {
+            family [ ipv4/unicast ipv6/unicast ];
+        }
+    }
+}
+```
+
+Inspect retained routes with `show bgp adj-rib-in pre-policy` (`| peer`, `| family`, `| exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- container pre-policy-rib -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
+
 ## Route Filters
 
 Route filtering is configured via `filter` blocks at bgp, group, or peer level.
