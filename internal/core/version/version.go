@@ -10,7 +10,9 @@
 package version
 
 import (
+	"cmp"
 	"encoding/json"
+	"math"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -78,6 +80,11 @@ func BuildDate() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return buildDate
+}
+
+// Flavor returns the compiled-in build flavor ("distro", "appliance", or "dev").
+func Flavor() string {
+	return buildFlavor
 }
 
 // Answer is the one producer of `show version`: Extended when extended, else
@@ -230,30 +237,36 @@ func ReadManifestFile(path string) (ImageInfo, bool) {
 	return m, true
 }
 
-// CompareReleases compares two Ze releases (YY.MM.DD format).
+type releaseVersion struct {
+	year    int
+	month   int
+	day     int
+	counter int
+}
+
+// CompareReleases compares two Ze releases (YY.MM.DD or YY.MM.DD.N format).
 // Returns -1 if a < b, 0 if a == b, 1 if a > b.
 // Unparseable releases (e.g. "dev", "") sort as infinitely old (-1 against any valid release).
 func CompareReleases(a, b string) int {
-	aok := IsValidRelease(a)
-	bok := IsValidRelease(b)
+	av, aok := parseRelease(a)
+	bv, bok := parseRelease(b)
 
-	if !aok && !bok {
-		return 0
-	}
 	if !aok {
+		if !bok {
+			return 0
+		}
 		return -1
 	}
 	if !bok {
 		return 1
 	}
 
-	if a < b {
-		return -1
-	}
-	if a > b {
-		return 1
-	}
-	return 0
+	return cmp.Or(
+		cmp.Compare(av.year, bv.year),
+		cmp.Compare(av.month, bv.month),
+		cmp.Compare(av.day, bv.day),
+		cmp.Compare(av.counter, bv.counter),
+	)
 }
 
 // IsNewerRelease returns true if candidate release is newer than base.
@@ -262,12 +275,92 @@ func IsNewerRelease(candidate, base string) bool {
 	return CompareReleases(candidate, base) > 0
 }
 
-// IsValidRelease returns true if v has the YY.MM.DD format (8 chars, dots at positions 2 and 5).
+// IsValidRelease reports whether v matches YY.MM.DD (two ASCII digits per field)
+// or YY.MM.DD.N (where N is a positive base-10 integer with no leading zero).
 func IsValidRelease(v string) bool {
-	if len(v) != 8 {
-		return false
+	_, ok := parseRelease(v)
+	return ok
+}
+
+func parseRelease(v string) (releaseVersion, bool) {
+	if len(v) < 8 {
+		return releaseVersion{}, false
 	}
-	return v[2] == '.' && v[5] == '.'
+	if v[2] != '.' {
+		return releaseVersion{}, false
+	}
+	if v[5] != '.' {
+		return releaseVersion{}, false
+	}
+	year, ok := parseTwoDigits(v[0:2])
+	if !ok {
+		return releaseVersion{}, false
+	}
+	month, ok := parseTwoDigits(v[3:5])
+	if !ok {
+		return releaseVersion{}, false
+	}
+	day, ok := parseTwoDigits(v[6:8])
+	if !ok {
+		return releaseVersion{}, false
+	}
+	if len(v) == 8 {
+		return releaseVersion{year: year, month: month, day: day}, true
+	}
+	if v[8] != '.' {
+		return releaseVersion{}, false
+	}
+	counter, ok := parseDayCounter(v[9:])
+	if !ok {
+		return releaseVersion{}, false
+	}
+	return releaseVersion{year: year, month: month, day: day, counter: counter}, true
+}
+
+func parseTwoDigits(s string) (int, bool) {
+	if len(s) != 2 {
+		return 0, false
+	}
+	if s[0] < '0' {
+		return 0, false
+	}
+	if s[0] > '9' {
+		return 0, false
+	}
+	if s[1] < '0' {
+		return 0, false
+	}
+	if s[1] > '9' {
+		return 0, false
+	}
+	return int(s[0]-'0')*10 + int(s[1]-'0'), true
+}
+
+func parseDayCounter(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	if s[0] < '1' {
+		return 0, false
+	}
+	if s[0] > '9' {
+		return 0, false
+	}
+	counter := 0
+	for i := range len(s) {
+		b := s[i]
+		if b < '0' {
+			return 0, false
+		}
+		if b > '9' {
+			return 0, false
+		}
+		if counter > (math.MaxInt-9)/10 {
+			return 0, false
+		}
+		counter = counter*10 + int(b-'0')
+	}
+	return counter, true
 }
 
 // HTTPHeader returns a compact version string for the X-Ze-Version HTTP header.

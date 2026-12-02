@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 
@@ -240,4 +242,97 @@ func TestBuildIdentityFields(t *testing.T) {
 			t.Errorf("JSON included image field when manifest absent: %s", raw)
 		}
 	})
+}
+
+// TestCompareReleasesDayCounter checks numerical ordering across YY.MM.DD and
+// YY.MM.DD.N same-day counter releases, including multi-digit counters.
+//
+// VALIDATES: CompareReleases orders YY.MM.DD < YY.MM.DD.1 < YY.MM.DD.2 <
+// YY.MM.DD.10 numerically rather than lexicographically.
+// PREVENTS: lexicographical ordering bugs where 26.11.28.10 sorts older than
+// 26.11.28.2 or same-day rebuilds fail downgrade checks.
+func TestCompareReleasesDayCounter(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"26.11.28", "26.11.28.1", -1},
+		{"26.11.28.1", "26.11.28", 1},
+		{"26.11.28.1", "26.11.28.1", 0},
+		{"26.11.28.1", "26.11.28.2", -1},
+		{"26.11.28.2", "26.11.28.10", -1},
+		{"26.11.28.10", "26.11.28.2", 1},
+		{"26.11.28.99", "26.11.29", -1},
+		{"26.11.29", "26.11.28.99", 1},
+		{"dev", "26.11.28.1", -1},
+		{"26.11.28.1", "dev", 1},
+		{"26.11.28.0", "26.11.28", -1},
+	}
+	for _, tc := range cases {
+		if got := CompareReleases(tc.a, tc.b); got != tc.want {
+			t.Errorf("CompareReleases(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+// TestIsValidReleaseDayCounter checks acceptance and refusal of YY.MM.DD and
+// YY.MM.DD.N release strings.
+//
+// VALIDATES: IsValidRelease accepts YY.MM.DD and YY.MM.DD.N (N >= 1, no leading
+// zero) and refuses zero, leading zeros, empty suffixes, non-digits, 4-digit
+// years, and v-prefixed strings.
+// PREVENTS: malformed release strings entering update statements or sorting as
+// valid releases.
+func TestIsValidReleaseDayCounter(t *testing.T) {
+	cases := []struct {
+		v    string
+		want bool
+	}{
+		{"26.11.28", true},
+		{"26.11.28.1", true},
+		{"26.11.28.2", true},
+		{"26.11.28.10", true},
+		{"26.11.28.123", true},
+		{"26.11.28.0", false},
+		{"26.11.28.01", false},
+		{"26.11.28.", false},
+		{"26.11.28.1a", false},
+		{"26.11.28.1.2", false},
+		{"2026.11.28", false},
+		{"v26.11.28", false},
+		{"ab.cd.ef", false},
+		{"26.11.28.-1", false},
+	}
+	for _, tc := range cases {
+		if got := IsValidRelease(tc.v); got != tc.want {
+			t.Errorf("IsValidRelease(%q) = %v, want %v", tc.v, got, tc.want)
+		}
+	}
+}
+
+// TestFlavor checks that Flavor returns the build flavor matching the active
+// compile-time build tags ("distro", "appliance", or "dev").
+//
+// VALIDATES: A-5 / AC-9 -- version.Flavor() accurately reflects ze_distro,
+// ze_appliance, and default build tags.
+// PREVENTS: flavor mismatch enforcement receiving an empty or wrong flavor
+// string under any release or dev build tag.
+func TestFlavor(t *testing.T) {
+	want := "dev"
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key != "-tags" {
+				continue
+			}
+			tags := strings.Split(s.Value, ",")
+			if slices.Contains(tags, "ze_distro") {
+				want = "distro"
+			} else if slices.Contains(tags, "ze_appliance") {
+				want = "appliance"
+			}
+		}
+	}
+	if got := Flavor(); got != want {
+		t.Errorf("Flavor() = %q, want %q", got, want)
+	}
 }
