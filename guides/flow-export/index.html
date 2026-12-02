@@ -62,7 +62,10 @@ packet sampling and from periodic conntrack table dumps.</p>
 <li><a href="#conntrack">Conntrack</a></li>
 <li><a href="#enrichment">Enrichment</a></li>
 </ol></li>
-<li><a href="#operational-command">Operational Command</a></li>
+<li><a href="#operational-command">Operational Command</a>
+<ol>
+<li><a href="#recent-flows">Recent Flows</a></li>
+</ol></li>
 <li><a href="#prometheus-metrics">Prometheus Metrics</a></li>
 <li><a href="#limitations">Limitations</a></li>
 <li><a href="#scale-conntrack-vs-sampling">Scale: conntrack vs sampling</a></li>
@@ -317,12 +320,18 @@ both <code>kernel</code> and <code>vpp</code>. See <a href="../dataplane-feature
 <td>60</td>
 <td>Seconds between conntrack table dumps (1-3600)</td>
 </tr>
+<tr>
+<td><code>recent-flow-ring</code></td>
+<td>4096</td>
+<td>Capacity of the recent-flow ring in flow records (64-65536). Allocated only when <code>enabled</code> is true. Feeds <code>show flow recent</code> and on-box DDoS characterization</td>
+</tr>
 </tbody>
 </table>
 <pre><code>flow-export {
     conntrack {
         enabled true;
         active-timeout 60;
+        recent-flow-ring 4096;
     }
 }
 </code></pre>
@@ -445,6 +454,20 @@ set of pipe operators selects another one.</p>
 sent before a later error in the same batch. A failed template blocks its data
 batch until a subsequent template attempt succeeds. Counter and flow exporters
 share the sequence; a configuration reload creates a new transport session.</p>
+<h3 id="recent-flows">Recent Flows</h3>
+<p><code>show flow recent [dst &lt;prefix&gt;]</code> returns recent conntrack flow records from
+the bounded recent-flow ring, ordered oldest to newest up to the configured
+<code>recent-flow-ring</code> capacity. Without arguments it lists all records currently in
+the ring. With <code>dst &lt;prefix&gt;</code> it filters to flows whose destination falls inside
+that CIDR prefix or bare IP address (treated as <code>/32</code> or <code>/128</code>).</p>
+<pre><code>ze cli -c 'show flow recent'
+ze cli -c 'show flow recent dst 203.0.113.0/24 | json'
+</code></pre>
+<p>When no <code>flow-export</code> section is configured, the command returns
+<code>{"status": "not-configured"}</code>. The ring is populated only while
+<code>flow-export conntrack enabled true</code> is active. Each record contains <code>src-addr</code>,
+<code>dst-addr</code>, <code>src-port</code>, <code>dst-port</code>, <code>protocol</code>, <code>bytes</code>, <code>packets</code>, <code>tcp-state</code>,
+<code>first-ms</code>, and <code>last-ms</code>, plus <code>src-as</code> and <code>dst-as</code> when non-zero.</p>
 <h2 id="prometheus-metrics">Prometheus Metrics</h2>
 <p>The component registers the following metrics:</p>
 <table>
@@ -492,6 +515,12 @@ share the sequence; a configuration reload creates a new transport session.</p>
 <td>gauge</td>
 <td>-</td>
 <td>Conntrack flows currently tracked for export</td>
+</tr>
+<tr>
+<td><code>ze_flowexport_recent_ring_drops</code></td>
+<td>gauge</td>
+<td>-</td>
+<td>Recent-flow ring entries overwritten before being read (cumulative)</td>
 </tr>
 </tbody>
 </table>
@@ -592,7 +621,7 @@ the collector endpoints off any untrusted path.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:45 UTC</span>
                 </div>
             </div>
         </footer>

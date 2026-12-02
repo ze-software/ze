@@ -53,7 +53,7 @@ If you are evaluating Ze for one role, start with Coverage by profile. To check 
 
 Ze's automatic checks cover the mandatory requirements of the RFCs it implements. For RFCs whose requirement lists have been reviewed, the bars and Total row group those requirements by status: verified by Ze's tests, verified in the operating system, not applicable, or awaiting implementation or tests. The cards below show how many tests have been shown to detect a deliberate fault and whether the checks pass.
 
-Failed. 130 unresolved check findings. Check results below lists them, up to the 25 shown on this page. Contributors reproduce it with `./le rfc check`. The check's original output reads `rfc-requirements: 130 violation(s)`.
+Failed. 101 unresolved check findings. Check results below lists them, up to the 25 shown on this page. Contributors reproduce it with `./le rfc check`. The check's original output reads `rfc-requirements: 101 violation(s)`.
 
 ### Status of the RFC requirements included in automatic checks
 
@@ -83,7 +83,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Compliance check result | Failed | 130 unresolved check findings | whether ./le rfc check passes over this tree |
+| Compliance check result | Failed | 101 unresolved check findings | whether ./le rfc check passes over this tree |
 
 ### Neutral
 
@@ -91,7 +91,7 @@ measures that are neither good news nor bad
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Current test reviews | 2,331 | 10 shifted, 66 stale, 2,470 missing | requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC's page |
+| Current test reviews | 2,329 | 12 shifted, 66 stale, 2,470 missing | requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC's page |
 
 No card above is a part of a population, so there is nothing to add up.
 
@@ -105,12 +105,12 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 | Metric | Value |
 |---|---:|
-| Gate issues | 130 |
+| Gate issues | 101 |
 | Resolved test tags | 10,386 |
 | Declared gaps | 1,298 |
 | RFCs with declared gaps | 113 |
-| Fresh semantic audit verdicts | 2,331 |
-| Shifted semantic audit verdicts | 10 |
+| Fresh semantic audit verdicts | 2,329 |
+| Shifted semantic audit verdicts | 12 |
 | Stale semantic audit verdicts | 66 |
 | Mandatory requirements of reviewed RFCs included in automatic checks | 4,734 |
 | RFCs included in automatic checks | 201 |
@@ -229,7 +229,7 @@ This compliance check runs during verification: ./le rfc check is 1 stage of the
 | Automatic checks | `standards/rfc/short/*.md`, the `\| Enrolment \|` Meta row | 201 RFCs included in automatic checks |
 | Test tags | `internal/`, `pkg/`, `test/` | 10,386 resolved tags |
 | Public ledger | `standards/rfc/short/*.md`, the `\| Support \|` Meta row | 113 RFCs with gaps |
-| Semantic audits | `standards/rfc/audit/*/*.json` | 2,331 fresh, 10 shifted, 66 stale, 2,470 missing |
+| Semantic audits | `standards/rfc/audit/*/*.json` | 2,329 fresh, 12 shifted, 66 stale, 2,470 missing |
 | Pre-commit verification | `internal/le/verify/engine/stages.go` | ./le rfc check, 1 of 61 full-mode stages |
 | Published artifacts | `data/rfc-compliance.json`, `data/rfc-requirements.json` | the same answers this page renders, machine-readable |
 
@@ -239,9 +239,9 @@ Compliance is checked in several groups. Each line below says what one group ver
 
 - **Requirement lists:** Passed. Each RFC's requirement list is readable and consistent: requirement identifiers are not reused or lost, each requirement quotes the RFC text it cites, and the links it declares between RFCs and profiles agree with the RFC texts.
 - **Test evidence:** Failed, 16 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.
-- **Requirement annotations:** Failed, 31 problems. Every annotation that excuses a requirement from Ze's own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version. What this means: An annotation no longer holds as written and must be justified again.
+- **Requirement annotations:** Passed. Every annotation that excuses a requirement from Ze's own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version.
 - **Published ledger rows:** Passed. Every enrolled RFC with an unmet requirement renders a public row that discloses it, a public row never disappears while its summary remains, and each summary's enrolment disposition gives a reason a reviewer can check.
-- **Reviewer verdicts:** Failed, 83 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.
+- **Reviewer verdicts:** Failed, 85 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.
 - **Recorded breaks:** Passed. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost.
 - **Reviews of RFC text:** Passed. Each sign-off of a sentence-by-sentence review of an RFC's text is valid and current.
 
@@ -265,17 +265,17 @@ Compliance is checked in several groups. Each line below says what one group ver
 | RFC 7617 | [`RFC7617-2.1-2`](rfc7617/index.md#rfc7617-2.1-2) | MUST | has no test and no annotation | For the password, recipients MUST support all characters defined in the "OpaqueString" profile defined in Section 4.2 of [RFC7613]. (§2.1) |
 | RFC 7871 | [`RFC7871-11.2-1`](rfc7871/index.md#rfc7871-11.2-1) | MUST | has no negative test, only positive | To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2) |
 | - | `-` | - | internal/component/lg/handler_rfc8522_test.go: test file name: every tag in it cites rfc8522, so it is named for that RFC: ./le rfc move from internal/component/lg/handler_rfc8522_test.go to internal/component/lg/rfc8522_handler_test.go | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:252: RFC3786-2-1 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 2 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:253: RFC3786-3.1-1 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 3.1 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:255: RFC3786-5-2 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 5 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:258: RFC3786-x-2 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 3.2 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:259: RFC3786-3.2.1-1 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 3.2.1 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:261: RFC3786-1.3-1 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 1.3 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc3786.md:262: RFC3786-3.2-1 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 3.2 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc8414.md:83: RFC8414-3-1 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 3 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
-| - | `-` | - | standards/rfc/short/rfc8414.md:86: RFC8414-2-2 is annotated {not-applicable} and lacks the evidence that kind owes: it carries no role-condition quote from section 2 and names no role that quote binds. Rewrite the annotation on that line to carry it. Format: {not-applicable: "<the RFC's own sentence, from the row's cited section, scoping the obligation to a role>"; binds <the specific role that sentence names>; <why that role is not one ze fills>}, with the roles ze fills declared once in the summary's Meta table as `\| Ze roles \| <role>, <role> \|` | - |
+| - | `-` | - | standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:86: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-6 has a STALE audit verdict -- what it judged changed: test/plugin/paths-limit-live.ci (file-scoped), test/plugin/paths-limit-live.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read draft-abraitis-idr-addpath-paths-limit with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:87: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-7 has a STALE audit verdict -- what it judged changed: test/plugin/paths-limit-receive-ceiling.ci (file-scoped), test/plugin/paths-limit-receive-ceiling.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read draft-abraitis-idr-addpath-paths-limit with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc2918.md:197: RFC2918-4-3 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes (func-scoped), internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.queueSelectedRefresh (func-scoped), internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh (func-scoped), internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent (func-scoped), internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::sendConfiguredRefreshRoute (func-scoped), internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleSentStructured (func-scoped), internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRibOutRoutes (func-scoped), internal/component/bgp/plugins/rib/ribout_entry.go::reconstructRoute (func-scoped), internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2918 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc4271.md:789: RFC4271-4.4-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/session.go::NewSession (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc4271.md:808: RFC4271-5.1.4-2 has a STALE audit verdict -- what it judged changed: test/plugin/med-removal-before-decision.ci (file-scoped), test/plugin/med-removal-before-decision.ci#2 (file-scoped), test/plugin/med-removal-configured.ci (file-scoped), test/plugin/med-removal-export-refused.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc4271.md:824: RFC4271-8.2.2-1 has a STALE audit verdict -- what it judged changed: test/plugin/deadpeer-holddown.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc4271.md:868: RFC4271-3.1-2 has a STALE audit verdict -- what it judged changed: test/plugin/rfc4271-next-hop-kernel-forked.ci (file-scoped), test/plugin/rfc4271-next-hop-kernel.ci (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci#2 (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel.ci (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc4271.md:882: RFC4271-9.1.2-1 has a STALE audit verdict -- what it judged changed: test/plugin/rfc4271-next-hop-kernel-forked.ci (file-scoped), test/plugin/rfc4271-next-hop-kernel-forked.ci#2 (file-scoped), test/plugin/rfc4271-next-hop-kernel.ci (file-scoped), test/plugin/rfc4271-next-hop-kernel.ci#2 (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci#2 (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel.ci (file-scoped), test/plugin/rfc4271-prospective-next-hop-kernel.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
+| - | `-` | - | standards/rfc/short/rfc4271.md:883: RFC4271-9.1.2-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc4271 | - |
 
-105 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC's page under the requirement it names.
+76 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC's page under the requirement it names.
 
 ## RFCs included in automatic checks
 
