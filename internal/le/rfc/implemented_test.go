@@ -471,9 +471,11 @@ func (acceptEveryExclusion) notOwedGap(*Requirement) (string, bool) { return "",
 // StemFiguresOf), and counts the not-owed rows independently: a gated row of
 // a walked RFC Ze implements whose kind leaves the owed rows on its traits
 // (leavesOwedOnTraits), split by whether (*evidenceReader).notOwedGap accepts
-// its evidence. The published not-owed count of each kind must equal the
-// accepted rows alone, so no row the exclusion evidence backlog shelters, and
-// no row whose evidence fails, reaches it.
+// its evidence, plus any remaining owed gated row whose `{superseded: restated}`
+// chain reaches a target whose annotation leaves owed on traits and passes
+// (*evidenceReader).notOwedGap. The published not-owed count of each kind must
+// equal the accepted rows alone, so no row the exclusion evidence backlog
+// shelters, and no row whose evidence fails, reaches it.
 func TestNoPublishedNotOwedRowLacksItsEvidence(t *testing.T) {
 	root, err := lepath.Root()
 	if err != nil {
@@ -491,20 +493,43 @@ func TestNoPublishedNotOwedRowLacksItsEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the published sections: %v", err)
 	}
-	walked, _ := realCorpusProofSets(t)
+	walked, proven := realCorpusProofSets(t)
 	reader := newEvidenceReader(root)
+	byRID := indexRequirements(collected.Requirements)
 	evidenced, lacking := map[string]int{}, map[string]int{}
 	for i := range collected.Requirements {
 		requirement := &collected.Requirements[i]
 		meta := collected.Metas[requirement.RFC]
-		if !leavesOwedOnTraits(requirement, &meta, walked) {
+		if leavesOwedOnTraits(requirement, &meta, walked) {
+			if _, lacks := reader.notOwedGap(requirement); lacks {
+				lacking[requirement.Annotation.Kind]++
+				continue
+			}
+			evidenced[requirement.Annotation.Kind]++
 			continue
 		}
-		if _, lacks := reader.notOwedGap(requirement); lacks {
-			lacking[requirement.Annotation.Kind]++
+		if !requirement.Gated() {
 			continue
 		}
-		evidenced[requirement.Annotation.Kind]++
+		if !ImplementsRFC(requirement.RFC, &meta) {
+			continue
+		}
+		if !walked[requirement.RFC] {
+			continue
+		}
+		owed, met := rowCounts(requirement, proven)
+		if !owed {
+			continue
+		}
+		if met {
+			continue
+		}
+		if osMet(requirement) {
+			continue
+		}
+		if kind := supersededNotOwedKind(requirement, byRID, proven, corpus.evidence.osProofs, reader); kind != "" {
+			evidenced[kind]++
+		}
 	}
 	total := 0
 	for _, kind := range AnnotationKinds() {
@@ -521,4 +546,39 @@ func TestNoPublishedNotOwedRowLacksItsEvidence(t *testing.T) {
 	t.Logf("headline: %d Ze proven of %d MUST rows owed (%s%%), %d not owed, %d MUST rows counted",
 		sections.Sections.Must.ZeProven, sections.Sections.Must.Kept, sections.ProvenPercent(),
 		sections.Sections.Must.NotOwed, sections.Sections.Must.Total)
+}
+
+// supersededNotOwedKind independently walks req's {superseded: restated}
+// chain, bounded by len(byRID), and answers the annotation kind of the first
+// target that excludes the row with evidence reader accepts. A target that is
+// proven (by Ze or OS verified) ends the chain without excluding the row.
+func supersededNotOwedKind(req *Requirement, byRID map[string]*Requirement,
+	proven map[string]bool, osProofs map[string][]string, reader *evidenceReader,
+) string {
+	current := req
+	for range len(byRID) + 1 {
+		if current.Superseded == nil {
+			return ""
+		}
+		if current.Superseded.Disposition != successorRestated {
+			return ""
+		}
+		target := byRID[current.Superseded.Target]
+		if target == nil {
+			return ""
+		}
+		if _, targetMet := rowCounts(target, proven); targetMet {
+			return ""
+		}
+		if osVerified(target, osProofs) {
+			return ""
+		}
+		if targetLeavesOwedOnTraits(target) {
+			if _, lacks := reader.notOwedGap(target); !lacks {
+				return target.Annotation.Kind
+			}
+		}
+		current = target
+	}
+	return ""
 }

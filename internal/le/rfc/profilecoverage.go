@@ -381,8 +381,10 @@ func figuresByStem(requirements []Requirement, stems, walked, proven map[string]
 			excludedKind = requirement.Annotation.Kind
 		}
 		superseded := false
+		supersededResolved := false
 		if !met && !osMet(requirement) && !excluded {
 			outcome, kind := evidence.resolveSuperseded(requirement, proven)
+			supersededResolved = outcome != supersededNone
 			switch outcome {
 			case supersededProven:
 				met = true
@@ -395,7 +397,7 @@ func figuresByStem(requirements []Requirement, stems, walked, proven map[string]
 				panic("BUG: unknown superseded outcome")
 			}
 		}
-		unmet := !met && !excluded && evidence.unmet(requirement)
+		unmet := !supersededResolved && evidence.unmet(requirement)
 		if unmet && !listed[requirement.RID] {
 			listed[requirement.RID] = true
 			figures.Unmet = append(figures.Unmet, requirement.RID)

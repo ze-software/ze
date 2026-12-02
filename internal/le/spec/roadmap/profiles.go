@@ -20,17 +20,18 @@ import (
 // objectBlob is the git object type of a file.
 const objectBlob = "blob"
 
-// rfcDirs are the corpus directories the Profiles column reads, each listed
-// one level deep, as rfc.LoadRequirementStems and rfc.LoadProfiles read them
-// from a checkout. No RFC text is read: membership is declared by each
-// summary's `Use cases` row, never reached over a citation.
-var rfcDirs = []string{"standards/rfc/short", "standards/rfc/profiles"}
+// rfcDirs are the corpus directories the Profiles column reads from a
+// revision: standards/ holds both standards/rfc/profiles/ and every
+// publisher's summaries under standards/<publisher>/short/<stem>.md. No full
+// text is read: membership is declared by each summary's `Use cases` row,
+// never reached over a citation.
+var rfcDirs = []string{"standards"}
 
-// Corpus is what one revision's standards/rfc/ tree says about `RFC gaps` items.
+// Corpus is what one revision's standards/ tree says about `RFC gaps` items.
 type Corpus struct {
 	// RequirementStems maps each requirement id a summary lists to its stem.
 	RequirementStems map[string]string
-	// SummaryStems holds the stem of every standards/rfc/short/ summary.
+	// SummaryStems holds the stem of every standards/<publisher>/short/ summary.
 	SummaryStems map[string]bool
 	// ProfilesOf names, for each stem, every use-case profile its summary's
 	// `Use cases` row requires it for. An optional listing places nothing.
@@ -40,10 +41,10 @@ type Corpus struct {
 }
 
 // CorpusReader builds the Corpus from one revision's corpus files, keyed by
-// path (standards/rfc/short/<stem>.md, standards/rfc/profiles/<name>.md). It refuses a corpus it
-// cannot fully read. Root is the checkout, for what the reader takes from it
-// rather than from the revision (the RFC corpus reader: each document's
-// keyword register).
+// path (standards/<publisher>/short/<stem>.md, standards/rfc/profiles/<name>.md).
+// It refuses a corpus it cannot fully read. Root is the checkout, for what the
+// reader takes from it rather than from the revision (the RFC corpus reader:
+// each document's keyword register).
 type CorpusReader func(root string, files map[string]string) (Corpus, error)
 
 // corpusReader is the registered reader. The RFC corpus parser lives in
@@ -146,8 +147,8 @@ func (loaded *rfcCorpus) place(item *Item) {
 // by its path. A directory the revision does not hold contributes nothing, as an
 // absent directory does for the checkout readers.
 func rfcBlobs(ctx context.Context, root, revision string) (map[string]string, error) {
-	args := make([]string, 0, 5+len(rfcDirs))
-	args = append(args, "ls-tree", "-z", "--full-tree", revision, "--")
+	args := make([]string, 0, 6+len(rfcDirs))
+	args = append(args, "ls-tree", "-r", "-z", "--full-tree", revision, "--")
 	for _, dir := range rfcDirs {
 		args = append(args, dir+"/")
 	}
@@ -189,12 +190,29 @@ func rfcBlobs(ctx context.Context, root, revision string) (map[string]string, er
 }
 
 // corpusFile is whether rel is a file the checkout readers would read: a
-// `.md` summary or profile.
+// `.md` summary under standards/<publisher>/short/, or a `.md` profile under
+// standards/rfc/profiles/.
 func corpusFile(rel string) bool {
 	dir, name := path.Split(rel)
-	switch dir {
-	case "standards/rfc/short/", "standards/rfc/profiles/":
-		return strings.HasSuffix(name, ".md")
+	stem, isMD := strings.CutSuffix(name, ".md")
+	if !isMD {
+		return false
 	}
-	return false
+	if stem == "" {
+		return false
+	}
+	if dir == "standards/rfc/profiles/" {
+		return true
+	}
+	parts := strings.Split(rel, "/")
+	if len(parts) != 4 {
+		return false
+	}
+	if parts[0] != "standards" {
+		return false
+	}
+	if parts[1] == "" {
+		return false
+	}
+	return parts[2] == "short"
 }

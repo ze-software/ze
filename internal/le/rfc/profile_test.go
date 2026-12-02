@@ -229,11 +229,14 @@ func TestRouteServerProfileExcludesCitationClosure(t *testing.T) {
 	}
 	profiles, metas := realProfilesAndMetas(t, root)
 	members := useCaseTiers(profiles, metas)
+	// rfc9582 moved from required to optional under the 2026-11-20 owner
+	// ruling (98b30574ab) that placed route-server in `| Optional use cases |`
+	// of standards/rfc/short/rfc9582.md.
 	required := []string{"rfc1997", "rfc2545", "rfc4271", "rfc4760", "rfc5492", "rfc6286", "rfc6608",
 		"rfc6793", "rfc6811", "rfc7454", "rfc7606", "rfc7607", "rfc7911", "rfc7947", "rfc7948", "rfc7999",
-		"rfc8092", "rfc8210", "rfc8212", "rfc8893", "rfc9234", "rfc9582", "rfc9687", "rfc9774"}
+		"rfc8092", "rfc8210", "rfc8212", "rfc8893", "rfc9234", "rfc9687", "rfc9774"}
 	optional := []string{"rfc2385", "rfc2918", "rfc4360", "rfc4486", "rfc4724", "rfc5082", "rfc7313",
-		"rfc8203", "rfc8654", "rfc8950", "rfc9003", "rfc9072"}
+		"rfc8203", "rfc8654", "rfc8950", "rfc9003", "rfc9072", "rfc9582"}
 	routeServer := members["route-server"]
 	if got := sortedSet(routeServer.members); !slices.Equal(got, required) {
 		t.Errorf("route-server required %v, want the Population list %v", got, required)

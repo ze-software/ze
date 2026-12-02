@@ -2,7 +2,7 @@
 // Related: register.go -- registers readRoadmapCorpus with the roadmap.
 // Related: profile.go -- ParseProfiles, the profile parser it reads through.
 // Related: meta.go -- ParseMeta, whose two use-case rows declare membership.
-// Related: priority_export.go -- RequirementStems.
+// Related: summary.go -- ParseSummaryText, which parses each summary's checklist.
 // Related: priority.go -- useCaseScopes, the declared tiers requiredMembers reads.
 
 package rfc
@@ -18,34 +18,52 @@ import (
 
 // readRoadmapCorpus builds the roadmap's Corpus from one revision's corpus
 // files, keyed by path, with the same parsers the checkout readers use:
-// RequirementStems and ParseMeta over the summaries, ParseProfiles over the
-// profiles, and requiredMembers over both. No RFC text is read: membership is
-// what each summary declares, never what a citation reaches. A summary or a
-// profile that does not parse, and a use-case row naming no use case, is an
-// error naming it, because a missing declaration silently shrinks a profile.
-// Each summary is parsed in its document's keyword register, read from the
-// checkout at root (KeywordRegisterOf): the register is a fact of the RFC text
-// and its extraction sign-off, neither of which the revision's files hold.
+// ParseSummaryText and ParseMeta over the summaries under
+// standards/<publisher>/short/, ParseProfiles over the profiles under
+// standards/rfc/profiles/, and requiredMembers over both. No full text is
+// read: membership is what each summary declares, never what a citation
+// reaches. A summary or a profile that does not parse, and a use-case row
+// naming no use case, is an error naming it, because a missing declaration
+// silently shrinks a profile. Each summary is parsed in its document's keyword
+// register, read from the checkout at root (KeywordRegisterOf): the register
+// is a fact of the RFC text and its extraction sign-off, neither of which the
+// revision's files hold.
 func readRoadmapCorpus(root string, files map[string]string) (roadmap.Corpus, error) {
 	summaries := map[string]string{}
+	summaryPaths := map[string]string{}
 	profileFiles := map[string]string{}
 	corpus := roadmap.Corpus{SummaryStems: map[string]bool{}, ProfilesOf: map[string][]string{}}
-	for rel, body := range files {
+	for _, rel := range sortedKeysOf(files) {
+		body := files[rel]
 		dir, name := path.Split(rel)
-		switch dir {
-		case "standards/rfc/short/":
-			stem := strings.TrimSuffix(name, ".md")
+		stem, isMD := strings.CutSuffix(name, ".md")
+		switch {
+		case isMD && stem != "" && isStandardsSummary(rel):
+			if prev, dup := summaryPaths[stem]; dup {
+				return roadmap.Corpus{}, fmt.Errorf("duplicate summary stem %s in %s and %s", stem, prev, rel)
+			}
 			summaries[stem] = body
+			summaryPaths[stem] = rel
 			corpus.SummaryStems[stem] = true
-		case "standards/rfc/profiles/":
-			profileFiles[strings.TrimSuffix(name, ".md")] = body
+		case isMD && stem != "" && dir == "standards/rfc/profiles/":
+			profileFiles[stem] = body
 		default:
-			return roadmap.Corpus{}, fmt.Errorf("%s is outside standards/rfc/short/ and standards/rfc/profiles/, which the roadmap reads", rel)
+			return roadmap.Corpus{}, fmt.Errorf("%s is outside standards/<publisher>/short/ and standards/rfc/profiles/, which the roadmap reads", rel)
 		}
 	}
-	requirementStems, err := RequirementStems(root, summaries)
-	if err != nil {
-		return roadmap.Corpus{}, err
+	requirementStems := map[string]string{}
+	for _, stem := range sortedKeysOf(summaries) {
+		register, err := KeywordRegisterOf(root, stem)
+		if err != nil {
+			return roadmap.Corpus{}, err
+		}
+		requirements, err := ParseSummaryText(summaries[stem], stem, summaryPaths[stem], register)
+		if err != nil {
+			return roadmap.Corpus{}, err
+		}
+		for index := range requirements {
+			requirementStems[requirements[index].RID] = stem
+		}
 	}
 	corpus.RequirementStems = requirementStems
 	profiles, problems := ParseProfiles(profileFiles)
@@ -54,7 +72,7 @@ func readRoadmapCorpus(root string, files map[string]string) (roadmap.Corpus, er
 	}
 	metas := make(map[string]Meta, len(summaries))
 	for _, stem := range sortedKeysOf(summaries) {
-		rel := summaryRel + "/" + stem + ".md"
+		rel := summaryPaths[stem]
 		meta, err := ParseMeta(summaries[stem], stem, rel)
 		if err != nil {
 			return roadmap.Corpus{}, err
@@ -72,6 +90,29 @@ func readRoadmapCorpus(root string, files map[string]string) (roadmap.Corpus, er
 		}
 	}
 	return corpus, nil
+}
+
+// isStandardsSummary answers whether rel has the four-segment shape
+// standards/<publisher>/short/<stem>.md with a non-empty publisher and stem.
+func isStandardsSummary(rel string) bool {
+	parts := strings.Split(rel, "/")
+	if len(parts) != 4 {
+		return false
+	}
+	if parts[0] != "standards" {
+		return false
+	}
+	if parts[1] == "" {
+		return false
+	}
+	if parts[2] != "short" {
+		return false
+	}
+	stem, isMD := strings.CutSuffix(parts[3], ".md")
+	if !isMD {
+		return false
+	}
+	return stem != ""
 }
 
 // requiredMembers answers each use-case profile's required members, sorted,

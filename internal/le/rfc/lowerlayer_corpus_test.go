@@ -98,6 +98,7 @@ func TestAnnotationsNeverInflateThePublishedSections(t *testing.T) {
 		return headlineOf(&sections)
 	}
 	with := sectionsOf(collected.Requirements)
+	byRID := indexRequirements(collected.Requirements)
 
 	for _, kind := range AnnotationKinds() {
 		if kind == AnnotationSinglePolarity {
@@ -123,6 +124,12 @@ func TestAnnotationsNeverInflateThePublishedSections(t *testing.T) {
 			for _, requirement := range collected.Requirements {
 				if requirement.Annotation == nil || requirement.Annotation.Kind != kind {
 					stripped = append(stripped, requirement)
+					if kind != AnnotationRollup {
+						meta := collected.Metas[requirement.RFC]
+						creditDelta, owedDelta := counterfactualDelta(&requirement, &meta, walked, proven, byRID, reader, kind)
+						excludedCredit += creditDelta
+						leavingOwed += owedDelta
+					}
 					continue
 				}
 				annotated++
@@ -130,10 +137,10 @@ func TestAnnotationsNeverInflateThePublishedSections(t *testing.T) {
 					continue
 				}
 				meta := collected.Metas[requirement.RFC]
-				excludedCredit += annotationWholeCreditDelta(&requirement, &meta, walked, proven)
-				owed := annotationOwedDelta(&requirement, &meta, walked, reader)
-				leavingOwed += owed
-				if owed == 0 && leavesOwedOnTraits(&requirement, &meta, walked) {
+				creditDelta, owedDelta := counterfactualDelta(&requirement, &meta, walked, proven, byRID, reader, kind)
+				excludedCredit += creditDelta
+				leavingOwed += owedDelta
+				if annotationOwedDelta(&requirement, &meta, walked, reader) == 0 && leavesOwedOnTraits(&requirement, &meta, walked) {
 					sheltered++
 				}
 				requirement.Annotation = nil
@@ -199,11 +206,10 @@ func annotationOwedDelta(requirement *Requirement, meta *Meta, walked map[string
 	return 1
 }
 
-// leavesOwedOnTraits answers whether a row would leave the owed rows on its
-// annotation's traits alone: a gated row of a walked RFC Ze implements whose
-// kind its declared traits exclude from what Ze's code owes and no layer
-// under Ze performs.
-func leavesOwedOnTraits(requirement *Requirement, meta *Meta, walked map[string]bool) bool {
+// targetLeavesOwedOnTraits answers whether a requirement's annotation excludes
+// it from what Ze's own code owes on its declared traits alone, without being
+// performed by a lower layer.
+func targetLeavesOwedOnTraits(requirement *Requirement) bool {
 	if requirement.Annotation == nil {
 		return false
 	}
@@ -211,7 +217,15 @@ func leavesOwedOnTraits(requirement *Requirement, meta *Meta, walked map[string]
 	if !traits.CeilingExcluded {
 		return false
 	}
-	if traits.OSMet {
+	return !traits.OSMet
+}
+
+// leavesOwedOnTraits answers whether a row would leave the owed rows on its
+// annotation's traits alone: a gated row of a walked RFC Ze implements whose
+// kind its declared traits exclude from what Ze's code owes and no layer
+// under Ze performs.
+func leavesOwedOnTraits(requirement *Requirement, meta *Meta, walked map[string]bool) bool {
+	if !targetLeavesOwedOnTraits(requirement) {
 		return false
 	}
 	if !requirement.Gated() {
@@ -220,10 +234,128 @@ func leavesOwedOnTraits(requirement *Requirement, meta *Meta, walked map[string]
 	if !ImplementsRFC(requirement.RFC, meta) {
 		return false
 	}
-	if !walked[requirement.RFC] {
-		return false
+	return walked[requirement.RFC]
+}
+
+// counterfactualDelta independently computes the change in ZeProven and Kept
+// for one requirement when all annotations of stripKind are stripped from the
+// corpus, accounting for both direct annotations and {superseded: restated}
+// target chains.
+func counterfactualDelta(requirement *Requirement, meta *Meta, walked, proven map[string]bool,
+	byRID map[string]*Requirement, reader *evidenceReader, stripKind string,
+) (creditDelta, owedDelta int) {
+	if !requirement.Gated() {
+		return 0, 0
 	}
-	return true
+	if !ImplementsRFC(requirement.RFC, meta) {
+		return 0, 0
+	}
+	if !walked[requirement.RFC] {
+		return 0, 0
+	}
+	withProven, withKept := rowCounterfactualState(requirement, byRID, proven, reader, "")
+	withoutProven, withoutKept := rowCounterfactualState(requirement, byRID, proven, reader, stripKind)
+	if !withProven && withoutProven {
+		creditDelta = 1
+	}
+	if withProven && !withoutProven {
+		creditDelta = -1
+	}
+	if !withKept && withoutKept {
+		owedDelta = 1
+	}
+	if withKept && !withoutKept {
+		owedDelta = -1
+	}
+	return creditDelta, owedDelta
+}
+
+// rowCounterfactualState independently computes whether a walked, implemented,
+// gated row counts in ZeProven and in Kept, judging its annotation directly
+// and walking any {superseded: restated} chain independently. When stripKind
+// is non-empty, annotations of that kind are treated as stripped on both req
+// and any target in its restated chain.
+func rowCounterfactualState(req *Requirement, byRID map[string]*Requirement,
+	proven map[string]bool, reader *evidenceReader, stripKind string,
+) (zeProven, kept bool) {
+	hasAnnotation := req.Annotation != nil && req.Annotation.Kind != stripKind
+	if hasAnnotation && req.Annotation.Kind == AnnotationRollup {
+		return false, false
+	}
+	directProven := false
+	directExcluded := false
+	directOS := false
+	if hasAnnotation {
+		if req.Annotation.Kind == AnnotationSinglePolarity {
+			directProven = proven[req.RID]
+		}
+		traits, _ := AnnotationTraitsOf(req.Annotation.Kind)
+		directOS = traits.OSMet
+		if traits.CeilingExcluded && !traits.OSMet {
+			if _, lacks := reader.notOwedGap(req); !lacks {
+				directExcluded = true
+			}
+		}
+	} else {
+		directProven = proven[req.RID]
+	}
+	if directProven {
+		return true, true
+	}
+	if directOS {
+		return false, true
+	}
+	if directExcluded {
+		return false, false
+	}
+	supProven, supNotOwed := restatedOutcome(req, byRID, proven, reader, stripKind)
+	if supProven {
+		return true, true
+	}
+	if supNotOwed {
+		return false, false
+	}
+	return false, true
+}
+
+// restatedOutcome independently walks req's {superseded: restated} chain,
+// bounded by len(byRID), and answers whether the chain resolves to a proven
+// target, an evidenced not-owed target, or neither. When stripKind is
+// non-empty, any target carrying that annotation kind is judged as if its
+// annotation had been stripped.
+func restatedOutcome(req *Requirement, byRID map[string]*Requirement,
+	proven map[string]bool, reader *evidenceReader, stripKind string,
+) (provenByTarget, notOwedByTarget bool) {
+	current := req
+	for range len(byRID) + 1 {
+		if current.Superseded == nil {
+			return false, false
+		}
+		if current.Superseded.Disposition != successorRestated {
+			return false, false
+		}
+		target := byRID[current.Superseded.Target]
+		if target == nil {
+			return false, false
+		}
+		if stripKind != "" && target.Annotation != nil && target.Annotation.Kind == stripKind {
+			if proven[target.RID] {
+				return true, false
+			}
+			current = target
+			continue
+		}
+		if _, targetMet := rowCounts(target, proven); targetMet {
+			return true, false
+		}
+		if targetLeavesOwedOnTraits(target) {
+			if _, lacks := reader.notOwedGap(target); !lacks {
+				return false, true
+			}
+		}
+		current = target
+	}
+	return false, false
 }
 
 // annotationWholeCreditDelta independently counts the credit a row would earn
