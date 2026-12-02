@@ -3,9 +3,13 @@
 package bgp
 
 import (
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/component/config"
 )
 
 // routeRefreshPrependCheckerBranches drives the refresh-prepend predicates in
@@ -142,22 +146,71 @@ func refreshPrependFenceBranches(t *testing.T) {
 	}
 }
 
-// TestRouteRefreshPrependAnnouncementPlan pins the one route the scenario's
-// process originates.
-// VALIDATES: the plan announces refreshPrependPrefix with an origin AS that is
-// not Ze's, so every 65001 in FRR's AS_PATH is one Ze added.
-// PREVENTS: a plan whose path leads with 65001, which would change how many
-// prepends Ze owes and make the AS_PATH the checker expects wrong.
-func TestRouteRefreshPrependAnnouncementPlan(t *testing.T) {
-	plan, err := announcementPlan(routeRefreshPrependScenario)
+// TestRouteRefreshPrependScenarioConfig pins the route origination in
+// test/interop/scenarios/bgp-route-refresh-prepend-frr/ze.conf.
+// VALIDATES: ze.conf originates refreshPrependPrefix as a peer-configured
+// static update on peer1 with origin igp, as-path [ refreshPrependOriginAS ],
+// and next-hop refreshPrependZe, with no external announce-routes endpoint or
+// compiled process helper.
+// PREVENTS: originating the route through an external bus process, which stores
+// it in selectedDispatch's origin table and bypasses bgp-rib's ribOut
+// pre-policy attribute retention on ROUTE-REFRESH, or changing the origin AS to
+// Ze's own AS and breaking the expected AS_PATH arithmetic.
+func TestRouteRefreshPrependScenarioConfig(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "..", "test", "interop", "scenarios", routeRefreshPrependScenario, zeConfigFile)
+	tree, err := readZeConfig(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read scenario config: %v", err)
 	}
-	if len(plan.updates) != 1 {
-		t.Fatalf("plan has %d updates, want one", len(plan.updates))
+	bus := tree.GetContainer("bus")
+	if bus == nil {
+		t.Fatal("scenario ze.conf has no bus container")
 	}
-	const want = "update text origin igp path 64900 nhop 172.30.0.2 nlri add 10.10.0.0/24"
-	if got := plan.updates[0].command; got != want {
-		t.Fatalf("plan announces %q, want %q", got, want)
+	for _, endpoint := range bus.GetListOrdered("endpoint") {
+		if endpoint.Key == "announce-routes" {
+			t.Fatal("scenario ze.conf configures announce-routes, which bypasses bgp-rib ribOut on ROUTE-REFRESH")
+		}
+		if endpoint.Value.GetContainer("external") != nil {
+			t.Fatalf("scenario ze.conf configures external endpoint %q, which would bypass configured static ribOut replay", endpoint.Key)
+		}
+	}
+	bgpTree := tree.GetContainer("bgp")
+	if bgpTree == nil {
+		t.Fatal("scenario ze.conf has no bgp container")
+	}
+	peer1 := bgpTree.GetList("peer")["peer1"]
+	if peer1 == nil {
+		t.Fatal("scenario ze.conf has no bgp peer peer1")
+	}
+	updates := peer1.GetListOrdered("update")
+	if len(updates) != 1 {
+		t.Fatalf("peer1 has %d update blocks, want 1", len(updates))
+	}
+	attr := updates[0].Value.GetContainer("attribute")
+	if attr == nil {
+		t.Fatal("peer1 update block has no attribute container")
+	}
+	if origin, _ := attr.Get("origin"); origin != "igp" {
+		t.Fatalf("peer1 update origin = %q, want %q", origin, "igp")
+	}
+	if got := attr.GetSlice("as-path"); !slices.Equal(got, []string{refreshPrependOriginAS}) {
+		t.Fatalf("peer1 update as-path = %v, want [%s]", got, refreshPrependOriginAS)
+	}
+	if nextHop, _ := attr.Get("next-hop"); nextHop != refreshPrependZe {
+		t.Fatalf("peer1 update next-hop = %q, want %q", nextHop, refreshPrependZe)
+	}
+	nlris := updates[0].Value.GetListOrdered("nlri")
+	if len(nlris) != 1 {
+		t.Fatalf("peer1 update has %d nlri entries, want 1", len(nlris))
+	}
+	if fam := config.StripListKeySuffix(nlris[0].Key); fam != "ipv4/unicast" {
+		t.Fatalf("peer1 update nlri family = %q, want %q", fam, "ipv4/unicast")
+	}
+	wantContent := "add " + refreshPrependPrefix
+	if content, _ := nlris[0].Value.Get("content"); content != wantContent {
+		t.Fatalf("peer1 update nlri content = %q, want %q", content, wantContent)
+	}
+	if _, err := announcementPlan(routeRefreshPrependScenario); err == nil {
+		t.Fatal("announcementPlan still registers a process helper for routeRefreshPrependScenario")
 	}
 }

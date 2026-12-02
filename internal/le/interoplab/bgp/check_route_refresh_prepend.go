@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- a route refresh through an export prepend, judged by FRR.
 // Related: check_route_refresh_prepend_predicate.go -- the pure predicates this body calls.
 // Related: register_route_refresh_prepend.go -- the registration of this checker.
-// Related: helper.go -- announcementPlan, the one route the scenario's process originates.
+// Related: test/interop/scenarios/bgp-route-refresh-prepend-frr/ze.conf -- peer1 static route and export prepend policy.
 package bgp
 
 import (
@@ -12,14 +12,15 @@ import (
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
-// The bgp-route-refresh-prepend-frr scenario. The announce-routes process
-// originates refreshPrependPrefix with AS_PATH refreshPrependOriginAS, and
-// Ze, AS 65001, exports it to FRR through `as-path-prepend 1`
-// (test/interop/scenarios/bgp-route-refresh-prepend-frr/ze.conf).
-// refreshPrependASPath is what FRR holds after the first send: Ze's own eBGP
-// prepend, the export member's one prepend, then the origin. A refresh that
-// runs the export chain again over the bytes Ze already sent leads with a
-// third 65001.
+// The bgp-route-refresh-prepend-frr scenario. Peer peer1 in
+// test/interop/scenarios/bgp-route-refresh-prepend-frr/ze.conf originates
+// refreshPrependPrefix as a peer-configured static route with AS_PATH
+// refreshPrependOriginAS, so ROUTE-REFRESH replays it from bgp-rib's ribOut
+// (replayConfiguredSent), and Ze, AS 65001, exports it to FRR through
+// `as-path-prepend 1`. refreshPrependASPath is what FRR holds after the first
+// send: Ze's own eBGP prepend, the export member's one prepend, then the
+// origin. A refresh that runs the export chain again over the bytes Ze already
+// sent leads with a third 65001.
 const (
 	routeRefreshPrependScenario     = "bgp-route-refresh-prepend-frr"
 	refreshPrependPrefix            = injectPrefixFirst

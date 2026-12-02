@@ -247,11 +247,6 @@ func announcementPlan(scenario string) (processPlan, error) {
 		add(v4 + injectPrefixFirst)
 	case scenarioWireEditAPIOriginBIRD:
 		plan.startup = 0
-	case routeRefreshPrependScenario:
-		// One route whose origin AS is not Ze's, so every 65001 FRR reads in
-		// its AS_PATH is one Ze added: the eBGP prepend and the export member.
-		plan.life = 300 * time.Second
-		add("update text origin igp path " + refreshPrependOriginAS + " nhop 172.30.0.2 nlri add " + refreshPrependPrefix)
 	default:
 		return processPlan{}, fmt.Errorf("scenario %q has no compiled process helper", scenario)
 	}
