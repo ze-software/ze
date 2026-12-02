@@ -321,7 +321,7 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 
 	// Loc-RIB End-of-RIB failure.
 	reconnect()
-	bp.sendLocRIBEndOfRIB([]*senderSession{ss}, family.IPv4Unicast, peerHdr)
+	bp.sendLocRIBEndOfRIBTargets([]locRIBDumpTarget{{session: ss, conn: ss.currentConn()}}, family.IPv4Unicast, peerHdr)
 
 	// Statistics Report failure.
 	reconnect()
@@ -405,10 +405,10 @@ func TestBMPSenderUnconnectedCollectorCountsWithoutReporting(t *testing.T) {
 		stopCh:     make(chan struct{}),
 	}
 
-	// The start with loc-rib on: emitReplayRequest(bus, nil) on an empty table
-	// ends in closeDumpFamilies for every configured session, which sends the
-	// Loc-RIB Peer Up and one End-of-RIB per dump family.
-	bp.closeDumpFamilies(&dumpScope{replayID: 1}, nil)
+	// Closing a dump whose target's connection is gone (disconnected or
+	// replaced) counts the Loc-RIB Peer Up and one End-of-RIB per dump family
+	// under reason disconnected without warning or reporting.
+	bp.closeDumpFamilies([]locRIBDumpTarget{{session: ss, conn: nil}})
 	assert.False(t, ss.locRIBUpSent.Load(), "the Peer Up claim must be given back so the connect can send it")
 
 	bp.handleBestChange(locRIBBatch(1, false))

@@ -58,9 +58,9 @@ func (ss *senderSession) enqueueLocked(data []byte) error {
 	//
 	// Mark the connection BEFORE closing it: the drain's write on c fails the
 	// moment it closes, and the mark is what keeps that failure from being
-	// reported a second time (drainLoop, resetByOverflow).
+	// reported a second time (drainLoop, wasResetConn).
 	ss.connMu.Lock()
-	ss.overflowConn = c
+	ss.resetConn = c
 	ss.connMu.Unlock()
 	closeLog(c, "sender-queue-overflow")
 	ss.clearConnAndResetIf(c, q)
@@ -160,10 +160,10 @@ func (ss *senderSession) drainLoop(q *txQueue) {
 			// could publish and prime the next connection in between and the
 			// reset would throw those primed Peer Ups away.
 			ss.clearConnAndResetIf(c, q)
-			if ss.resetByOverflow(c) {
-				// enqueueLocked closed c on overflow and already logged,
-				// reported and counted it: this write failed because of
-				// that close, so it is not a second failure.
+			if ss.wasResetConn(c) {
+				// enqueueLocked or resetSession closed c on purpose and already
+				// logged the reset: this write failed because of that close, so
+				// it is not a second failure.
 				continue
 			}
 			if !ss.isStopping() {
@@ -187,12 +187,12 @@ func (ss *senderSession) drainLoop(q *txQueue) {
 	}
 }
 
-// resetByOverflow reports whether c is the connection enqueueLocked closed on a
-// transmit-queue overflow.
-func (ss *senderSession) resetByOverflow(c net.Conn) bool {
+// wasResetConn reports whether c is the connection deliberately closed by a
+// session reset (transmit-queue overflow or Loc-RIB dump idle timeout).
+func (ss *senderSession) wasResetConn(c net.Conn) bool {
 	ss.connMu.Lock()
 	defer ss.connMu.Unlock()
-	return ss.overflowConn == c
+	return ss.resetConn == c
 }
 
 // waitDrain blocks until the drain goroutine has exited. Caller MUST have

@@ -657,6 +657,7 @@ func startReloadEngine(t *testing.T, bp *BMPPlugin, startupBGP string) *reloadEn
 
 	e := &reloadEngine{ctx: ctx, mux: mux}
 	t.Cleanup(func() {
+		bp.stopLocRIB()
 		cancel()
 		closeLog(mux, "engine-mux")
 		closeLog(plugin, "plugin")

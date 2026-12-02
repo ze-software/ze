@@ -60,7 +60,8 @@ func TestRuntimeLocRIBReloadRefusesWithoutBus(t *testing.T) {
 }
 
 // TestRuntimeLocRIBWithBusSubscribesAndReplays preserves the useful internal
-// path on both runtime config rails: a real replay request reaches the bus.
+// path on both runtime config rails: a real replay request reaches the bus
+// once a configured collector connects.
 func TestRuntimeLocRIBWithBusSubscribesAndReplays(t *testing.T) {
 	for _, rail := range []string{"startup", "reload"} {
 		t.Run(rail, func(t *testing.T) {
@@ -68,10 +69,51 @@ func TestRuntimeLocRIBWithBusSubscribesAndReplays(t *testing.T) {
 			bus := newLocRIBTestBus()
 			setEventBus(bus)
 			t.Cleanup(func() { eventBusPtr.Store(previous) })
+
+			var lc net.ListenConfig
+			ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("listen test collector: %v", err)
+			}
+			t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				conn, acceptErr := ln.Accept()
+				if acceptErr != nil {
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				buf := make([]byte, 4096)
+				for {
+					if _, readErr := conn.Read(buf); readErr != nil {
+						return
+					}
+				}
+			}()
+			host, port, err := net.SplitHostPort(ln.Addr().String())
+			if err != nil {
+				t.Fatalf("split collector addr: %v", err)
+			}
+
 			var requests atomic.Int32
-			unsubscribe := ribevents.ReplayRequest.Subscribe(bus, func(*replay.Request) { requests.Add(1) })
+			requested := make(chan struct{}, 4)
+			unsubscribe := ribevents.ReplayRequest.Subscribe(bus, func(*replay.Request) {
+				requests.Add(1)
+				select {
+				case requested <- struct{}{}:
+				default:
+				}
+			})
 			t.Cleanup(unsubscribe)
-			section := sdk.ConfigSection{Root: configRootBGP, Data: senderJSON(t, map[string]any{"loc-rib": yangTrue})}
+
+			section := sdk.ConfigSection{
+				Root: configRootBGP,
+				Data: senderJSON(t, map[string]any{
+					"loc-rib": yangTrue,
+					"collector": map[string]any{
+						"test": map[string]any{"address": host, "port": port},
+					},
+				}),
+			}
 			var sections []sdk.ConfigSection
 			if rail == "startup" {
 				sections = []sdk.ConfigSection{section}
@@ -85,8 +127,13 @@ func TestRuntimeLocRIBWithBusSubscribesAndReplays(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			select {
+			case <-requested:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("runtime Loc-RIB replay request did not arrive within 5s")
+			}
 			bp.mu.RLock()
-			subscribed := bp.locRIBUnsub != nil
+			subscribed := bp.locRIBUnsub != nil && bp.locRIBCompleteUnsub != nil
 			bp.mu.RUnlock()
 			if !subscribed || requests.Load() != 1 {
 				t.Fatalf("runtime Loc-RIB subscription=%v replay requests=%d, want true and one", subscribed, requests.Load())

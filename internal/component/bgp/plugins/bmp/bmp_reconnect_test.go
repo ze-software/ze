@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,31 +57,85 @@ func isEndOfRIB(rm *RouteMonitoring) bool {
 	return attrs[1] == 15 && attrs[2] == 3
 }
 
-// dumpBus installs a test EventBus whose stand-in RIB answers every
-// replay-request with one full-table batch, and returns it. This is the real
-// dump path: request -> RIB -> handleBestChange.
+// queuedTestRIB models bgp-rib's real plugin delivery path: ReplayRequest.Emit
+// queues the request and returns immediately, while a single worker goroutine
+// delivers replay batches and ReplayComplete afterwards.
+type queuedTestRIB struct {
+	bus       *locRIBTestBus
+	reqCh     chan *replay.Request
+	stopCh    chan struct{}
+	doneCh    chan struct{}
+	completed atomic.Int64
+	pending   atomic.Int64
+}
+
+func startQueuedTestRIB(t *testing.T, bus *locRIBTestBus, answer func(req *replay.Request)) *queuedTestRIB {
+	t.Helper()
+	r := &queuedTestRIB{
+		bus:    bus,
+		reqCh:  make(chan *replay.Request, 64),
+		stopCh: make(chan struct{}),
+		doneCh: make(chan struct{}),
+	}
+	unsub := ribevents.ReplayRequest.Subscribe(bus, func(req *replay.Request) {
+		r.pending.Add(1)
+		r.reqCh <- req
+	})
+	go func() {
+		defer close(r.doneCh)
+		for {
+			select {
+			case <-r.stopCh:
+				return
+			case req := <-r.reqCh:
+				answer(req)
+				r.pending.Add(-1)
+				r.completed.Add(1)
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		unsub()
+		close(r.stopCh)
+		<-r.doneCh
+	})
+	return r
+}
+
+func (r *queuedTestRIB) waitCompleted(t *testing.T, want int64) {
+	t.Helper()
+	waitFor(t, 10*time.Second, func() bool {
+		return r.completed.Load() >= want && r.pending.Load() == 0
+	})
+}
+
+// dumpBus installs a test EventBus whose queued stand-in RIB answers every
+// replay-request asynchronously (after ReplayRequest.Emit returns) with one
+// full-table batch followed by ReplayComplete. This is the real dump path:
+// request -> queued RIB -> handleBestChange -> ReplayComplete -> End-of-RIB.
 func dumpBus(t *testing.T, batch func() *ribevents.BestChangeBatch) *locRIBTestBus {
 	t.Helper()
 	bus := newLocRIBTestBus()
 	setEventBus(bus)
 	t.Cleanup(func() { eventBusPtr.Store(nil) })
 
-	unsub := ribevents.ReplayRequest.Subscribe(bus, func(req *replay.Request) {
+	bus.rib = startQueuedTestRIB(t, bus, func(req *replay.Request) {
 		b := batch()
 		// Model the real RIB: replayBestPaths echoes the REQUEST's correlation
-		// token onto every batch it produces in answer
-		// (internal/component/bgp/plugins/rib/rib_bestchange.go:1202). A
-		// stand-in that stamped its own fixed token would answer every dump
-		// with a batch addressed to nobody, which is not what the RIB does.
-		// An intentionally-incremental batch (token 0) stays incremental.
+		// token onto every batch it produces in answer, then emits
+		// ReplayComplete with the same token.
 		if b != nil && b.IsReplay() {
 			b.ReplayID = req.ReplayID
 		}
-		if _, err := ribevents.BestChange.Emit(bus, b); err != nil {
-			t.Errorf("stand-in RIB emit: %v", err)
+		if b != nil {
+			if _, err := ribevents.BestChange.Emit(bus, b); err != nil {
+				t.Errorf("stand-in RIB emit: %v", err)
+			}
+		}
+		if _, err := ribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: req.ReplayID}); err != nil {
+			t.Errorf("stand-in RIB replay-complete emit: %v", err)
 		}
 	})
-	t.Cleanup(unsub)
 	return bus
 }
 
@@ -101,8 +156,8 @@ func TestHandleBestChangeReplayEndsWithEndOfRIB(t *testing.T) {
 	bus := dumpBus(t, func() *ribevents.BestChangeBatch { return locRIBBatch(1, true) })
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)
-	_ = bus
 
+	bus.waitDumpCompleted(t, 1)
 	waitQueueDrained(t, ss)
 	msgs := decodeBMPStream(t, conn.written())
 	if len(msgs) < 3 {
@@ -275,9 +330,10 @@ func TestLocRIBOnePeerUpAcrossReplayBatches(t *testing.T) {
 	bus := dumpBus(t, func() *ribevents.BestChangeBatch { return locRIBBatch(1, true) })
 	bp.startLocRIB() // requests dump 1
 	t.Cleanup(bp.stopLocRIB)
-	if err := bp.emitReplayRequest(bus, nil); err != nil { // dump 2
+	if err := bp.emitReplayRequest(bus, []locRIBDumpTarget{{session: ss, conn: conn}}); err != nil { // dump 2
 		t.Fatalf("second dump request: %v", err)
 	}
+	bus.waitDumpCompleted(t, 2)
 	waitQueueDrained(t, ss)
 
 	var peerUps, routes, eors int
@@ -321,17 +377,18 @@ func TestLocRIBDumpTargetsOnlyTheReconnectingCollector(t *testing.T) {
 	setEventBus(bus)
 	t.Cleanup(func() { eventBusPtr.Store(nil) })
 
-	unsubRIB := ribevents.ReplayRequest.Subscribe(bus, func(req *replay.Request) {
+	rib := startQueuedTestRIB(t, bus, func(req *replay.Request) {
 		b := locRIBBatch(1, true)
-		// Echo the request's correlation token, as replayBestPaths does
-		// (rib_bestchange.go:1202); that echo is what lets the requester tell
-		// its own dump from somebody else's.
+		// Echo the request's correlation token, as replayBestPaths does, then
+		// emit ReplayComplete.
 		b.ReplayID = req.ReplayID
 		if _, err := ribevents.BestChange.Emit(bus, b); err != nil {
 			t.Errorf("stand-in RIB emit: %v", err)
 		}
+		if _, err := ribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: req.ReplayID}); err != nil {
+			t.Errorf("stand-in RIB replay-complete emit: %v", err)
+		}
 	})
-	defer unsubRIB()
 
 	connA, connB := newRecordingConn(), newRecordingConn()
 	ssA := newTestSession(t, "reconnecting", connA)
@@ -345,10 +402,8 @@ func TestLocRIBDumpTargetsOnlyTheReconnectingCollector(t *testing.T) {
 	bp.startLocRIB() // subscribes handleBestChange (and emits one initial dump)
 	t.Cleanup(bp.stopLocRIB)
 
-	// That initial dump is untargeted and legitimately reaches both sessions.
-	// Wait for it to be WRITTEN before clearing the recordings: the drain is
-	// asynchronous, so resetting on the producer's schedule would let those
-	// bytes land after the reset and be misread as the targeted dump leaking.
+	// Wait for the initial dump to complete and drain before resetting.
+	rib.waitCompleted(t, 1)
 	waitQueueDrained(t, ssA)
 	waitQueueDrained(t, ssB)
 	connA.reset()
@@ -360,6 +415,7 @@ func TestLocRIBDumpTargetsOnlyTheReconnectingCollector(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() { bp.requestLocRIBDump(ssA) })
 	wg.Wait()
+	rib.waitCompleted(t, 2)
 	waitQueueDrained(t, ssA)
 	waitQueueDrained(t, ssB)
 
@@ -469,7 +525,7 @@ func TestConcurrentDumpsStayAddressedToTheirOwnCollector(t *testing.T) {
 	// serialization, A's synchronously-delivered replay batches read B's scope,
 	// so A's dump and its End-of-RIB went to B, A got nothing, and A's retract
 	// then made B's dump fan out to everyone.
-	dumpBus(t, func() *ribevents.BestChangeBatch { return locRIBBatch(1, true) })
+	bus := dumpBus(t, func() *ribevents.BestChangeBatch { return locRIBBatch(1, true) })
 
 	connA, connB := newRecordingConn(), newRecordingConn()
 	ssA := newTestSession(t, "collector-a", connA)
@@ -482,6 +538,7 @@ func TestConcurrentDumpsStayAddressedToTheirOwnCollector(t *testing.T) {
 	}
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)
+	bus.waitDumpCompleted(t, 1)
 	waitQueueDrained(t, ssA)
 	waitQueueDrained(t, ssB)
 	connA.reset()
@@ -491,6 +548,7 @@ func TestConcurrentDumpsStayAddressedToTheirOwnCollector(t *testing.T) {
 	wg.Go(func() { bp.requestLocRIBDump(ssA) })
 	wg.Go(func() { bp.requestLocRIBDump(ssB) })
 	wg.Wait()
+	bus.waitDumpCompleted(t, 3)
 	waitQueueDrained(t, ssA)
 	waitQueueDrained(t, ssB)
 
@@ -543,11 +601,11 @@ func TestSenderReconnectReplaysInitiationPeerUpAndDump(t *testing.T) {
 	t.Cleanup(func() { eventBusPtr.Store(nil) })
 
 	dumped := netip.MustParsePrefix("198.51.100.0/24")
-	unsubRIB := ribevents.ReplayRequest.Subscribe(bus, func(*replay.Request) {
+	startQueuedTestRIB(t, bus, func(req *replay.Request) {
 		batch := &ribevents.BestChangeBatch{
 			Protocol: "bgp",
 			Family:   family.IPv4Unicast,
-			ReplayID: replay.Broadcast,
+			ReplayID: req.ReplayID,
 			Changes: []ribevents.BestChangeEntry{{
 				Action:     ribevents.BestChangeAdd,
 				Attributes: locRIBPathAttrs(65001),
@@ -559,8 +617,10 @@ func TestSenderReconnectReplaysInitiationPeerUpAndDump(t *testing.T) {
 		if _, err := ribevents.BestChange.Emit(bus, batch); err != nil {
 			t.Errorf("stand-in RIB failed to emit the replay batch: %v", err)
 		}
+		if _, err := ribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: req.ReplayID}); err != nil {
+			t.Errorf("stand-in RIB failed to emit replay-complete: %v", err)
+		}
 	})
-	defer unsubRIB()
 
 	sentOpen := makeBGPOpen(65000, 0x0A000064)
 	recvOpen := makeBGPOpen(65001, 0x0A000001)
@@ -778,16 +838,21 @@ func TestEmptyLocRIBDumpStillEndsWithEndOfRIB(t *testing.T) {
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
 	}
 
-	// A stand-in RIB with an empty table: it receives the replay-request and
-	// emits nothing, exactly as replayBestPaths does with no best paths.
+	// A queued stand-in RIB with an empty table: it receives the
+	// replay-request, emits no route batches, and emits ReplayComplete,
+	// exactly as replayBestPaths does with no best paths.
 	bus := newLocRIBTestBus()
 	setEventBus(bus)
 	t.Cleanup(func() { eventBusPtr.Store(nil) })
-	unsub := ribevents.ReplayRequest.Subscribe(bus, func(*replay.Request) {})
-	t.Cleanup(unsub)
+	rib := startQueuedTestRIB(t, bus, func(req *replay.Request) {
+		if _, err := ribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: req.ReplayID}); err != nil {
+			t.Errorf("stand-in RIB replay-complete emit: %v", err)
+		}
+	})
 
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)
+	rib.waitCompleted(t, 1)
 	waitQueueDrained(t, ss)
 
 	var peerUps, routes, eors int

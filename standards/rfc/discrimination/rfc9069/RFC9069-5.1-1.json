@@ -14,11 +14,11 @@
     "rid": "RFC9069-5.1-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp",
-    "unit-sha": "d32752d4e11ae433",
+    "unit-sha": "bb33fe6264b0ba53",
     "claim-sha": "66a3f0c34583c8b8",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::locRIBPeerHeader",
     "producer-sha": "f1f8764823bbacf9",
-    "break": "body of locRIBPeerHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of locRIBPeerHeader replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

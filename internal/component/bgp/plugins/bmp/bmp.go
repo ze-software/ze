@@ -165,57 +165,21 @@ type notifyPDU struct {
 	sent bool   // true when ze sent it, false when the peer did
 }
 
-// dumpScope marks a full-table Loc-RIB replay this plugin requested. session
-// names the one collector session the dump is for; nil session means every
-// connected session (the dump requested when Loc-RIB monitoring starts, which
-// is addressed to whoever is already connected).
-type dumpScope struct {
+// locRIBDumpTarget pairs a collector session with the exact TCP connection
+// that requested a Loc-RIB dump. Every route and End-of-RIB marker of that
+// dump is checked against conn under session.writeMu so a late replay for an
+// ended connection can never land on a successor connection.
+type locRIBDumpTarget struct {
 	session *senderSession
-
-	// replayID is the correlation token this dump put on its replay-request.
-	// The BGP RIB echoes it verbatim onto every batch it produces in answer
-	// (rib_bestchange.go:1202), so `batch.ReplayID == scope.replayID` answers
-	// "is this batch MINE" exactly, rather than the weaker "is a dump of mine
-	// in flight" -- which claimed a replay somebody else asked for.
-	replayID uint64
-
-	// closed records the families whose batch this dump closed with an
-	// End-of-RIB marker, so closeDumpFamilies can send markers for exactly the
-	// families the RIB stayed silent about. Guarded by mu: the dump is
-	// delivered synchronously on the emitting goroutine, but a batch can reach
-	// handleBestChange from ANOTHER producer's goroutine while this scope is
-	// published, so the map must not be written unsynchronized. (That batch no
-	// longer WRITES here -- the replayID check rejects it first -- but the lock
-	// is what makes that ordering safe rather than lucky.)
-	mu     sync.Mutex
-	closed map[family.Family]bool
+	conn    net.Conn
 }
 
-// noteClosed records that fam's dump was closed with an End-of-RIB marker.
-func (d *dumpScope) noteClosed(fam family.Family) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.closed == nil {
-		d.closed = make(map[family.Family]bool, 2)
-	}
-	d.closed[fam] = true
-}
-
-// unclosed returns the subset of want this dump did NOT close with an
-// End-of-RIB marker. RFC 4724 Section 4 requires the marker "once it completes
-// the initial routing update (including the case when there is no update to
-// send) for an address family", so a family the RIB stayed silent about is
-// exactly a family that still owes a marker -- not one to skip.
-func (d *dumpScope) unclosed(want []family.Family) []family.Family {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	missing := make([]family.Family, 0, len(want))
-	for _, fam := range want {
-		if !d.closed[fam] {
-			missing = append(missing, fam)
-		}
-	}
-	return missing
+// locRIBDumpScope tracks one in-flight Loc-RIB dump requested by this plugin
+// until bgp-rib emits ReplayComplete for its token or deadline expires without
+// any claimed batch arriving.
+type locRIBDumpScope struct {
+	targets  []locRIBDumpTarget
+	deadline time.Time
 }
 
 // peerUpState is everything the Peer Up message for one established BGP peer
@@ -281,15 +245,16 @@ type BMPPlugin struct {
 	routeMirroring      bool
 	prePolicyOutDropped atomic.Uint64
 
-	// Loc-RIB monitoring state (RFC 9069, PeerType=3). locRIBUnsub is the
-	// best-change EventBus unsubscribe (nil when not subscribed). locRIBUp
-	// records that Loc-RIB monitoring has been announced to at least one
-	// collector, which is what gates the Loc-RIB Peer Down on shutdown; the
-	// once-per-session guard for the Peer Up itself lives on the session
-	// (senderSession.locRIBUpSent), because each BMP session needs its own.
-	// Protected by mu.
-	locRIBUnsub func()
-	locRIBUp    bool
+	// Loc-RIB monitoring state (RFC 9069, PeerType=3). locRIBUnsub and
+	// locRIBCompleteUnsub are the EventBus unsubscribes for best-change and
+	// replay-complete (nil when not subscribed). locRIBUp records that Loc-RIB
+	// monitoring has been announced to at least one collector, which is what
+	// gates the Loc-RIB Peer Down on shutdown; the once-per-session guard for
+	// the Peer Up itself lives on the session (senderSession.locRIBUpSent),
+	// because each BMP session needs its own. Protected by mu.
+	locRIBUnsub         func()
+	locRIBCompleteUnsub func()
+	locRIBUp            bool
 
 	// identity is the router's own ASN and router-id, read from the `bgp`
 	// config section (parseSenderConfig, installed by applySenderConfig). It is
@@ -319,20 +284,24 @@ type BMPPlugin struct {
 	// Protected by mu.
 	notifyCache map[string]*notifyPDU
 
-	// dumpScope describes the full-table Loc-RIB replay THIS plugin currently
-	// has in flight, published only for the duration of its replay-request Emit.
-	// nil means the plugin did not ask for the replay being delivered -- another
-	// subscriber did (internal/plugins/flowspec-firewall/engine.go emits on the
-	// same broadcast handle), and such a batch must not be mistaken for this
-	// plugin's own dump.
+	// Loc-RIB dump scope table and single idle-deadline worker lifecycle.
 	//
-	// One pointer rather than a target plus a flag: the two questions ("is this
-	// ours" and "who is it for") are answered from a single atomic load, so a
-	// dump that ends mid-batch cannot leave a reader holding half of each.
-	// dumpMu serializes the whole publish/emit/retract window so two collectors
-	// reconnecting together cannot overwrite each other's scope.
-	dumpMu    sync.Mutex
-	dumpScope atomic.Pointer[dumpScope]
+	// dumpMu guards dumpScopes, dumpIdleTimeout, dumpWakeCh, dumpStopCh, and
+	// dumpDoneCh. Lock order: dumpMu is a leaf lock with respect to bp.mu and
+	// sender writeMu — never hold dumpMu across EventBus Emit, sender write*,
+	// or resetSession.
+	//
+	// Worker lifecycle: startLocRIB creates dumpStopCh, dumpDoneCh, and
+	// dumpWakeCh (buffered depth 1) and starts one long-lived
+	// runDumpDeadlineWorker goroutine. emitReplayRequest and handleBestChange
+	// signal dumpWakeCh non-blockingly whenever deadlines change. stopLocRIB
+	// closes dumpStopCh, clears dumpScopes, and waits on dumpDoneCh.
+	dumpMu          sync.Mutex
+	dumpScopes      map[uint64]*locRIBDumpScope
+	dumpIdleTimeout time.Duration
+	dumpWakeCh      chan struct{}
+	dumpStopCh      chan struct{}
+	dumpDoneCh      chan struct{}
 
 	// peerUps holds the Peer Up state of every currently established BGP peer,
 	// keyed by peer address. Written on peer up/down, read when a collector

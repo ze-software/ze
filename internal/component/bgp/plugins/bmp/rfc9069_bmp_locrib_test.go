@@ -441,7 +441,7 @@ func TestHandleBestChangeEmitsPeerUpThenRM(t *testing.T) {
 	batch := &ribevents.BestChangeBatch{
 		Protocol: "bgp",
 		Family:   family.IPv4Unicast,
-		ReplayID: 1, // replay batch
+		ReplayID: replay.Broadcast, // replay batch
 		Changes: []ribevents.BestChangeEntry{{
 			Action:     ribevents.BestChangeAdd,
 			Attributes: locRIBPathAttrs(65001),
@@ -560,7 +560,7 @@ func TestLocRIBSinglePeerUpPerInstance(t *testing.T) {
 	batchA := &ribevents.BestChangeBatch{
 		Protocol: "bgp",
 		Family:   family.IPv4Unicast,
-		ReplayID: 1,
+		ReplayID: replay.Broadcast,
 		Changes: []ribevents.BestChangeEntry{{
 			Action:     ribevents.BestChangeAdd,
 			Attributes: locRIBPathAttrs(65001),
@@ -572,7 +572,7 @@ func TestLocRIBSinglePeerUpPerInstance(t *testing.T) {
 	batchB := &ribevents.BestChangeBatch{
 		Protocol: "bgp",
 		Family:   family.IPv4Unicast,
-		ReplayID: 1,
+		ReplayID: replay.Broadcast,
 		Changes: []ribevents.BestChangeEntry{{
 			Action:     ribevents.BestChangeAdd,
 			Attributes: locRIBPathAttrs(65002),
@@ -653,7 +653,12 @@ func TestStartLocRIBTriggersInitialDump(t *testing.T) {
 	})
 	defer unsub()
 
-	bp := &BMPPlugin{}
+	conn := newRecordingConn()
+	ss := newTestSession(t, "initial-dump", conn)
+	bp := &BMPPlugin{
+		senders:  []*senderSession{ss},
+		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
+	}
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)
 
@@ -667,7 +672,7 @@ func TestStartLocRIBTriggersInitialDump(t *testing.T) {
 		t.Errorf("replay-request ReplayID = %d, want a replay token (RFC 9069: initial dump must request a full-table replay)", got[0].ReplayID)
 	}
 
-	second := bp.dumpToken(t, bus)
+	second := bp.dumpToken(t, bus, locRIBDumpTarget{session: ss, conn: conn})
 	if !replay.IsReplay(second) {
 		t.Errorf("second dump's ReplayID = %d, want a replay token", second)
 	}
@@ -678,12 +683,12 @@ func TestStartLocRIBTriggersInitialDump(t *testing.T) {
 }
 
 // dumpToken runs one more dump on bus and returns the token it requested.
-func (bp *BMPPlugin) dumpToken(t *testing.T, bus *locRIBTestBus) uint64 {
+func (bp *BMPPlugin) dumpToken(t *testing.T, bus *locRIBTestBus, target locRIBDumpTarget) uint64 {
 	t.Helper()
 	var seen []*replay.Request
 	unsub := ribevents.ReplayRequest.Subscribe(bus, func(r *replay.Request) { seen = append(seen, r) })
 	defer unsub()
-	if err := bp.emitReplayRequest(bus, nil); err != nil {
+	if err := bp.emitReplayRequest(bus, []locRIBDumpTarget{target}); err != nil {
 		t.Fatalf("second dump request: %v", err)
 	}
 	if len(seen) != 1 {
@@ -692,12 +697,14 @@ func (bp *BMPPlugin) dumpToken(t *testing.T, bus *locRIBTestBus) uint64 {
 	return seen[0].ReplayID
 }
 
-// locRIBTestBus is a minimal in-memory ze.EventBus for exercising the Loc-RIB replay-request
-// path: it delivers Emit synchronously to matching Subscribe handlers (mirrors the testBus in
-// internal/plugins/redistribute/redistribute_test.go).
+// locRIBTestBus is a minimal in-memory ze.EventBus for exercising the Loc-RIB
+// replay-request path: Emit delivers to matching Subscribe handlers and returns
+// the subscriber count so zero-subscriber immediate close (A-3) and queued
+// stand-in RIB delivery behave like the real EventBus.
 type locRIBTestBus struct {
 	mu   sync.Mutex
 	subs []*locRIBTestSub
+	rib  *queuedTestRIB
 }
 
 type locRIBTestSub struct {
@@ -706,6 +713,14 @@ type locRIBTestSub struct {
 }
 
 func newLocRIBTestBus() *locRIBTestBus { return &locRIBTestBus{} }
+
+func (b *locRIBTestBus) waitDumpCompleted(t *testing.T, want int64) {
+	t.Helper()
+	if b.rib == nil {
+		return
+	}
+	b.rib.waitCompleted(t, want)
+}
 
 func (b *locRIBTestBus) Emit(ns, et string, payload any) (int, error) {
 	b.mu.Lock()
@@ -719,7 +734,7 @@ func (b *locRIBTestBus) Emit(ns, et string, payload any) (int, error) {
 	for _, h := range hs {
 		h(payload)
 	}
-	return 0, nil
+	return len(hs), nil
 }
 
 func (b *locRIBTestBus) Subscribe(ns, et string, handler func(any)) func() {
@@ -782,16 +797,18 @@ func TestMixedFamilyDumpClosesTheSilentFamily(t *testing.T) {
 		}
 	})
 
-	// startLocRIB subscribes AND runs a first dump; drain and reset so the
-	// counts below describe exactly one dump.
+	// startLocRIB subscribes AND runs a first dump; wait for completion and
+	// drain before resetting so the counts below describe exactly one dump.
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)
+	bus.waitDumpCompleted(t, 1)
 	waitQueueDrained(t, ss)
 	conn.reset()
 
-	if err := bp.emitReplayRequest(bus, ss); err != nil {
+	if err := bp.emitReplayRequest(bus, []locRIBDumpTarget{{session: ss, conn: conn}}); err != nil {
 		t.Fatalf("dump request: %v", err)
 	}
+	bus.waitDumpCompleted(t, 2)
 	waitQueueDrained(t, ss)
 
 	var v4Markers, v6Markers, routes int
@@ -844,15 +861,14 @@ func TestForeignReplayIsNotClaimedAsOurDump(t *testing.T) {
 	setEventBus(bus)
 	t.Cleanup(func() { eventBusPtr.Store(nil) })
 
-	// The stand-in RIB answers our request with TWO batches, delivered
-	// synchronously inside our Emit and therefore both inside the window where
-	// our dump scope is published: somebody else's broadcast replay first, then
-	// ours carrying our token back.
-	unsubRIB := ribevents.ReplayRequest.Subscribe(bus, func(req *replay.Request) {
+	// The queued stand-in RIB answers each request with TWO batches followed by
+	// ReplayComplete: somebody else's broadcast replay first, then ours
+	// carrying our token back.
+	rib := startQueuedTestRIB(t, bus, func(req *replay.Request) {
 		foreign := &ribevents.BestChangeBatch{
 			Protocol: "bgp",
 			Family:   family.IPv4Unicast,
-			ReplayID: replay.Broadcast, // sysrib's token, not ours
+			ReplayID: replay.Broadcast, // another subsystem's broadcast token
 			Changes: []ribevents.BestChangeEntry{{
 				Action:     ribevents.BestChangeAdd,
 				Attributes: locRIBPathAttrs(65009),
@@ -879,8 +895,10 @@ func TestForeignReplayIsNotClaimedAsOurDump(t *testing.T) {
 		if _, err := ribevents.BestChange.Emit(bus, ours); err != nil {
 			t.Errorf("our replay emit: %v", err)
 		}
+		if _, err := ribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: req.ReplayID}); err != nil {
+			t.Errorf("our replay-complete emit: %v", err)
+		}
 	})
-	defer unsubRIB()
 
 	connA, connB := newRecordingConn(), newRecordingConn()
 	ssA := newTestSession(t, "dump-target", connA)
@@ -893,15 +911,17 @@ func TestForeignReplayIsNotClaimedAsOurDump(t *testing.T) {
 
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)
+	rib.waitCompleted(t, 1)
 	waitQueueDrained(t, ssA)
 	waitQueueDrained(t, ssB)
 	connA.reset()
 	connB.reset()
 
 	// A dump addressed to ssA alone.
-	if err := bp.emitReplayRequest(bus, ssA); err != nil {
+	if err := bp.emitReplayRequest(bus, []locRIBDumpTarget{{session: ssA, conn: connA}}); err != nil {
 		t.Fatalf("dump request: %v", err)
 	}
+	rib.waitCompleted(t, 2)
 	waitQueueDrained(t, ssA)
 	waitQueueDrained(t, ssB)
 

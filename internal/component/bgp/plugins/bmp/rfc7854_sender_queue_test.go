@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -250,7 +251,7 @@ func decodeBMPStream(t *testing.T, raw []byte) []any {
 func locRIBBatch(n int, replayed bool) *ribevents.BestChangeBatch {
 	b := &ribevents.BestChangeBatch{Protocol: "bgp", Family: family.IPv4Unicast}
 	if replayed {
-		b.ReplayID = 1
+		b.ReplayID = replay.Broadcast
 	}
 	for i := range n {
 		b.Changes = append(b.Changes, ribevents.BestChangeEntry{

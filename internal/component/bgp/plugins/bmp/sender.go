@@ -90,14 +90,14 @@ type senderSession struct {
 
 	conn   net.Conn
 	connMu sync.Mutex
-	// overflowConn is the connection enqueueLocked closed because the transmit
-	// queue overflowed; guarded by connMu, cleared when run() publishes the next
+	// resetConn is the connection deliberately closed by a session reset
+	// (transmit-queue overflow in enqueueLocked or Loc-RIB dump idle timeout in
+	// resetSession); guarded by connMu, cleared when run() publishes the next
 	// connection. The drain's in-flight write on it fails BECAUSE of that close,
-	// and the overflow was already logged, reported and counted once, so
-	// drainLoop skips its own report for exactly this connection. A write that
-	// fails on any other connection (collector disconnect, write deadline)
-	// still reports.
-	overflowConn net.Conn
+	// and the reset was already logged once, so drainLoop skips its own report
+	// for exactly this connection. A write that fails on any other connection
+	// (collector disconnect, write deadline) still reports.
+	resetConn net.Conn
 
 	stopCh  chan struct{}
 	stopCtx context.Context
@@ -285,7 +285,7 @@ func (ss *senderSession) run() {
 		ss.writeMu.Lock()
 		ss.connMu.Lock()
 		ss.conn = conn
-		ss.overflowConn = nil
+		ss.resetConn = nil
 		ss.connMu.Unlock()
 		if ss.onPrimed != nil {
 			ss.onPrimed()
@@ -345,6 +345,55 @@ func (ss *senderSession) clearConn() {
 	ss.connMu.Lock()
 	ss.conn = nil
 	ss.connMu.Unlock()
+}
+
+// currentConn returns the session's active collector connection, or nil when
+// disconnected. Taking writeMu orders the snapshot against run() publishing
+// and priming a connection and against resetSession clearing it.
+func (ss *senderSession) currentConn() net.Conn {
+	ss.writeMu.Lock()
+	defer ss.writeMu.Unlock()
+	ss.connMu.Lock()
+	defer ss.connMu.Unlock()
+	return ss.conn
+}
+
+// matchesConnLocked reports whether expected is non-nil and still the session's
+// active connection. Caller MUST hold writeMu so run() cannot publish a newer
+// connection between this check and the enqueue that follows it.
+func (ss *senderSession) matchesConnLocked(expected net.Conn) bool {
+	if expected == nil {
+		return false
+	}
+	ss.connMu.Lock()
+	defer ss.connMu.Unlock()
+	return ss.conn == expected
+}
+
+// resetSession closes c and drops the transmit queue when c is still the
+// active connection, without sending End-of-RIB or Termination. Marking c
+// before closing tells drainLoop not to report the write that close fails as a
+// second failure. Returns false without touching the session when c has
+// already ended or been replaced by a newer connection.
+func (ss *senderSession) resetSession(c net.Conn, why string) bool {
+	if c == nil {
+		return false
+	}
+	ss.writeMu.Lock()
+	q := ss.queue()
+	ss.connMu.Lock()
+	if ss.conn != c {
+		ss.connMu.Unlock()
+		ss.writeMu.Unlock()
+		return false
+	}
+	ss.resetConn = c
+	ss.connMu.Unlock()
+	ss.clearConnAndResetIf(c, q)
+	ss.writeMu.Unlock()
+
+	closeLog(c, why)
+	return true
 }
 
 // clearConnAndResetIf clears the conn field and drops the transmit queue, both
@@ -732,6 +781,20 @@ func (ss *senderSession) writePeerDownLocked(peer PeerHeader, reason uint8, data
 func (ss *senderSession) writeRouteMonitoring(peer PeerHeader, msgType msgtype.MessageType, bgpBody []byte) error {
 	ss.writeMu.Lock()
 	defer ss.writeMu.Unlock()
+	return ss.writeRouteMonitoringLocked(peer, msgType, bgpBody)
+}
+
+// writeRouteMonitoringOnConn encodes and queues a Route Monitoring message
+// only when expected is still the session's active connection. Checking the
+// connection and enqueueing share one writeMu hold so run() cannot publish a
+// successor connection between them; returns errNotConnected when expected has
+// ended or been replaced.
+func (ss *senderSession) writeRouteMonitoringOnConn(expected net.Conn, peer PeerHeader, msgType msgtype.MessageType, bgpBody []byte) error {
+	ss.writeMu.Lock()
+	defer ss.writeMu.Unlock()
+	if !ss.matchesConnLocked(expected) {
+		return errNotConnected
+	}
 	return ss.writeRouteMonitoringLocked(peer, msgType, bgpBody)
 }
 

@@ -227,12 +227,14 @@ func TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring(t *testing.T) {
 	setEventBus(bus)
 	t.Cleanup(func() { eventBusPtr.Store(nil) })
 
-	unsub := ribevents.ReplayRequest.Subscribe(bus, func(r *replay.Request) {
+	startQueuedTestRIB(t, bus, func(r *replay.Request) {
 		if _, err := ribevents.BestChange.Emit(bus, oneBestChange(r.ReplayID)); err != nil {
 			t.Errorf("stand-in RIB failed to emit the replay batch: %v", err)
 		}
+		if _, err := ribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: r.ReplayID}); err != nil {
+			t.Errorf("stand-in RIB failed to emit replay-complete: %v", err)
+		}
 	})
-	defer unsub()
 
 	bp.startLocRIB()
 	t.Cleanup(bp.stopLocRIB)

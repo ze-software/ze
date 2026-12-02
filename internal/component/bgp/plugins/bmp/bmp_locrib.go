@@ -23,17 +23,16 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"slices"
 	"sync/atomic"
 	"time"
-
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -496,15 +495,27 @@ func (bp *BMPPlugin) setLocalIdentity(id *localIdentity) {
 	bp.mu.Unlock()
 }
 
-// startLocRIB subscribes to (bgp-rib, best-change) and requests an initial
-// full-table replay so Loc-RIB Route Monitoring reflects the RIB an operator
-// already has when they enable monitoring (RFC 9069: "Initial dump sends full
-// Loc-RIB contents"). Idempotent: a repeat call while already subscribed (a
-// config reload) is a no-op.
+// locRIBDumpIdleTimeout is the maximum silence a Loc-RIB dump scope may
+// experience with no claimed batch and no ReplayComplete before BMP assumes
+// bgp-rib stopped answering and resets the waiting collector session without
+// sending End-of-RIB or Termination. Matches replayTTL, sdkEventEmitTimeout,
+// and reconnectMin.
+const locRIBDumpIdleTimeout = 30 * time.Second
+
+// startLocRIB subscribes to (bgp-rib, best-change) and (bgp-rib, replay-complete),
+// starts the single dump idle-deadline worker, and requests an initial
+// full-table dump for every collector session already connected (RFC 9069:
+// "Initial dump sends full Loc-RIB contents"). Sessions not yet connected are
+// skipped here and request their own dump from onConnected once their TCP
+// session opens. Idempotent: a repeat call while already subscribed (a config
+// reload) is a no-op.
 func (bp *BMPPlugin) startLocRIB() {
 	bus := getEventBus()
 	if bus == nil {
-		logger().Warn("bmp: loc-rib monitoring enabled but no event bus is available")
+		logger().Warn("bmp: loc-rib monitoring enabled but no event bus is available",
+			"code", codeDoctorBMPLocRIBInert,
+			"fix", fixShowBMPCollectors,
+		)
 		return
 	}
 
@@ -513,76 +524,298 @@ func (bp *BMPPlugin) startLocRIB() {
 		bp.mu.Unlock()
 		return
 	}
+	bp.startDumpWorker()
+	// Subscribe to ReplayComplete before emitting any ReplayRequest so even a
+	// synchronous completion cannot arrive before the handler is installed.
 	bp.locRIBUnsub = ribevents.BestChange.Subscribe(bus, bp.handleBestChange)
+	bp.locRIBCompleteUnsub = ribevents.ReplayComplete.Subscribe(bus, bp.handleReplayComplete)
+	senders := bp.senders
 	bp.mu.Unlock()
 
-	// Broadcast replay-request: the RIB re-emits its whole best-path table as
-	// replay batches (as flowspec-firewall's request does). The hop is broadcast, so every
-	// best-change subscriber re-processes; those paths dedup unchanged entries,
-	// so a redundant replay is safe.
-	if err := bp.emitReplayRequest(bus, nil); err != nil {
-		logger().Warn("bmp: loc-rib replay-request emit failed", "error", err)
+	targets := make([]locRIBDumpTarget, 0, len(senders))
+	for _, ss := range senders {
+		if conn := ss.currentConn(); conn != nil {
+			targets = append(targets, locRIBDumpTarget{session: ss, conn: conn})
+		}
+	}
+	if len(targets) > 0 {
+		if err := bp.emitReplayRequest(bus, targets); err != nil {
+			logger().Warn("bmp: loc-rib replay-request emit failed",
+				"code", codeDoctorBMPLocRIBInert,
+				"error", err,
+				"fix", fixShowBMPCollectors,
+			)
+		}
 	}
 	logger().Info("bmp: loc-rib monitoring started (RFC 9069 PeerType=3)")
 }
 
-// emitReplayRequest asks the RIB for a full-table replay and publishes the
-// scope of the resulting dump for handleBestChange to read. A nil session means
-// the dump is for every connected collector.
-//
-// The whole window -- publish, emit, retract -- is held under dumpMu, and that
-// serialization is the point rather than an accident. In-process EventBus
-// delivery is synchronous, so the entire dump runs inside the Emit on the
-// caller's goroutine; two collectors reconnecting together (the common case,
-// since a collector host restart plus the reconnect backoff aligns them) would
-// otherwise interleave their scopes, and the first dump would be delivered to
-// the second collector while the first got nothing.
-//
-// Serialized rather than queued: the work and its order are identical either
-// way, and queueing would add a goroutine, a bound and a failure mode to
-// arrange the same outcome. The cost is that the second collector's dump waits
-// for the first to finish, on its own session goroutine, where nothing else is
-// waiting -- its producers enqueue independently and never block on this.
-//
-// dumpMu is deliberately NOT bp.mu: handleBestChange takes bp.mu.RLock inside
-// this Emit, so holding bp.mu across it would deadlock.
-func (bp *BMPPlugin) emitReplayRequest(bus ze.EventBus, ss *senderSession) error {
+// dumpTimeoutLocked returns the idle deadline duration for Loc-RIB dumps,
+// falling back to locRIBDumpIdleTimeout when the test override is unset or
+// non-positive. Caller MUST hold dumpMu.
+func (bp *BMPPlugin) dumpTimeoutLocked() time.Duration {
+	if bp.dumpIdleTimeout > 0 {
+		return bp.dumpIdleTimeout
+	}
+	return locRIBDumpIdleTimeout
+}
+
+// wakeDumpWorkerLocked sends a non-blocking wake signal to the dump deadline
+// worker so it recomputes its next timer. Caller MUST hold dumpMu.
+func (bp *BMPPlugin) wakeDumpWorkerLocked() {
+	if bp.dumpWakeCh == nil {
+		return
+	}
+	select {
+	case bp.dumpWakeCh <- struct{}{}:
+	default:
+	}
+}
+
+// startDumpWorker starts the single long-lived dump idle-deadline worker for
+// this plugin if it is not already running. Stopped by stopDumpWorker.
+func (bp *BMPPlugin) startDumpWorker() {
+	bp.dumpMu.Lock()
+	if bp.dumpStopCh != nil {
+		bp.dumpMu.Unlock()
+		return
+	}
+	stopCh := make(chan struct{})
+	doneCh := make(chan struct{})
+	wakeCh := make(chan struct{}, 1)
+	bp.dumpStopCh = stopCh
+	bp.dumpDoneCh = doneCh
+	bp.dumpWakeCh = wakeCh
+	if bp.dumpScopes == nil {
+		bp.dumpScopes = make(map[uint64]*locRIBDumpScope)
+	}
+	bp.dumpMu.Unlock()
+
+	go bp.runDumpDeadlineWorker(stopCh, doneCh, wakeCh)
+}
+
+// stopDumpWorker stops the dump idle-deadline worker, discards pending dump
+// scopes, and waits for the worker goroutine to exit. Idempotent.
+func (bp *BMPPlugin) stopDumpWorker() {
+	bp.dumpMu.Lock()
+	stopCh := bp.dumpStopCh
+	doneCh := bp.dumpDoneCh
+	bp.dumpStopCh = nil
+	bp.dumpDoneCh = nil
+	bp.dumpWakeCh = nil
+	clear(bp.dumpScopes)
+	bp.dumpMu.Unlock()
+
+	if stopCh != nil {
+		close(stopCh)
+	}
+	if doneCh != nil {
+		<-doneCh
+	}
+}
+
+// runDumpDeadlineWorker watches active Loc-RIB dump scopes and resets any
+// collector session whose dump stayed silent past its idle deadline without
+// receiving a claimed batch or ReplayComplete.
+func (bp *BMPPlugin) runDumpDeadlineWorker(stopCh, doneCh, wakeCh chan struct{}) {
+	defer close(doneCh)
+
+	var timer *time.Timer
+	stopTimer := func() {
+		if timer == nil {
+			return
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+	}
+	defer stopTimer()
+
+	for {
+		expired, nextDeadline, timeout := bp.collectExpiredDumpScopes(time.Now())
+		for _, targets := range expired {
+			bp.resetExpiredDumpTargets(targets, timeout)
+		}
+
+		var timerCh <-chan time.Time
+		if nextDeadline.IsZero() {
+			stopTimer()
+		} else {
+			wait := time.Until(nextDeadline)
+			if wait <= 0 {
+				continue
+			}
+			if timer == nil {
+				timer = time.NewTimer(wait)
+			} else {
+				stopTimer()
+				timer.Reset(wait)
+			}
+			timerCh = timer.C
+		}
+
+		select {
+		case <-stopCh:
+			return
+		case <-bp.stopCh:
+			return
+		case <-wakeCh:
+		case <-timerCh:
+		}
+	}
+}
+
+// collectExpiredDumpScopes removes every scope whose deadline has passed and
+// returns its targets, the earliest remaining deadline, and the active idle
+// timeout.
+func (bp *BMPPlugin) collectExpiredDumpScopes(now time.Time) ([][]locRIBDumpTarget, time.Time, time.Duration) {
 	bp.dumpMu.Lock()
 	defer bp.dumpMu.Unlock()
 
-	token := nextDumpToken()
-	scope := &dumpScope{session: ss, replayID: token}
-	bp.dumpScope.Store(scope)
+	timeout := bp.dumpTimeoutLocked()
+	var expired [][]locRIBDumpTarget
+	var next time.Time
+	for token, scope := range bp.dumpScopes {
+		if !now.Before(scope.deadline) {
+			expired = append(expired, scope.targets)
+			delete(bp.dumpScopes, token)
+			continue
+		}
+		if next.IsZero() || scope.deadline.Before(next) {
+			next = scope.deadline
+		}
+	}
+	return expired, next, timeout
+}
 
-	_, err := ribevents.ReplayRequest.Emit(bus, &replay.Request{ReplayID: token})
+// resetExpiredDumpTargets resets every target whose recorded connection is
+// still active, without sending End-of-RIB or Termination.
+func (bp *BMPPlugin) resetExpiredDumpTargets(targets []locRIBDumpTarget, timeout time.Duration) {
+	for _, target := range targets {
+		if target.session == nil {
+			continue
+		}
+		if target.conn == nil {
+			continue
+		}
+		// RFC 7854 Section 5: End-of-RIB asserts that the initial dump is
+		// complete. When the RIB stays silent past the idle deadline, reset
+		// the collector session without End-of-RIB or Termination so its
+		// reconnect requests a fresh dump.
+		if !target.session.resetSession(target.conn, "loc-rib-dump-timeout") {
+			continue
+		}
+		if bp.isStopping() {
+			continue
+		}
+		logger().Warn("bmp: Loc-RIB dump timed out waiting for bgp-rib; resetting collector session",
+			"code", codeDoctorBMPLocRIBInert,
+			"collector", target.session.name,
+			"idle-timeout", timeout,
+			"fix", fixShowBMPCollectors,
+		)
+	}
+}
 
-	// Retract BEFORE the End-of-RIB sweep: the dump is over, and leaving the
-	// scope published would let a batch arriving now be counted into it.
-	bp.dumpScope.Store(nil)
-	if err != nil {
-		return err
+// emitReplayRequest allocates a per-dump correlation token, records the dump's
+// (session, conn) targets in dumpScopes with an idle deadline, wakes the
+// deadline worker, and emits (bgp-rib, replay-request).
+//
+// bgp-rib receives the request through its plugin subscription queue
+// (Process.Deliver), so ReplayRequest.Emit returns before the RIB delivers the
+// batches and ReplayComplete. The scope stays in dumpScopes until
+// handleReplayComplete closes every family in dumpFamilies or the idle deadline
+// resets the waiting session.
+//
+// When zero plugin-process subscribers received the request (n == 0) and no
+// synchronous completion removed the scope during Emit, no RIB subscriber is
+// attached to answer, so closeDumpFamilies closes the dump immediately.
+func (bp *BMPPlugin) emitReplayRequest(bus ze.EventBus, targets []locRIBDumpTarget) error {
+	if len(targets) == 0 {
+		return nil
 	}
 
-	bp.closeDumpFamilies(scope, ss)
+	token := nextDumpToken()
+	scope := &locRIBDumpScope{
+		targets: slices.Clone(targets),
+	}
+
+	bp.dumpMu.Lock()
+	if bp.dumpScopes == nil {
+		bp.dumpScopes = make(map[uint64]*locRIBDumpScope)
+	}
+	scope.deadline = time.Now().Add(bp.dumpTimeoutLocked())
+	bp.dumpScopes[token] = scope
+	bp.wakeDumpWorkerLocked()
+	bp.dumpMu.Unlock()
+
+	delivered, err := ribevents.ReplayRequest.Emit(bus, &replay.Request{ReplayID: token})
+	if err != nil {
+		bp.takeDumpScope(token)
+		return err
+	}
+	if delivered == 0 {
+		if pending, ok := bp.takeDumpScope(token); ok {
+			bp.closeDumpFamilies(pending.targets)
+		}
+	}
 	return nil
 }
 
-// dumpTokens allocates the per-dump correlation tokens. Monotonic from 1, which
-// the replay vocabulary reserves for exactly this ("any other -> a per-target
-// token the emitter maps back to one consumer", internal/core/replay).
-//
-// Disjointness on this hop is what makes the token decisive: 0 means incremental
-// (replay.IsReplay), replay.Broadcast is the reserved everyone-token, and the
-// ONLY other emitter of (bgp-rib, replay-request) is flowspec-firewall, which
-// emits Broadcast (internal/plugins/flowspec-firewall/engine.go, from its
-// OnConfigure callback). So a batch stamped with
-// our token can only be the batch our request produced. A uint64 counter cannot
-// realistically reach Broadcast (MaxUint64), and 0 is skipped by starting at 1.
+// claimDumpScope looks up a targeted dump token, restarts its idle deadline on
+// each claimed batch, wakes the deadline worker, and returns the scope's
+// recorded (session, conn) targets.
+func (bp *BMPPlugin) claimDumpScope(token uint64) ([]locRIBDumpTarget, bool) {
+	bp.dumpMu.Lock()
+	defer bp.dumpMu.Unlock()
+
+	scope, ok := bp.dumpScopes[token]
+	if !ok {
+		return nil, false
+	}
+	scope.deadline = time.Now().Add(bp.dumpTimeoutLocked())
+	bp.wakeDumpWorkerLocked()
+	return scope.targets, true
+}
+
+// takeDumpScope removes and returns the scope for token, reporting whether one
+// was present.
+func (bp *BMPPlugin) takeDumpScope(token uint64) (*locRIBDumpScope, bool) {
+	bp.dumpMu.Lock()
+	defer bp.dumpMu.Unlock()
+
+	scope, ok := bp.dumpScopes[token]
+	if !ok {
+		return nil, false
+	}
+	delete(bp.dumpScopes, token)
+	bp.wakeDumpWorkerLocked()
+	return scope, true
+}
+
+// dumpTokens allocates per-dump correlation tokens in [1, math.MaxUint64-1],
+// which the replay vocabulary reserves for targeted consumers ("any other -> a
+// per-target token the emitter maps back to one consumer", internal/core/replay).
+// 0 marks incremental changes and replay.Broadcast (MaxUint64) marks broadcast
+// replays; nextDumpTokenFrom skips both so a wraparound can never collide with
+// either sentinel.
 var dumpTokens atomic.Uint64
 
-// nextDumpToken returns a fresh correlation token for one dump.
+// nextDumpToken returns a fresh correlation token in [1, math.MaxUint64-1].
 func nextDumpToken() uint64 {
-	return dumpTokens.Add(1)
+	return nextDumpTokenFrom(&dumpTokens)
+}
+
+func nextDumpTokenFrom(counter *atomic.Uint64) uint64 {
+	for {
+		token := counter.Add(1)
+		if token != 0 && token != replay.Broadcast {
+			return token
+		}
+	}
 }
 
 // dumpFamilies are the families a Loc-RIB dump carries: the families it owes an
@@ -612,143 +845,145 @@ var locRIBExtendedNextHop = [...]capability.ExtendedNextHopFamily{
 	{NLRIAFI: family.AFIIPv4, NLRISAFI: family.SAFIUnicast, NextHopAFI: family.AFIIPv6},
 }
 
-// closeDumpFamilies sends the End-of-RIB markers a dump still owes: every family
-// in dumpFamilies that no batch closed.
+// handleReplayComplete closes the matching Loc-RIB dump scope with an
+// End-of-RIB marker for every family in dumpFamilies once bgp-rib has finished
+// emitting every batch of that replay. Unknown tokens (such as broadcast
+// replays requested by another subsystem, or dumps that already expired) are
+// ignored.
 //
-// The RIB emits NO batch for a family with zero best paths -- replayBestPaths
-// only publishes a family whose change list is non-empty
-// (internal/component/bgp/plugins/rib/rib_bestchange.go) -- so on an empty
-// Loc-RIB handleBestChange never runs and no marker is ever sent, precisely in
-// the case the marker exists to describe. A collector attached to a router with
-// an empty table then waits forever for a dump that already finished.
-//
-// Runs after the replay-request Emit returns, and treats scope.closed as final
-// then. That holds only for a subscriber on the engine side, such as the tests'
-// stand-in RIB. bgp-rib takes the request as a plugin subscription on both
-// transports (Server.deliverEvent, Process.Deliver), which queues it, so against
-// the real RIB this sweep can run before the batches arrive.
-//
-// The MIXED table is covered too, and that is the point of working from
-// scope.closed rather than from "did the dump produce anything at all". A table
-// with IPv6 populated and IPv4 empty used to yield an IPv6 marker and no IPv4
-// one, which contradicts RFC 4724 Section 4: the End-of-RIB marker "MUST be
-// sent by a BGP speaker to its peer once it completes the initial routing
-// update (including the case when there is no update to send) for an address
-// family". RFC 7854 Section 5 makes the BMP dump's completion "MUST be
-// indicated by sending an End-of-RIB marker for that peer (as specified in
-// Section 2 of [RFC4724])", importing that per-<AFI, SAFI> definition verbatim,
-// so a silent family is precisely the case the marker exists to describe: a
-// collector waiting on IPv4 waits forever while the dump is in fact complete.
-func (bp *BMPPlugin) closeDumpFamilies(scope *dumpScope, ss *senderSession) {
-	missing := scope.unclosed(dumpFamilies[:])
-	if len(missing) == 0 {
-		return // every family this dump owes a marker for already got one
+// RFC 7854 Section 5: "When the initial dump is completed for a given peer,
+// this MUST be indicated by sending an End-of-RIB marker for that peer".
+// RFC 4724 Section 4: the End-of-RIB marker "MUST be sent by a BGP speaker to
+// its peer once it completes the initial routing update (including the case
+// when there is no update to send) for an address family".
+func (bp *BMPPlugin) handleReplayComplete(req *replay.Request) {
+	if req == nil {
+		return
 	}
+	scope, ok := bp.takeDumpScope(req.ReplayID)
+	if !ok {
+		return
+	}
+	bp.closeDumpFamilies(scope.targets)
+}
 
-	senders := []*senderSession{ss}
-	if ss == nil {
-		bp.mu.RLock()
-		senders = bp.senders
-		bp.mu.RUnlock()
-	}
-	if len(senders) == 0 {
+// closeDumpFamilies sends the End-of-RIB markers for every family in
+// dumpFamilies to each dump target whose session still holds its recorded
+// connection.
+//
+// RFC 7854 Section 5: "When the initial dump is completed for a given peer,
+// this MUST be indicated by sending an End-of-RIB marker for that peer".
+// RFC 4724 Section 4: the End-of-RIB marker "MUST be sent by a BGP speaker to
+// its peer once it completes the initial routing update (including the case
+// when there is no update to send) for an address family".
+//
+// Because bgp-rib emits no batch for an empty family and a forked RIB may split
+// a populated family across multiple chunks, End-of-RIB markers are emitted
+// only here after ReplayComplete (or immediately when zero RIB subscribers
+// exist), never per batch in handleBestChange.
+func (bp *BMPPlugin) closeDumpFamilies(targets []locRIBDumpTarget) {
+	if len(targets) == 0 {
 		return
 	}
 
 	id, ok := bp.localIdentity()
 	if !ok {
-		logger().Warn("bmp: loc-rib dump not closed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`")
+		logger().Warn("bmp: loc-rib dump not closed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
+			"code", codeDoctorBMPLocRIBInert,
+			"fix", fixShowBMPCollectors,
+		)
 		return
 	}
 
 	// An End-of-RIB marker IS a Route Monitoring message, so RFC 9069 still
-	// requires the Loc-RIB Peer Up to precede it. On a wholly empty table
-	// nothing else has sent one; the guard inside is per-session and idempotent.
-	bp.ensureLocRIBPeerUp(senders)
+	// requires the Loc-RIB Peer Up to precede it. On an empty table nothing
+	// else has sent one; the guard inside is per-session and connection-bound.
+	bp.ensureLocRIBPeerUpTargets(targets)
 
 	// Zero Timestamp: an End-of-RIB marker encapsulates no route, so there is no
 	// install time to report (RFC 9069 Section 5.1, "If zero, the time is
 	// unavailable").
 	peer := locRIBPeerHeader(id, time.Time{})
-	for _, fam := range missing {
-		bp.sendLocRIBEndOfRIB(senders, fam, peer)
+	for _, fam := range dumpFamilies {
+		bp.sendLocRIBEndOfRIBTargets(targets, fam, peer)
 	}
 }
 
-// stopLocRIB unsubscribes from best-change events.
+// stopLocRIB unsubscribes from best-change and replay-complete events and stops
+// the dump idle-deadline worker.
 func (bp *BMPPlugin) stopLocRIB() {
 	bp.mu.Lock()
 	unsub := bp.locRIBUnsub
+	completeUnsub := bp.locRIBCompleteUnsub
 	bp.locRIBUnsub = nil
+	bp.locRIBCompleteUnsub = nil
 	bp.mu.Unlock()
 	if unsub != nil {
 		unsub()
 	}
+	if completeUnsub != nil {
+		completeUnsub()
+	}
+	bp.stopDumpWorker()
 }
 
 // handleBestChange turns a RIB best-change batch into Loc-RIB Route Monitoring
 // messages. The Loc-RIB Peer Up is sent lazily before the first Route
-// Monitoring (RFC 9069 requires Peer Up to precede Route Monitoring), and a
-// full-table replay batch is closed with an End-of-RIB marker.
+// Monitoring (RFC 9069 requires Peer Up to precede Route Monitoring).
 //
-// This runs on the RIB's publisher goroutine -- engine EventBus subscribers
-// fire synchronously from deliverEvent
-// (internal/component/plugin/server/engine_event.go SubscribeEngineEvent) --
-// and the bus contract is explicit that a handler "MUST NOT block on I/O"
-// (pkg/ze/eventbus.go EventBus.Subscribe). It honors that: every write* call
-// below encodes into the session's scratch buffer and copies the message into
-// that session's bounded transmit queue (sender.go enqueueLocked), and the
-// session's own drain goroutine does the socket write. A wedged collector
-// therefore costs this goroutine a memcpy, not a 10s write deadline per
-// message, and when the queue fills the SESSION is reset rather than messages
-// being dropped.
+// Incremental batches (ReplayID == 0) and foreign broadcast replays
+// (ReplayID == replay.Broadcast) fan out to every connected collector and close
+// no family. Targeted replay batches match a scope in dumpScopes by ReplayID,
+// deliver only to that scope's recorded (session, conn) targets, and restart
+// the scope's idle deadline; End-of-RIB markers are sent only by
+// handleReplayComplete after the RIB finishes every chunk of every family. An
+// unknown non-broadcast token (such as a late batch from an expired dump) is
+// dropped with a warning so stale dump routes never leak to other collectors.
+//
+// This runs on the EventBus dispatch goroutine and honors pkg/ze/eventbus.go's
+// "MUST NOT block on I/O" contract: every write* call encodes into scratch and
+// copies into the session's bounded transmit queue (sender_drain.go
+// enqueueLocked), while the session's drain goroutine performs socket I/O.
 func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
-	if batch == nil || len(batch.Changes) == 0 {
+	if batch == nil {
+		return
+	}
+	if len(batch.Changes) == 0 {
 		return
 	}
 
-	bp.mu.RLock()
-	senders := bp.senders
-	bp.mu.RUnlock()
-	if len(senders) == 0 {
-		return
-	}
-
-	// A replay batch this plugin asked for is scoped to what it asked for: one
-	// collector's fresh session, or every connected session when Loc-RIB
-	// monitoring has just started. A replay somebody ELSE asked for (sysrib
-	// emits on the same handle) is delivered here too; those routes are still
-	// real, so they fan out as before, but they are not this plugin's dump and
-	// must not be closed with an End-of-RIB marker.
-	//
-	// The claim is made on the TOKEN, which answers "is this batch mine", not on
-	// "is a dump of mine in flight", which answered a weaker question and got it
-	// wrong whenever the two overlapped. flowspec-firewall emits its own
-	// replay-request from its own goroutine
-	// (internal/plugins/flowspec-firewall/engine.go) and a dump of a
-	// million routes takes seconds, so overlap is ordinary. A foreign replay
-	// landing in that window used to be treated as ours: senders narrowed to
-	// scope.session, so every OTHER collector silently lost the batch, and the
-	// family was closed with an End-of-RIB asserting a dump they never requested
-	// had completed -- a marker RFC 7854 Section 5 defines as meaning the dump IS
-	// complete. dumpMu never helped: it serializes only this plugin's own emits.
-	//
-	// The RIB ignores the token for routing (it walks the whole table either way,
-	// rib_bestchange.go:1143-1211) and echoes it verbatim onto each batch (:1202),
-	// which is what makes the comparison exact. BMP is in-process, so the token
-	// survives delivery; the JSON codec on BestChangeBatch would flatten it for a
-	// forked plugin, which is why this stays an in-process claim.
-	var ourScope *dumpScope
-	if batch.IsReplay() {
-		if scope := bp.dumpScope.Load(); scope != nil && scope.replayID == batch.ReplayID {
-			ourScope = scope
-			if scope.session != nil {
-				senders = []*senderSession{scope.session}
-			}
+	var targets []locRIBDumpTarget
+	var senders []*senderSession
+	switch {
+	case !batch.IsReplay(), batch.ReplayID == replay.Broadcast:
+		bp.mu.RLock()
+		senders = bp.senders
+		bp.mu.RUnlock()
+		if len(senders) == 0 {
+			return
+		}
+	default:
+		var found bool
+		targets, found = bp.claimDumpScope(batch.ReplayID)
+		if !found {
+			logger().Warn("bmp: dropping Loc-RIB replay batch for unknown or expired dump token",
+				"code", codeDoctorBMPLocRIBInert,
+				"replay-id", batch.ReplayID,
+				"family", batch.Family.String(),
+				"fix", fixShowBMPCollectors,
+			)
+			return
+		}
+		if len(targets) == 0 {
+			return
 		}
 	}
 
-	bp.ensureLocRIBPeerUp(senders)
+	if targets != nil {
+		bp.ensureLocRIBPeerUpTargets(targets)
+	} else {
+		bp.ensureLocRIBPeerUp(senders)
+	}
 
 	// RFC 9069 Section 5.1 asks for "the time when the encapsulated routes were
 	// installed in the Loc-RIB", and ze can answer for an INCREMENTAL batch
@@ -763,7 +998,10 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 	}
 	id, ok := bp.localIdentity()
 	if !ok {
-		logger().Warn("bmp: loc-rib route monitoring suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`")
+		logger().Warn("bmp: loc-rib route monitoring suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
+			"code", codeDoctorBMPLocRIBInert,
+			"fix", fixShowBMPCollectors,
+		)
 		return
 	}
 	peer := locRIBPeerHeader(id, installed)
@@ -771,46 +1009,39 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 		body, err := buildLocRIBUpdateBody(batch.Family, &batch.Changes[i])
 		if err != nil {
 			logger().Warn("bmp: loc-rib route monitoring for one best change not sent; run `ze show bgp rib best` to read the route",
+				"code", codeDoctorBMPLocRIBInert,
 				"family", batch.Family.String(), "prefix", batch.Changes[i].Prefix, "error", err)
+			continue
+		}
+		if targets != nil {
+			for _, target := range targets {
+				err := target.session.writeRouteMonitoringOnConn(target.conn, peer, msgtype.TypeUPDATE, body)
+				bp.reportLocRIBRouteWrite(target.session, err)
+			}
 			continue
 		}
 		for _, ss := range senders {
 			err := ss.writeRouteMonitoring(peer, msgtype.TypeUPDATE, body)
-			if err == nil {
-				continue
-			}
-			if bp.isStopping() {
-				continue // shutdown tears the sessions down: no count, no warning, as reportSenderWriteFailure
-			}
-			if !countSenderDrop(ss.name, bmpMsgKindLocRIBRoute, err) {
-				continue // not connected yet: its own dump on connect carries this route
-			}
-			failure := opererr.Wrap(err, "BMP Loc-RIB update was not sent to collector "+ss.name,
-				"The collector's route view may be incomplete", "ze show bmp collectors")
-			logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
-				failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("collector", ss.name))...)
-			report.RaiseError("bgp-bmp", diagnostic.CodeDoctorRecentEvents, ss.name, failure.Error())
+			bp.reportLocRIBRouteWrite(ss, err)
 		}
 	}
+}
 
-	// An in-daemon RIB replays one batch per family (rib_bestchange.go
-	// replayBestPaths), so a batch claimed as ours IS the full table for its
-	// family and the End-of-RIB marker belongs right here: it tells the collector
-	// the dump for this family is complete. A forked RIB's sdkEventBus can split a
-	// family into chunks, but those decode with the Broadcast token
-	// (ribevents.BestChangeBatch.UnmarshalJSON), which no dump token equals, so no
-	// chunk is claimed and none closes a family early.
-	//
-	// Only for a dump this plugin requested. RFC 4724 Section 2 gives the marker
-	// one meaning -- "my initial routing update is complete" -- so emitting it
-	// on the back of another subsystem's replay would assert that mid-stream to
-	// collectors that never asked for anything.
-	if ourScope != nil {
-		bp.sendLocRIBEndOfRIB(senders, batch.Family, peer)
-		// Recorded so emitReplayRequest can tell which families the RIB never
-		// produced a batch for, and close those too.
-		ourScope.noteClosed(batch.Family)
+func (bp *BMPPlugin) reportLocRIBRouteWrite(ss *senderSession, err error) {
+	if err == nil {
+		return
 	}
+	if bp.isStopping() {
+		return // shutdown tears the sessions down: no count, no warning, as reportSenderWriteFailure
+	}
+	if !countSenderDrop(ss.name, bmpMsgKindLocRIBRoute, err) {
+		return // disconnected or replaced connection: silent counted drop
+	}
+	failure := opererr.Wrap(err, "BMP Loc-RIB update was not sent to collector "+ss.name,
+		"The collector's route view may be incomplete", fixShowBMPCollectors)
+	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
+		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("collector", ss.name))...)
+	report.RaiseError("bgp-bmp", diagnostic.CodeDoctorRecentEvents, ss.name, failure.Error())
 }
 
 // ensureLocRIBPeerUp sends the RFC 9069 Loc-RIB Peer Up before the first Route
@@ -880,6 +1111,68 @@ func (bp *BMPPlugin) ensureLocRIBPeerUp(senders []*senderSession) {
 	bp.mu.Unlock()
 }
 
+// ensureLocRIBPeerUpTargets sends the RFC 9069 Loc-RIB Peer Up to each dump
+// target whose session still holds its recorded connection and has not yet
+// announced the Loc-RIB peer on that connection. The connection check,
+// once-per-connection claim, and enqueue share one writeMu hold so run()
+// cannot publish a successor connection between them.
+func (bp *BMPPlugin) ensureLocRIBPeerUpTargets(targets []locRIBDumpTarget) {
+	id, ok := bp.localIdentity()
+	if !ok {
+		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
+			"code", codeDoctorBMPLocRIBInert,
+			"fix", fixShowBMPCollectors,
+		)
+		return
+	}
+	peer := locRIBPeerHeader(id, time.Time{})
+	open, err := fabricateLocRIBOpen(id)
+	if err != nil {
+		logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built",
+			"code", codeDoctorBMPLocRIBInert,
+			"error", err,
+			"fix", fixShowBMPCollectors,
+		)
+		return
+	}
+	tlvs := []TLV{locRIBTableNameTLV()}
+	var zeroAddr [16]byte
+	announced := false
+	for _, target := range targets {
+		ss := target.session
+		ss.writeMu.Lock()
+		var writeErr error
+		claimed := false
+		if ss.matchesConnLocked(target.conn) {
+			claimed = ss.locRIBUpSent.CompareAndSwap(false, true)
+			if claimed {
+				writeErr = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, open, tlvs)
+			}
+		} else {
+			writeErr = errNotConnected
+		}
+		ss.writeMu.Unlock()
+
+		if writeErr != nil {
+			if claimed {
+				ss.locRIBUpSent.Store(false)
+			}
+			bp.reportSenderWriteFailure(ss.name, bmpMsgKindLocRIBPeerUp, writeErr)
+			continue
+		}
+		if claimed {
+			announced = true
+		}
+	}
+	if !announced {
+		return
+	}
+
+	bp.mu.Lock()
+	bp.locRIBUp = true
+	bp.mu.Unlock()
+}
+
 // primeLocRIBPeerUp queues the RFC 9069 Loc-RIB Peer Up for a session that has
 // just connected, claiming the session's once-per-connection guard. It carries
 // the same fabricated OPEN, twice, that ensureLocRIBPeerUp does.
@@ -924,15 +1217,15 @@ func (bp *BMPPlugin) primeLocRIBPeerUp(ss *senderSession) {
 	bp.mu.Unlock()
 }
 
-// sendLocRIBEndOfRIB closes a full-table Loc-RIB dump with an End-of-RIB marker
-// for the family that was dumped, so a collector can tell "the table is empty
-// so far" from "the dump is still arriving". BIRD ends its BMP table dump the
-// same way (proto/bmp/bmp.c:1040-1065).
-func (bp *BMPPlugin) sendLocRIBEndOfRIB(senders []*senderSession, fam family.Family, peer PeerHeader) {
+// sendLocRIBEndOfRIBTargets closes a full-table Loc-RIB dump with an End-of-RIB
+// marker for fam, writing only to targets still holding their recorded
+// connection so a late completion never reaches a successor connection. BIRD
+// ends its BMP table dump the same way (proto/bmp/bmp.c:1040-1065).
+func (bp *BMPPlugin) sendLocRIBEndOfRIBTargets(targets []locRIBDumpTarget, fam family.Family, peer PeerHeader) {
 	body := buildEndOfRIBBody(fam)
-	for _, ss := range senders {
-		if err := ss.writeRouteMonitoring(peer, msgtype.TypeUPDATE, body); err != nil {
-			bp.reportSenderWriteFailure(ss.name, bmpMsgKindLocRIBEOR, err)
+	for _, target := range targets {
+		if err := target.session.writeRouteMonitoringOnConn(target.conn, peer, msgtype.TypeUPDATE, body); err != nil {
+			bp.reportSenderWriteFailure(target.session.name, bmpMsgKindLocRIBEOR, err)
 		}
 	}
 }
@@ -951,24 +1244,20 @@ func buildEndOfRIBBody(fam family.Family) []byte {
 	return assembleUpdateBody(nil, writeAttr(mp), nil)
 }
 
-// requestLocRIBDump asks the RIB to re-emit its whole best-path table, which
-// handleBestChange turns into a fresh Loc-RIB dump ending in End-of-RIB. Called
-// when a collector connects: a new BMP session starts with the collector
-// knowing nothing, and RFC 9069's initial dump is per session, not per process.
+// requestLocRIBDump asks the RIB to re-emit its whole best-path table for ss's
+// current TCP connection. Called from ss.onConnected when a collector connects:
+// a new BMP session starts with the collector knowing nothing, and RFC 9069's
+// initial dump is per session, not per process.
 //
-// The replay-request hop itself is broadcast -- the RIB has no per-subscriber
-// replay -- so ss is published as the dump target for the duration of the Emit
-// and handleBestChange sends the resulting replay batches to that session only.
-// Without it, one collector reconnecting would re-dump the whole table to every
-// other collector AND hand each of them a second End-of-RIB, which per RFC 4724
-// Section 2 semantics claims their initial dump just completed.
+// RFC 7854 Section 5: "When the initial dump is completed for a given peer,
+// this MUST be indicated by sending an End-of-RIB marker for that peer". The
+// dump scope records ss with its current connection and stays in dumpScopes
+// until bgp-rib emits ReplayComplete for its token (or the idle deadline resets
+// the session), so routes and End-of-RIB markers reach only this connection
+// even across queued or forked RIB delivery.
 //
-// Targeting works because in-process EventBus delivery is synchronous (the RIB
-// replays inside this Emit call, on this goroutine); a subscriber that deferred
-// delivery would land outside the window and fall back to the full fan-out,
-// which is the pre-existing behavior rather than a new failure.
-//
-// No-op when Loc-RIB monitoring is not enabled or no bus is installed.
+// No-op when Loc-RIB monitoring is not enabled, no bus is installed, or the
+// session is not currently connected.
 func (bp *BMPPlugin) requestLocRIBDump(ss *senderSession) {
 	bp.mu.RLock()
 	subscribed := bp.locRIBUnsub != nil
@@ -982,8 +1271,18 @@ func (bp *BMPPlugin) requestLocRIBDump(ss *senderSession) {
 		return
 	}
 
-	if err := bp.emitReplayRequest(bus, ss); err != nil {
-		logger().Warn("bmp: loc-rib replay-request emit failed", "collector", ss.name, "error", err)
+	conn := ss.currentConn()
+	if conn == nil {
+		return
+	}
+
+	if err := bp.emitReplayRequest(bus, []locRIBDumpTarget{{session: ss, conn: conn}}); err != nil {
+		logger().Warn("bmp: loc-rib replay-request emit failed",
+			"code", codeDoctorBMPLocRIBInert,
+			"collector", ss.name,
+			"error", err,
+			"fix", fixShowBMPCollectors,
+		)
 		return
 	}
 	logger().Info("bmp: loc-rib dump requested for collector session", "collector", ss.name)

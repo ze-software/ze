@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -121,7 +122,7 @@ func TestLocRIBReplayAndPeerUpCarryNoTimestamp(t *testing.T) {
 	// recorded, which dates every replayed route to the collector's connect.
 	bp, conn := locRIBTestPlugin(t)
 
-	bp.handleBestChange(oneBestChange(1))
+	bp.handleBestChange(oneBestChange(replay.Broadcast))
 	up, mon := readLocRIBPeerUpThenRM(t, conn)
 
 	if up.Peer.TimestampSec != 0 || up.Peer.TimestampUsec != 0 {
