@@ -131,6 +131,12 @@ type CommandRegistration struct {
 	// schema with no daemon, so it offers the path. Set only on a plugin
 	// registration.
 	Modeled bool
+	// DaemonOnly says a builtin command belongs to a grammar-exempt daemon or
+	// wire-protocol namespace (such as `plugin *`, `system *`, `help`) that
+	// does not start with a canonical CLI verb. Every daemon surface offers
+	// it; shell completion (`ze <verb>`) does not. Set only on a builtin
+	// registration.
+	DaemonOnly bool
 }
 
 // Offer is what one surface owes one command. The zero value is
@@ -194,6 +200,7 @@ const (
 	reasonTUIOnlyOff   = "declared TUI-only on its view: a one-shot surface cannot render it"
 	reasonOfflineRoot  = "a local command at an offline root, run by `ze <root>` with no daemon"
 	reasonDaemonPath   = "a local command at an offline root: the daemon surfaces offer its declared daemon path instead"
+	reasonDaemonOnly   = "a daemon protocol or bridge builtin (not a canonical CLI verb): offered on every daemon surface, not by shell completion"
 )
 
 // AnswerSurface answers what surface s owes reg, and why. It is the one place
@@ -234,6 +241,11 @@ func AnswerSurface(reg CommandRegistration, s Surface) (SurfaceAnswer, error) {
 	if reg.Modeled && reg.Kind != KindPlugin {
 		return SurfaceAnswer{}, fmt.Errorf("command %q: kind %s is declared modeled; only a plugin command may be", reg.Path, reg.Kind)
 	}
+	if reg.DaemonOnly {
+		if reg.Kind != KindBuiltin {
+			return SurfaceAnswer{}, fmt.Errorf("command %q: kind %s is declared daemon-only; only a builtin command may be", reg.Path, reg.Kind)
+		}
+	}
 	if reg.Hidden {
 		return SurfaceAnswer{Offer: OfferMustNot, Reason: reasonHidden}, nil
 	}
@@ -253,7 +265,14 @@ func AnswerSurface(reg CommandRegistration, s Surface) (SurfaceAnswer, error) {
 		return answerOfflineRoot(reg, s)
 	}
 	switch reg.Kind {
-	case KindBuiltin, KindLocal, KindLocalData:
+	case KindBuiltin:
+		if reg.DaemonOnly {
+			if s == SurfaceShell {
+				return SurfaceAnswer{Offer: OfferMustNot, Reason: reasonDaemonOnly}, nil
+			}
+		}
+		return SurfaceAnswer{Offer: OfferMust, Reason: reasonServed}, nil
+	case KindLocal, KindLocalData:
 		return SurfaceAnswer{Offer: OfferMust, Reason: reasonServed}, nil
 	case KindPlugin:
 		if s == SurfaceShell {

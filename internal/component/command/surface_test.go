@@ -51,6 +51,8 @@ func TestSurfacePredicateByKind(t *testing.T) {
 		want map[Surface]Offer
 	}{
 		{"builtin", CommandRegistration{Path: "a b", Kind: KindBuiltin}, every},
+		{"daemon-only builtin", CommandRegistration{Path: "a b", Kind: KindBuiltin, DaemonOnly: true}, daemonOnly},
+		{"hidden daemon-only builtin", CommandRegistration{Path: "a b", Kind: KindBuiltin, DaemonOnly: true, Hidden: true}, none},
 		{"local", CommandRegistration{Path: "a b", Kind: KindLocal}, every},
 		{"local-data", CommandRegistration{Path: "a b", Kind: KindLocalData}, every},
 		{"plugin without YANG", CommandRegistration{Path: "a b", Kind: KindPlugin}, daemonOnly},
@@ -99,6 +101,9 @@ func TestSurfacePredicateByKind(t *testing.T) {
 	if _, err := OffersCommand(CommandRegistration{Path: "a b", Kind: KindBuiltin, Modeled: true}, SurfaceShell); err == nil {
 		t.Error("a builtin declared modeled was answered, want a refusal: only a plugin command may be")
 	}
+	if _, err := OffersCommand(CommandRegistration{Path: "a b", Kind: KindLocal, DaemonOnly: true}, SurfaceShell); err == nil {
+		t.Error("a local command declared daemon-only was answered, want a refusal: only a builtin command may be")
+	}
 	if _, err := OffersCommand(CommandRegistration{Path: "a b", Kind: KindBuiltin}, SurfaceUnspecified); err == nil {
 		t.Error("an unspecified surface was answered, want a refusal")
 	}
@@ -124,6 +129,7 @@ func TestListedOnDaemonSurfaces(t *testing.T) {
 		{"visible plugin", CommandRegistration{Path: "a b", Kind: KindPlugin}, true},
 		{"hidden plugin", CommandRegistration{Path: "a b", Kind: KindPlugin, Hidden: true}, false},
 		{"streaming builtin", CommandRegistration{Path: "a b", Kind: KindBuiltin, Streaming: true}, true},
+		{"daemon-only builtin", CommandRegistration{Path: "a b", Kind: KindBuiltin, DaemonOnly: true}, true},
 	}
 	for _, tc := range cases {
 		got, err := ListedOnDaemonSurfaces(tc.reg)

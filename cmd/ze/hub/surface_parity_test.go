@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	cliclient "github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/grammar"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
@@ -478,8 +479,11 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 		if rpc.Handler == nil {
 			continue // editor-internal, no command
 		}
+		_, grammarExempt := grammar.ExemptCategory(rpc.WireMethod)
 		for _, p := range wireToPaths[rpc.WireMethod] {
-			add(command.CommandRegistration{Path: p, Kind: command.KindBuiltin})
+			first, _, _ := strings.Cut(p, " ")
+			daemonOnly := grammarExempt && !command.IsVerb(first)
+			add(command.CommandRegistration{Path: p, Kind: command.KindBuiltin, DaemonOnly: daemonOnly})
 		}
 	}
 	// A local command at an offline root carries the daemon path its
