@@ -37,17 +37,18 @@ func (e *engine) grSnapshot() grShowSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
+	inRestart := m.restarting || m.gracefulStop
 	snap := grShowSnapshot{
 		Family:            e.grFamilyLabel(),
 		RestarterEnabled:  m.cfg.restarterEnabled(),
 		HelperEnabled:     m.cfg.HelperEnabled,
 		RestartInterval:   m.cfg.RestartInterval,
 		StrictLSAChecking: m.cfg.StrictLSAChecking,
-		Restarting:        m.restarting,
+		Restarting:        inRestart,
 		Reason:            m.reason,
 		Helpers:           []grHelperView{},
 	}
-	if m.restarting {
+	if inRestart {
 		snap.GraceEndUnix = m.graceEnd.Unix()
 	}
 	for key, s := range m.helping {

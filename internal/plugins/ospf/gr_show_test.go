@@ -50,3 +50,31 @@ func TestGRShowState(t *testing.T) {
 		t.Fatalf("helper remaining grace out of range: %d", h.RemainingSeconds)
 	}
 }
+
+// TestGRShowStateDuringPrepareRestart proves that `show ospf graceful-restart` reports
+// in-restart with the planned restart reason and grace deadline immediately after
+// prepareRestart (during the stop drain before exit), while self-LSA origination
+// suppression stays off until the restarted process calls enterRestart (AC-25 (a)).
+func TestGRShowStateDuringPrepareRestart(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	e := grEnableEngine(t, false, now)
+
+	if _, err := e.gr.prepareRestart(grReasonSoftwareRestart); err != nil {
+		t.Fatalf("prepareRestart: %v", err)
+	}
+
+	snap := e.grSnapshot()
+	if !snap.Restarting {
+		t.Fatalf("snapshot must report restarting=true after prepareRestart: %+v", snap)
+	}
+	if snap.Reason != grReasonSoftwareRestart {
+		t.Fatalf("snapshot reason = %d, want %d (software restart)", snap.Reason, grReasonSoftwareRestart)
+	}
+	wantEnd := now.Add(120 * time.Second).Unix()
+	if snap.GraceEndUnix != wantEnd {
+		t.Fatalf("snapshot grace-end-unix = %d, want %d", snap.GraceEndUnix, wantEnd)
+	}
+	if e.gr.suppressOrigination() {
+		t.Fatal("prepareRestart must not suppress self-LSA origination before restart")
+	}
+}

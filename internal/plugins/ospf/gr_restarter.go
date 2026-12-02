@@ -76,9 +76,13 @@ func (m *grManager) prepareRestart(reason uint8) ([]graceOriginationResult, erro
 		return nil, fmt.Errorf("persist graceful restart: %w", err)
 	}
 
-	// Retain the FIB across the ensuing stop, and suppress route churn from now on.
+	// Retain the FIB across the ensuing stop, suppress route churn from now on,
+	// and record the restart reason and grace deadline so `show ospf graceful-restart`
+	// reports the planned restart during the stop drain (AC-25 (a)).
 	m.mu.Lock()
 	m.gracefulStop = true
+	m.graceEnd = graceEnd
+	m.reason = reason
 	m.mu.Unlock()
 
 	// Originate one Grace-LSA per interface (LS age 0). The LSDB reliably retransmits the
