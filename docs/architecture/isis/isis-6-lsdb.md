@@ -118,7 +118,27 @@ origination trigger, the one-second aging loop, SRM arming on eligible circuits,
 and the snapshot proxy. It is a sibling of `flooding_wiring.go` and
 `dis_wiring.go` rather than being threaded through the circuit or LSDB packages.
 
-<!-- source: internal/plugins/isis/lsdb_wiring.go -- the engine LSDB, the aging loop, SRM arming -->
+On each origination pass, `originate` snapshots the active shutdown-drain state
+(`e.draining`) once and feeds it into both `nodeInfo` and `levelState`:
+
+- `nodeInfo` sets `Overload` from `cfg.Overload || draining` (RFC 3787 Section
+  4), so LSP number zero carries the overload bit during a shutdown drain even
+  when `isis overload` is false, and `show isis database` reflects it directly
+  from the stored LSP entry.
+- While draining, `levelState` raises every advertised prefix metric in the
+  assembled copy (`applyDrainPrefixMetrics`): wide IPv4 (TLV 135) and IPv6
+  (TLV 236) prefixes take `0x7f000000` (half of `MAX_PATH_METRIC` `0xfe000000`,
+  keeping Ze's prefixes and loopback routable at distant receivers while
+  preferring any realistic alternate), and narrow leaked entries
+  (`PrefixInfo.Narrow`, TLV 128/130) take `63`. The engine's stored
+  `e.prefixes`, `e.redistPrefixes`, and `e.leakedPrefixes` sets (and their IPv6
+  counterparts) are never mutated in place. Because `originationUnchanged`
+  compares the assembled `(NodeInfo, LevelState)` input, entering drain always
+  registers as a change and any later regeneration during the drain wait keeps
+  both the overload bit and the raised prefix metrics.
+
+<!-- source: internal/plugins/isis/lsdb_wiring.go -- the engine LSDB, the aging loop, SRM arming, nodeInfo, levelState, applyDrainPrefixMetrics -->
+<!-- source: internal/plugins/isis/drain.go -- drain -->
 
 Every LSDB change is published as an `lsp-change` event by `publishLSPChange`.
 An emit the bus refuses is a defect in Ze and leaves the LSDB as it is:

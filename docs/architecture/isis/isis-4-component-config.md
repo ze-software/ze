@@ -10,6 +10,7 @@ and system ID, runs the SDK lifecycle, and installs the PDU receive dispatcher.
 | Registration and SDK lifecycle | `register.go` |
 | Typed config, parsing, defaults, validation | `config.go` |
 | Parsed runtime config and transaction validation | `config_tx.go` |
+| Shutdown drain handler and budget | `drain.go` |
 | Event namespace and typed handles | `events.go` |
 | PDU dispatcher and engine circuit management | `server.go` |
 | Two-level SRv6 locator-originator snapshot publisher | `locator_origin.go` |
@@ -227,7 +228,19 @@ at verify (`validateMetricStyle`), because the 6-bit narrow metric of TLV 2 and
 TLV 128 cannot carry it and Ze advertises a configured metric exactly or not at
 all. The leaf's YANG range stays the wide 1 to 16777215.
 
-<!-- source: internal/plugins/isis/config.go -- validateMetricStyle, parseMetricStyle -->
+`drain-on-shutdown` follows the same split: `ze-isis-conf.yang` declares `uint32`
+with explicit native `range "0..4294967295"`, `units seconds`, and `default 0`,
+while commit verification (`validateDrainOnShutdown`, called on both full and
+no-NET partial configs) refuses values above the Stage 1 `DrainBudget` IS-IS
+declares (`isisDrainBudgetSeconds`, equal to `rpc.DrainCeilingSeconds`, 60 s) so
+the daemon ceiling is not duplicated in YANG. On both `stop` and `restart`
+drains (IS-IS has no graceful restart in Ze), `engine.drain` sets active drain
+state, regenerates and immediately floods LSPs across active levels, and waits
+up to `min(drain-on-shutdown, deadline)` while `show isis database` continues
+answering on the SDK event loop.
+
+<!-- source: internal/plugins/isis/config.go -- validateMetricStyle, parseMetricStyle, validateDrainOnShutdown -->
+<!-- source: internal/plugins/isis/drain.go -- isisDrainBudgetSeconds, drain -->
 
 Defaults are mirrored as Go constants **and** asserted equal to the YANG defaults
 by a test that reads the YANG file from disk, so the two cannot drift silently.

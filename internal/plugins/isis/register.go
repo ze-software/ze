@@ -416,6 +416,7 @@ func runISISPlugin(p *sdk.Plugin, eng *engine) int {
 		eng.stopLocatorOrigin()
 		return nil
 	})
+	p.OnDrain(eng.drain)
 
 	// OnStarted: open a circuit per enabled interface via the spec-isis-3
 	// transport and launch the per-circuit workers (AC-1). A config with
@@ -521,6 +522,7 @@ func runISISPlugin(p *sdk.Plugin, eng *engine) int {
 		WantsConfig:  []string{configRoot, policy.RootName},
 		VerifyBudget: 1,
 		ApplyBudget:  1,
+		DrainBudget:  isisDrainBudgetSeconds,
 		Commands:     commandDecls(),
 		Sends:        isisSends(),
 		Receives:     isisReceives(),

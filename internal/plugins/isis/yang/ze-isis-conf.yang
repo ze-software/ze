@@ -96,6 +96,20 @@ module ze-isis-conf {
             ze:help "Set the overload bit (RFC 3787).";
         }
 
+        leaf drain-on-shutdown {
+            type uint32 { range "0..4294967295"; }
+            default 0;
+            units seconds;
+            description "When non-zero, before Ze stops or restarts, IS-IS sets the overload bit in its own LSP
+                number zero (RFC 3787 section 4) to move transit traffic off this router, raises every advertised
+                IP reachability prefix metric in the originated LSPs (0x7f000000 / 2130706432 for wide TLV 135 and
+                TLV 236, half of MAX_PATH_METRIC so prefixes stay routable while losing to alternates; 63 for
+                narrow TLV 128 and TLV 130), floods the updated LSPs, and waits up to this many seconds before
+                tearing down adjacencies. Zero disables the shutdown drain. Commit verification refuses values
+                above the IS-IS drain budget (60 seconds).";
+            ze:help "Seconds to drain traffic (overload bit and raised prefix metrics) before stopping.";
+        }
+
         // RFC 3787 section 5: "If not all devices in the IS-IS domain support
         // wide metrics, narrow metrics MUST continue to be used." The parser
         // maps the token (parseMetricStyle), and validateMetricStyle refuses a

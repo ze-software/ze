@@ -264,6 +264,11 @@ type engine struct {
 	// lspChangeRefusalLogged is set by the first refused lsp-change event, the
 	// one noteLSPChangeRefused logs; every later refusal is only counted.
 	lspChangeRefusalLogged atomic.Bool
+	// draining is set while a stop or restart drain is active (drain.go).
+	// Read by originate() so LSP 0 carries the overload bit (RFC 3787 Section 4)
+	// and levelState raises advertised IP reachability metrics (owner Q-8) on
+	// drain entry and on every later regeneration during the wait.
+	draining atomic.Bool
 
 	// flooder (isis-7): the reliable-flooding + CSNP/PSNP synchronization engine.
 	// It drives the LSDB SRM/SSN flags over the wire and owns the per-circuit

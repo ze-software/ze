@@ -35,6 +35,19 @@ import (
 // Remaining Lifetime is decremented (ISO/IEC 10589 clause 7.3.16.4).
 const agingInterval = 1 * time.Second
 
+// Drain IP reachability metrics (owner decision Q-8): steer traffic off Ze's
+// advertised prefixes during a shutdown drain without withdrawing Ze's prefixes
+// or loopback at a distant receiver.
+//
+// Wide entries take half of MAX_PATH_METRIC (0x7f000000) so distance plus
+// metric stays below 0xFE000000 for any realistic distance (up to 127 links at
+// the largest usable link metric 0xfffffe) while losing to any realistic
+// alternate. Narrow entries (TLV 128/130) take 63, the largest 6-bit value.
+const (
+	drainWidePrefixMetric   uint32 = 0x7f000000
+	drainNarrowPrefixMetric uint32 = MaxNarrowMetric
+)
+
 // initLSDB constructs the engine's LSDB and originator. Called from newEngine so
 // the store exists before any circuit opens or any LSP arrives.
 func (e *engine) initLSDB() {
@@ -185,9 +198,10 @@ func (e *engine) originate() {
 		return
 	}
 
-	node := e.nodeInfo(cfg)
+	draining := e.draining.Load()
+	node := e.nodeInfo(cfg, draining)
 	for _, level := range originationLevels(cfg.Level) {
-		state := e.levelState(level)
+		state := e.levelState(level, draining)
 		// Skip a redundant re-origination: the input is byte-equal to the last
 		// origination's input AND no refresh is yet due. A topology change (a
 		// different input) or an elapsed refresh interval both fall through and
@@ -411,18 +425,20 @@ func prefixInfoV6Equal(a, b lsdb.PrefixInfoV6) bool {
 	return a.Prefix == b.Prefix && a.Metric.Value() == b.Metric.Value() && a.UpDown == b.UpDown && a.External == b.External
 }
 
-// nodeInfo builds the lsdb.NodeInfo from the resolved config: the System ID, the
-// area addresses (TLV 1), the hostname (TLV 137), the advertised protocols (TLV
-// 129), the overload bit (RFC 3787), and the timers/MTU for lifetime and
-// fragmentation.
-func (e *engine) nodeInfo(cfg Config) lsdb.NodeInfo {
+// nodeInfo builds the lsdb.NodeInfo from the resolved config and active drain
+// state: the System ID, the area addresses (TLV 1), the hostname (TLV 137),
+// the advertised protocols (TLV 129), the overload bit (RFC 3787), and the
+// timers/MTU for lifetime and fragmentation.
+func (e *engine) nodeInfo(cfg Config, draining bool) lsdb.NodeInfo {
+	// RFC 3787 Section 4: "An implementation SHOULD use the Overload Bit to signal that it is not ready to accept transit traffic."
+	overload := cfg.Overload || draining
 	return lsdb.NodeInfo{
 		SystemID:      cfg.SystemID,
 		Areas:         areaAddresses(cfg.NETs),
 		Hostname:      cfg.Hostname,
 		AdvertiseIPv4: true,
 		AdvertiseIPv6: cfg.Protocols()&adjacency.ProtocolIPv6 != 0,
-		Overload:      cfg.Overload,
+		Overload:      overload,
 		MaxLifetime:   cfg.LSPLifetime,
 		MaxLSPSize:    e.minCircuitMTU(),
 	}
@@ -431,8 +447,10 @@ func (e *engine) nodeInfo(cfg Config) lsdb.NodeInfo {
 // levelState builds the lsdb.LevelState for one level: the Up adjacencies across
 // all circuits forming that level (TLV 22 neighbors, each at the originating
 // circuit's metric), the node's own IPv4 interface addresses (TLV 132), and the
-// connected/redistributed prefixes (TLV 135, fed by isis-11 via SetPrefixes).
-func (e *engine) levelState(level lsdb.Level) lsdb.LevelState {
+// connected/redistributed/leaked prefixes (TLV 135/128/130/236). When draining
+// is true, the assembled prefix copies take the Q-8 drain metrics without
+// mutating the engine's stored prefix sets.
+func (e *engine) levelState(level lsdb.Level, draining bool) lsdb.LevelState {
 	adjLevel := adjacency.Level1
 	if level == lsdb.Level2 {
 		adjLevel = adjacency.Level2
@@ -547,8 +565,31 @@ func (e *engine) levelState(level lsdb.Level) lsdb.LevelState {
 	v6 = append(v6, leakedV6...)
 	e.mu.Unlock()
 	state.PrefixesV6 = lsdb.NonLinkLocalV6Prefixes(v6)
+	if draining {
+		// RFC 5305 Section 4, RFC 5308 Section 2, RFC 1195 Section 3.2.
+		applyDrainPrefixMetrics(&state)
+	}
 
 	return state
+}
+
+// applyDrainPrefixMetrics raises every IPv4 and IPv6 prefix metric in the
+// assembled level state copy for an active shutdown drain (owner Q-8) without
+// mutating the engine's stored prefix sets.
+func applyDrainPrefixMetrics(state *lsdb.LevelState) {
+	// RFC 5305 Section 4: "If a prefix is advertised with a metric larger then MAX_PATH_METRIC (0xFE000000, see paragraph 3.0), this prefix MUST NOT be considered during the normal SPF computation."
+	// RFC 1195 Section 3.2: "If this sum results in a metric value greater than 63 (the maximum value that can be reported in level 2 LSPs), then the value 63 must be used."
+	for i := range state.Prefixes {
+		if state.Prefixes[i].Narrow {
+			state.Prefixes[i].Metric = types.NewPrefixMetric(drainNarrowPrefixMetric)
+		} else {
+			state.Prefixes[i].Metric = types.NewPrefixMetric(drainWidePrefixMetric)
+		}
+	}
+	// RFC 5308 Section 2: "Just as in [RFC5305], if a prefix is advertised with a metric larger than MAX_V6_PATH_METRIC (0xFE000000), this prefix MUST not be considered during the normal Shortest Path First (SPF) computation."
+	for i := range state.PrefixesV6 {
+		state.PrefixesV6[i].Metric = types.NewPrefixMetric(drainWidePrefixMetric)
+	}
 }
 
 // setPrefixes replaces the connected/redistributed IPv4 prefixes the node

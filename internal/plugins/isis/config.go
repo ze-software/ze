@@ -111,6 +111,7 @@ const (
 	DefaultLevel              = LevelL1L2
 	DefaultLSPLifetime        = 1200
 	DefaultLSPRefreshInterval = 900
+	DefaultDrainOnShutdownSec = 0
 	DefaultMetric             = 10
 	DefaultHelloInterval      = 10
 	DefaultHoldMultiplier     = 3
@@ -184,6 +185,7 @@ type Config struct {
 	LSPLifetime        uint16
 	LSPRefreshInterval uint16
 	Overload           bool
+	DrainOnShutdownSec uint32
 	MetricStyle        lsdb.MetricStyle
 	Hostname           string
 	Interfaces         []InterfaceConfig
@@ -452,6 +454,18 @@ func applyTree(cfg *Config, tree map[string]any) error {
 		cfg.LSPRefreshInterval = v
 	}
 	cfg.Overload = configBool(tree["overload"], false)
+	if v, present := tree["drain-on-shutdown"]; present {
+		d, ok := configUint32(v)
+		if !ok {
+			var tb textbuf.Buffer
+			return opererr.New(
+				"isis drain-on-shutdown must be a whole number of seconds between 0 and 4294967295",
+				"An out-of-range or non-numeric wait cannot bound the shutdown drain.",
+				tb.Str("set isis drain-on-shutdown ").Int(isisDrainBudgetSeconds).String(),
+			)
+		}
+		cfg.DrainOnShutdownSec = d
+	}
 	if v, present := tree["metric-style"]; present {
 		style, err := parseMetricStyle(configString(v))
 		if err != nil {
@@ -597,10 +611,30 @@ func validateConfig(cfg Config) error {
 	if err := validateInterfaceLevels(cfg); err != nil {
 		return err
 	}
+	if err := validateDrainOnShutdown(cfg); err != nil {
+		return err
+	}
 	// An auth-key-chain leaf naming no key-chains entry needs no check here: the
 	// leaf is a YANG leafref (ze-isis-conf.yang), so config validation refuses
 	// the dangling name before this plugin is handed the section.
 	return validateMetricStyle(cfg)
+}
+
+// validateDrainOnShutdown refuses a configured drain wait above the Stage 1
+// DrainBudget IS-IS declares (isisDrainBudgetSeconds). The YANG leaf admits
+// the full uint32 range; commit verification enforces the plugin budget here
+// without duplicating the daemon ceiling constant in YANG.
+func validateDrainOnShutdown(cfg Config) error {
+	if cfg.DrainOnShutdownSec <= uint32(isisDrainBudgetSeconds) {
+		return nil
+	}
+	var tb textbuf.Buffer
+	what := tb.Str("isis drain-on-shutdown ").Uint32(cfg.DrainOnShutdownSec).
+		Str(" exceeds the IS-IS drain budget of ").Int(isisDrainBudgetSeconds).Str(" seconds").String()
+	why := tb.Reset().Str("The daemon bounds the stop drain to ").Int(isisDrainBudgetSeconds).
+		Str(" seconds so the supervisor does not kill Ze before teardown finishes.").String()
+	fix := tb.Reset().Str("set isis drain-on-shutdown ").Int(isisDrainBudgetSeconds).String()
+	return opererr.New(what, why, fix)
 }
 
 // validateInterfaceLevels refuses an enabled interface whose requested level

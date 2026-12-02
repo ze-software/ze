@@ -7,11 +7,16 @@
 package isis
 
 import (
+	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/isis/types"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func sec(data string) []configSection {
@@ -26,6 +31,7 @@ func TestISISConfigResolve(t *testing.T) {
 		`"lsp-lifetime":"600",` +
 		`"lsp-refresh-interval":"500",` +
 		`"overload":"true",` +
+		`"drain-on-shutdown":"15",` +
 		`"hostname":"r1",` +
 		`"interfaces":{"interface":{"eth0":{"name":"eth0","metric":"100","hello-interval":"3","hold-multiplier":"4","priority":"7","circuit-type":"point-to-point","level":"l1","passive":"false","enabled":"true","address-family":{"ipv4-unicast":{"af":"ipv4-unicast"},"ipv6-unicast":{"af":"ipv6-unicast"}},"level-1":{"metric":"50","priority":"5","auth-key-chain":"area-key"}}}},` +
 		`"key-chains":{"area-key":{"name":"area-key","key":{"1":{"key-id":"1","algorithm":"hmac-sha-256","secret":"s3cr3t"}}}},` +
@@ -50,6 +56,9 @@ func TestISISConfigResolve(t *testing.T) {
 	}
 	if !cfg.Overload {
 		t.Error("Overload = false, want true")
+	}
+	if cfg.DrainOnShutdownSec != 15 {
+		t.Errorf("DrainOnShutdownSec = %d, want 15", cfg.DrainOnShutdownSec)
 	}
 	if cfg.Hostname != "r1" {
 		t.Errorf("Hostname = %q, want r1", cfg.Hostname)
@@ -100,6 +109,9 @@ func TestISISConfigDefaults(t *testing.T) {
 	}
 	if cfg.LSPRefreshInterval != 900 {
 		t.Errorf("lsp-refresh-interval default = %d, want 900", cfg.LSPRefreshInterval)
+	}
+	if cfg.DrainOnShutdownSec != 0 {
+		t.Errorf("drain-on-shutdown default = %d, want 0", cfg.DrainOnShutdownSec)
 	}
 	if len(cfg.Interfaces) != 1 {
 		t.Fatalf("Interfaces = %d, want 1", len(cfg.Interfaces))
@@ -212,6 +224,7 @@ func TestISISConfigBoundaries(t *testing.T) {
 		{"dis priority (0..127)", `range "0..127"`},
 		{"hold-multiplier (1..255)", `range "1..255"`},
 		{"hello-interval (1..65535)", `range "1..65535"`},
+		{"drain-on-shutdown (0..4294967295)", `range "0..4294967295"`},
 	}
 	for _, w := range wantRanges {
 		if !strings.Contains(yang, w.decl) {
@@ -237,6 +250,7 @@ func TestISISConfigBoundaries(t *testing.T) {
 		{"hold-multiplier", "default 3"},
 		{"priority", "default 64"},
 		{"hello-interval", "default 10"},
+		{"drain-on-shutdown", "default 0"},
 	} {
 		if !strings.Contains(yang, d.decl) {
 			t.Errorf("YANG missing %s %q", d.field, d.decl)
@@ -244,10 +258,11 @@ func TestISISConfigBoundaries(t *testing.T) {
 	}
 	// Go constants stay in lock-step with the YANG defaults.
 	if DefaultLSPLifetime != 1200 || DefaultLSPRefreshInterval != 900 ||
+		DefaultDrainOnShutdownSec != 0 ||
 		DefaultMetric != 10 || DefaultHoldMultiplier != 3 ||
 		DefaultPriority != 64 || DefaultHelloInterval != 10 {
-		t.Errorf("Go defaults drifted from YANG: lifetime=%d refresh=%d metric=%d holdmult=%d prio=%d hello=%d",
-			DefaultLSPLifetime, DefaultLSPRefreshInterval, DefaultMetric,
+		t.Errorf("Go defaults drifted from YANG: lifetime=%d refresh=%d drain=%d metric=%d holdmult=%d prio=%d hello=%d",
+			DefaultLSPLifetime, DefaultLSPRefreshInterval, DefaultDrainOnShutdownSec, DefaultMetric,
 			DefaultHoldMultiplier, DefaultPriority, DefaultHelloInterval)
 	}
 	if MaxWideMetric != 16777215 {
@@ -307,5 +322,68 @@ func TestISISHostnameYANGDeclaresValidator(t *testing.T) {
 	}
 	if strings.Contains(leaf, "pattern") {
 		t.Error("hostname leaf declares a pattern: it would preempt the custom validator's message on the parse path")
+	}
+}
+
+// TestISISOverloadOnShutdownOverBudgetRefused proves AC-5: commit verification
+// accepts `isis drain-on-shutdown` up to the IS-IS Stage 1 DrainBudget
+// (rpc.DrainCeilingSeconds) and refuses budget+1 with an operator error naming
+// the leaf path, configured value, limit, and fixing command.
+//
+// VALIDATES: validateDrainOnShutdown and parseRuntimeConfig enforce the budget
+// ceiling at the boundary (0 and budget accepted; budget+1 refused both with
+// and without a NET; values above uint32 refused at parse).
+// PREVENTS: a configured drain wait exceeding the daemon ceiling being
+// accepted at commit and silently truncated at shutdown.
+func TestISISOverloadOnShutdownOverBudgetRefused(t *testing.T) {
+	budget := rpc.DrainCeilingSeconds
+	budgetText := strconv.Itoa(budget)
+	overText := strconv.Itoa(budget + 1)
+
+	// Zero and exact budget are accepted on both validateConfig and
+	// parseRuntimeConfig (the commit verify entry point).
+	for _, value := range []string{"0", budgetText} {
+		data := `{"isis":{"net":"49.0001.0000.0000.0001.00","drain-on-shutdown":"` + value + `"}}`
+		cfg, err := parseISISConfig(sec(data))
+		if err != nil {
+			t.Fatalf("parseISISConfig(drain-on-shutdown=%s): %v", value, err)
+		}
+		if err := validateConfig(cfg); err != nil {
+			t.Errorf("validateConfig(drain-on-shutdown=%s) refused valid value: %v", value, err)
+		}
+		if _, present, err := parseRuntimeConfig([]sdk.ConfigSection{{Root: configRoot, Data: data}}); err != nil || !present {
+			t.Errorf("parseRuntimeConfig(drain-on-shutdown=%s) = (present=%v, err=%v), want accepted", value, present, err)
+		}
+	}
+
+	// Budget+1 is refused both with a NET and on a partial config without one.
+	cases := []struct {
+		name string
+		data string
+	}{
+		{"with net", `{"isis":{"net":"49.0001.0000.0000.0001.00","drain-on-shutdown":"` + overText + `"}}`},
+		{"partial without net", `{"isis":{"drain-on-shutdown":"` + overText + `"}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := parseRuntimeConfig([]sdk.ConfigSection{{Root: configRoot, Data: tc.data}})
+			if err == nil {
+				t.Fatalf("parseRuntimeConfig accepted drain-on-shutdown %s above budget %s", overText, budgetText)
+			}
+			if _, ok := errors.AsType[*opererr.Error](err); !ok {
+				t.Errorf("refusal %q is not an *opererr.Error", err)
+			}
+			msg := err.Error()
+			for _, want := range []string{"isis drain-on-shutdown", overText, budgetText, "set isis drain-on-shutdown " + budgetText} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("refusal %q does not name %q", msg, want)
+				}
+			}
+		})
+	}
+
+	// Values beyond uint32 are refused at parse rather than silently narrowed to 0.
+	if _, err := parseISISConfig(sec(`{"isis":{"net":"49.0001.0000.0000.0001.00","drain-on-shutdown":"4294967296"}}`)); err == nil {
+		t.Error("parseISISConfig accepted drain-on-shutdown above uint32 max")
 	}
 }

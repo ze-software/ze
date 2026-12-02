@@ -41,8 +41,13 @@ func parseRuntimeConfig(sections []sdk.ConfigSection) (runtimeConfig, bool, erro
 		if err := validateConfig(cfg); err != nil {
 			return runtimeConfig{}, false, err
 		}
-	} else if err := validateInterfaceLevels(cfg); err != nil {
-		return runtimeConfig{}, false, err
+	} else {
+		if err := validateInterfaceLevels(cfg); err != nil {
+			return runtimeConfig{}, false, err
+		}
+		if err := validateDrainOnShutdown(cfg); err != nil {
+			return runtimeConfig{}, false, err
+		}
 	}
 	export, err := parseExportChain(values)
 	if err != nil {
