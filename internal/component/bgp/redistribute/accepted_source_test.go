@@ -5,18 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/stretchr/testify/require"
+
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
-	"net"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 )
 
 func bgpAcceptedFixtureEntry(t *testing.T) configredist.RouteEntry {

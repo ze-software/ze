@@ -2,12 +2,14 @@
 package rib
 
 import (
+	"net/netip"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"testing"
 )
 
 // A comparable key is publishable only with the held original owner and

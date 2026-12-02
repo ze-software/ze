@@ -4,7 +4,11 @@ package adj_rib_in
 import (
 	"encoding/binary"
 	"encoding/json"
+	"net/netip"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	bgpformat "github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -15,8 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"testing"
 )
 
 // Actual typed and full JSON receive producers process removed B and useful C,

@@ -4,10 +4,11 @@ package rpc
 import (
 	"context"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"math"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestCachedWriteBoundaryRefusesPartialTupleAndMissingCompletion proves full

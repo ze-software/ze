@@ -3,11 +3,13 @@ package gr
 
 import (
 	"encoding/json"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"testing"
 )
 
 // Actual source command production preserves original actor and keywords;

@@ -2,9 +2,10 @@
 package rs
 
 import (
-	"github.com/ze-software/ze/internal/core/family"
 	"net/netip"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // The real departure extractor selects one physical connection. Current rows

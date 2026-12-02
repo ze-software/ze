@@ -2,7 +2,11 @@
 package adj_rib_in
 
 import (
+	"net/netip"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -13,8 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"testing"
 )
 
 // Typed and genuine full JSON ingest retain the issuing connection on stored

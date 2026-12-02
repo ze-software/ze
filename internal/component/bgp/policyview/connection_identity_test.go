@@ -2,11 +2,13 @@
 package policyview
 
 import (
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"testing"
 )
 
 // MUTATION: truncate answerConnectionID or register a config insertion fact.

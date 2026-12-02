@@ -4,6 +4,7 @@ package rr
 import (
 	"context"
 	"errors"
+
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )

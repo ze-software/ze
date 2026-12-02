@@ -2,9 +2,10 @@
 package rpc
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // Both raw tuple halves and the deadline bind admission. Legacy/zero replies

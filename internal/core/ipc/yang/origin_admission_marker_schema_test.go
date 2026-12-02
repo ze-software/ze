@@ -2,8 +2,9 @@
 package yang
 
 import (
-	goyang "github.com/openconfig/goyang/pkg/yang"
 	"testing"
+
+	goyang "github.com/openconfig/goyang/pkg/yang"
 )
 
 // MUTATION: deleting the accepted-origin leaf's marker constraint removes the

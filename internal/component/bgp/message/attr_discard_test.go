@@ -58,9 +58,9 @@ func TestApplyAttrDiscardMergesZeroEntryUpstreamTombstone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			pathAttrs := concatBytes(
-				makeAttr(0x40, 1, []byte{0x00}),                         // ORIGIN
-				makeAttr(0x40, 2, []byte{}),                             // AS_PATH
-				makeAttr(0x40, 3, []byte{0xC0, 0, 2, 1}),                // NEXT_HOP
+				makeAttr(0x40, 1, []byte{0x00}),          // ORIGIN
+				makeAttr(0x40, 2, []byte{}),              // AS_PATH
+				makeAttr(0x40, 3, []byte{0xC0, 0, 2, 1}), // NEXT_HOP
 				makeAttr(tt.upstreamFlags, uint8(attribute.AttrTombstone), tt.upstreamValue),
 				makeAttr(0xC0, 7, []byte{0x01, 0x02, 0x03, 0x04, 0x05}), // malformed AGGREGATOR (len=5 >= 2)
 			)

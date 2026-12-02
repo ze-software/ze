@@ -3,8 +3,9 @@
 package adj_rib_in
 
 import (
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"net/netip"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // applyOperatorDecisionLocked preserves the explicit operator address aggregate.

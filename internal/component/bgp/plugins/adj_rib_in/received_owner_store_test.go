@@ -4,7 +4,13 @@ package adj_rib_in
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
+	"strconv"
+	"testing"
+	"time"
+
 	"github.com/stretchr/testify/require"
+
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -16,10 +22,6 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/test/pluginengine"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"strconv"
-	"testing"
-	"time"
 )
 
 // withdraw runs the actual wire UPDATE producer on the same original source

@@ -5,7 +5,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"net/netip"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	bgpfilter "github.com/ze-software/ze/internal/component/bgp/filter"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -14,8 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"testing"
 )
 
 func TestNativeTextOpaqueRouteKeepsFramingAndPathZero(t *testing.T) {

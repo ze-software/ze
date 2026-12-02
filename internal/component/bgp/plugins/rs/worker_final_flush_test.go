@@ -5,7 +5,6 @@ package rs
 import (
 	"context"
 	"fmt"
-	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"net"
 	"slices"
 	"sync/atomic"
@@ -13,7 +12,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 type workerFlushReceipt struct {

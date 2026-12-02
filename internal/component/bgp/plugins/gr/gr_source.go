@@ -3,9 +3,10 @@ package gr
 
 import (
 	"encoding/json"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"net/netip"
 	"strconv"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // grPeer is one captured actual engine Peer. Its zero value is invalid.

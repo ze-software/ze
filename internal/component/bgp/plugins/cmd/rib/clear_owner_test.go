@@ -2,12 +2,14 @@
 package rib
 
 import (
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"testing"
 )
 
 // Both real grammar judgements preserve the exact owner; the old clear keeps

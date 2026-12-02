@@ -2,9 +2,10 @@
 package yang
 
 import (
+	"testing"
+
 	goyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 // The existing schema parser observes the public field before any new Go

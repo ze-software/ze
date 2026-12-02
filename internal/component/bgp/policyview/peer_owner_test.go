@@ -2,12 +2,14 @@
 package policyview
 
 import (
+	"strconv"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"strconv"
-	"testing"
 )
 
 // The runtime owner crosses generic Fields exactly, while configuration-only

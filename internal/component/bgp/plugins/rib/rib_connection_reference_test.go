@@ -2,11 +2,13 @@
 package rib
 
 import (
-	"github.com/stretchr/testify/require"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"net/netip"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // Actual SDK lease intake and owned clones keep old original provenance after

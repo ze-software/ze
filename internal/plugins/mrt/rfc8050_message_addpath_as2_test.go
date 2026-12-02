@@ -54,11 +54,11 @@ func TestRFC8050BGP4MPAddPathAS2Subtypes(t *testing.T) {
 	// MP_REACH_NLRI for IPv6 unicast carrying Path ID 9 + 2001:db8:1::/48.
 	mpReachVal := []byte{
 		0x00, 0x02, 0x01, // AFI=2 (IPv6), SAFI=1 (Unicast)
-		0x10,                                           // NH len=16
+		0x10,                                                       // NH len=16
 		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, // 2001:db8::1
-		0x00,                                           // reserved
-		0x00, 0x00, 0x00, 0x09,                         // Path ID = 9
-		48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01,         // 2001:db8:1::/48
+		0x00,                   // reserved
+		0x00, 0x00, 0x00, 0x09, // Path ID = 9
+		48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01, // 2001:db8:1::/48
 	}
 	mpReachAttr := append([]byte{0x80, 0x0e, byte(len(mpReachVal))}, mpReachVal...)
 

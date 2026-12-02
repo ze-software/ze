@@ -1229,9 +1229,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					len(peerBaseWire.Payload()), bgpctx.Registry.Get(peerBaseWire.SourceCtxID()))
 				sectionBase = peerBaseWire
 				if splitErr != nil {
-					fwdLogger().Warn("withdrawal conversion failed, suppressing route",
-						"code", codeDoctorBGPForwardSuppressed,
-						"id", updateID, "peer", facts.addr, "err", splitErr)
+					fwdLogger().Warn("withdrawal conversion failed, suppressing route", "code", codeDoctorBGPForwardSuppressed, "id", updateID, "peer", facts.addr, "err", splitErr)
 				}
 			}
 			if len(sectionWires) == 0 {

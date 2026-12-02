@@ -3,11 +3,13 @@ package ribevents
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	"github.com/ze-software/ze/internal/core/family"
 	"math"
 	"net/netip"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // The actual process codec must retain full-width physical identity and native

@@ -2,8 +2,9 @@
 package irr
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestASSetCompletionStopsAfterName proves a populated store cannot leak its

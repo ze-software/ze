@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"net"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // rsIntegrationWire has one joined reader. Only real source-lease frames are

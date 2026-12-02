@@ -3,7 +3,12 @@ package adj_rib_in
 
 import (
 	"context"
+	"net/netip"
+	"testing"
+	"time"
+
 	"github.com/stretchr/testify/require"
+
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -14,9 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"testing"
-	"time"
 )
 
 // adjOwnerProducer drives genuine structured and full-JSON event producers.

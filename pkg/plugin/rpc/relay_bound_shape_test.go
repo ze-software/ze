@@ -3,9 +3,10 @@ package rpc
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // A scalar relay keeps maximum-width identities and rejects an attempted bound

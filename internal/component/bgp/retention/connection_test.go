@@ -3,11 +3,13 @@ package retention
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"math"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // A late old verdict cannot fill the successor, and a late Take for conn1 cannot

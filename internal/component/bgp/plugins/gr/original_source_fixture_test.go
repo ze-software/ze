@@ -2,8 +2,9 @@
 package gr
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // grFixtureSource constructs exactly the actor and physical lifetime supplied by

@@ -3,11 +3,13 @@ package retention
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"math"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // The real cleanup codec keeps exact-width original IDs and the family and

@@ -2,14 +2,16 @@
 package gr
 
 import (
+	"net/netip"
+	"sync"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
-	"net/netip"
-	"sync"
-	"testing"
 )
 
 // MUTATION: hasLLGR ignores caps.connectionID.

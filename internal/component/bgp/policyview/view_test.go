@@ -3,8 +3,9 @@ package policyview
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"testing"
+
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/policy"

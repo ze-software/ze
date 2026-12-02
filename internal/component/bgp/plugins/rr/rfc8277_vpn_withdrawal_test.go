@@ -16,6 +16,7 @@ import (
 
 	"encoding/json"
 	"fmt"
+
 	"github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpn"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"

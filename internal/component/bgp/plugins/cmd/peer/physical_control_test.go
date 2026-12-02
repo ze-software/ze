@@ -3,12 +3,14 @@ package peer
 
 import (
 	"context"
+	"net/netip"
+	"testing"
+
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"net/netip"
-	"testing"
 )
 
 type physicalPeerCapture struct {

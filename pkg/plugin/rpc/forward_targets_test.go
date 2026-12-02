@@ -3,9 +3,10 @@ package rpc
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestForwardCachedTargetSetRefusesPartialMixedAndRepeatedTargets(t *testing.T) {
