@@ -1,0 +1,130 @@
+# Test: BGP route server withholds RS-client learned routes and tags originated prefix on drain
+# QUESTION: When Ze runs as an IXP route server (`bgp-rs`) for RS clients E1
+# and E2 while also originating one prefix toward E2, does SIGTERM re-advertise
+# ONLY Ze's originated prefix with 65535:0 (exact hex) and withhold E1's
+# RS-forwarded route from E2 (RFC 7947 Section 2.2.4), followed by Cease 6/2?
+# A unit test cannot prove config -> bgp-rs + bgp-rib drain replay -> wire hex.
+# Exercises: SIGTERM -> Reactor.RunStopDrain -> bgp-rib drain-replay ->
+#            Session.writeUpdateBody (DestRSClient x ProvenanceEBGP withheld;
+#            DestRSClient x ProvenanceOriginated tagged) -> Cease 6/2.
+# VALIDATES: spec-daemon-drain-before-stop AC-9 (route-server matrix half).
+# PREVENTS:  route-server drain modifying or re-advertising RS client routes
+#            with 65535:0, or omitting 65535:0 on Ze's own originated prefix.
+
+option=env:var=ze.log.bgp.reactor:value=info
+
+# E1 (127.0.0.1, RS client AS 65001): announces 10.1.0.0/24 (NH 192.0.2.1).
+stdin=peer-e1:terminator=EOF_E1
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=await-file:path=e2.up
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_E1
+
+# E2 (127.0.0.2, RS client AS 65002): receives EOR + Ze originated 10.0.0.0/24 +
+# E1's transparent 10.1.0.0/24. On drain: receives ONLY 10.0.0.0/24 with 65535:0
+# (never E1's 10.1.0.0/24), then Cease 6/2.
+stdin=peer-e2:terminator=EOF_E2
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=established-file:path=e2.up
+# seq=1 (pre-drain): EOR + originated 10.0.0.0/24 + transparent E1 10.1.0.0/24.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE8400304C00002FE180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+# seq=2 (during drain): ONLY Ze's originated 10.0.0.0/24 with 65535:0.
+# Strict check mode fails on any extra UPDATE (including any replay of 10.1.0.0/24).
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE8400304C00002FEC00804FFFF0000180A0000
+# seq=3: Cease 6/2.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+# E1's RS-forwarded prefix (180A0100) must NEVER carry GRACEFUL_SHUTDOWN.
+reject=bgp:conn=1:pattern=C00804FFFF0000180A0100
+EOF_E2
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint bgp-rs {
+		internal bgp-rs;
+	}
+	endpoint drain-barrier {
+		external {
+			run "le test fixture plugin/drain-bgp-barrier e1=1 e2=3";
+		}
+		encoding json;
+	}
+}
+
+fib {
+	dummy { }
+}
+
+static {
+	table default {
+		route 192.0.2.0/24 {
+			next { hop 127.0.0.1 { } }
+		}
+	}
+}
+
+bgp {
+	drain-on-shutdown 2
+	router-id 192.0.2.254
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer e1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { final accept; }
+			export { final reject; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer e2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.254
+			}
+			nlri { ipv4/unicast add 10.0.0.0/24; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer-e1
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-e2
+cmd=foreground:seq=3:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=drain-fixture: barrier reached, sent SIGTERM
+expect=stderr:contains=bgp drain finished
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=panic

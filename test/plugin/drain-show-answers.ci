@@ -1,20 +1,22 @@
-# Test: show commands are answered over SSH and by the plugin while its drain is held
+# Test: show commands are answered over SSH and by the plugin while BGP and the plugin drain
+# QUESTION: While BGP itself waits out `drain-on-shutdown 3` and a drain-registered
+# plugin holds its own drain, do SSH `show bgp`, plugin `show bgp`, and a command
+# served on the draining plugin's event loop all answer within 1 s, and does the
+# BGP drain still complete afterward? A unit test cannot prove live SSH exec,
+# in-daemon BGP drain, and external plugin SDK concurrency together.
 # Exercises: SIGTERM (sent by the fixture once SSH answers) -> runStopDrain
-#            (cmd/ze/hub/drain.go) -> the SDK drain worker
-#            (pkg/plugin/sdk/sdk_drain.go), which runs the handler off the
-#            event loop. The handler sends `show bgp`, the BGP summary, over
-#            SSH (the SSH exec executor, cmd/ze/hub/service_ssh.go), then
-#            `show bgp` and the plugin's own `show drain-show status`, which
-#            only the plugin's event loop answers, through the plugin.
+#            (cmd/ze/hub/drain.go) -> BGP RunStopDrain (3 s) and the SDK drain
+#            worker (pkg/plugin/sdk/sdk_drain.go), which runs the handler off
+#            the event loop.
 # VALIDATES: spec-daemon-drain-before-stop AC-23: an operator's SSH `show bgp`,
 #            the same summary through the plugin, and a command the draining
-#            plugin serves are each answered within 1 s during the drain, and
-#            the drain is still answered and the daemon exits 0. The drain held
-#            is the fixture's own (1 s); the BGP drain arrives in phase 4.
-# PREVENTS:  management shut or blocked during the drain, so an operator's SSH
+#            plugin serves are each answered within 1 s while BGP drains for
+#            3 s, the BGP drain finishes cleanly, and the daemon exits 0.
+# PREVENTS:  management shut or blocked during a BGP drain, so an operator's SSH
 #            `show` waits for the drain to end; and a drain handler blocking
-#            the plugin's event loop, so a command routed to the plugin during
-#            the drain waits for the drain to end.
+#            the plugin's event loop.
+
+option=env:var=ze.log.bgp.reactor:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
@@ -51,6 +53,7 @@ environment {
 	}
 }
 bgp {
+	drain-on-shutdown 3
 	peer peer1 {
 		connection {
 			remote {
@@ -90,4 +93,5 @@ expect=stderr:contains=drain-fixture: show bgp over SSH answered during the drai
 expect=stderr:contains=drain-fixture: show bgp answered during the drain
 expect=stderr:contains=drain-fixture: plugin command answered during the drain
 expect=stderr:contains=drain-fixture: drain answered
+expect=stderr:contains=bgp drain finished
 reject=stderr:contains=drain-fixture: FAIL

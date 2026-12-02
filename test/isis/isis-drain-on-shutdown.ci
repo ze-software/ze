@@ -1,0 +1,54 @@
+# Test: SIGTERM with isis drain-on-shutdown sets overload bit on own LSP 0 during the wait
+# QUESTION: On SIGTERM with `isis { drain-on-shutdown 2; }` and a passive
+# interface (so LSP 0 exists without CAP_NET_RAW), does `show isis database`
+# show Ze's own LSP 0 transition from `overload: false` to `overload: true`
+# while the drain waits, with the expected drain log lines? A unit test cannot
+# prove live SIGTERM -> hub -> IS-IS plugin OnDrain -> `show isis database`.
+# Exercises: SIGTERM -> runStopDrain (cmd/ze/hub/drain.go) -> IS-IS OnDrain
+#            (internal/plugins/isis/drain.go) -> e.originate() with draining ->
+#            `show isis database` observed by drain-observe.
+# VALIDATES: spec-daemon-drain-before-stop AC-12 (CLI and log half; wire LSP
+#            flooding and Q-8 metrics are proven by isis-drain-on-shutdown-frr).
+# PREVENTS:  IS-IS stop drain failing to set the RFC 3787 overload bit on own
+#            LSP 0 or answering immediately without waiting.
+
+option=env:var=ze.log.plugin.server:value=info
+option=env:var=ze.log.isis:value=info
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint drain-observe {
+		external {
+			run "le test fixture plugin/drain-observe isis-overload";
+		}
+		encoding json;
+	}
+}
+
+fib {
+	dummy { }
+}
+
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	drain-on-shutdown 2
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-conf:ready=drain-fixture: ready
+expect=stderr:contains=drain-fixture: drain received kind=stop
+expect=stderr:contains=drain-fixture: observed isis-overload own-lsp0 overload=true
+expect=stderr:contains=isis drain started
+expect=stderr:contains=isis drain finished
+expect=stderr:contains=drain started
+expect=stderr:pattern=drain finished.*plugin=isis
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+cmd=stop:seq=2:name=daemon:signal=term

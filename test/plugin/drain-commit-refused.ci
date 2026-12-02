@@ -1,0 +1,93 @@
+# Test: a CLI config commit attempted during a held drain is refused by the shutdown fence
+# QUESTION: While a drain-registered plugin holds a 3 s stop drain after
+# commitReloads.close(), does a real `ze config edit` `commit now` over SSH get
+# refused with "daemon is shutting down; config reload refused"? A unit test
+# cannot prove the full SSH editor -> reloadGate refusal during a live stop drain.
+# Exercises: SIGTERM -> fenceCommitReloads closes reloadGate -> runStopDrain
+#            holds 3 s -> CLI `commit now` -> configMutationOwner.Reload ->
+#            reloadGate.admit returns false -> errDaemonStopping.
+# VALIDATES: spec-daemon-drain-before-stop AC-14: commit during drain refused
+#            with "daemon is shutting down; config reload refused", drain still
+#            finishes cleanly, daemon exits 0.
+# PREVENTS:  a commit admitted after shutdown began, mutating active config
+#            during the drain window.
+
+option=storage:value=disk
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint drain-commit-refused {
+		external {
+			run "le test fixture plugin/drain-commit-refused $PORT2 ze-bgp.conf";
+		}
+		encoding json;
+	}
+}
+
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 1
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=drain-fixture: drain received kind=stop
+expect=stderr:contains=drain-fixture: commit refused with daemon is shutting down; config reload refused
+expect=stderr:contains=drain-fixture: drain answered
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL

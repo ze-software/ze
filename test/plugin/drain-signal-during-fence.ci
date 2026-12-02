@@ -1,0 +1,97 @@
+# Test: SIGTERM during the config fence skips the drain, still sends Cease, and exits 0
+# QUESTION: When a live CLI config commit holds the config fence open and a
+# second SIGTERM arrives during that fence, does the daemon log "drain skipped
+# by signal", send no drain RPC, still send Cease 6/2, and exit 0? A unit test
+# cannot prove real OS signal delivery across the live config transaction fence
+# and BGP teardown.
+# Exercises: live CLI `commit now` -> plugin OnConfigApply holding reload open
+#            -> first SIGTERM enters fenceCommitReloads (cmd/ze/hub/main.go) ->
+#            second SIGTERM hits stopSignals in stopPhaseFence
+#            (cmd/ze/hub/drain.go) -> runStopDrain skips fan-out -> teardown.
+# VALIDATES: spec-daemon-drain-before-stop AC-6 row 3: "drain skipped by signal",
+#            no drain RPC sent to the drain-registered plugin, peer receives
+#            Cease 6/2, daemon exits 0 (not forced exit 1).
+# PREVENTS:  a signal during the config fence forcing exit 1 without Cease, or
+#            still running the drain fan-out after the fence finishes.
+
+option=storage:value=disk
+option=env:var=ze.log.plugin.server:value=info
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint drain-fence-delay {
+		external {
+			run "le test fixture plugin/drain-fence-delay $PORT2 ze-bgp.conf 1500ms";
+		}
+		encoding json;
+	}
+}
+
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 1
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=drain-fixture: sent second SIGTERM during config fence
+expect=stderr:contains=drain skipped by signal
+reject=stderr:contains=drain started
+reject=stderr:contains=forced exit
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL

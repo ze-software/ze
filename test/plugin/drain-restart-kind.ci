@@ -1,23 +1,21 @@
 # Test: SSH `restart` runs the drain with kind restart and cause in-place
-# QUESTION: Does real SSH restart finish the declared drain and exit for restart
-# without sending Cease? A unit cannot prove process exit and BGP wire delivery.
+# QUESTION: Does real SSH restart finish the declared drain and exit 75 for restart
+# without sending GRACEFUL_SHUTDOWN re-advertisements or Cease? A unit test cannot
+# prove process exit, SSH dispatch, and BGP wire silence together.
 # Exercises: SSH exec `restart` -> shared `request restart` dispatch
 #            (internal/component/plugin/server/daemon_restart.go) ->
 #            installed requestRestartStop(in-place) ->
 #            stopForRestart -> runStopDrain (cmd/ze/hub/drain.go) with
-#            stopDrainInput -> drain-responder's OnDrain.
-# VALIDATES: spec-daemon-drain-before-stop AC-7 (SSH restart half): the
-#            drain-registered plugin receives kind restart with cause
-#            in-place, answers, and the foreground daemon exits 75.
-#            The peer lingers, so it holds the session through the restart
-#            and fails on any Cease NOTIFICATION (type 3, code 6) the daemon
-#            sends before it closes the session in silence.
+#            stopDrainInput -> bgp OnDrain (DrainKindRestart replies at once)
+#            and drain-responder's OnDrain.
+# VALIDATES: spec-daemon-drain-before-stop AC-7 (SSH restart half): with BGP
+#            `drain-on-shutdown 5` and an announced route, the drain-registered
+#            plugin receives kind restart with cause in-place, BGP replies at
+#            once with NO GRACEFUL_SHUTDOWN UPDATE (no 65535:0, no LOCAL_PREF 0)
+#            and NO Cease NOTIFICATION (type 3, code 6), and the daemon exits 75.
 # PREVENTS:  a restart draining as a stop, which would make BGP tag every
 #            path graceful-shutdown and send Cease on a restart, and a restart
 #            that sends Cease (Reactor.StopForRestart notifying).
-# The GRACEFUL_SHUTDOWN re-advertisement half is not asserted here: this
-# config announces no route, and the BGP drain that would re-advertise one
-# arrives in phase 4 of the spec.
 
 option=storage:value=disk
 stdin=peer:terminator=EOF_PEER
@@ -25,10 +23,22 @@ option=tcp_connections:value=1
 option=timeout:value=20s
 option=linger:value=true
 
+# Initial originated route 10.0.0.0/24 on iBGP (local 1, remote 1):
+#   ORIGIN:     40010100          IGP
+#   AS_PATH:    400200            empty (iBGP)
+#   NEXT_HOP:   400304C0000201    192.0.2.1
+#   LOCAL_PREF: 40050400000064    100
+#   NLRI:       180A0000          10.0.0.0/24
+# attr len = 4+3+7+7 = 21 = 0x15; total = 19+2+2+21+4 = 48 = 0x30.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020140050400000064180A0000
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 # 0306 is a NOTIFICATION (type 3) with error code Cease (6), whatever its
 # subcode and length.
 reject=bgp:conn=1:pattern=0306
+# FFFF0000 is GRACEFUL_SHUTDOWN (65535:0); 40050400000000 is LOCAL_PREF 0.
+# Neither may appear on a restart.
+reject=bgp:conn=1:pattern=FFFF0000
+reject=bgp:conn=1:pattern=40050400000000
 EOF_PEER
 
 tmpfs=ze-bgp.conf:terminator=EOF_CONF
@@ -60,6 +70,7 @@ environment {
 }
 
 bgp {
+	drain-on-shutdown 5
 	peer peer1 {
 		connection {
 			remote {
@@ -81,6 +92,15 @@ bgp {
 			}
 			capability {
 				graceful-restart disable
+			}
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.1
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24
 			}
 		}
 		behavior {

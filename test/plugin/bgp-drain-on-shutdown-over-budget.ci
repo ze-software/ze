@@ -1,0 +1,60 @@
+# Test: committing bgp drain-on-shutdown above the BGP drain budget is refused
+# QUESTION: Does a live CLI commit setting `bgp drain-on-shutdown 61` (above
+# BGP's 60 s Stage 1 drain budget) fail at verify naming the leaf path, the
+# value, and the limit? A unit test cannot prove the CLI editor -> config
+# transaction -> BGP plugin OnConfigVerify refusal path end-to-end.
+# Exercises: `ze config edit` -> `set bgp drain-on-shutdown 61` -> `commit now`
+#            -> config transaction verify -> BGP plugin OnConfigVerify ->
+#            verifyBGPDrainOnShutdown (internal/component/bgp/plugin/drain.go).
+# VALIDATES: spec-daemon-drain-before-stop AC-5 (BGP): commit refused at verify
+#            naming `bgp drain-on-shutdown`, value `61`, and limit `60`.
+# PREVENTS:  an operator committing a BGP drain wait above the daemon drain
+#            budget that would later be cut short or rejected silently.
+
+option=storage:value=disk
+option=timeout:value=30s
+
+tmpfs=bgp-drain-budget.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=bgp-drain-budget.script:terminator=EOF_SCRIPT
+cli show bgp
+has 1.2.3.4
+send set bgp drain-on-shutdown 61
+send commit now
+wait commit blocked: 1 error(s)
+send show | errors
+wait bgp drain-on-shutdown 61 exceeds the BGP drain budget of 60 seconds
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start bgp-drain-budget.conf:timeout=30s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 bgp-drain-budget.conf bgp-drain-budget.script:timeout=30s
+expect=exit:code=0
+reject=stderr:contains=ZE-OBSERVER-FAIL

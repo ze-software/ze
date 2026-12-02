@@ -1,0 +1,85 @@
+# Test: BGP stop drain without bgp-rib logs refusal and still tags routes originated during drain
+# QUESTION: When `bgp-rib` is not loaded (replaced by an external endpoint that
+# registers no `request bgp rib drain-replay`), does SIGTERM with `bgp {
+# drain-on-shutdown 3; }` log "bgp drain: no Adj-RIB-Out replay (bgp-rib is not
+# loaded)", still tag a route originated during the drain with 65535:0 on the
+# wire, and send Cease 6/2 after the wait? A unit test cannot prove the live
+# plugin-server lookup miss + bus origination during drain + wire delivery.
+# Exercises: SIGTERM -> Reactor.RunStopDrain -> dispatcher lookup miss for
+#            "request bgp rib drain-replay" -> warning logged -> live route
+#            originated via `send bgp * update text` during drain -> tagged
+#            with 65535:0 by Session.writeUpdateBody -> Cease 6/2.
+# VALIDATES: spec-daemon-drain-before-stop AC-26 (a): refusal log line present,
+#            route originated during the drain reaches E2 with 65535:0 in exact
+#            hex, Cease 6/2 sent after wait, exit 0.
+# PREVENTS:  a missing bgp-rib causing a silent untagged stop or crashing the
+#            drain before live writes can be tagged.
+
+option=env:var=ze.log.bgp.reactor:value=info
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=25s
+option=asn:value=65002
+
+# seq=1 (pre-drain): EOR only (no pre-drain routes to replay without bgp-rib).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+
+action=sigterm:conn=1:seq=2
+
+# seq=3 (originated DURING the drain by drain-no-rib): 198.51.100.0/24 WITH 65535:0!
+#   ORIGIN:      40010100
+#   AS_PATH:     40020602010000FDE8  [65000]
+#   NEXT_HOP:    400304C00002FE      192.0.2.254
+#   COMMUNITIES: C00804FFFF0000      65535:0
+#   NLRI:        18C63364            198.51.100.0/24
+# attr len = 4+9+7+7 = 27 (0x001B); total = 19+2+2+27+4 = 54 (0x0036).
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE8400304C00002FEC00804FFFF000018C63364
+
+# seq=4 (after 3 s drain wait): Cease 6/2.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	# Naming this external endpoint `bgp-rib` suppresses compiled bgp-rib auto-load
+	# while registering no `request bgp rib drain-replay` command.
+	endpoint bgp-rib {
+		external {
+			run "le test fixture plugin/drain-no-rib";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	drain-on-shutdown 3
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer e2 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze start ze-bgp.conf:timeout=25s
+expect=exit:code=0
+expect=stderr:contains=bgp drain: no Adj-RIB-Out replay (bgp-rib is not loaded)
+expect=stderr:contains=drain-fixture: originated route during drain
+expect=stderr:contains=bgp drain finished
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=panic

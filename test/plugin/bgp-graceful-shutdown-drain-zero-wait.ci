@@ -1,0 +1,62 @@
+# Test: BGP drain-on-shutdown 0 sends no GRACEFUL_SHUTDOWN UPDATE and proceeds straight to Cease 6/2
+# QUESTION: With `bgp { drain-on-shutdown 0; }` and an announced prefix, does
+# SIGTERM emit zero UPDATEs after SIGTERM and deliver Cease 6/2 immediately?
+# A unit test cannot prove the full daemon stop path with zero wait on the wire.
+# Exercises: SIGTERM -> handleBGPDrain sees DrainOnShutdown()==0 -> returns nil
+#            at once -> teardown sends Cease 6/2 with no drain replay.
+# VALIDATES: spec-daemon-drain-before-stop AC-10: wait 0 sends no re-advertisement
+#            after SIGTERM, peer receives Cease 6/2 directly, exit 0.
+# PREVENTS:  drain-on-shutdown 0 still publishing drainScope or re-advertising
+#            prefixes with 65535:0.
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=asn:value=65001
+
+# seq=1 (pre-drain): originated 10.0.0.0/24 without 65535:0, plus EOR.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE8400304C00002FE180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+
+action=sigterm:conn=1:seq=2
+
+# seq=3: directly Cease 6/2 with NO intervening UPDATE (strict check mode fails on any UPDATE).
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+reject=bgp:conn=1:pattern=FFFF0000
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bgp {
+	drain-on-shutdown 0
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer e1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.254
+			}
+			nlri { ipv4/unicast add 10.0.0.0/24; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze start ze-bgp.conf:timeout=20s
+expect=exit:code=0
+reject=stderr:contains=bgp drain finished
+reject=stderr:contains=panic

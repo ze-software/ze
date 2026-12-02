@@ -1,0 +1,74 @@
+# Test: SSH `restart` with IS-IS drains with overload bit set on own LSP 0
+# QUESTION: On SSH `restart` with `isis { drain-on-shutdown 2; }`, does IS-IS
+# (which has no GR in Ze) treat kind `restart` like `stop` by setting `overload:
+# true` on own LSP 0 in `show isis database` for the wait and exiting 75? A
+# unit test cannot prove live SSH restart -> hub -> IS-IS OnDrain -> CLI show
+# -> exit 75.
+# Exercises: SSH `restart` -> stopForRestart -> runStopDrain (kind=restart
+#            cause=in-place) -> IS-IS OnDrain -> overload bit on own LSP 0 ->
+#            `show isis database` observed by drain-observe.
+# VALIDATES: spec-daemon-drain-before-stop AC-25 (c): IS-IS drains with overload
+#            bit true on SSH restart and exits 75.
+# PREVENTS:  IS-IS ignoring kind `restart` and dropping adjacencies without
+#            setting the overload bit.
+
+option=storage:value=disk
+option=env:var=ze.log.plugin.server:value=info
+option=env:var=ze.log.isis:value=info
+
+tmpfs=ze-isis.conf:terminator=EOF_CONF
+bus {
+	endpoint drain-observe {
+		external {
+			run "le test fixture plugin/drain-observe isis-overload";
+		}
+		encoding json;
+	}
+}
+
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+fib {
+	dummy { }
+}
+
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	drain-on-shutdown 2
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test fixture plugin/drain-ssh-restart $PORT2:timeout=30s
+cmd=foreground:seq=2:exec=ze start ze-isis.conf:timeout=30s
+expect=exit:code=75
+expect=stderr:contains=drain-fixture: sent restart output=message  restart initiated error=none
+expect=stderr:contains=drain-fixture: drain received kind=restart cause=in-place
+expect=stderr:contains=drain-fixture: observed isis-overload own-lsp0 overload=true
+expect=stderr:contains=isis drain started
+expect=stderr:contains=isis drain finished
+expect=stderr:pattern=drain finished.*plugin=isis
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

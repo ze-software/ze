@@ -1,0 +1,218 @@
+# Test: BGP graceful-shutdown drain matrix across eBGP, RR client, and iBGP non-client peers
+# QUESTION: On SIGTERM with eBGP peers E1 and E2 (`next-hop:unchanged`), RR client
+# I1, and iBGP non-client I2, plus one originated prefix, one E1-learned prefix,
+# and one I2-learned prefix reflected to I1, does every tagged cell receive the
+# exact drained wire UPDATE (65535:0, plus LOCAL_PREF 0 on iBGP only, keeping
+# `next-hop:unchanged` on E2), while the I2->I1 reflected prefix is withheld
+# (never re-sent or modified), followed by Cease 6/2 on every peer? A unit test
+# cannot prove config -> bgp-rib + bgp-rr + reactor egress rails -> wire bytes.
+# Exercises: SIGTERM -> Reactor.RunStopDrain -> bgp-rib drain-replay ->
+#            Session.writeUpdateBody + drainverdict.Judge + WithholdReplay ->
+#            exact wire frames across four live BGP sessions.
+# VALIDATES: spec-daemon-drain-before-stop AC-9 (route-reflector matrix half).
+# PREVENTS:  tagging reflected iBGP->iBGP routes, leaking LOCAL_PREF to eBGP,
+#            skipping `next-hop:unchanged` eBGP peers, or dropping LOCAL_PREF 0
+#            on originated / eBGP-learned paths toward iBGP peers.
+
+option=env:var=ze.log.bgp.reactor:value=info
+
+# E1 (127.0.0.1, eBGP AS 65001): announces 10.1.0.0/24 (NH 192.0.2.1), export rejected.
+stdin=peer-e1:terminator=EOF_E1
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=await-file:path=e2.up
+# ORIGIN IGP, AS_PATH [65001], NEXT_HOP 192.0.2.1, NLRI 10.1.0.0/24.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_E1
+
+# E2 (127.0.0.2, eBGP AS 65002, next-hop:unchanged): receives originated, E1, and I2;
+# on drain receives all three again with 65535:0, no LOCAL_PREF, next-hop unchanged.
+stdin=peer-e2:terminator=EOF_E2
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=established-file:path=e2.up
+# seq=1 (pre-drain): EOR + originated 10.0.0.0/24 + E1 10.1.0.0/24 + I2 10.2.0.0/24.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE8400304C00002FE180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE9400304C0000201180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE8400304C0000202180A0200
+# seq=2 (during drain): all three re-advertised with COMMUNITIES 65535:0, no LOCAL_PREF, NH unchanged.
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE8400304C00002FEC00804FFFF0000180A0000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDE80000FDE9400304C0000201C00804FFFF0000180A0100
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE8400304C0000202C00804FFFF0000180A0200
+# seq=3: Cease 6/2.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+# LOCAL_PREF (attr 5) must never appear on an eBGP session.
+reject=bgp:conn=1:pattern=400504
+EOF_E2
+
+# I1 (127.0.0.3, iBGP AS 65000, RR client): receives originated, E1, and reflected I2;
+# on drain receives originated + E1 with 65535:0 and LOCAL_PREF 0, and NO UPDATE for I2.
+stdin=peer-i1:terminator=EOF_I1
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65000
+option=open:value=router-id:id=127.0.0.3
+option=established-file:path=i1.up
+# seq=1 (pre-drain): EOR + originated 10.0.0.0/24 (LP 100) + E1 10.1.0.0/24 (LP 100) +
+# reflected I2 10.2.0.0/24 (LP 200, ORIGINATOR_ID 127.0.0.4, CLUSTER_LIST 10.0.0.1).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C00002FE40050400000064180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020140050400000064180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E020000002340010100400200400304C0000202400504000000C88009047F000004800A040A000001180A0200
+# seq=2 (during drain): ONLY originated 10.0.0.0/24 and E1 10.1.0.0/24 with LP 0 + 65535:0.
+# Strict check mode fails on any extra UPDATE (including any duplicate of 10.2.0.0/24).
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C40010100400200400304C00002FE40050400000000C00804FFFF0000180A0000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D02000000224001010040020602010000FDE9400304C000020140050400000000C00804FFFF0000180A0100
+# seq=3: Cease 6/2.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+# Reflected I2 route (ORIGINATOR_ID 127.0.0.4 = 8009047F000004) must NEVER carry 65535:0 or LP 0.
+reject=bgp:conn=1:pattern=C00804FFFF00008009047F000004
+reject=bgp:conn=1:pattern=400504000000008009047F000004
+EOF_I1
+
+# I2 (127.0.0.4, iBGP AS 65000, non-client): announces 10.2.0.0/24 (NH 192.0.2.2, LP 200);
+# receives originated + E1, and during drain receives both again with LP 0 + 65535:0.
+stdin=peer-i2:terminator=EOF_I2
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65000
+option=open:value=router-id:id=127.0.0.4
+option=await-file:path=i1.up
+# ORIGIN IGP, empty AS_PATH, NEXT_HOP 192.0.2.2, LOCAL_PREF 200, NLRI 10.2.0.0/24.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C0000202400504000000C8180A0200
+# seq=1 (pre-drain): EOR + originated 10.0.0.0/24 (LP 100) + E1 10.1.0.0/24 (LP 100).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C00002FE40050400000064180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020140050400000064180A0100
+# seq=2 (during drain): originated + E1 with LP 0 + 65535:0.
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C40010100400200400304C00002FE40050400000000C00804FFFF0000180A0000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D02000000224001010040020602010000FDE9400304C000020140050400000000C00804FFFF0000180A0100
+# seq=3: Cease 6/2.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_I2
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint bgp-rr {
+		internal bgp-rr;
+	}
+	endpoint drain-barrier {
+		external {
+			run "le test fixture plugin/drain-bgp-barrier e1=1 e2=4 i1=4 i2=3 nhop=192.0.2.1/32 nhop=192.0.2.2/32";
+		}
+		encoding json;
+	}
+}
+
+fib {
+	dummy { }
+}
+
+bgp {
+	drain-on-shutdown 2
+	router-id 192.0.2.254
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer e1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { final accept; }
+			export { final reject; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer e2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { final accept; }
+			export { filters [ next-hop:unchanged ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.254
+			}
+			nlri { ipv4/unicast add 10.0.0.0/24; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer i1 {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true
+			cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.254
+			}
+			nlri { ipv4/unicast add 10.0.0.0/24; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer i2 {
+		connection {
+			remote { ip 127.0.0.4; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.254
+			}
+			nlri { ipv4/unicast add 10.0.0.0/24; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer-e1
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-e2
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peer-i1
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.4 --port $PORT:stdin=peer-i2
+cmd=foreground:seq=5:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=drain-fixture: barrier reached, sent SIGTERM
+expect=stderr:contains=bgp drain finished
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=panic

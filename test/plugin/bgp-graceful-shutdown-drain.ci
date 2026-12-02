@@ -1,0 +1,94 @@
+# Test: SIGTERM with bgp drain-on-shutdown re-advertises with 65535:0 then sends Cease 6/2
+# QUESTION: On SIGTERM with `bgp { drain-on-shutdown 2; }` and `bgp-rib` loaded,
+# does a real eBGP peer receive the originated prefix re-advertised with
+# GRACEFUL_SHUTDOWN (65535:0) and no LOCAL_PREF in exact wire hex, followed by
+# Cease 6/2 after the drain wait? A unit test cannot prove the full hub ->
+# BGP plugin OnDrain -> bgp-rib drain-replay -> Session.writeUpdateBody -> TCP
+# wire sequence.
+# Exercises: SIGTERM -> runStopDrain (cmd/ze/hub/drain.go) -> handleBGPDrain
+#            (internal/component/bgp/plugin/drain.go) -> Reactor.RunStopDrain ->
+#            request bgp rib drain-replay -> Session.writeUpdateBody -> teardown.
+# VALIDATES: spec-daemon-drain-before-stop AC-9 (single eBGP peer): exact hex
+#            UPDATE with COMMUNITIES 65535:0 (C00804FFFF0000), no LOCAL_PREF,
+#            then NOTIFICATION Cease 6/2, exit 0.
+# PREVENTS:  BGP stop drain failing to replay Adj-RIB-Out, omitting 65535:0,
+#            leaking LOCAL_PREF to eBGP, or tearing down before the drain replay.
+
+option=env:var=ze.log.bgp.reactor:value=info
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=25s
+option=asn:value=65001
+
+# seq=1 (pre-drain): originated 10.0.0.0/24 without 65535:0, plus EOR.
+#   ORIGIN:   40010100
+#   AS_PATH:  40020602010000FDE8  [65000]
+#   NEXT_HOP: 400304C00002FE      192.0.2.254
+#   NLRI:     180A0000            10.0.0.0/24
+# attr len = 4+9+7 = 20 (0x0014); total = 19+2+2+20+4 = 47 (0x002F).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE8400304C00002FE180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+
+action=sigterm:conn=1:seq=2
+
+# seq=3 (during drain): same prefix re-advertised with COMMUNITIES 65535:0 (C00804FFFF0000).
+# attr len = 20+7 = 27 (0x001B); total = 19+2+2+27+4 = 54 (0x0036).
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE8400304C00002FEC00804FFFF0000180A0000
+
+# seq=4 (after 2 s drain wait): Cease 6/2 Administrative Shutdown.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bgp {
+	drain-on-shutdown 2
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer e1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 192.0.2.254
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze start ze-bgp.conf:timeout=25s
+expect=exit:code=0
+expect=stderr:contains=bgp drain finished
+reject=stderr:contains=panic
+reject=stderr:contains=fatal error

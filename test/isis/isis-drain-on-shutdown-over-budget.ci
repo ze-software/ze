@@ -1,0 +1,66 @@
+# Test: committing isis drain-on-shutdown above the IS-IS drain budget is refused
+# QUESTION: Does a live CLI commit setting `isis drain-on-shutdown 61` (above
+# IS-IS's 60 s Stage 1 drain budget) fail at verify naming the leaf path, the
+# value, and the limit? A unit test cannot prove the CLI editor -> config
+# transaction -> IS-IS plugin OnConfigVerify refusal path end-to-end.
+# Exercises: `ze config edit` -> `set isis drain-on-shutdown 61` -> `commit now`
+#            -> config transaction verify -> IS-IS plugin OnConfigVerify ->
+#            validateDrainOnShutdown (internal/plugins/isis/config.go).
+# VALIDATES: spec-daemon-drain-before-stop AC-5 (IS-IS): commit refused at
+#            verify naming `isis drain-on-shutdown`, value `61`, and limit `60`.
+# PREVENTS:  an operator committing an IS-IS drain wait above the daemon drain
+#            budget.
+
+option=storage:value=disk
+option=timeout:value=30s
+
+tmpfs=isis-drain-budget.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+fib {
+	dummy { }
+}
+
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=isis-drain-budget.script:terminator=EOF_SCRIPT
+cli show isis database
+has 0000.0000.0001
+send set isis drain-on-shutdown 61
+wait set isis drain-on-shutdown 61
+send commit now
+wait commit failed:
+send show | errors
+wait isis drain-on-shutdown 61 exceeds the IS-IS drain budget of 60 seconds
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start isis-drain-budget.conf:timeout=30s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 isis-drain-budget.conf isis-drain-budget.script:timeout=30s
+expect=exit:code=0
+reject=stderr:contains=ZE-OBSERVER-FAIL
