@@ -67,9 +67,17 @@ func TestOriginRuntimeEndedProducerKeepsOnlyOriginalWire(t *testing.T) {
 	replay := originRuntimeRoute(record)
 	result, err = f.send(t, t.Context(), replay)
 	require.NoError(t, err)
+	require.Equal(t, rpc.SelectedUnchanged, result.Results[0].Outcome)
+	require.Len(t, updateBodies(t, f.conn.written()), 1)
+
+	batch, err := plugin.NewSelectedBatch(rpc.SelectRoutesInput{Destination: f.peer.addrString,
+		DestinationSession: f.peer.session.initialReplay.Load(), Refresh: true, Routes: []rpc.SelectedRoute{replay}})
+	require.NoError(t, err)
+	result, err = f.api.SelectRoutes(t.Context(), batch, f.owner)
+	require.NoError(t, err)
 	require.Equal(t, rpc.SelectedWritten, result.Results[0].Outcome)
 	bodies := updateBodies(t, f.conn.written())
-	require.GreaterOrEqual(t, len(bodies), 2)
+	require.Len(t, bodies, 2)
 	last := bodies[len(bodies)-1]
 	require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.18.7.0/24")}, updatePrefixes(t, last, false))
 	path, present := bodyPathAttr(t, last, 2)

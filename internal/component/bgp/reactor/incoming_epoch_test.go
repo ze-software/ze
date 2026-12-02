@@ -59,7 +59,10 @@ func TestIncomingPrivateOpenKeepsSelectedGeneration(t *testing.T) {
 				}
 				incomingIngressEOF(t, outgoing)
 				delayOpenAwait(t, func() bool {
-					return peer.currentSession() != original && peer.SessionState() == fsm.StateEstablished
+					// A private candidate can already be in Established when the
+					// peer starts adopting it. Wait for selected publication.
+					selected := peer.establishedSession.Load()
+					return selected != nil && selected != original
 				})
 			} else {
 				closeConnQuietly(incoming)
