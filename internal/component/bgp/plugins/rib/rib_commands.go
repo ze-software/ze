@@ -226,7 +226,6 @@ func doRegisterBuiltinCommands() {
 		handler CommandHandler
 	}{
 		{[]string{"request bgp rib recovery"}, "Read source-owned DOWN recovery", (*RIBManager).recoveryCommand},
-		{[]string{cmdDrainReplay}, "Replay Adj-RIB-Out for BGP graceful shutdown drain", (*RIBManager).drainReplayCommand},
 		{[]string{flowSpecGateCommand}, "Answer the FlowSpec lookup for another process", (*RIBManager).flowSpecGateAnswerCommand},
 		{[]string{cmdFleetSourceBGPRIB}, "Read BGP RIB route count for fleet sampling", (*RIBManager).fleetSourceCommand},
 		{[]string{"show bgp rib status"}, "Show RIB status (peer count, route counts)",
