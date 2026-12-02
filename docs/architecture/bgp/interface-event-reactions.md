@@ -4,6 +4,7 @@
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
+| Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. This supersedes the dampening clause of the 2026-11-22 decision below. | Route suppression based on flap history and vendor parity commands that depend on that suppression | plan/proposals/spec-bcp194-5-damping.md | 2026-12-02 |
 | Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer cooldown with at most one queued trailing re-pass; BGP route flap dampening (RFC 2439) is a separate concept and, if ever implemented, must be an option off by default ("flap dampening should be an option and off by default as since the RFC it was found to not help. 1A is fine.") | Adding an unconditional settle delay before the first re-advertisement pass, omitting per-peer burst coalescing on active-pass flaps, or enabling RFC 2439 route flap dampening by default | plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md | 2026-11-22 |
 | The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed: every route of that family is sent again, a native IPv4 or otherwise unchanged route included, with its unchanged content, and peers and families that are not candidates send nothing. It follows the standing decision to match BIRD and FRR, FRR deciding where they differ, and FRR re-announces a whole family at a time. Thomas approved the rewording of the acceptance criterion that said an unchanged native IPv4 route sends nothing (answered "a", voice-transcribed) | A per-route re-advertisement rail inside a candidate family, a bracket that holds only part of a family's output, or re-sending a family that is not a candidate | plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md | 2026-11-30 |
 | A peer's link scope is published by the watch fan-out, the configuration reload and the establishment, each from the address and neighbor tables read through one ordered reader (`readLinkTables`) and inside the peer's publication section (`scopePublishMu`), which keeps the newer read; the fan-out also stores the scope of a peer with no session while its forwarding facts stay nil. Thomas chose this over taking `refreshPeerLinkScopesMu` in the reload and the establishment (answered "a", voice-transcribed) | Storing a scope read before a change after the scope read after it, ordering the reload or the establishment by the fan-out's mutex, or leaving a peer with no session without its scope | plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md | 2026-11-30 |
@@ -17,6 +18,29 @@ names the link-local address of another router on a shared subnet.
 
 <!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- startAddressWatch, addressWatchWorker, addressSync.apply -->
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- handleAddressAdded, handleAddressRemoved, refreshPeerLinkScopes -->
+
+## BGP route-flap dampening
+
+After a single withdrawal, BGP speakers may try several alternative paths to
+the same prefix. A router several AS hops away can see those updates as
+multiple flaps and suppress the recovered route. Mao et al. showed that the
+RIPE parameters used at the time could suppress a route withdrawn and
+reannounced once for up to an hour. The RIPE Routing Working Group subsequently
+recommended against deployment in ISP networks with the implementations of
+the time. Operators discussed the effect at RIPE 43, APNIC 20 and AfNOG 2003.
+[SIGCOMM 2002 paper](https://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.html),
+[RIPE-378 §§2.1 and 4](https://ftp.ripe.net/ripe/docs/ripe-378.pdf),
+[RIPE 43 slides](https://ripe43.ripe.net/presentations/ripe43-routing-flap.pdf),
+[APNIC 20 slides](https://conference.apnic.net/20/docs/sigs/routing/routing-pres-smith-flap-damping.pdf),
+[AfNOG 2003 workshop](https://bgp4all.com/pfs/_media/conferences/afnog2003-bgp-troubleshooting.pdf#page=122).
+
+Later RIPE and IETF guidance recommends higher suppression thresholds to
+reduce the risk to normally converging routes. RFC 7454 §7 recommends using
+the adjusted thresholds. Ze's product decision is to leave route-flap
+dampening unsupported.
+[RIPE-580](https://ftp.ripe.net/ripe/docs/ripe-580.pdf),
+[RFC 7196 §§1 and 6](https://www.rfc-editor.org/rfc/rfc7196.html#section-6),
+[RFC 7454 §7](https://www.rfc-editor.org/rfc/rfc7454.html#section-7).
 
 ## The decisions
 

@@ -343,6 +343,7 @@ Read before: changing or testing any protocol (BGP, IS-IS, OSPF, TFTP, YANG,
 DNS, IPsec, L2TP, etc.), `rfc/short/` summary, RFC test, discrimination record,
 or release-profile RFC list.
 
+- Ze excludes [BGP route-flap dampening](../docs/architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening), including opt-in support. Treat vendor commands that require route-flap dampening as unsupported by design.
 - A question the RFC text answers is not asked. Where the RFC is silent or
   unclear, the goal is interoperability: Ze must work with BIRD and FRR, so read
   their source and do what lets Ze interoperate with both. freeRtr's source
