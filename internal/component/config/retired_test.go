@@ -7,6 +7,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// VALIDATES: both retired flat BGP roots tell the operator where the block moved.
+func TestParseRefusesRetiredBGPFeatureRoots(t *testing.T) {
+	schema, err := YANGSchema()
+	require.NoError(t, err)
+	for _, name := range []string{"epe", "ls-export"} {
+		_, err := NewParser(schema).Parse("bgp-" + name + " { }")
+		require.ErrorContains(t, err, "write bgp { "+name+" { ... } } instead")
+		require.NotContains(t, err.Error(), "compiled without")
+	}
+}
+
 // VALIDATES: AC-12. Each retired way of attaching a process names its bus replacement,
 // and that replacement retains the endpoint, peer and state message in the tree.
 func TestParseRefusesRetiredProcessKeyword(t *testing.T) {

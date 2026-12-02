@@ -13,7 +13,8 @@ import (
 )
 
 // KeywordHint answers the text a parse error carries after an unknown keyword
-// written under parent (nil at the top level). A keyword that a gated plugin's
+// written under parent (nil at the top level). An explicitly retired keyword
+// names its replacement. Otherwise, a keyword that a gated plugin's
 // config root holds is unknown only because this build was compiled without
 // that plugin, so the hint says so and names the build tags that carry it
 // (registry.GatedConfigRootRequirements, from the generated table every build
@@ -26,6 +27,9 @@ import (
 // form the table's roots take; a path that crosses a list matches no root, so
 // a typo inside a list entry is never answered as a compiled-out plugin.
 func KeywordHint(parent []string, name string, known []string) string {
+	if hint := RetiredKeywordHint(name); hint != "" {
+		return hint
+	}
 	var path strings.Builder
 	for _, keyword := range parent {
 		path.WriteString(keyword)
