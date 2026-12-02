@@ -76,3 +76,51 @@ func TestGoYANGPreparation(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: PrepareGoYANG strips ambient GOFLAGS, GOWORK, GOENV, and CPU-arch
+// variables so CGO_ENABLED=0 host generation cannot fail under GOFLAGS=-race or
+// cross-target microarchitecture flags.
+// PREVENTS: Ambient GOFLAGS=-race breaking Go jobs before the main command runs.
+func TestPrepareGoYANGStripsAmbientGoFlagsAndWorkspace(t *testing.T) {
+	t.Setenv("MAKEFLAGS", "")
+	base := t.TempDir()
+	for _, file := range []string{"go.mod", "feature-gates.txt", yangCacheSource} {
+		path := filepath.Join(base, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	environ := []string{
+		"PATH=/keep",
+		"CGO_ENABLED=1",
+		"GOOS=linux",
+		"GOARCH=arm64",
+		"GOARM=7",
+		"GOARM64=v8.2",
+		"GOAMD64=v4",
+		"GO386=softfloat",
+		"GOMIPS=softfloat",
+		"GOMIPS64=softfloat",
+		"GOPPC64=power10",
+		"GORISCV64=rva22u64",
+		"GOWASM=satconv",
+		"GOFLAGS=-race",
+		"GOWORK=/tmp/go.work",
+		"GOENV=/tmp/go.env",
+	}
+	prep, err := PrepareGoYANG([]string{"go", "test", "./..."}, base, environ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prep == nil {
+		t.Fatal("Go job has no YANG preflight")
+	}
+	wantEnvironment := []string{"PATH=/keep", "CGO_ENABLED=0", "GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH}
+	if !slices.Equal(prep.Environ, wantEnvironment) {
+		t.Fatalf("YANG preflight environment %v, want %v", prep.Environ, wantEnvironment)
+	}
+}

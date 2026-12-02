@@ -22,7 +22,9 @@ package interoplab
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // labBuildTimeout bounds one cross-compile.
@@ -140,9 +143,31 @@ func StageBinaries(root string, noBuild bool, binaries ...LabBinary) PreflightCh
 // tool trimming it mid-build fails this cross-compile with a wave of "no such
 // file or directory" against Go's own standard library
 // (plan/journal/full-disk-false-red.md). Measured on 2026-09-04, twice.
+// ensureLabYANGCacheFn prepares the checkout's compiled YANG cache before a
+// lab cross-compile. A package var so unit tests can observe or refuse it.
+var ensureLabYANGCacheFn = ensureLabYANGCache
+
+func ensureLabYANGCache(ctx context.Context, root string) error {
+	_, err := os.Stat(filepath.Join(root, yangglue.CompilerCacheMarker))
+	// refuse-by-default: guards stageBinaries -- older source trees have no ensure command.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := yangglue.EnsureBuildCache(ctx, root); err != nil {
+		return fmt.Errorf("lab build YANG cache: %w", err)
+	}
+	return nil
+}
+
 func stageBinaries(ctx context.Context, docker *Docker, root, architecture string, binaries []LabBinary, progress io.Writer) error {
 	toolchain, err := gotoolchain.New(root)
 	if err != nil {
+		return err
+	}
+	if err := ensureLabYANGCacheFn(ctx, root); err != nil {
 		return err
 	}
 	// CGO stays off, which gotoolchain answers by default. A static Go binary

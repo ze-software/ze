@@ -278,6 +278,12 @@ func compiledArtifacts(root string, inventory sourceInventory) ([]string, error)
 	return paths, nil
 }
 
+// IsGeneratedFile reports whether path begins with the header written by the
+// compiled YANG generator. A read error is returned rather than treated as false.
+func IsGeneratedFile(path string) (bool, error) {
+	return hasGeneratedHeader(path)
+}
+
 func hasGeneratedHeader(path string) (bool, error) {
 	file, err := os.Open(path) //nolint:gosec // discovery selected only generated Go file names in the checkout
 	if err != nil {

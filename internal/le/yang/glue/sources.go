@@ -30,6 +30,33 @@ type sourceInventory struct {
 	migration   string
 }
 
+// DaemonSchemaPackages returns the sorted checkout-relative directories of
+// every production YANG schema package that registers into the daemon schema
+// registry, discovered from tracked .yang source files without requiring
+// generated register.go files to exist on disk.
+//
+// Test harness packages under internal/test/ and the isolated ExaBGP migration
+// schema are excluded, matching the daemon composition root.
+func DaemonSchemaPackages(root string) ([]string, error) {
+	inventory, err := discoverSourceInventory(root)
+	if err != nil {
+		return nil, err
+	}
+	var packages []string
+	if len(inventory.bootstrap.names) > 0 {
+		packages = append(packages, relativeTo(root, inventory.bootstrap.path))
+	}
+	for _, dir := range inventory.packages {
+		rel := relativeTo(root, dir.path)
+		if strings.HasPrefix(rel, "internal/test/") {
+			continue
+		}
+		packages = append(packages, rel)
+	}
+	slices.Sort(packages)
+	return packages, nil
+}
+
 func discoverSourceInventory(root string) (sourceInventory, error) {
 	dirs, err := discoverSchemaDirectories(root)
 	if err != nil {

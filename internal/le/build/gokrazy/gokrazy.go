@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/appliance/instance"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 var _ = env.MustRegister(env.EnvEntry{Key: "ze.gok.debug", Type: "bool", Description: "Print `le build gokrazy` debug output (resolved GOMODCACHE path and arguments)"})
@@ -31,6 +33,24 @@ var runtimeKernelTreeFn = appliance.RuntimeKernelTree
 // runtimeKernelReachableFn is appliance.GokrazyRuntimeKernelReachable, a
 // variable so a test can play a host whose cache holds the kernel.
 var runtimeKernelReachableFn = appliance.GokrazyRuntimeKernelReachable
+
+// ensureYANGCacheFn prepares the checkout's compiled YANG cache before gok
+// compiles Ze packages. A package var so unit tests can assert it runs before
+// kernel resolution without compiling a whole checkout.
+var ensureYANGCacheFn = ensureYANGCache
+
+func ensureYANGCache(ctx context.Context, root string) error {
+	_, err := os.Stat(filepath.Join(root, yangglue.CompilerCacheMarker))
+	// refuse-by-default: guards Run -- fixtures and older trees without cache.go have no ensure command.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = yangglue.EnsureBuildCache(ctx, root)
+	return err
+}
 
 const (
 	// parentDirFlag is the gok flag naming the directory that contains one
@@ -233,6 +253,12 @@ func Run(root string, args []string) int {
 	// The host go is checked before prepareArgs resolves the runtime kernel,
 	// which builds for about 30 minutes on a cold cache before gok runs go.
 	if err := appliance.CheckGoToolchain(filepath.Join(root, "go.mod")); err != nil {
+		return fail(err)
+	}
+
+	// Ensure compiled YANG exists before prepareArgs resolves the runtime
+	// kernel or ExecuteGok compiles Ze packages from this checkout.
+	if err := ensureYANGCacheFn(context.Background(), root); err != nil {
 		return fail(err)
 	}
 

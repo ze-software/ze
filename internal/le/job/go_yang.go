@@ -8,12 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
-	"github.com/ze-software/ze/internal/core/env"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 const (
@@ -83,12 +82,10 @@ func PrepareGoYANG(argv []string, dir string, environ []string) (*GoYANGPreparat
 	if !filepath.IsAbs(program) && strings.ContainsRune(program, filepath.Separator) {
 		program = filepath.Join(commandDir, program)
 	}
-	host := env.Without(environ, "GOOS", "GOARCH", "GOARM", "GOARM64", "GOAMD64",
-		"GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM", "CGO_ENABLED")
 	return &GoYANGPreparation{
 		Argv:    []string{program, "run", "./" + yangGeneratorPath, "ensure"},
 		Dir:     root,
-		Environ: append(host, "CGO_ENABLED=0", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH),
+		Environ: yangglue.HostGeneratorEnv(environ),
 	}, nil
 }
 

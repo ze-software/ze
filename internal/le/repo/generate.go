@@ -78,9 +78,9 @@ var generationActions = []generationAction{
 }
 
 var generationChecks = []generationAction{
+	{area: "yang glue", verb: verbCheck, answer: yangglue.Answer},
 	{area: "plugin imports", verb: verbCheck, answer: pluginimports.Answer},
 	{area: "plugin gated-table", verb: verbCheck, answer: gatedtable.Answer},
-	{area: "yang glue", verb: verbCheck, answer: yangglue.Answer},
 	{area: "repo feature-tags", verb: verbCheck, answer: repofeaturetags.Answer},
 	{area: "web assets", verb: verbCheck, answer: webassets.Answer},
 	{area: "web vendor", verb: verbCheck, answer: webvendor.Answer},

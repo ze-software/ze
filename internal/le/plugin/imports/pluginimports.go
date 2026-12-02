@@ -5,7 +5,9 @@
 // of package whose init() has to run for a feature to exist:
 //
 //   - a plugin: any register.go under a plugin search root
-//   - a schema package: a yang/ or schema/ register.go importing config/yang
+//   - a schema package: a production yang/ or coreyang/ directory holding
+//     .yang sources, or a hand-written yang/, schema/, or coreyang/
+//     register.go importing config/yang
 //   - an RPC command package: a file calling pluginserver.RegisterRPCs
 //   - an event namespace: a file calling .RegisterNamespace(
 //   - a CLI command owner: a file calling a command or command/registry
@@ -38,6 +40,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // allDir is the composition root's package directory, relative to the tree.
@@ -375,15 +378,35 @@ func isSchemaRegistrationDir(name string) bool {
 	return name == schemaDir || name == yangDir || name == coreYangDir
 }
 
-// discoverSchemas finds the generated packages importing the YANG registry
-// to register their modules. An isolated importer of the model is not a
-// registration package, including the ExaBGP migration schema.
-// A schema package under internal/plugins is included because its plugin parent
-// does not import it.
+// discoverSchemas finds every production YANG schema package registering into
+// the daemon schema registry. Compiled schema packages are discovered from
+// their tracked .yang sources via yangglue so a fresh checkout with no
+// generated register.go files on disk produces the same composition root.
+// Hand-written schema registrations (without the yangglue generated header)
+// are still discovered by walking register.go under yang/, schema/, or
+// coreyang/. An isolated importer of the model is excluded, including the
+// ExaBGP migration schema. A schema package under internal/plugins is included
+// because its plugin parent does not import it.
 func discoverSchemas(root, module string) ([]string, error) {
+	seen := map[string]bool{}
 	var imports []string
 
-	err := filepath.WalkDir(filepath.Join(root, "internal"), func(pathname string, d fs.DirEntry, err error) error {
+	sourceDirs, err := yangglue.DaemonSchemaPackages(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range sourceDirs {
+		var tb textbuf.Buffer
+		imp := tb.Str(module).Byte('/').Str(rel).String()
+		if seen[imp] {
+			continue
+		}
+		seen[imp] = true
+		imports = append(imports, imp)
+	}
+
+	registryImport := strconv.Quote(module + "/internal/" + registryPackage)
+	err = filepath.WalkDir(filepath.Join(root, "internal"), func(pathname string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -409,12 +432,25 @@ func discoverSchemas(root, module string) ([]string, error) {
 			return nil
 		}
 
-		registryImport := strconv.Quote(module + "/internal/" + registryPackage)
+		// Generated schema registrations are owned by yangglue and discovered
+		// from their tracked .yang sources above. Read the file first so an
+		// unreadable register.go stops the run rather than failing open, and
+		// ignore generated headers so stale artifacts cannot resurrect a
+		// deleted schema package.
+		generated, genErr := yangglue.IsGeneratedFile(pathname)
+		if genErr != nil {
+			return genErr
+		}
+		if generated {
+			return nil
+		}
+
 		holds, readErr := fileHolds(pathname, registryImport)
 		if readErr != nil {
 			return readErr
 		}
-		if holds {
+		if holds && !seen[imp] {
+			seen[imp] = true
 			imports = append(imports, imp)
 		}
 

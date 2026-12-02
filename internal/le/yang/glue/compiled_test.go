@@ -225,6 +225,48 @@ func TestCompiledSourceCheckReadsInvalidBytes(t *testing.T) {
 	require.Equal(t, []string{bgpSchema, migrationSchema, compiledPartSource, compiledHostSource, added}, stale)
 }
 
+// TestWriteCompiledRemovesObsoleteGeneratedFiles deletes the last .yang source
+// in a schema package and proves WriteCompiled removes its obsolete generated
+// Go so a subsequent CheckCompiled reports clean.
+// VALIDATES: WriteCompiled computes and removes obsolete compiler-owned artifacts.
+// PREVENTS: stale compiled.go/register.go surviving ./le yang glue update after a
+// schema directory's last .yang file is deleted.
+func TestWriteCompiledRemovesObsoleteGeneratedFiles(t *testing.T) {
+	root := compiledFixture(t)
+	const (
+		extraSource = "internal/plugins/obsolete/yang/ze-obsolete.yang"
+		extraGo     = "internal/plugins/obsolete/yang/compiled.go"
+		extraReg    = "internal/plugins/obsolete/yang/register.go"
+	)
+	write(t, root, extraSource, `module ze-obsolete {
+		yang-version 1.1;
+		namespace "urn:ze:obsolete";
+		prefix obs;
+		leaf note { type string; }
+	}`)
+
+	_, err := WriteCompiled(root)
+	require.NoError(t, err)
+	require.FileExists(t, filepath.Join(root, extraGo))
+	require.FileExists(t, filepath.Join(root, extraReg))
+
+	require.NoError(t, os.Remove(filepath.Join(root, extraSource)))
+
+	stale, err := CheckCompiled(root)
+	require.NoError(t, err)
+	require.Contains(t, stale.Stale, extraGo)
+	require.Contains(t, stale.Stale, extraReg)
+
+	_, err = WriteCompiled(root)
+	require.NoError(t, err)
+	require.NoFileExists(t, filepath.Join(root, extraGo))
+	require.NoFileExists(t, filepath.Join(root, extraReg))
+
+	clean, err := CheckCompiled(root)
+	require.NoError(t, err)
+	require.Empty(t, clean.Stale)
+}
+
 func readCompiledFixtureFile(t *testing.T, root, rel string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, rel))

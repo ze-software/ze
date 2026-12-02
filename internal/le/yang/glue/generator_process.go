@@ -13,7 +13,21 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/env"
 )
+
+// HostGeneratorEnv strips cross-target and ambient Go override variables before
+// pinning host CGO_ENABLED=0, GOOS, and GOARCH for the standalone YANG
+// generator.
+func HostGeneratorEnv(environ []string) []string {
+	host := env.Without(environ,
+		"GOOS", "GOARCH", "GOARM", "GOARM64", "GOAMD64",
+		"GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
+		"CGO_ENABLED", "GOFLAGS", "GOWORK", "GOENV",
+	)
+	return append(host, "CGO_ENABLED=0", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+}
 
 func hasCheckoutGenerator(root string) (bool, error) {
 	_, err := os.Stat(filepath.Join(root, CompilerCacheMarker))
@@ -26,12 +40,11 @@ func hasCheckoutGenerator(root string) (bool, error) {
 
 // runCheckoutGenerator compiles the host tool from the same checkout it reads.
 // An older le executable can dispatch the operation without lending it its
-// linked compiler or inheriting a target Go overlay or module workspace.
+// linked compiler or inheriting a target Go overlay, flags, or module workspace.
 func runCheckoutGenerator(ctx context.Context, root, verb string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "go", "run", "./internal/le/yang/glue/gen", verb) //nolint:gosec // G204: callers provide only fixed standalone generator verbs.
 	command.Dir = root
-	command.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH,
-		"CGO_ENABLED=0", "GOFLAGS=-mod=vendor", "GOWORK=off")
+	command.Env = append(HostGeneratorEnv(os.Environ()), "GOWORK=off", "GOENV=off")
 	var stderr strings.Builder
 	command.Stderr = &stderr
 	out, err := command.Output()

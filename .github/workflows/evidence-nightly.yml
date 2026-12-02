@@ -28,6 +28,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
       - name: Run every native fuzz target
         run: ./le test fuzz run
 
@@ -46,6 +48,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
       # The hosted runner's Docker applies AppArmor, and the kernel probe a lab
       # runs before its scenarios asks for Ze's profile ze-kernel-probe, which
       # the runner has not loaded: runc then fails to apply it, and
@@ -85,6 +89,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
       - name: Live RPKI against a real stayrtr cache
         run: ./le test integration live-rpki
 
@@ -98,6 +104,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      # Prepare compiled YANG as the runner user before any sudo step so
+      # generated schema files in the checkout are never root-owned.
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
       - name: Install kernel integration dependencies
         run: |
           sudo apt-get update

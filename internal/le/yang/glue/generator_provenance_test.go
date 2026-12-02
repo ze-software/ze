@@ -4,6 +4,7 @@ package yangglue
 
 import (
 	"encoding/json"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -75,6 +76,98 @@ func main() {
 	require.ErrorContains(t, err, "current compiler refuses the source")
 	require.Equal(t, string(legacyManifest), readCompiledFixtureFile(t, root, compiledManifestPath))
 	require.Equal(t, previousGo, readCompiledFixtureFile(t, root, compiledHostGo))
+}
+
+// VALIDATES: HostGeneratorEnv and runCheckoutGenerator strip ambient GOFLAGS,
+// GOWORK, GOENV, and cross-target CPU architecture variables before pinning
+// host CGO_ENABLED=0, GOOS, and GOARCH.
+// PREVENTS: Ambient GOFLAGS=-race or GOAMD64=v4 breaking the standalone YANG
+// generator invoked by EnsureBuildCache or native yang glue actions.
+func TestRunCheckoutGeneratorStripsTargetAndAmbientGoEnv(t *testing.T) {
+	input := []string{
+		"PATH=/keep",
+		"CGO_ENABLED=1",
+		"GOOS=plan9",
+		"GOARCH=386",
+		"GOARM=7",
+		"GOARM64=v8.2",
+		"GOAMD64=v4",
+		"GO386=softfloat",
+		"GOMIPS=softfloat",
+		"GOMIPS64=softfloat",
+		"GOPPC64=power10",
+		"GORISCV64=rva22u64",
+		"GOWASM=satconv",
+		"GOFLAGS=-race",
+		"GOWORK=/nonexistent/go.work",
+		"GOENV=/nonexistent/go.env",
+	}
+	gotEnv := HostGeneratorEnv(input)
+	require.Equal(t, []string{
+		"PATH=/keep",
+		"CGO_ENABLED=0",
+		"GOOS=" + runtime.GOOS,
+		"GOARCH=" + runtime.GOARCH,
+	}, gotEnv)
+
+	root := compiledFixtureWithGenerator(t, `package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+)
+
+func main() {
+	for _, banned := range []string{
+		"GOFLAGS", "GOARM", "GOARM64", "GOAMD64",
+		"GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
+	} {
+		if val, set := os.LookupEnv(banned); set {
+			fmt.Fprintf(os.Stderr, "%s leaked as %q\n", banned, val)
+			os.Exit(1)
+		}
+	}
+	want := map[string]string{
+		"CGO_ENABLED": "0",
+		"GOOS":        runtime.GOOS,
+		"GOARCH":      runtime.GOARCH,
+		"GOWORK":      "off",
+		"GOENV":       "off",
+	}
+	for key, expected := range want {
+		if got := os.Getenv(key); got != expected {
+			fmt.Fprintf(os.Stderr, "%s = %q, want %q\n", key, got, expected)
+			os.Exit(1)
+		}
+	}
+	fmt.Print("ok")
+}
+`)
+
+	for _, kv := range []struct{ key, val string }{
+		{"CGO_ENABLED", "1"},
+		{"GOOS", "plan9"},
+		{"GOARCH", "386"},
+		{"GOARM", "7"},
+		{"GOARM64", "v8.2"},
+		{"GOAMD64", "v4"},
+		{"GO386", "softfloat"},
+		{"GOMIPS", "softfloat"},
+		{"GOMIPS64", "softfloat"},
+		{"GOPPC64", "power10"},
+		{"GORISCV64", "rva22u64"},
+		{"GOWASM", "satconv"},
+		{"GOFLAGS", "-race"},
+		{"GOWORK", "/nonexistent/go.work"},
+		{"GOENV", "/nonexistent/go.env"},
+	} {
+		t.Setenv(kv.key, kv.val)
+	}
+
+	out, err := runCheckoutGenerator(t.Context(), root, "ensure")
+	require.NoError(t, err)
+	require.Equal(t, "ok", string(out))
 }
 
 func compiledFixtureWithGenerator(t *testing.T, source string) string {

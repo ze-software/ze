@@ -315,3 +315,39 @@ func TestStageBinaryTimeoutNamesTheBoundAndTheFix(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: stageBinaries ensures the checkout's compiled YANG cache is ready
+// before starting any lab cross-compile, and refuses before running `go build`
+// when YANG cache preparation fails.
+// PREVENTS: interop lab preflight failing with missing generated schema files on
+// a fresh checkout.
+func TestStageBinariesEnsuresYANGCacheBeforeBuild(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatalf("resolve the checkout root: %v", err)
+	}
+	binary := LabBinary{Name: "ze", Base: repofeaturetags.DaemonBase, Output: "test/interop/ze-linux"}
+
+	var calledRoot string
+	old := ensureLabYANGCacheFn
+	t.Cleanup(func() { ensureLabYANGCacheFn = old })
+	ensureLabYANGCacheFn = func(_ context.Context, gotRoot string) error {
+		calledRoot = gotRoot
+		return errors.New("yang cache refused")
+	}
+
+	runner := newBuildRunner("amd64")
+	err = StageBinaries(root, false, binary)(context.Background(), newDocker(runner))
+	if err == nil {
+		t.Fatal("StageBinaries succeeded despite YANG cache refusal")
+	}
+	if !strings.Contains(err.Error(), "yang cache refused") {
+		t.Errorf("error = %q, want yang cache refusal", err)
+	}
+	if calledRoot != root {
+		t.Errorf("ensureLabYANGCacheFn called with %q, want %q", calledRoot, root)
+	}
+	if len(runner.builds()) != 0 {
+		t.Fatalf("go build ran after YANG cache refusal: %v", runner.builds())
+	}
+}

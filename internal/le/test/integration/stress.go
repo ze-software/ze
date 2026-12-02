@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 const StressAction = "stress"
@@ -489,6 +491,9 @@ func (r *stressRunner) buildZe(ctx context.Context) *StressBirdFailure {
 	if err != nil {
 		return stressBirdFailure("preflight", gaterun.CannotStart, "derive the DUT build tags: "+err.Error())
 	}
+	if err := ensureStressYANGCache(ctx, r.base.root); err != nil {
+		return stressBirdFailure("preflight", gaterun.CannotStart, "stress DUT YANG cache: "+err.Error())
+	}
 	r.zeBinary = filepath.Join(r.base.root, stressZeBinaryRel)
 	environ := slices.Clone(r.base.environ)
 	environ = append(environ, "CGO_ENABLED=0")
@@ -503,6 +508,19 @@ func (r *stressRunner) buildZe(ctx context.Context) *StressBirdFailure {
 		return stressBirdFailure("preflight", result.code, stressBuildFailureMessage(result))
 	}
 	return nil
+}
+
+func ensureStressYANGCache(ctx context.Context, root string) error {
+	_, err := os.Stat(filepath.Join(root, yangglue.CompilerCacheMarker))
+	// refuse-by-default: guards buildZe -- fixtures and older checkouts without cache.go have no ensure command.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = yangglue.EnsureBuildCache(ctx, root)
+	return err
 }
 
 // stressBuildOutputLines bounds the compiler output a failed DUT build carries

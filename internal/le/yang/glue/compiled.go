@@ -58,7 +58,11 @@ func writeCompiled(root string) (WriteReport, error) {
 	if err != nil {
 		return WriteReport{}, err
 	}
-	return publishCompiled(root, files, dirs, nil)
+	obsolete, err := obsoleteCacheFiles(root, files)
+	if err != nil {
+		return WriteReport{}, err
+	}
+	return publishCompiled(root, files, dirs, obsolete)
 }
 
 func publishCompiled(root string, files []glue, dirs int, obsolete []string) (WriteReport, error) {

@@ -76,6 +76,11 @@ func StreamTee(argv []string, dir string, environ []string, tally io.Writer) int
 		Note("error: a gate declared no command to run")
 		return CannotStart
 	}
+	if err := prepareGoYANG(context.Background(), argv, dir); err != nil {
+		var tb textbuf.Buffer
+		Note(tb.Str("  prepare built-in YANG cache: ").Err(err).String())
+		return 1
+	}
 
 	// The code uses context.Background without a deadline. A gate with a wall-clock
 	// cap includes the cap in its OWN argv. There, `timeout` can signal the whole
@@ -109,6 +114,11 @@ func StreamContext(ctx context.Context, argv []string, dir string, environ []str
 	if len(argv) == 0 {
 		Note("error: a gate declared no command to run")
 		return CannotStart, ProcessGroup{}
+	}
+	if err := prepareGoYANG(ctx, argv, dir); err != nil {
+		var tb textbuf.Buffer
+		Note(tb.Str("  prepare built-in YANG cache: ").Err(err).String())
+		return 1, ProcessGroup{}
 	}
 
 	//nolint:gosec // argv comes from an area's own table. le is a build-host tool controlled through a developer's argv

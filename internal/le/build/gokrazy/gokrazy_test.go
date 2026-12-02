@@ -5,7 +5,9 @@
 package buildgokrazy
 
 import (
+	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/appliance/instance"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -458,5 +461,85 @@ func TestForeignArchRefusedBeforeTheKernel(t *testing.T) {
 	}
 	if strings.Join(askedArgs, " ") != strings.Join(args, " ") {
 		t.Errorf("the check was asked about %v, want the command's args %v", askedArgs, args)
+	}
+}
+
+// VALIDATES: Run ensures the checkout's compiled YANG cache is prepared after
+// checking the Go toolchain and before resolving the runtime kernel or running
+// gok.
+// PREVENTS: `le build gokrazy` failing deep in gok on a fresh checkout without
+// generated YANG files.
+func TestRunEnsuresYANGCacheBeforePrepareArgs(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "gokrazy", "modcache"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/ze-software/ze\n\ngo 1.26.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	goroot := t.TempDir()
+	bin := filepath.Join(goroot, "bin")
+	marker := filepath.Join(goroot, filepath.FromSlash(appliance.StdpatchMarker))
+	for _, dir := range []string{bin, filepath.Dir(marker)} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(marker, []byte("package tls\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\necho go1.26.6\n"), 0o755); err != nil { //nolint:gosec // G306: the fake go must be executable
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Setenv("PATH", bin)
+	for _, key := range []string{"GOMODCACHE", "GOFLAGS", "GOPROXY", "CGO_ENABLED"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("GOROOT", goroot)
+	t.Setenv("GOTOOLCHAIN", "local")
+
+	oldKernel := runtimeKernelTreeFn
+	runtimeKernelTreeFn = func(string, string) (string, error) {
+		t.Fatal("runtime kernel resolved despite YANG cache preparation failure")
+		return "", nil
+	}
+	t.Cleanup(func() { runtimeKernelTreeFn = oldKernel })
+
+	var gotRoot string
+	oldYANG := ensureYANGCacheFn
+	ensureYANGCacheFn = func(_ context.Context, dir string) error {
+		gotRoot = dir
+		return errors.New("yang cache refused")
+	}
+	t.Cleanup(func() { ensureYANGCacheFn = oldYANG })
+
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close() //nolint:errcheck // test pipe cleanup
+	oldStderr := os.Stderr
+	os.Stderr = write
+	code := Run(root, []string{"--parent_dir", filepath.Join(root, "gokrazy"), "-i", "ze", "overwrite", "--full", "x.img"})
+	os.Stderr = oldStderr
+	write.Close() //nolint:errcheck,gosec // test pipe
+	stderr, err := io.ReadAll(read)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if code == 0 {
+		t.Fatal("Run succeeded despite YANG cache refusal")
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRoot != absRoot {
+		t.Errorf("ensureYANGCacheFn root = %q, want %q", gotRoot, absRoot)
+	}
+	if !strings.Contains(string(stderr), "yang cache refused") {
+		t.Errorf("stderr = %q, want yang cache refusal", string(stderr))
 	}
 }
