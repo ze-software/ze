@@ -112,10 +112,12 @@ type Server struct {
 	filterPushWG      sync.WaitGroup
 	filterPushStopped bool
 
-	engineSubscribers *engineEventSubscribers // Engine-side stream subscribers (orchestrator etc.)
-	monitors          *MonitorManager         // CLI monitor subscriptions
-	quiescers         QuiescerRegistry        // Subsystem drains invoked by `request quiesce`
-	stopHooks         stopHooks               // Work a command started that Stop ends (stop_hooks.go)
+	engineSubscribers       *engineEventSubscribers // Engine-side stream subscribers (orchestrator etc.)
+	monitors                *MonitorManager         // CLI monitor subscriptions
+	quiescers               QuiescerRegistry        // Subsystem drains invoked by `request quiesce`
+	stopHooks               stopHooks               // Work a command started that Stop ends (stop_hooks.go)
+	acceptedExternalMu      sync.RWMutex            // Guards acceptedExternalTargets
+	acceptedExternalTargets map[string]plugin.PluginConfig
 
 	// Plugin registration protocol
 	coordinator           *plugin.StartupCoordinator // Active tier coordinator (observed by tier startup tests)
@@ -1210,6 +1212,7 @@ func (s *Server) Stop() {
 		s.cancel()
 	}
 	s.stopParticipantFilterPushWorker()
+	s.clearAcceptedExternalPlugins()
 	// Work a command started under the server ends with it, and Stop waits.
 	if err := s.stopHooks.run(); err != nil {
 		s.recordStopFailure(opererr.Wrap(err,

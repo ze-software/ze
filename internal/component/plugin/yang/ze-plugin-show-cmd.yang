@@ -3,6 +3,7 @@ module ze-plugin-show-cmd {
     prefix plugshow;
     import ze-extensions { prefix ze; }
     description "show plugin command tree. Owned by internal/component/plugin because the handlers read the internal plugin registry. See ai/rules/plugins.md. The name ends in -cmd because that suffix is how a command tree is found: BuildCommandTree (internal/component/config/yang/command.go) merges only the modules whose name carries it, so a module outside that set puts no node in the CLI tree and no row in the command contract. It is ze-plugin-show-cmd rather than ze-plugin-cmd because internal/core/ipc/yang already declares a module of that name, for the plugin help, command and session trees. Two modules with one name is a collision a loader can accept quietly rather than refuse, which leaves nobody able to say which module a node came from.";
+    revision 2026-12-02 { description "Declare request plugin conformance for checking an accepted configured external plugin through the daemon."; }
     revision 2026-11-16 { description "Declare show plugin conformance run, which checks that a program behaves as a plugin."; }
     revision 2026-09-09 { description "Declare show plugin declarations, which answers what each plugin declares. show plugin list answers which plugins the binary carries, so the two actions sit on one noun."; }
     revision 2026-09-08 { description "Spell the enumerating action list: the command is show plugin list. The module name gains the -cmd suffix the command-tree loader discovers, which the show plugins spelling never had."; }
@@ -103,6 +104,34 @@ caller names, and answers with the command to run in your own shell.";
                                      to the file name of the program the run string starts.";
                         ze:help "Plugin name the report is written for";
                     }
+                }
+            }
+        }
+    }
+
+    container request {
+        config false;
+        ze:help "Commands that act on the running system.";
+
+        container plugin {
+            config false;
+            ze:help "Plugin operator actions.";
+
+            container conformance {
+                config false;
+                ze:command "ze-plugin:request-conformance";
+                description "Starts one external plugin endpoint already accepted in the running
+configuration in declare mode, in its accepted working directory, and judges its output
+with the daemon's Stage 1 check table. Unconfigured names, staged candidates, and removed
+endpoints are refused without starting any program. Requires edit authorization.";
+                ze:help "Check a configured external plugin against the plugin protocol.";
+
+                leaf name {
+                    type string { length "1..128"; }
+                    mandatory true;
+                    description "Configured external bus endpoint name accepted in the running
+configuration.";
+                    ze:help "Name of the accepted external plugin endpoint to check.";
                 }
             }
         }

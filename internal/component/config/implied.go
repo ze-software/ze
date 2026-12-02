@@ -282,6 +282,50 @@ func snapshotImpliedProviders() (ImpliedBusProvider, []ImpliedFilterProvider) {
 	return busFn, filters
 }
 
+// ExtractAcceptedExternalPlugins collects every active external bus endpoint
+// declared in tree, binding its WorkDir to the directory of configFile when
+// configFile names a file. Inactive endpoints and endpoints without a run
+// command are skipped.
+func ExtractAcceptedExternalPlugins(tree *Tree, configFile string) []plugin.PluginConfig {
+	if tree == nil {
+		return nil
+	}
+	busContainer := tree.GetContainer(busContainerName)
+	if busContainer == nil {
+		return nil
+	}
+	workDir := ""
+	if namesFile(configFile) {
+		workDir = filepath.Dir(configFile)
+	}
+	var targets []plugin.PluginConfig
+	for _, entry := range busContainer.GetListOrdered(busListEndpoint) {
+		if entry.Value == nil {
+			continue
+		}
+		if entry.Value.inactive {
+			continue
+		}
+		extContainer := entry.Value.GetContainer(busContainerExternal)
+		if extContainer == nil {
+			continue
+		}
+		if extContainer.inactive {
+			continue
+		}
+		runVal, _ := extContainer.Get("run")
+		if strings.TrimSpace(runVal) == "" {
+			continue
+		}
+		targets = append(targets, plugin.PluginConfig{
+			Name:    entry.Key,
+			Run:     runVal,
+			WorkDir: workDir,
+		})
+	}
+	return targets
+}
+
 // queryUnrecordedExternalEndpoints checks every external endpoint declared
 // under bus > endpoint in tree. Any endpoint not already recorded in the
 // external bus declaration store is queried in offline declare mode; any

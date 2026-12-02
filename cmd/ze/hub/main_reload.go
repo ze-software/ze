@@ -1163,6 +1163,11 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		applyResolvConf(parsedTree)
 		reloadSmartManager(parsedTree)
 		publishNameServers(parsedTree)
+		if s != nil {
+			if parsedTree != nil {
+				s.SetAcceptedExternalPlugins(zeconfig.ExtractAcceptedExternalPlugins(parsedTree, configPath))
+			}
+		}
 		if lm != nil {
 			if srv := lm.managedServer(); srv != nil {
 				srv.ApplyManagedListeners(managedPlan)

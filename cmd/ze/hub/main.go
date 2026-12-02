@@ -1153,6 +1153,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		logStartupFailure("create plugin server", serverErr)
 		return 1
 	}
+	apiServer.SetAcceptedExternalPlugins(zeconfig.ExtractAcceptedExternalPlugins(loadResult.Tree, configPath))
 	busCfg, busCfgErr := zePlugin.ExtractBusConfigFromMap(loadResult.Tree.ToMap())
 	if busCfgErr != nil {
 		refusal := opererr.Wrap(busCfgErr,
