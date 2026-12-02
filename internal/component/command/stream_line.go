@@ -57,7 +57,7 @@ const (
 type StreamLine struct {
 	words   []string
 	part    pipePartition
-	columns []ColumnOrder
+	style   tableStyle
 	applied []pipeOp
 }
 
@@ -82,9 +82,9 @@ func ReadStreamLine(input string, rendering StreamRendering) (StreamLine, error)
 	}
 	commandPart, ops = expandPipeChain(commandPart, ops)
 	line := StreamLine{
-		words:   scanned.tokens,
-		columns: ColumnsForCommand(commandPart),
-		part:    partitionPipeChain(commandPart, ops),
+		words: scanned.tokens,
+		style: tableStyleForCommand(commandPart),
+		part:  partitionPipeChain(commandPart, ops),
 	}
 	applied, err := streamAppliedOperations(line.part, typed, rendering)
 	if err != nil {
@@ -217,9 +217,9 @@ func (l StreamLine) Run(output io.Writer, produce func(io.Writer) error) error {
 		}
 		return runStreamEvents(output, judge, func(event string) string { return event }, produce)
 	}
-	ops, meta, columns := l.applied, l.part.meta, l.columns
+	ops, meta, style := l.applied, l.part.meta, l.style
 	return runStreamEvents(output, judge, func(rawJSON string) string {
-		result, pipeErr := applyStreamEventPipes(rawJSON, ops, meta, columns)
+		result, pipeErr := applyStreamEventPipes(rawJSON, ops, meta, style)
 		if pipeErr != "" {
 			return pipeError(pipeErr)
 		}
@@ -266,9 +266,9 @@ func PresentStreamSuffix(input string, defaultFn func(string) string) (format fu
 		}
 	}
 	if hasFormatOp(presented) {
-		columns := ColumnsForCommand(commandPart)
+		style := tableStyleForCommand(commandPart)
 		return func(rawJSON string) string {
-			result, pipeErr := ApplyPipes(rawJSON, presented, nil, columns)
+			result, pipeErr := applyPipesStyled(rawJSON, presented, nil, style)
 			if pipeErr != "" {
 				return pipeError(pipeErr)
 			}

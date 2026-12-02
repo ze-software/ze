@@ -343,20 +343,26 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 // because which fields to answer with is a question the operator asked out
 // loud rather than a rendering choice.
 func ApplyPipes(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder) (string, string) {
-	return applyPipesWithRequest(output, ops, meta, columns, columnsInChain(ops), pipeSurfaceOneShot)
+	return applyPipesStyled(output, ops, meta, tableStyle{orders: columns})
+}
+
+func applyPipesStyled(output string, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, string) {
+	style.request = columnsInChain(ops)
+	return applyPipesWithStyle(output, ops, meta, style, pipeSurfaceOneShot)
 }
 
 // applyStreamEventPipes is ApplyPipes over one event of a stream, where the
 // event is one row of the sequence (applyEventMatch). An empty answer is an
 // event the chain removed, which RunStreamPipes writes nothing for.
-func applyStreamEventPipes(event string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder) (string, string) {
-	return applyPipesWithRequest(event, ops, meta, columns, columnsInChain(ops), pipeSurfaceStream)
+func applyStreamEventPipes(event string, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, string) {
+	style.request = columnsInChain(ops)
+	return applyPipesWithStyle(event, ops, meta, style, pipeSurfaceStream)
 }
 
-// applyPipesWithRequest retains the whole chain's column request when a counted
+// applyPipesWithStyle retains the whole chain's column request when a counted
 // document captures a selection result before its final presentation. surface
 // says whether output is a whole answer or one event of a stream.
-func applyPipesWithRequest(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder, request columnRequest, surface pipeSurface) (string, string) {
+func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style tableStyle, surface pipeSurface) (string, string) {
 	formatCount := 0
 	lastTransform := -1
 	for i, op := range ops {
@@ -456,7 +462,7 @@ func applyPipesWithRequest(output string, ops []pipeOp, meta pipeChainMeta, colu
 			result = applyNDJSON(result)
 			lineFormatExecuted = true
 		case pipeTable:
-			result = applyTableStyled(result, tableStyle{orders: columns, request: request})
+			result = applyTableStyled(result, style)
 			lineFormatExecuted = true
 		case pipeText:
 			// An answer whose owner registered a drawing for its envelope key
@@ -469,7 +475,8 @@ func applyPipesWithRequest(output string, ops []pipeOp, meta pipeChainMeta, colu
 			if found {
 				result = drawn
 			} else {
-				result = applyTableStyled(result, tableStyle{plain: true, orders: columns, request: request})
+				style.plain = true
+				result = applyTableStyled(result, style)
 			}
 			lineFormatExecuted = true
 		case pipeYAML:
@@ -511,7 +518,7 @@ func applyPipesWithRequest(output string, ops []pipeOp, meta pipeChainMeta, colu
 			if op.selectionApplied {
 				continue
 			}
-			selected, msg := applyDisplaySelect(result, request)
+			selected, msg := applyDisplaySelect(result, style.request)
 			if msg != "" {
 				return "", msg
 			}
@@ -1558,7 +1565,7 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	if err != nil {
 		return command, nil, err.Error()
 	}
-	columns := ColumnsForCommand(command)
+	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
 	command, ops, meta := part.command, part.residual, part.meta
 	if msg := validatePipesForSurface(command, ops, pipeSurfaceOneShot, true); msg != "" {
@@ -1576,7 +1583,7 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	}
 
 	return command, func(rawJSON string) string {
-		result, applyErr := ApplyPipes(rawJSON, ops, meta, columns)
+		result, applyErr := applyPipesStyled(rawJSON, ops, meta, style)
 		if applyErr != "" {
 			return pipeError(applyErr)
 		}
@@ -1669,7 +1676,7 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	if err != nil {
 		return cmd, nil, PipeFlags{}, nil, err.Error()
 	}
-	columns := ColumnsForCommand(cmd)
+	style := tableStyleForCommand(cmd)
 	part := partitionPipeChain(cmd, ops)
 	cmd, ops, meta := part.command, part.residual, part.meta
 	// The caller MUST hand these to the handler it starts, as every route
@@ -1716,7 +1723,7 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	}
 
 	return cmd, func(rawJSON string) string {
-		result, pipeErr := applyStreamEventPipes(rawJSON, ops, meta, columns)
+		result, pipeErr := applyStreamEventPipes(rawJSON, ops, meta, style)
 		if pipeErr != "" {
 			return pipeError(pipeErr)
 		}
@@ -1824,6 +1831,6 @@ func processPipesDefaultFormatResult(input, sessionFormat string, saveAllowed bo
 	}
 
 	return plan.command, func(rawJSON string) (string, string) {
-		return ApplyPipes(rawJSON, plan.ops, plan.meta, plan.columns)
+		return applyPipesStyled(rawJSON, plan.ops, plan.meta, plan.style)
 	}, ""
 }

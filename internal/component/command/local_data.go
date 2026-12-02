@@ -341,7 +341,7 @@ func ServeLocal(input, sessionFormat string) (answer string, code int, served bo
 		return pipeError(shapeErr.Error()), 1, true
 	}
 
-	rendered, failure := ApplyPipes(string(encoded), plan.ops, plan.meta, plan.columns)
+	rendered, failure := applyPipesStyled(string(encoded), plan.ops, plan.meta, plan.style)
 	if failure != "" {
 		return pipeError(failure), 1, true
 	}
@@ -379,7 +379,7 @@ func (l LocalLine) DeclaredOperations() []PipeOperation {
 // the chain's refusal as a pipe error (IsPipeError, IsSaveWriteFailure), as the
 // formatter ProcessPipesDefaultFormatLocal answers does.
 func (l LocalLine) Render(rawJSON string) string {
-	rendered, failure := ApplyPipes(rawJSON, l.plan.ops, l.plan.meta, l.plan.columns)
+	rendered, failure := applyPipesStyled(rawJSON, l.plan.ops, l.plan.meta, l.plan.style)
 	if failure != "" {
 		return pipeError(failure)
 	}

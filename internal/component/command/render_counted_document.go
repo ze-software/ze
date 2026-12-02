@@ -23,13 +23,14 @@ func RenderCountedDocument(input, sessionFormat, document string, count, faults 
 	last := countedDocumentLastSelection(plan.ops)
 	var rendered string
 	if last < 0 {
-		rendered, problem = ApplyPipes(document, plan.ops, plan.meta, plan.columns)
+		rendered, problem = applyPipesStyled(document, plan.ops, plan.meta, plan.style)
 	} else {
 		// Each selection runs once on the original document. Count its actual
 		// result before a later format adds table lines or wrapper metadata.
 		// Both segments retain the whole chain's field ordering.
-		request := columnsInChain(plan.ops)
-		rendered, problem = applyPipesWithRequest(document, plan.ops[:last+1], nil, plan.columns, request, pipeSurfaceOneShot)
+		style := plan.style
+		style.request = columnsInChain(plan.ops)
+		rendered, problem = applyPipesWithStyle(document, plan.ops[:last+1], nil, style, pipeSurfaceOneShot)
 		if problem != "" {
 			return "", RecordAnswer{}, errors.New(problem)
 		}
@@ -38,7 +39,7 @@ func RenderCountedDocument(input, sessionFormat, document string, count, faults 
 		if !chainInjectsMetadata(plan.ops, meta) {
 			meta = nil
 		}
-		rendered, problem = applyPipesWithRequest(rendered, plan.ops[last+1:], meta, plan.columns, request, pipeSurfaceOneShot)
+		rendered, problem = applyPipesWithStyle(rendered, plan.ops[last+1:], meta, style, pipeSurfaceOneShot)
 	}
 	if problem != "" {
 		return "", RecordAnswer{}, errors.New(problem)
@@ -71,7 +72,7 @@ type documentPipePlan struct {
 	command string
 	ops     []pipeOp
 	meta    pipeChainMeta
-	columns []ColumnOrder
+	style   tableStyle
 	// declared is the operations the command declares, in chain order, for
 	// its handler (partitionPipeChain). ops holds the residual chain.
 	declared []PipeOperation
@@ -84,7 +85,7 @@ func prepareDocumentPipes(input, sessionFormat string, saveAllowed bool) (docume
 	if err != nil {
 		return plan, err.Error()
 	}
-	plan.columns = ColumnsForCommand(plan.command)
+	plan.style = tableStyleForCommand(plan.command)
 	part := partitionPipeChain(plan.command, plan.ops)
 	plan.command, plan.declared, plan.ops, plan.meta = part.command, part.declared, part.residual, part.meta
 	if problem := validatePipesForSurface(plan.command, plan.ops, pipeSurfaceOneShot, saveAllowed); problem != "" {

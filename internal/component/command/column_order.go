@@ -7,6 +7,7 @@ package command
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -26,6 +27,25 @@ type ColumnOrder []string
 // columnRegistry holds the column orders each command declares.
 var columnRegistry = newDeclarationRegistry("column order",
 	func(orders []ColumnOrder) bool { return len(orders) == 0 })
+
+var tableColumnValues = newDeclarationRegistry("table column values",
+	func(values map[string]string) bool { return len(values) == 0 })
+var tableColumnLabels = newDeclarationRegistry("table column labels",
+	func(labels map[string]string) bool { return len(labels) == 0 })
+
+// RegisterTableColumnValues lets a command render an object-valued field
+// using one of its child values in text and table cells. The column name stays
+// the outer field name. A missing child leaves the object visible, and the
+// JSON, NDJSON and YAML answers keep the whole object.
+func RegisterTableColumnValues(commands []string, values map[string]string) {
+	tableColumnValues.declare(commands, maps.Clone(values))
+}
+
+// RegisterTableColumnLabels gives text and table columns shorter headings.
+// Field selection and structured formats continue to use the original keys.
+func RegisterTableColumnLabels(commands []string, labels map[string]string) {
+	tableColumnLabels.declare(commands, maps.Clone(labels))
+}
 
 // RegisterColumns declares the column order the table and text renderers use
 // for command paths. Every name is a JSON key of the command's answer,
@@ -101,6 +121,8 @@ func ResetColumnsForTest() {
 func RegisterChildBoundary(parent string, acceptedArgument func(string) bool) {
 	shapeRegistry.registerChildBoundary(parent, acceptedArgument)
 	columnRegistry.registerChildBoundary(parent, acceptedArgument)
+	tableColumnValues.registerChildBoundary(parent, acceptedArgument)
+	tableColumnLabels.registerChildBoundary(parent, acceptedArgument)
 	addressFieldRegistry.registerChildBoundary(parent, acceptedArgument)
 	aliasRegistry.registerChildBoundary(parent, acceptedArgument)
 }

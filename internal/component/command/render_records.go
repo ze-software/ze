@@ -63,7 +63,7 @@ type RecordAnswer struct {
 // because every later record would be produced for nobody.
 func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []string, rows iter.Seq[rpc.Record]) (RecordAnswer, error) {
 	command, ops := parsePipeChain(input)
-	columns := ColumnsForCommand(command)
+	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
 	chain, meta := part.residual, part.meta
 	if msg := ValidatePipes(chain); msg != "" {
@@ -73,7 +73,7 @@ func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []strin
 		return RecordAnswer{}, errors.New(msg)
 	}
 	if formatBeforeDataTransform(chain) {
-		return renderRecordsDocument(w, key, fields, rows, chain, meta, columns)
+		return renderRecordsDocument(w, key, fields, rows, chain, meta, style)
 	}
 
 	answered := chainAnswersItsOwnDocument(chain)
@@ -165,7 +165,7 @@ func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []strin
 		}
 		return answer, nil
 	}
-	return answer, writeDocument(w, held, key, fields, answered, ops, meta, columns)
+	return answer, writeDocument(w, held, key, fields, answered, ops, meta, style)
 }
 
 // formatBeforeDataTransform reports whether a later operator needs the rendered
@@ -212,7 +212,7 @@ func renderRecordsDocument(
 	rows iter.Seq[rpc.Record],
 	ops []pipeOp,
 	meta pipeChainMeta,
-	columns []ColumnOrder,
+	style tableStyle,
 ) (RecordAnswer, error) {
 	answer := RecordAnswer{Type: rpc.AnswerTypeDocument}
 	var held []rpc.Record
@@ -226,7 +226,7 @@ func renderRecordsDocument(
 		}
 		held = append(held, record)
 	}
-	rendered, err := renderDocument(held, key, fields, false, ops, meta, columns)
+	rendered, err := renderDocument(held, key, fields, false, ops, meta, style)
 	if err != nil {
 		return answer, err
 	}
@@ -292,20 +292,20 @@ func chainAnswersItsOwnDocument(ops []pipeOp) bool {
 // writeDocument collapses the records the walk held into the one document a
 // buffered rendering needs, renders it through the format the chain named, and
 // writes it.
-func writeDocument(w io.Writer, held []rpc.Record, key string, fields []string, answered bool, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder) error {
-	rendered, err := renderDocument(held, key, fields, answered, ops, meta, columns)
+func writeDocument(w io.Writer, held []rpc.Record, key string, fields []string, answered bool, ops []pipeOp, meta pipeChainMeta, style tableStyle) error {
+	rendered, err := renderDocument(held, key, fields, answered, ops, meta, style)
 	if err != nil {
 		return err
 	}
 	return writeRenderedDocument(w, rendered)
 }
 
-func renderDocument(held []rpc.Record, key string, fields []string, answered bool, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder) (string, error) {
+func renderDocument(held []rpc.Record, key string, fields []string, answered bool, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, error) {
 	document, err := answerDocument(held, key, fields, answered)
 	if err != nil {
 		return "", err
 	}
-	rendered, errMsg := ApplyPipes(string(document), ops, meta, columns)
+	rendered, errMsg := applyPipesStyled(string(document), ops, meta, style)
 	if errMsg != "" {
 		return "", errors.New(errMsg)
 	}

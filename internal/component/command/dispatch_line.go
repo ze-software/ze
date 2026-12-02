@@ -20,16 +20,16 @@ import (
 // words is the command part decoded into words. chain is each operation of the
 // pipe chain as typed, its decoded words, name first, before any alias is
 // expanded: what the operator entered, for accounting and authorization. part
-// is the partition of the expanded chain for the command part, and columns the
-// command's column order for the answer step.
+// is the partition of the expanded chain for the command part, and style is
+// the command's display settings for the answer step.
 //
 // A DispatchLine is read-only after ReadDispatchLine returns it, and safe for
 // concurrent use.
 type DispatchLine struct {
-	words   []string
-	chain   [][]string
-	part    pipePartition
-	columns []ColumnOrder
+	words []string
+	chain [][]string
+	part  pipePartition
+	style tableStyle
 }
 
 // ReadDispatchLine scans input once under the one grammar and partitions its
@@ -54,7 +54,7 @@ func ReadDispatchLine(input string) (DispatchLine, error) {
 		ops = chainPipeOps(chain.operations)
 	}
 	commandPart, ops = expandPipeChain(commandPart, ops)
-	line.columns = ColumnsForCommand(commandPart)
+	line.style = tableStyleForCommand(commandPart)
 	line.part = partitionPipeChain(commandPart, ops)
 	return line, nil
 }
@@ -173,6 +173,6 @@ func (l DispatchLine) ApplyAnswerStep(document string) (rendered string, text bo
 		rendered, failure = injectPipeMeta(document, l.part.meta)
 		return rendered, false, failure
 	}
-	rendered, failure = ApplyPipes(document, l.part.residual, l.part.meta, l.columns)
+	rendered, failure = applyPipesStyled(document, l.part.residual, l.part.meta, l.style)
 	return rendered, hasTextFormatOp(l.part.residual), failure
 }

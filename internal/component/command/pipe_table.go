@@ -21,9 +21,24 @@ const pipeMetaKey = "pipe"
 
 // tableStyle controls rendering: box-drawing (table) or plain spacing (text).
 type tableStyle struct {
-	plain   bool          // true = space-aligned columns, no box-drawing
-	orders  []ColumnOrder // the command's declared column orders; nil renders alphabetically
-	request columnRequest // what `| display` and `| fill` asked for; it replaces orders rather than joining them
+	plain   bool              // true = space-aligned columns, no box-drawing
+	orders  []ColumnOrder     // the command's declared column orders; nil renders alphabetically
+	request columnRequest     // what `| display` and `| fill` asked for; it replaces orders rather than joining them
+	values  map[string]string // object field to child shown in its cell
+	labels  map[string]string // object field to heading in row tables
+}
+
+func tableStyleForCommand(path string) tableStyle {
+	values, _ := tableColumnValues.lookup(path)
+	labels, _ := tableColumnLabels.lookup(path)
+	return tableStyle{orders: ColumnsForCommand(path), values: values, labels: labels}
+}
+
+func (s tableStyle) heading(field string) string {
+	if label := s.labels[field]; label != "" {
+		return label
+	}
+	return field
 }
 
 // tableCell holds pre-rendered cell content, potentially multi-line for nested tables.
@@ -165,7 +180,7 @@ func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string
 		child, _ := m[parentKey].(map[string]any)
 		for colIdx, childKey := range childKeys {
 			if v, ok := child[childKey]; ok {
-				row[colIdx+1] = s.cellFromValue(v)
+				row[colIdx+1] = s.cellFromField(childKey, v)
 			} else {
 				row[colIdx+1] = cellFromString("")
 			}
@@ -206,7 +221,7 @@ func (s tableStyle) renderRecord(m map[string]any) string {
 
 	for i, k := range keys {
 		keyCells[i] = cellFromString(k)
-		valCells[i] = s.cellFromValue(m[k])
+		valCells[i] = s.cellFromField(k, m[k])
 		if keyCells[i].width > keyWidth {
 			keyWidth = keyCells[i].width
 		}
@@ -253,7 +268,7 @@ func (s tableStyle) renderList(arr []any) string {
 	// Initialize widths from header names.
 	widths := make([]int, len(keys))
 	for i, k := range keys {
-		widths[i] = displayWidth(k)
+		widths[i] = displayWidth(s.heading(k))
 	}
 
 	// Build data rows and update widths.
@@ -264,7 +279,7 @@ func (s tableStyle) renderList(arr []any) string {
 		for colIdx, k := range keys {
 			if ok {
 				if v, exists := m[k]; exists {
-					row[colIdx] = s.cellFromValue(v)
+					row[colIdx] = s.cellFromField(k, v)
 				} else {
 					row[colIdx] = cellFromString("")
 				}
@@ -290,7 +305,7 @@ func (s tableStyle) renderList(arr []any) string {
 	// Header row.
 	headerCells := make([]tableCell, len(keys))
 	for i, k := range keys {
-		headerCells[i] = cellFromString(k)
+		headerCells[i] = cellFromString(s.heading(k))
 	}
 	s.writeRow(&b, headerCells, widths)
 	b.WriteString(s.drawBorder(widths, '├', '┼', '┤'))
@@ -322,6 +337,17 @@ func (s tableStyle) renderPrimitiveList(arr []any) string {
 	}
 	b.WriteString(s.drawBorder(widths, '└', '┴', '┘'))
 	return b.String()
+}
+
+func (s tableStyle) cellFromField(key string, value any) tableCell {
+	if child, declared := s.values[key]; declared {
+		if object, ok := value.(map[string]any); ok {
+			if shown, found := object[child]; found {
+				value = shown
+			}
+		}
+	}
+	return s.cellFromValue(value)
 }
 
 // cellFromValue creates a table cell from any JSON value.
