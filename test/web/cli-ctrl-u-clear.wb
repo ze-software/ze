@@ -1,0 +1,38 @@
+# Test: Ctrl+U clears the input line before the cursor in the browser CLI
+# VALIDATES: Ctrl+U clears typed text, deletes only before the cursor mid-line, and closes open completions in #terminal-input
+# PREVENTS: Backspacing the whole line or triggering the browser View Source shortcut
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+
+# Fill a config edit, clear it with Ctrl+U, then press Enter -- nothing should execute.
+action=fill:id=terminal-input:value=set bgp router-id 192.0.2.99
+action=press:id=terminal-input:key=Control+u:wait=none
+action=press:id=terminal-input:key=Enter:wait=none
+action=fill:id=terminal-input:value=show
+action=press:id=terminal-input:key=Enter
+expect=element:text=router-id
+expect=element:not-text=192.0.2.99
+
+# Open completion menu on a prefix, press Ctrl+U -- menu hides and line clears.
+action=fill:id=terminal-input:value=s
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="cli-completion-item selected"
+action=press:id=terminal-input:key=Control+u:wait=none
+expect=html:contains=class="terminal-completions is-hidden"
+
+# Mid-line Ctrl+U deletes only text before the cursor ("junk "), leaving "show".
+action=fill:id=terminal-input:value=junk show
+action=press:id=terminal-input:key=Home:wait=none
+action=press:id=terminal-input:key=ArrowRight:wait=none
+action=press:id=terminal-input:key=ArrowRight:wait=none
+action=press:id=terminal-input:key=ArrowRight:wait=none
+action=press:id=terminal-input:key=ArrowRight:wait=none
+action=press:id=terminal-input:key=ArrowRight:wait=none
+action=press:id=terminal-input:key=Control+u:wait=none
+action=press:id=terminal-input:key=Enter
+expect=element:text=router-id
+expect=element:not-text=unknown command
