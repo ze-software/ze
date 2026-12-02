@@ -1,0 +1,657 @@
+# Test: ordinary RFC 2918 ROUTE-REFRESH withdraws a held configured route when
+#       export policy denies it, suppresses duplicate withdrawals on repeated
+#       denial, restores the original when policy permits again, and never
+#       revives the former route after source removal while denied.
+#
+# Step 0 -- One question:
+#   When an operator toggles an export policy member on a live Ze daemon from
+#   permit to deny, keeps it denied, restores permit, then denies again and
+#   removes the configured static source while denied before permitting again
+#   and reconnecting the peer, do plain RFC 2918 ROUTE-REFRESH requests
+#   (without RFC 7313 BoRR/EoRR) emit exactly one bare withdrawal, zero
+#   duplicate withdrawals, one restored advertisement, and zero revival of the
+#   removed source across both refresh and session reconnect, matching
+#   `show bgp rib | sent` at every stage?
+#
+# Why a unit test cannot decide it:
+#   Unit tests cover reactor pre-policy replay, transactional offer/renew/commit
+#   controls, and RIB pending-desired tracking in isolation, but cannot prove
+#   the live multi-process wiring from YANG config reload (`SIGHUP`,
+#   `policy { prefix-list; match }`, `update { nlri }`), in-place hot-swap of
+#   `ExportPolicy` and `StaticRoutes` with no session bounce, live TCP plain
+#   RFC 2918 ROUTE-REFRESH (capability 70 absent), `bgp-rib` SENT/pending
+#   inventory (`show bgp rib | sent`, `show bgp rib status`), and full peer
+#   reconnection on a second TCP session.
+#
+# VALIDATES: spec-bgp-refresh-reapplies-export-policy AC-7, User Story 3, and
+#            Wiring Test row 3 (RFC 2918 Section 4: re-advertisement based on
+#            current outbound route filtering policy).
+# PREVENTS:
+#   - silent stale retention on plain RFC 2918 refresh (no EoRR) when current
+#     export policy denies a previously advertised route;
+#   - duplicate bare withdrawals on repeated refresh while still denied;
+#   - lost desire when a still-configured route is permitted again after denial;
+#   - ghost revival of a configured route removed while denied, either on a
+#     later permitted refresh or after destination reconnect.
+#
+# Stages (ordered by reload/live-stages + peer marker/fence handshakes; zero sleeps):
+#   0. Initial sync (permit): peer receives 192.168.1.0/24 (subject),
+#      192.168.2.0/24 (always-permitted canary), and EoR; plain RFC 2918
+#      negotiated (`route-refresh:true`, `enhanced-route-refresh:false`);
+#      `show bgp rib | sent` holds both prefixes.
+#   1. Explicit refresh #1 (permit): peer receives both 192.168.1.0/24 and
+#      192.168.2.0/24 with no BoRR/EoRR; `show bgp rib | sent` holds both.
+#   2. Reload `config-deny.conf` (reject 192.168.1.0/24 in EXPORT-LIST; keep
+#      `final accept` unchanged so reload does not run final-only reconciliation),
+#      then explicit refresh #2: peer receives exactly ONE bare withdrawal for
+#      192.168.1.0/24 and canary 192.168.2.0/24; `show bgp rib | sent` lacks
+#      192.168.1.0/24 and holds 192.168.2.0/24.
+#   3. Repeated deny (explicit refresh #3): peer receives ONLY canary
+#      192.168.2.0/24 (zero duplicate withdrawal, zero announce); wait for
+#      `selected-output:[]` before next reload so the pending-W check settles;
+#      `show bgp rib | sent` still lacks 192.168.1.0/24.
+#   4. Reload `config-permit.conf`, then explicit refresh #4: peer receives
+#      exactly ONE restored advertisement of 192.168.1.0/24 and canary
+#      192.168.2.0/24; `show bgp rib | sent` holds both again.
+#   5. Reload `config-deny.conf`, then explicit refresh #5: ONE bare withdrawal
+#      of 192.168.1.0/24 + canary; `show bgp rib | sent` lacks 192.168.1.0/24.
+#      Then reload `config-deny-remove-source.conf` (remove 192.168.1.0/24 from
+#      `update { nlri }` while denied -> zero wire withdrawal since already
+#      withdrawn), reload `config-permit-no-source.conf` (permit again while
+#      source is absent), and send explicit refresh #6: peer receives ONLY
+#      canary 192.168.2.0/24; wait for `selected-output:[]` and fence 7 (any
+#      spurious revival of 192.168.1.0/24 would arrive before fence 7 and fail
+#      seq=14); peer closes conn=1 and Ze reconnects conn=2 (`connect-retry 1`).
+#      On conn=2, peer receives ONLY canary 192.168.2.0/24 + EoR, with
+#      `reject=bgp:conn=2:pattern=18C0A801` guarding the whole session;
+#      `show bgp rib | sent` holds 192.168.2.0/24 and lacks 192.168.1.0/24.
+#
+# Expected BGP wire frames (eBGP local AS 65000 = 0x0000FDE8, remote AS 65001):
+#   Announce 192.168.1.0/24 (47B, 0x002F):
+#     Header (19B):    FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF 002F 02
+#     Withdrawn (2B):  0000
+#     Attr len (2B):   0014 (20B)
+#     ORIGIN (4B):     40010100 (IGP)
+#     AS_PATH (9B):    400206 02 01 0000FDE8 (AS_SEQ[65000])
+#     NEXT_HOP (7B):   400304 0A000001 (10.0.0.1)
+#     NLRI (4B):       18 C0A801 (192.168.1.0/24)
+#   Announce 192.168.2.0/24 (47B, 0x002F): same with NLRI 18 C0A802.
+#   Bare withdrawal 192.168.1.0/24 (27B, 0x001B):
+#     Header (19B):    FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF 001B 02
+#     Withdrawn (6B):  0004 18C0A801
+#     Attr len (2B):   0000
+#   End-of-RIB IPv4/unicast (23B, 0x0017):
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+#   Plain RFC 2918 ROUTE-REFRESH IPv4/unicast subtype 0 (23B, 0x0017):
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=2
+option=linger:value=true
+option=asn:value=65001
+# Drop RFC 7313 Enhanced Route Refresh (capability 70) so only plain RFC 2918
+# Route Refresh (capability 2) negotiates, with no BoRR/EoRR framing.
+option=open:value=drop-capability:code=70
+
+# Connection 2 (after source removal while denied and subsequent permit):
+# 192.168.1.0/24 (18C0A801) must never appear anywhere on the wire.
+reject=bgp:conn=2:pattern=18C0A801
+
+# Stage 0: initial sync (permit 192.168.1.0/24 + canary 192.168.2.0/24 + IPv4 & IPv6 EoR).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000201
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=stage-initial
+
+# Stage 1: IPv6 fence (2001:db8::ff00/128 med 1, separate family from ipv4/unicast refresh) -> explicit ROUTE-REFRESH #1 while permitted.
+expect=bgp:conn=1:seq=2:contains=80040400000001
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=stage-permit-refresh
+
+# Stage 2: IPv6 fence (med 2, after deny reload) -> ROUTE-REFRESH #2.
+# Expect exactly ONE bare withdrawal for 192.168.1.0/24 and canary 192.168.2.0/24.
+expect=bgp:conn=1:seq=4:contains=80040400000002
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B02000418C0A8010000
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=stage-deny-1
+
+# Stage 3: IPv6 fence (med 3, still denied) -> ROUTE-REFRESH #3.
+# Expect ONLY canary 192.168.2.0/24 (no duplicate withdrawal, no announcement).
+expect=bgp:conn=1:seq=6:contains=80040400000003
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=7:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+action=rewrite:conn=1:seq=7:source=marker.txt:dest=stage-deny-2
+
+# Stage 4: IPv6 fence (med 4, after permit reload) -> ROUTE-REFRESH #4.
+# Expect ONE restored advertisement of 192.168.1.0/24 and canary 192.168.2.0/24.
+expect=bgp:conn=1:seq=8:contains=80040400000004
+action=send:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=9:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=9:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+action=rewrite:conn=1:seq=9:source=marker.txt:dest=stage-restored
+
+# Stage 5a: IPv6 fence (med 5, after second deny reload) -> ROUTE-REFRESH #5.
+# Expect ONE bare withdrawal of 192.168.1.0/24 and canary 192.168.2.0/24.
+expect=bgp:conn=1:seq=10:contains=80040400000005
+action=send:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=11:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B02000418C0A8010000
+expect=bgp:conn=1:seq=11:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+action=rewrite:conn=1:seq=11:source=marker.txt:dest=stage-deny-again
+
+# Stage 5b: IPv6 fence (med 6, after source removed while denied and
+# policy permitted again) -> ROUTE-REFRESH #6. Expect ONLY canary 192.168.2.0/24.
+expect=bgp:conn=1:seq=12:contains=80040400000006
+action=send:conn=1:seq=12:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=13:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+action=rewrite:conn=1:seq=13:source=marker.txt:dest=stage-after-source-removed
+
+# Stage 5c: IPv6 fence (med 7, after selected-output settled) closes
+# conn=1 so Ze reconnects conn=2. Any spurious revival of 192.168.1.0/24 during
+# ROUTE-REFRESH #6 arrives ahead of fence 7 and fails seq=14 as a mismatch.
+expect=bgp:conn=1:seq=14:contains=80040400000007
+action=close:conn=1:seq=14
+
+# Stage 5d: reconnected session (conn=2) receives ONLY canary 192.168.2.0/24,
+# the single held IPv6 fence prefix, and both EoRs; 192.168.1.0/24 is forbidden.
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE84003040A00000118C0A802
+expect=bgp:conn=2:seq=1:contains=8020010DB800000000000000000000FF00
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000201
+action=rewrite:conn=2:seq=1:source=marker.txt:dest=stage-reconnected
+EOF_PEER
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# Stage 0: initial permit + plain RFC 2918 capability check + sent inventory.
+await-file stage-initial
+has show bgp peer 127.0.0.1 detail => "route-refresh":true
+has show bgp peer 127.0.0.1 detail => "enhanced-route-refresh":false
+has show bgp peer 127.0.0.1 detail => "connections-established":1,
+has show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+
+# Stage 1: explicit ordinary refresh while permitted.
+route 127.0.0.1 update text med 1 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-permit-refresh
+has show bgp peer 127.0.0.1 detail => "route-refresh":1,
+has show bgp rib status => "selected-output":[]
+has show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+
+# Stage 2: reload to deny 192.168.1.0/24, trigger refresh #2, assert bare
+# withdrawal reached wire and sent inventory dropped 192.168.1.0/24.
+reload config-deny.conf
+route 127.0.0.1 update text med 2 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-deny-1
+has show bgp peer 127.0.0.1 detail => "route-refresh":2,
+has show bgp rib status => "selected-output":[]
+lacks show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+
+# Stage 3: repeated deny refresh #3 -> wait for selected-output:[] so the
+# pending-W entry finishes re-evaluation under deny BEFORE reloading permit.
+route 127.0.0.1 update text med 3 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-deny-2
+has show bgp peer 127.0.0.1 detail => "route-refresh":3,
+has show bgp rib status => "selected-output":[]
+lacks show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+
+# Stage 4: reload to permit again, trigger refresh #4, assert one restored
+# advertisement and restored sent inventory.
+reload config-permit.conf
+route 127.0.0.1 update text med 4 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-restored
+has show bgp peer 127.0.0.1 detail => "route-refresh":4,
+has show bgp rib status => "selected-output":[]
+has show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+
+# Stage 5a: deny again and withdraw on refresh #5.
+reload config-deny.conf
+route 127.0.0.1 update text med 5 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-deny-again
+has show bgp peer 127.0.0.1 detail => "route-refresh":5,
+has show bgp rib status => "selected-output":[]
+lacks show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+
+# Stage 5b: remove configured static source while denied, then permit again,
+# and trigger refresh #6; former route must not revive.
+reload config-deny-remove-source.conf
+reload config-permit-no-source.conf
+route 127.0.0.1 update text med 6 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-after-source-removed
+has show bgp peer 127.0.0.1 detail => "route-refresh":6,
+has show bgp rib status => "selected-output":[]
+lacks show bgp rib | sent => 192.168.1.0/24
+has show bgp rib | sent => 192.168.2.0/24
+has show bgp rib | sent => 2001:db8::ff00/128
+has show bgp peer 127.0.0.1 detail => "connections-established":1,
+
+# Stage 5c & 5d: fence 7 closes conn=1; Ze reconnects conn=2 without former route.
+route 127.0.0.1 update text med 7 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file stage-reconnected
+has show bgp peer 127.0.0.1 detail => "connections-established":2,
+has show bgp rib | sent => 192.168.2.0/24
+lacks show bgp rib | sent => 192.168.1.0/24
+say ROUTE-REFRESH-EXPORT-DENIED: permit, deny, repeated deny, restore, and source-removed reconnect verified
+EOF_SCRIPT
+
+# Startup config: permit both 192.168.1.0/24 (subject) and 192.168.2.0/24 (canary).
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-LIST {
+		entry 192.168.1.0/24 {
+			action accept
+		}
+		entry 192.168.2.0/24 {
+			action accept
+		}
+		entry 2001:db8::/32 {
+			le 128
+			action accept
+		}
+	}
+	match EXPORT-GATE {
+		prefix-list EXPORT-LIST
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer {
+			connect-retry 1
+		}
+		# RFC 8212: explicit import/export policy; keep `final accept` constant
+		# across all reloads so only the export member (EXPORT-GATE) toggles.
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-GATE ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+				ipv4/unicast add 192.168.2.0/24
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Reload config: deny 192.168.1.0/24 in EXPORT-LIST; keep both static sources.
+tmpfs=config-deny.conf:terminator=EOF_CONF_DENY
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-LIST {
+		entry 192.168.1.0/24 {
+			action reject
+		}
+		entry 192.168.2.0/24 {
+			action accept
+		}
+		entry 2001:db8::/32 {
+			le 128
+			action accept
+		}
+	}
+	match EXPORT-GATE {
+		prefix-list EXPORT-LIST
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer {
+			connect-retry 1
+		}
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-GATE ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+				ipv4/unicast add 192.168.2.0/24
+			}
+		}
+	}
+}
+EOF_CONF_DENY
+
+# Reload config: permit 192.168.1.0/24 again while both static sources remain.
+tmpfs=config-permit.conf:terminator=EOF_CONF_PERMIT
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-LIST {
+		entry 192.168.1.0/24 {
+			action accept
+		}
+		entry 192.168.2.0/24 {
+			action accept
+		}
+		entry 2001:db8::/32 {
+			le 128
+			action accept
+		}
+	}
+	match EXPORT-GATE {
+		prefix-list EXPORT-LIST
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer {
+			connect-retry 1
+		}
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-GATE ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+				ipv4/unicast add 192.168.2.0/24
+			}
+		}
+	}
+}
+EOF_CONF_PERMIT
+
+# Reload config: remove 192.168.1.0/24 static source while EXPORT-LIST still denies it.
+tmpfs=config-deny-remove-source.conf:terminator=EOF_CONF_DENY_REMOVE
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-LIST {
+		entry 192.168.1.0/24 {
+			action reject
+		}
+		entry 192.168.2.0/24 {
+			action accept
+		}
+		entry 2001:db8::/32 {
+			le 128
+			action accept
+		}
+	}
+	match EXPORT-GATE {
+		prefix-list EXPORT-LIST
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer {
+			connect-retry 1
+		}
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-GATE ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.2.0/24
+			}
+		}
+	}
+}
+EOF_CONF_DENY_REMOVE
+
+# Reload config: permit 192.168.1.0/24 again while its static source stays removed.
+tmpfs=config-permit-no-source.conf:terminator=EOF_CONF_PERMIT_NO_SRC
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-LIST {
+		entry 192.168.1.0/24 {
+			action accept
+		}
+		entry 192.168.2.0/24 {
+			action accept
+		}
+		entry 2001:db8::/32 {
+			le 128
+			action accept
+		}
+	}
+	match EXPORT-GATE {
+		prefix-list EXPORT-LIST
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer {
+			connect-retry 1
+		}
+		filter {
+			import { final accept; }
+			export { filters [ EXPORT-GATE ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.2.0/24
+			}
+		}
+	}
+}
+EOF_CONF_PERMIT_NO_SRC
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=ROUTE-REFRESH-EXPORT-DENIED: permit, deny, repeated deny, restore, and source-removed reconnect verified
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=peer restart required
+reject=stderr:pattern=policy filter failed
