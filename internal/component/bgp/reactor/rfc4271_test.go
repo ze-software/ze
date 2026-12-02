@@ -85,9 +85,9 @@ func rfc4271FindAttr(attrs []byte, code attribute.AttributeCode) ([]byte, bool) 
 // RFC requirement: RFC4271-5.1.5-2 negative -- the same gate is what keeps LOCAL_PREF out
 // of an external peer's UPDATE, so the attribute's presence is conditional on the session
 // being internal rather than unconditional (reactor_wire.go:536).
-// RFC requirement: RFC4271-9.1.1-2 positive -- the value carried to the internal peer is
-// the computed degree of preference for the route (the stored LOCAL_PREF, defaulting to
-// 100) (internal/component/bgp/reactor/reactor_wire.go:537-541).
+// RFC requirement: RFC4271-9.1.1-2 positive -- when no explicit LOCAL_PREF is provided on
+// an internal announce, writeAnnounceUpdate carries the default degree of preference 100
+// (internal/component/bgp/reactor/reactor_wire.go:536-542).
 func TestRFC4271LocalPrefIncludedForInternalPeers(t *testing.T) {
 	attrs := rfc4271Announce(t, true)
 	value, ok := rfc4271FindAttr(attrs, attribute.AttrLocalPref)

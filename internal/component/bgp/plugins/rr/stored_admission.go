@@ -157,7 +157,7 @@ func waitStoredEligibility(ctx context.Context) error {
 }
 
 const (
-	rrPluginName          = "bgp-rr"
+	rrOfferPluginName     = "bgp-rr"
 	rrOfferStaleMax       = 3
 	rrOfferLLGRStale      = 2
 	rrOfferPendingRetries = 4
@@ -238,7 +238,7 @@ func parseRROfferExclusion(raw string) rrOfferExclusion {
 	if raw == "" {
 		return rrOfferExclusion{}
 	}
-	if raw == rrPluginName {
+	if raw == rrOfferPluginName {
 		return rrOfferExclusion{roleExcluded: true}
 	}
 	if id, err := strconv.ParseUint(raw, 10, 64); err == nil {

@@ -143,7 +143,7 @@ func TestRRCurrentExportOfferDeclarationPurityAndParity(t *testing.T) {
 	require.True(t, stage1.CurrentExportOffer, "Stage 1 routeReflectorRegistration must declare CurrentExportOffer")
 	require.Equal(t, before, after, "pure Stage 1 declaration must not start goroutines")
 
-	compiled := registry.Lookup(rrPluginName)
+	compiled := registry.Lookup(rrOfferPluginName)
 	require.NotNil(t, compiled, "bgp-rr must be registered in compiled registry")
 	require.Equal(t, compiled.Commands, stage1.Commands)
 	require.Equal(t, compiled.Claims, stage1.Claims)
@@ -510,7 +510,7 @@ func TestRRCurrentExportOfferAbsentAndRoleExclusions(t *testing.T) {
 		rr.dispatchCommandHook = func(_ context.Context, _ string, _ []string) (string, json.RawMessage, error) {
 			return statusDone, rrOfferReplayPageJSON(t, route), nil
 		}
-		for _, excl := range []string{rrPluginName, "101", srcID.address.String(), "102", destID.address.String()} {
+		for _, excl := range []string{rrOfferPluginName, "101", srcID.address.String(), "102", destID.address.String()} {
 			in := rrOfferTestInput(destID.address.String(), destID.owner, 502, family.IPv4Unicast, bareNLRI)
 			in.ExcludedOwner = excl
 			out, err := rr.handleCurrentExportOffer(t.Context(), in)

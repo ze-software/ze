@@ -20,5 +20,16 @@
     "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runIngressPolicyChainMeta",
     "producer-sha": "1434aa47d5cd0c08",
     "break": "body of Reactor.runIngressPolicyChainMeta replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-9.1.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers",
+    "unit-sha": "91aee891bdd42af1",
+    "claim-sha": "25bc38117dcbd2bb",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
+    "producer-sha": "faf3ed4513e2d69c",
+    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]
