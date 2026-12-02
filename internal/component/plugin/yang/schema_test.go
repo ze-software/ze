@@ -28,16 +28,16 @@ func TestSchema_ZePluginModule(t *testing.T) {
 	// Check namespace
 	assert.Equal(t, "urn:ze:plugin:conf", mod.Namespace)
 
-	// Find plugin container
-	var pluginContainer bool
+	// Find bus container (replaced retired plugin container in e0d8562d69)
+	var busContainer bool
 	for _, c := range mod.Nodes {
 		if c.Kind != model.NodeContainer {
 			continue
 		}
-		if c.Name == "plugin" {
-			pluginContainer = true
+		if c.Name == "bus" {
+			busContainer = true
 			break
 		}
 	}
-	assert.True(t, pluginContainer, "plugin container should exist")
+	assert.True(t, busContainer, "bus container should exist")
 }
