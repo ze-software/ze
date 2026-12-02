@@ -871,7 +871,7 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .lab-guide-tabs button { font: inherit; font-weight: 600; padding: 0.45rem 0.6rem; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
 .lab-guide-tabs [aria-selected="true"] { border-color: var(--blue); color: var(--text); }
 #hero-lab-explanation [role="tabpanel"] { grid-row: 2; grid-column: 1; min-width: 0; padding: 0.65rem 0; }
-#hero-lab-explanation [role="tabpanel"][hidden] { display: block; visibility: hidden; pointer-events: none; }
+#hero-lab-explanation [role="tabpanel"][hidden] { display: block !important; visibility: hidden; pointer-events: none; }
 #hero-lab-explanation table { width: 100%; margin-top: 0.5rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #hero-lab-explanation :is(td, th) { padding: 0.2rem 0.25rem; text-align: left; border-bottom: 1px solid var(--line); }
 #hero-lab-explanation ol { margin: 0; padding-left: 1.4rem; }
