@@ -446,12 +446,14 @@ func walkForAnnotations(entry yang.Cursor, path string, seen map[string][]string
 	if !entry.Valid() {
 		return
 	}
-	for _, ext := range entry.Node().Extensions {
-		if ext.Name.Local != "backend" {
-			continue
-		}
-		for name := range strings.FieldsSeq(ext.Argument) {
-			seen[name] = append(seen[name], path)
+	if node := entry.Node(); node != nil {
+		for _, ext := range node.Extensions {
+			if ext.Name.Local != "backend" {
+				continue
+			}
+			for name := range strings.FieldsSeq(ext.Argument) {
+				seen[name] = append(seen[name], path)
+			}
 		}
 	}
 	for child := range entry.Children() {
