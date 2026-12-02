@@ -29,6 +29,9 @@ func checkContractSource(stem string, meta *Meta, where string) error {
 	if !IsContract(stem) {
 		return nil
 	}
+	if meta.Enrolment == dispositionSourceRestricted {
+		return nil
+	}
 	if problem, refused := authoritativeURLProblem(meta.AuthoritativeURL); refused {
 		var tb textbuf.Buffer
 		return parseErr(tb.Str(where).Str(": contract `").Str(stem).Str("` ").Str(problem).
