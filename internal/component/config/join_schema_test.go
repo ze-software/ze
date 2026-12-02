@@ -11,6 +11,36 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+// This reaches the same prepublication check as an external plugin at startup.
+func TestJoinExternalModulesRefusesMixedCommandPosition(t *testing.T) {
+	_, err := JoinExternalModules([]yang.ExternalModule{{
+		Plugin: "acme", Module: "acme-command-cmd", Namespace: "urn:acme:command",
+		Text: `module acme-command-cmd {
+    yang-version 1.1;
+    namespace "urn:acme:command";
+    prefix acme;
+    import ze-extensions { prefix ze; }
+    container show {
+        config false;
+        container acme-view {
+            config false;
+            ze:command "acme:view";
+            ze:help "Show the sample view.";
+            leaf prefix { type string; }
+            container lookup {
+                config false;
+                ze:command "acme:lookup";
+                ze:help "Look up one sample entry.";
+            }
+        }
+    }
+}`,
+	}})
+	require.ErrorContains(t, err, "external YANG command conflict after show acme-view")
+	assert.ErrorContains(t, err, "keyword lookup")
+	assert.ErrorContains(t, err, "<prefix>")
+}
+
 // joinedMonitorModule is the module an external plugin declares in these
 // tests: its own root, one ranged leaf and one leaf with a pattern.
 const joinedMonitorModule = `module acme-monitor-conf {

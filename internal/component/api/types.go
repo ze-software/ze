@@ -57,13 +57,14 @@ type CommandMeta struct {
 // `description`; neither is derived from the other, and an empty one writes
 // no key. The json tags are kebab-case, and Required has no omitempty.
 type ParamMeta struct {
-	Name        string `json:"name"`                  // Parameter name (kebab-case from YANG)
-	Type        string `json:"type"`                  // YANG type: "string", "uint32", "boolean", etc.
-	ShortHelp   string `json:"short-help,omitempty"`  // One-line summary, from the ze:help extension
-	Description string `json:"description,omitempty"` // Long explanation, from the YANG description
-	Required    bool   `json:"required"`              // Mandatory in YANG
-	Anchor      string `json:"anchor,omitempty"`      // Path keyword the value follows
-	Flag        bool   `json:"flag,omitempty"`        // Keyword alone supplies this argument
+	Name           string `json:"name"`                  // Parameter name (kebab-case from YANG)
+	Type           string `json:"type"`                  // YANG type: "string", "uint32", "boolean", etc.
+	ShortHelp      string `json:"short-help,omitempty"`  // One-line summary, from the ze:help extension
+	Description    string `json:"description,omitempty"` // Long explanation, from the YANG description
+	Required       bool   `json:"required"`              // Mandatory in YANG
+	Anchor         string `json:"anchor,omitempty"`      // Path keyword the value follows
+	Flag           bool   `json:"flag,omitempty"`        // Keyword alone supplies this argument
+	PositionalOnly bool   `json:"-"`                     // Structured invocation placement, derived from the command model
 }
 
 // ExecResult is the standard API response envelope. It is an alias for the

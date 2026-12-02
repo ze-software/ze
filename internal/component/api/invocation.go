@@ -67,7 +67,7 @@ func buildInvocation(input string, params map[string]string, words []string, pip
 	if meta != nil {
 		defs = make([]command.InvocationArg, len(meta.Params))
 		for i, p := range meta.Params {
-			defs[i] = command.InvocationArg{Name: p.Name, Anchor: p.Anchor, Flag: p.Flag}
+			defs[i] = command.InvocationArg{Name: p.Name, Anchor: p.Anchor, Flag: p.Flag, PositionalOnly: p.PositionalOnly}
 		}
 	}
 	values, err := command.NormalizeInvocationFlags(defs, params)

@@ -69,8 +69,9 @@ type commandParam struct {
 	// command's ArgDef of the same name (anchoredParams). Without an anchor,
 	// a nonflag own name that occurs in the selected path is an inline slot;
 	// other values follow the command as keywords.
-	Anchor string
-	Flag   bool // the keyword alone is the argument
+	Anchor         string
+	Flag           bool // the keyword alone is the argument
+	PositionalOnly bool
 }
 
 // commandUIResource is the neutral counterpart of zemcp.UIResourceInfo.
@@ -293,6 +294,7 @@ func anchoredParams(params []commandParam, defs []command.ArgDef) []commandParam
 			}
 			anchored[i].Anchor = invocation[j].Anchor
 			anchored[i].Flag = invocation[j].Flag
+			anchored[i].PositionalOnly = invocation[j].PositionalOnly
 			break
 		}
 	}

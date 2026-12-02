@@ -34,9 +34,9 @@ Seven feeders enforce this, and `./le cli grammar` runs them.
 
 | Feeder | What it checks | Run |
 |--------|----------------|-----|
-| Static gate | Every built-in command (YANG command tree) against R1-R9, plus no `--flag` in any `.yang`. R9 sibling-collision is static-gate-only because it needs sibling context | `./le cli grammar`. It is not a `./le verify worktree` stage; it reaches CI through `TestTheRealCheckoutPassesAndWasRead` in `internal/le/cli/grammar/cligrammar_test.go`, which runs the same checker over the real checkout under the unit stage |
+| Static gate | Built-in YANG command grammar, including R9 namespace collisions and R11 shared keyword/value positions, plus no `--flag` in any `.yang` | `./le cli grammar`. It reaches CI through `TestTheRealCheckoutPassesAndWasRead` in `internal/le/cli/grammar/cligrammar_test.go` |
 | Registration | Every plugin `CommandDecl` at registration (`validateCommandName`) | plugin startup in the functional and exabgp suites |
-| Runtime guard | The runtime built-in assembly (`AllBuiltinRPCs` by `WireMethodToPaths`) re-checked with `ExemptCategory` by wire method, and the `CommandRegistry.Register` boundary rejecting a bad name | `TestRuntimeBuiltinSurfaceGrammar`, `TestRegistrationRejectsBadGrammar` (unit) |
+| Runtime guard | The runtime built-in assembly (`AllBuiltinRPCs` by `WireMethodToPaths`) re-checked with `ExemptCategory` by wire method, command names checked at registration, and newly mixed positions refused when joining external YANG | `TestRuntimeBuiltinSurfaceGrammar`, `TestRegistrationRejectsBadGrammar`, `TestJoinExternalModulesRefusesMixedCommandPosition` (unit) |
 | Root namespace | Every registered root command against R9 across surfaces (`grammar.CheckRootNamespace`): a hyphenated root whose left segment names a YANG verb or container is a namespace member masquerading as a compound root. Root handlers never pass through the YANG-tree static gate, so this is the only feeder that governs them | `./le cli grammar`; `TestRootNamespaceGrammar` (unit) |
 | Demo call sites | Every `ze <token>` invocation under `demos/terminal/`: the position-1 token must be a YANG verb, a registered root, or the `-` stdin sentinel | `./le cli grammar` reads the demo sources; `./le site terminal-demo check artifacts` validates the published artifacts |
 | `le` surface | `le`'s own command tree, which the first five feeders never reach because it registers outside the YANG tree and outside `registry.RegisterRoot` | `./le cli grammar` |
@@ -57,6 +57,30 @@ construction. A boot-and-dump audit would add no catch value, and it would depen
 an all-plugins config that cannot exist, because startup is config-path-gated. The
 guard instead locks the two runtime sources against regression cheaply and
 deterministically.
+
+## Shared command positions
+
+At any prefix shared by two command invocations, the next position can take
+fixed keywords or a value. An optional positional value still occupies a
+position. A closed enumeration supplies keywords. A pattern or range
+constrains a value without changing its role.
+
+For example, `show bgp family <afi> <safi>` reserves the position after
+`show bgp` for keywords. Commands such as `request peer <peer> teardown`
+can share the required peer position with other branches that consume it
+before their action keywords.
+
+R11 uses the merged command model to compare executable branches, including
+their inherited values and modeled modifier groups. The static gate lists
+the exact existing mixed positions and rejects new ones. When an external
+YANG module joins the running daemon's schema, the same check rejects a
+new conflict between any two command declarations before publishing the
+merged model. This check covers modeled declarations. Legacy handler-owned
+argument tails require a YANG declaration before they can be checked.
+
+<!-- source: internal/component/command/grammar/positions.go -- PositionConflicts -->
+<!-- source: internal/le/cli/grammar/positions.go -- checkPositionConflicts -->
+<!-- source: internal/component/config/yang_schema.go -- prepareExternalModules -->
 
 ## Decision: a fourth feeder for the grammar gate
 

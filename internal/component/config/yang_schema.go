@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
@@ -176,6 +177,14 @@ func prepareExternalModules(base *yang.Resolved, externals []yang.ExternalModule
 	}
 	if err := CheckYANGSchema(linked); err != nil {
 		return nil, err
+	}
+	if conflicts := grammar.AddedPositionConflicts(yang.BuildCommandTree(base), yang.BuildCommandTree(linked)); len(conflicts) != 0 {
+		finding := conflicts[0].Finding()
+		return nil, opererr.New(
+			"external YANG command conflict after "+finding.Command,
+			finding.Message,
+			"put an explicit keyword before the value in the external command model",
+		)
 	}
 	return linked, nil
 }

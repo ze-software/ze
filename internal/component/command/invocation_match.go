@@ -27,7 +27,7 @@ func MatchInvocationPath(tokens []string, key string, defs []ArgDef) ([]string, 
 		if inIdx >= len(tokens) || !strings.EqualFold(tokens[inIdx], keyTok) {
 			return nil, nil, false
 		}
-		if def, ok := defByName[strings.ToLower(keyTok)]; ok && def.Kind() != ArgFlag && inIdx+1 < len(tokens) {
+		if def, ok := defByName[strings.ToLower(keyTok)]; ok && def.Kind() != ArgFlag && !def.positionalOnly && inIdx+1 < len(tokens) {
 			if keyIdx+1 >= len(keyTokens) || !strings.EqualFold(tokens[inIdx+1], keyTokens[keyIdx+1]) {
 				// The keyword declares the slot. ValidateArgs later names any
 				// bound it breaks instead of reporting an unknown command.
@@ -104,6 +104,9 @@ func ImplicitInvocationArg(keyTokens []string, defs []ArgDef, matched map[string
 			continue
 		}
 		if def.KeywordOnly() {
+			continue
+		}
+		if def.positionalOnly {
 			continue
 		}
 		if invocationKeyTokenPresent(keyTokens, def.Name()) {

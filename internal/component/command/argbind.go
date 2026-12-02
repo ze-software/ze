@@ -44,6 +44,8 @@ type ValidatedArgs struct {
 	// bound to a leaf. bound is empty when it bound none.
 	bound      string
 	boundValue string
+	// ordered holds the value of every explicitly positioned leaf.
+	ordered map[string]string
 	// keyed holds the value each leaf took by name: typed after its keyword
 	// (`name site-b`) or bound by the token matcher. A leaf filled
 	// positionally is not in it; bound answers that one. It is nil when no
@@ -153,11 +155,13 @@ func (v ValidatedArgs) Tokens() []string {
 	return slices.Clone(v.tokens)
 }
 
-// Positional answers the value a LONE spare positional token filled for leaf.
-// found is false when the call left several spare tokens, none, or bound the
-// one it left to a different leaf: which token is the value is then a guess,
-// and the caller must not make it.
+// Positional answers an explicitly positioned value or a lone spare token
+// bound to leaf. When several spare tokens used ordinary placement, the
+// current binding preserves only their positions in PositionalTokens.
 func (v ValidatedArgs) Positional(leaf string) (value string, found bool) {
+	if value, found = v.ordered[leaf]; found {
+		return value, true
+	}
 	if v.bound == "" {
 		return "", false
 	}
@@ -191,9 +195,8 @@ func (v ValidatedArgs) PositionalTokens() []string {
 }
 
 // Value answers the value leaf took, however the operator spelled it: after
-// the leaf's own keyword (`peer name site-b`), or as the lone spare positional
-// token (`peer site-b`). found is false when no token filled leaf, or when it
-// was one of several positional tokens, with the fence Positional states.
+// the leaf's own keyword (`peer name site-b`) or position. For legacy commands
+// accepting unnamed spare tokens, Positional answers only a lone token.
 // found is also false for a flag leaf: a flag is its keyword alone and carries
 // no value, so whether it was typed is not something Value answers.
 func (v ValidatedArgs) Value(leaf string) (value string, found bool) {
@@ -351,10 +354,12 @@ func (e *MissingArgumentError) UnplacedTokens() []string {
 // an unrestricted string would fail open.
 func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (ValidatedArgs, error) {
 	var rest *ArgDef
+	var ordered bool
 	for i := range defs {
 		if !defs[i].constructed {
 			return ValidatedArgs{}, fmt.Errorf("%w: argument %d (%q) was not built by a constructor", ErrArgDef, i, defs[i].name)
 		}
+		ordered = ordered || defs[i].positionalOnly
 		if !defs[i].rest {
 			continue
 		}
@@ -365,6 +370,9 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 			return ValidatedArgs{}, fmt.Errorf("%w: arguments %q and %q both take the rest of the line", ErrArgDef, rest.name, defs[i].name)
 		}
 		rest = &defs[i]
+	}
+	if ordered {
+		return bindOrderedArgs(args, defs, preMatched)
 	}
 	matched := make(map[string]bool, len(preMatched))
 	defByName := make(map[string]*ArgDef, len(defs))
@@ -558,6 +566,58 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 		return ValidatedArgs{}, err
 	}
 	return ValidatedArgs{tokens: slices.Clone(all), bound: bound, boundValue: boundValue, keyed: keyed, flags: flags, positional: positional}, nil
+}
+
+func isOrderedPositionalDef(def *ArgDef) bool {
+	if !def.positionalOnly {
+		return false
+	}
+	if !def.mandatory {
+		return false
+	}
+	if def.kind == ArgFlag {
+		return false
+	}
+	if def.rest {
+		return false
+	}
+	if def.keywordOnly {
+		return false
+	}
+	return def.anchor == ""
+}
+
+// bindOrderedArgs reads a fixed sequence after the command path. A name in
+// the input is a value occupying its slot, so supplying a leaf keyword cannot
+// redirect the next word into another slot.
+func bindOrderedArgs(args []string, defs []ArgDef, preMatched map[string]string) (ValidatedArgs, error) {
+	if len(preMatched) != 0 {
+		return ValidatedArgs{}, fmt.Errorf("%w: positional-only arguments follow the command path", ErrArgDef)
+	}
+	var faults faultList
+	values := make(map[string]string, len(defs))
+	for i := range defs {
+		def := &defs[i]
+		if !isOrderedPositionalDef(def) {
+			return ValidatedArgs{}, fmt.Errorf("%w: %q must be a required positional-only leaf after the command path", ErrArgDef, def.name)
+		}
+		if i >= len(args) {
+			faults.addMissing(&MissingArgumentError{Leaf: def.name, usage: "<" + def.name + ">", purpose: def.description})
+			continue
+		}
+		if err := ValidateArgString(args[i], def); err != nil {
+			faults.add(typedAt(err, i, 1))
+		}
+		values[def.name] = args[i]
+	}
+	if len(args) > len(defs) {
+		faults.add(fmt.Errorf("unexpected argument %q", args[len(defs)]))
+	}
+	if err := faults.verdict(); err != nil {
+		return ValidatedArgs{}, err
+	}
+	tokens := slices.Clone(args)
+	return ValidatedArgs{tokens: tokens, positional: tokens, ordered: values}, nil
 }
 
 // reattributeUnplaced answers which tokens are left unplaced once each is read

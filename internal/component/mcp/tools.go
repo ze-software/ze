@@ -102,8 +102,9 @@ type ParamInfo struct {
 	// other values follow the command as keywords. This is the dispatcher's placement
 	// (command.ArgDef.Anchor, supplied by the hub from the registered
 	// command), and generatedCommand writes the value where it says.
-	Anchor string
-	Flag   bool // the keyword alone supplies this argument
+	Anchor         string
+	Flag           bool // the keyword alone supplies this argument
+	PositionalOnly bool
 }
 
 // CommandLister returns all registered commands, or the error that kept their
@@ -711,7 +712,7 @@ func (s *server) invocationArgs(commandName string) ([]command.InvocationArg, er
 		}
 		args := make([]command.InvocationArg, len(info.Params))
 		for i, p := range info.Params {
-			args[i] = command.InvocationArg{Name: p.Name, Anchor: p.Anchor, Flag: p.Flag}
+			args[i] = command.InvocationArg{Name: p.Name, Anchor: p.Anchor, Flag: p.Flag, PositionalOnly: p.PositionalOnly}
 		}
 		return args, nil
 	}

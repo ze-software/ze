@@ -104,13 +104,14 @@ func mcpCommandLister(src func() ([]commandMeta, error)) zemcp.CommandLister {
 				params := make([]zemcp.ParamInfo, len(m.Params))
 				for j, p := range m.Params {
 					params[j] = zemcp.ParamInfo{
-						Name:        p.Name,
-						Type:        p.Type,
-						ShortHelp:   p.ShortHelp,
-						Description: p.Description,
-						Required:    p.Required,
-						Anchor:      p.Anchor,
-						Flag:        p.Flag,
+						Name:           p.Name,
+						Type:           p.Type,
+						ShortHelp:      p.ShortHelp,
+						Description:    p.Description,
+						Required:       p.Required,
+						Anchor:         p.Anchor,
+						Flag:           p.Flag,
+						PositionalOnly: p.PositionalOnly,
 					}
 				}
 				infos[i].Params = params

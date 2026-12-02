@@ -303,6 +303,7 @@ its four findings means.
 
 | Decision | It forbids | Source | Date |
 |---|---|---|---|
+| An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values. BGP family selection uses `show bgp family <afi> <safi>`. Both `show bgp` and `show bgp family <afi> <safi>` expose `\| summary`. | Accepting an AFI beside subcommands immediately after `show bgp`, or accepting a literal subcommand in a position that also takes a declared value. | plan/records/ruling-bgp-family-keyword.md | 2026-12-01 |
 | The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`. | Sibling top-level configuration blocks `bgp-epe` and `bgp-ls-export`. | plan/records/ruling-nest-bgp-feature-config.md | 2026-12-01 |
 
 **`--version`, `-V`, `--help` and `-h` are the one exception, and they are

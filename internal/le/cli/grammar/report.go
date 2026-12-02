@@ -79,14 +79,16 @@ type FlagDebt struct {
 // Result is the whole answer of one grammar run. The keys are the script's,
 // unchanged.
 type Result struct {
-	Findings     []grammar.Finding `json:"findings"`
-	FlagInYANG   []FlagHit         `json:"flag-in-yang"`
-	DemoLaunch   []DemoLaunchHit   `json:"demo-launch"`
-	Exempt       map[string]int    `json:"exempt-by-category"`
-	Checked      int               `json:"commands-checked"`
-	DemoScripts  int               `json:"demo-scripts-checked"`
-	RootsChecked int               `json:"roots-checked"`
-	RootExempt   int               `json:"root-namespace-exempt"`
+	Findings []grammar.Finding `json:"findings"`
+	// PositionDebt records the existing keyword/value conflicts by slot.
+	PositionDebt []grammar.PositionConflict `json:"position-debt"`
+	FlagInYANG   []FlagHit                  `json:"flag-in-yang"`
+	DemoLaunch   []DemoLaunchHit            `json:"demo-launch"`
+	Exempt       map[string]int             `json:"exempt-by-category"`
+	Checked      int                        `json:"commands-checked"`
+	DemoScripts  int                        `json:"demo-scripts-checked"`
+	RootsChecked int                        `json:"roots-checked"`
+	RootExempt   int                        `json:"root-namespace-exempt"`
 	// LeRootsChecked is how many le commands feeder 6 read.
 	LeRootsChecked int `json:"le-roots-checked"`
 	// LeExempt counts le commands an exemption spared.
@@ -171,6 +173,14 @@ func (r Result) Text() string {
 	}
 	tb.Byte('\n')
 
+	if len(r.PositionDebt) > 0 {
+		tb.Str("## Existing keyword/value positions (").Int(int64(len(r.PositionDebt))).Str(")\n\n")
+		for _, debt := range r.PositionDebt {
+			tb.Str("  ").Str(debt.Prefix).Str(": ").Str(debt.Keyword).
+				Str(" shares a position with <").Str(debt.Value).Str(">\n")
+		}
+		tb.Byte('\n')
+	}
 	if len(r.Findings) > 0 {
 		tb.Str("## Grammar violations (").Int(int64(len(r.Findings))).Str(")\n\n")
 		for _, finding := range r.Findings {

@@ -363,13 +363,14 @@ func apiCommandLister(src func() ([]commandMeta, error)) api.CommandSource {
 			}
 			for _, p := range cmd.Params {
 				infos[i].Params = append(infos[i].Params, api.ParamMeta{
-					Name:        p.Name,
-					Type:        p.Type,
-					ShortHelp:   p.ShortHelp,
-					Description: p.Description,
-					Required:    p.Required,
-					Anchor:      p.Anchor,
-					Flag:        p.Flag,
+					Name:           p.Name,
+					Type:           p.Type,
+					ShortHelp:      p.ShortHelp,
+					Description:    p.Description,
+					Required:       p.Required,
+					Anchor:         p.Anchor,
+					Flag:           p.Flag,
+					PositionalOnly: p.PositionalOnly,
 				})
 			}
 		}

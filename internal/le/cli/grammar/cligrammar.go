@@ -249,6 +249,7 @@ func Check(tree string, floor Floor, leRoots []string) (Result, error) {
 
 	result := Result{Exempt: map[string]int{}}
 	walk(commandTree, "", &result)
+	checkPositionConflicts(commandTree, &result)
 
 	flags, yangFiles, err := flagInYANG(tree)
 	if err != nil {

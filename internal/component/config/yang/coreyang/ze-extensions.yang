@@ -295,6 +295,13 @@ module ze-extensions {
                      a word no keyword introduced is never read as its value.";
     }
 
+    extension positional-only {
+        description "Marks a required command leaf as one value in a fixed sequence after
+                     the command path. Every argument of that command belongs to the sequence,
+                     in declaration order. Leaf names identify fields in structured
+                     requests. The CLI consumes only their values.";
+    }
+
     // Extension: inherit
     // Says whether a command takes the values the containers ABOVE it declare.
     //

@@ -28,8 +28,9 @@ import (
 // would answer "requires a selector" for the one value the client supplied.
 // A nonflag own leaf whose name is a path keyword also follows that keyword
 // bare, matching the dispatcher's explicit id/name selector binding. A named
-// anchor takes precedence over the own name. Every other declared argument
-// follows the command as the keyword the leaf is
+// anchor takes precedence over the own name. A positional-only leaf
+// follows the command bare in model order. Other
+// declared arguments follow the command as the keyword the leaf is
 // named by and then the value (ai/rules/cli.md: keyword before value), in
 // declaration order, which is the form the dispatcher's keyword phase binds.
 // A value whose name no definition declares trails them, in name order, in the
@@ -59,6 +60,9 @@ func WriteInvocation(tb *textbuf.Buffer, path []string, defs []InvocationArg, va
 			if def.Flag {
 				continue
 			}
+			if def.PositionalOnly {
+				continue
+			}
 			if placed[def.Name] {
 				continue
 			}
@@ -84,6 +88,11 @@ func WriteInvocation(tb *textbuf.Buffer, path []string, defs []InvocationArg, va
 			continue
 		}
 		placed[name] = true
+		if defs[j].PositionalOnly {
+			tb.Byte(' ')
+			WriteInvocationValue(tb, value)
+			continue
+		}
 		if defs[j].Flag {
 			if value == "" {
 				continue
