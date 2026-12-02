@@ -1,0 +1,70 @@
+# Test: show doctor reports a BMP receiver bind failure via bgp-bmp runtime check
+# QUESTION: when a reload adds a BMP receiver server on an already-occupied TCP
+#           port, does bgp-bmp record the bind failure and report
+#           doctor-bmp-receiver-not-listening through show doctor?
+# WHY NOT A UNIT TEST: TestDoctorBMPReceiverNotListening populates
+#           BMPPlugin.listenerErrors directly; only a live daemon proves the
+#           real reload path hits bindReceiverListeners on a busy port, keeps
+#           the daemon alive, and answers HandleDoctor -> collectDoctorChecksFrom
+#           with doctor-bmp-receiver-not-listening (AC-25, Wiring Test row 4).
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	bmp {
+		enabled true;
+		server initial {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bmp {
+		internal bgp-bmp;
+	}
+}
+EOF_CONF
+
+tmpfs=taken.script:terminator=EOF_SCRIPT
+send set environment bmp server taken ip 127.0.0.1
+send set environment bmp server taken port $PORT3
+send commit now
+wait failed
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le mock rtr --port $PORT3:ready=le mock rtr: listening on
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture plugin/session-editor $PORT running.conf taken.script:exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-bmp-receiver-not-listening"
+expect=stdout:contains=taken
+expect=stdout:contains=127.0.0.1:
+expect=stdout:contains="fix": "ze show bmp sessions"
+cmd=stop:seq=6:name=daemon:signal=term

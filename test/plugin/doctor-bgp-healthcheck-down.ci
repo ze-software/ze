@@ -1,0 +1,105 @@
+# Test: show doctor reports a failing healthcheck probe via bgp-healthcheck runtime check
+# QUESTION: does `show doctor` invoke bgp-healthcheck's Stage 1 runtime check
+#           through ze-plugin-callback:doctor-check and report
+#           doctor-bgp-healthcheck-down naming the DOWN probe and its fix?
+# WHY NOT A UNIT TEST: TestDoctorHealthcheckDown calls the check helper on a
+#           synthetic probe state; only a live daemon proves bgp-healthcheck
+#           executes the failing probe, transitions to DOWN, and answers
+#           HandleDoctor -> collectDoctorChecksFrom with doctor-bgp-healthcheck-down
+#           (AC-51, Wiring Test row 7).
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint healthcheck {
+		internal bgp-healthcheck;
+	}
+	endpoint watchdog {
+		internal bgp-watchdog;
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	healthcheck {
+		probe dns {
+			command "false";
+			group hc-dns;
+			interval 1;
+			rise 1;
+			fall 1;
+			withdraw-on-down true;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+			}
+		}
+		filter {
+			import { final reject; }
+			export { final reject; }
+		}
+		update {
+			attribute {
+				origin igp;
+				local-preference 100;
+				next-hop 1.2.3.4;
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24;
+			}
+			watchdog {
+				name hc-dns;
+				withdraw true;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-bgp-healthcheck-down dns:exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-bgp-healthcheck-down"
+expect=stdout:contains=dns
+expect=stdout:contains="fix": "ze show bgp healthcheck dns"
+cmd=stop:seq=5:name=daemon:signal=term

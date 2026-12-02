@@ -1,0 +1,87 @@
+# Test: show doctor reports an RPKI cache refusing RTR connections via bgp-rpki runtime check
+# QUESTION: does `show doctor` invoke bgp-rpki's Stage 1 runtime check through
+#           ze-plugin-callback:doctor-check and report doctor-rpki-cache-down
+#           naming the refusing cache server and fix command?
+# WHY NOT A UNIT TEST: TestDoctorRPKICacheDown invokes runtimeDoctorCheck
+#           directly on an in-memory plugin struct; only a live daemon proves
+#           bgp-rpki starts with Stage 1 DoctorChecks, attempts the RTR connect
+#           to the refusing port, and answers HandleDoctor -> collectDoctorChecksFrom
+#           with doctor-rpki-cache-down (AC-64, Wiring Test row 6).
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true;
+			port $PORT2;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+			}
+		}
+		filter {
+			import { final reject; }
+			export { final reject; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-rpki-cache-down 127.0.0.1:exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-rpki-cache-down"
+expect=stdout:contains=127.0.0.1
+expect=stdout:contains="fix": "ze show bgp rpki"
+cmd=stop:seq=5:name=daemon:signal=term

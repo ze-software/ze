@@ -1,0 +1,54 @@
+# Test: ze doctor config reports BGP plugin local config errors (IRR as-set and role)
+# QUESTION: does `ze doctor --json config <file>` run the registered post-config
+#           BGP plugin checks (filter_irr and role) and emit doctor-bgp-irr-as-set-invalid
+#           and doctor-bgp-role-config-unapplied with their exact fix commands?
+# WHY NOT A UNIT TEST: unit tests call checkIRRConfig and checkRoleConfigUnapplied
+#           directly; only the real `ze doctor` binary proves both checks are
+#           wired through plugin registry registration into `ze doctor config`,
+#           render their codes and fixes in JSON, and mark ready=false (AC-34,
+#           AC-60, Wiring Test row 5).
+
+tmpfs=bgp-plugins-bad.conf:terminator=EOF_CONF
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer bad-irr {
+		connection {
+			local { ip 127.0.0.1; }
+			remote { ip 192.0.2.10; }
+		}
+		session {
+			asn { remote 65001; }
+			irr { as-set "AS BAD SPACE"; }
+			capability { route-refresh enable; }
+		}
+		role {
+			import customer;
+		}
+	}
+	peer bad-role {
+		connection {
+			local { ip 127.0.0.1; }
+		}
+		session {
+			asn { remote 65002; }
+		}
+		role {
+			import customer;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor --json config bgp-plugins-bad.conf:exit=1
+expect=stdout:contains="code": "doctor-bgp-irr-as-set-invalid"
+expect=stdout:contains=AS BAD SPACE
+expect=stdout:contains="fix": "set bgp peer bad-irr session irr as-set
+expect=stdout:contains="code": "doctor-bgp-role-config-unapplied"
+expect=stdout:contains=bad-role
+expect=stdout:contains="fix": "set bgp peer bad-role connection remote ip
+expect=stdout:contains="ready": false

@@ -1,0 +1,82 @@
+# Test: show doctor invokes bgp-rib internal Stage 1 runtime check via OnDoctorCheck
+# QUESTION: when bgp-rib's bus block withholds `bgp-rib:flowspec-gate` and
+#           `bgp-rib:gate-query`, does bgp-rib record the gate-announcement
+#           failure and answer HandleDoctor -> collectDoctorChecksFrom with
+#           doctor-bgp-rib-gate-unannounced from bgp-rib-runtime-health?
+# WHY NOT A UNIT TEST: TestDoctorRIBGateUnannounced calls the RIB check helper
+#           directly; only a live daemon proves bgp-rib registers
+#           bgp-rib-runtime-health at Stage 1, records the real startup gate
+#           refusal, and answers `show doctor | json` with the code and fix
+#           (AC-8, Wiring Test row 2).
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			allow [ bgp:update ];
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer sender {
+		connection {
+			remote { ip 192.0.2.10; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+			}
+		}
+		filter {
+			import { final reject; }
+			export { final reject; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-bgp-rib-gate-unannounced bgp-rib:exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-bgp-rib-gate-unannounced"
+expect=stdout:contains=bgp-rib
+expect=stdout:contains="fix": "ze request plugin restart rib"
+cmd=stop:seq=5:name=daemon:signal=term

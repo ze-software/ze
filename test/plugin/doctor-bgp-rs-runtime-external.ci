@@ -1,0 +1,84 @@
+# Test: show doctor invokes forked bgp-rs Stage 1 runtime check over ze-plugin-callback:doctor-check
+# QUESTION: when bgp-rs runs in a separate process (`process separate;`) and its
+#           bus block withholds `bgp-rib:gate-query`, does bgp-rs record the
+#           gate-query failure in its own process and answer HandleDoctor ->
+#           collectDoctorChecksFrom over the forked callback with
+#           doctor-bgp-rib-gate-unannounced?
+# WHY NOT A UNIT TEST: TestBGPPluginRuntimeChecksAnswerBothTransports runs an
+#           in-memory plugin server; only a live daemon with `process separate;`
+#           proves the real forked bgp-rs process connects back over TLS,
+#           registers bgp-rs-runtime at Stage 1, and answers `show doctor | json`
+#           with the runtime finding and fix (AC-8, AC-71, Wiring Test row 3).
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint rs {
+		internal bgp-rs;
+		process separate;
+		send {
+			allow [ bgp:update ];
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer client1 {
+		connection {
+			remote { ip 192.0.2.10; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+			}
+		}
+		filter {
+			import { final reject; }
+			export { final reject; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-bgp-rib-gate-unannounced bgp-rs:exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-bgp-rib-gate-unannounced"
+expect=stdout:contains=bgp-rs
+expect=stdout:contains="fix": "ze show bgp rs status"
+cmd=stop:seq=5:name=daemon:signal=term
