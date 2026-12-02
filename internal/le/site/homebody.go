@@ -20,7 +20,7 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open>
         </dl></div>
         <div><h3>Inside the guest, unpacked</h3><dl>
             <dt>Ze binary</dt><dd>{ze}</dd>
-            <dt>Base tools (BusyBox, strace)</dt><dd>{base}</dd>
+            <dt>Base tools (BusyBox, strace, free, top)</dt><dd>{base}</dd>
             <dt>Ze configurations</dt><dd>{configs}</dd>
         </dl></div>
     </div>

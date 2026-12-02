@@ -310,7 +310,7 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		`class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:1105100fr 2505100fr 507000fr"`,
 		"<h3>Download</h3>", "Kernel + Wasm wrapper</dt><dd>1.11 MB", "Guest filesystem (gzip)</dt><dd>2.51 MB",
 		"Browser SDK + terminal</dt><dd>0.51 MB", "<h3>Inside the guest, unpacked</h3>",
-		"Ze binary</dt><dd>138.4 MB", "Base tools (BusyBox, strace)</dt><dd>2.1 MB", "Ze configurations</dt><dd>2.5 kB",
+		"Ze binary</dt><dd>138.4 MB", "Base tools (BusyBox, strace, free, top)</dt><dd>2.1 MB", "Ze configurations</dt><dd>2.5 kB",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("homepage image breakdown missing %q", want)
