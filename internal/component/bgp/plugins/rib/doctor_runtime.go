@@ -385,17 +385,21 @@ func (r *RIBManager) noteNLRISplitFailure(peer string, fam family.Family, operat
 // reportEventNotEmitted logs and raises a transient event when bgp-rib cannot
 // emit a best-change, FlowSpec, validation, or replay event (or publishes a
 // best-change without its attribute set). Safe while holding RIB locks.
-func (r *RIBManager) reportEventNotEmitted(eventType, consumers, detail string, err error) {
-	reportEventNotEmittedWithIssues(r.issues, eventType, consumers, detail, err)
+func (r *RIBManager) reportEventNotEmitted(eventType, consumers, detail string, err error, extraAttrs ...any) {
+	reportEventNotEmittedWithIssues(r.issues, eventType, consumers, detail, err, extraAttrs...)
 }
 
-func reportEventNotEmittedWithIssues(issues *issuequeue.Queue, eventType, consumers, detail string, err error) {
+func reportEventNotEmittedWithIssues(issues *issuequeue.Queue, eventType, consumers, detail string, err error, extraAttrs ...any) {
 	var msgBuf textbuf.Buffer
 	msgBuf.Str("bgp-rib: ").Str(eventType).Str(" event not emitted (").Str(detail).Str("): ").Err(err).
 		Str("; ").Str(consumers).Str(" may diverge from the RIB")
 	msg := msgBuf.String()
 	reportErr := raiseTransientIssue(issues, codeDoctorBGPRIBEventNotEmitted, eventType, msg, fixShowErrors)
-	logger().Warn(msg,
+	log := logger()
+	if len(extraAttrs) > 0 {
+		log = log.With(extraAttrs...)
+	}
+	log.Warn(msg,
 		"code", codeDoctorBGPRIBEventNotEmitted,
 		"event-type", eventType,
 		"consumers", consumers,
@@ -474,7 +478,7 @@ func (r *RIBManager) reportForwardRefused(op, peerSelector, action string, err e
 		peerLabel = unknownPeerLabel
 	}
 	var msgBuf textbuf.Buffer
-	msgBuf.Str("bgp-rib: BGP engine refused ").Str(op)
+	msgBuf.Str("bgp-rib: ").Str(op).Str(" failed (BGP engine refused)")
 	if action != "" {
 		msgBuf.Str(" (").Str(action).Byte(')')
 	}

@@ -3,8 +3,8 @@
   "requirement_sha": "5be0d12471a734fa",
   "tests": {
     "internal/component/bgp/plugins/bmp/rfc8671_msg_test.go::TestBMPPeerUpRoundTrip": "071a7fb045cb1b4e",
-    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB": "af2688e519759284",
-    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB": "af2688e519759284"
+    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB": "47ac53d52ebb5b74",
+    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB": "47ac53d52ebb5b74"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc8671_msg_test.go::TestBMPPeerUpRoundTrip": "91d88a18cef9e783",

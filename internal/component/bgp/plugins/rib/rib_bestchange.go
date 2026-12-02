@@ -1876,7 +1876,8 @@ func (r *RIBManager) replayBestPaths(req *replay.Request) {
 			allEmitted = false
 			var detail textbuf.Buffer
 			detail.Str("replay emit failed for replay-id ").Uint(req.ReplayID).Str(" family ").Str(famName.String())
-			r.reportEventNotEmitted("best-change-replay", "BMP, FIB, and monitoring consumers", detail.String(), err)
+			r.reportEventNotEmitted("best-change-replay", "BMP, FIB, and monitoring consumers", detail.String(), err,
+				"replay-id", req.ReplayID, "family", famName.String())
 		}
 	}
 	if !allEmitted {
@@ -1885,7 +1886,8 @@ func (r *RIBManager) replayBestPaths(req *replay.Request) {
 	if _, err := ribevents.ReplayComplete.Emit(eb, &replay.Request{ReplayID: req.ReplayID}); err != nil {
 		var detail textbuf.Buffer
 		detail.Str("replay-complete emit failed for replay-id ").Uint(req.ReplayID)
-		r.reportEventNotEmitted(ribevents.EventReplayComplete, "BMP and late-joining consumers", detail.String(), err)
+		r.reportEventNotEmitted(ribevents.EventReplayComplete, "BMP and late-joining consumers", detail.String(), err,
+			"replay-id", req.ReplayID)
 	}
 }
 

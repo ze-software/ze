@@ -2,9 +2,9 @@
   "note": "Re-read RFC 9069 section 4.2 and all three tagged tests. The feed test requires Peer Type 3 on the Peer Up and Route Monitoring. The locally sourced positive and negative now carry an explicit present empty AS_PATH in their complete stored attributes, matching their empty flattened summary, so they still exercise a valid local route. They require the advertised 10.20.30.0/24 prefix and Peer Type 3 at the collector. The negative deliberately gives that local route the monitored BGP peer's next hop and additionally requires zero peer address plus the router's own ASN and BGP ID on both headers: attributing it to that monitored peer fails. These inputs isolate locally sourced route attribution rather than relying on malformed or absent mandatory attributes. locRIBPeerHeader and both Peer Up producers preserve that identity independently of the path's source peer.",
   "requirement_sha": "409f2be4a86b366f",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType": "dcb7823ef156f6e2",
-    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType": "af2688e519759284",
-    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer": "af2688e519759284"
+    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType": "d2a4818f7830228f",
+    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType": "47ac53d52ebb5b74",
+    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer": "47ac53d52ebb5b74"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType": "77e479748bdf19c7",

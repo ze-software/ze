@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: a timestamp that is not the install time (a wall clock on a replay), or zero where the install time is known. internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime: got==0 Fatal and outside [before,after] Errorf; ::TestLocRIBReplayAndPeerUpCarryNoTimestamp: replay RM and Peer Up timestamps must be (0,0). Precision is implementation dependent, so microseconds are not owed.",
+  "note": "Independent re-audit against RFC 9069 Section 5.1 ('Timestamp: The time when the encapsulated routes were installed in the Loc-RIB... If zero, the time is unavailable. Precision of the timestamp is implementation dependent.'). Positive TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime drives an incremental best change (ReplayID=0) and asserts non-zero TimestampSec within [before, after] around handleBestChange. Negative TestLocRIBReplayAndPeerUpCarryNoTimestamp drives a replay batch (ReplayID=replay.Broadcast) and asserts both Peer Up and replay Route Monitoring carry Timestamp (0, 0), catching any wall-clock substitution on replays or Peer Up.",
   "requirement_sha": "e9c461a2597f18ff",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime": "dcb7823ef156f6e2",
-    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp": "dcb7823ef156f6e2"
+    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime": "d2a4818f7830228f",
+    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp": "d2a4818f7830228f"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime": "fd549f95538cd862",
-    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp": "f46366114e46ae3f"
+    "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBReplayAndPeerUpCarryNoTimestamp": "6422b18a21f6d686"
   },
   "verdict": "enforced"
 }

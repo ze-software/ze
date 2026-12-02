@@ -1,11 +1,11 @@
 {
-  "note": "Independent re-audit against RFC 9069 Section 6.1.1 ('There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs.') at HEAD. ensureLocRIBPeerUp and primeLocRIBPeerUp (bmp_locrib.go) emit the PeerType=3 Peer Up behind the per-collector senderSession.locRIBUpSent.CompareAndSwap one-shot guard. TestLocRIBSinglePeerUpPerInstance drives two distinct best-change batches through handleBestChange over net.Pipe and asserts exactly one PeerType=3 Peer Up, two non-EOR Route Monitoring messages, zero EORs, and locRIBUp set; missing or duplicate Peer Ups fail. Single-polarity annotation accurately names senderSession.locRIBUpSent for Ze's single global Loc-RIB instance.",
+  "note": "Independent re-audit against RFC 9069 Section 6.1.1 ('There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs.'). All three Loc-RIB Peer Up producers (ensureLocRIBPeerUp, ensureLocRIBPeerUpTargets, primeLocRIBPeerUp in bmp_locrib.go) gate PeerType=3 Peer Up behind senderSession.locRIBUpSent.CompareAndSwap under writeMu. TestLocRIBSinglePeerUpPerInstance drives two distinct best-change batches (ReplayID=replay.Broadcast, standing in for two peers) through handleBestChange over net.Pipe and asserts exactly 1 PeerType=3 Peer Up, 2 non-EOR Route Monitoring messages, 0 EORs, and bp.locRIBUp set; missing or duplicate Peer Ups fail. Single-polarity positive annotation holds for Ze's single global Loc-RIB instance.",
   "requirement_sha": "97426f7d41647786",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance": "52d0f672c341ca11"
+    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance": "07e15f12913dc55d"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance": "52d7b9d759d35033"
+    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance": "38eb5663275d696d"
   },
   "verdict": "enforced"
 }

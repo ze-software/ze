@@ -2,7 +2,7 @@
   {
     "rid": "RFC7854-3.3-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB",
+    "unit": "internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB",
     "unit-sha": "4562c1e5fbcdbbb7",
     "claim-sha": "94218f0e0ca3f8b6",
     "route": "revert",

@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-09-29 (row prose rewritten, claim unchanged). rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring subscribes a stand-in RIB that answers startLocRIB's replay-request with one best change carrying its token, and requires after the Loc-RIB Peer Up a Route Monitoring of Peer Type 3 carrying 10.20.30.0/24: the initial synchronization arrives as Route Monitoring. bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump asserts the trigger and its per-dump tokens; it carries no discrimination record, the delivery unit does (startLocRIB break). {single-polarity: positive} holds: no non-conformant input to refuse.",
+  "note": "Independent re-audit against RFC 9069 Section 5.4 ('Route Monitoring messages are used for initial synchronization of the Loc-RIB.'). TestStartLocRIBTriggersInitialDump attaches a connected collector and asserts startLocRIB emits exactly 1 non-nil ReplayRequest with a valid replay token and a distinct token on a second dump. TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring uses startQueuedTestRIB to answer startLocRIB's ReplayRequest asynchronously with BestChange(r.ReplayID) + ReplayComplete(r.ReplayID) and asserts the collector receives PeerType=3 Peer Up followed by PeerType=3 Route Monitoring carrying 10.20.30.0/24. Single-polarity positive annotation holds: no non-conformant input to refuse.",
   "requirement_sha": "b62aa6339f2e611b",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump": "52d0f672c341ca11",
-    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring": "af2688e519759284"
+    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump": "07e15f12913dc55d",
+    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring": "47ac53d52ebb5b74"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump": "2681d339da8f1c51",
-    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring": "aef303af6ceb3340"
+    "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestStartLocRIBTriggersInitialDump": "4e2875dacab90d0f",
+    "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring": "f0e4b8909964d3ea"
   },
   "verdict": "enforced"
 }
