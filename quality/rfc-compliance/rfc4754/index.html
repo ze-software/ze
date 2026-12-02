@@ -259,20 +259,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc4754.md</code></td>
+<td><code>standards/rfc/short/rfc4754.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc4754.md</code></td>
+<td><code>standards/rfc/requirements/rfc4754.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc4754.txt</code></td>
+<td><code>standards/rfc/full/rfc4754.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: ENROLLED by owner decision, 2026-10-30: Thomas brought RFC 4754 into scope, so it moved from the optional to the required tier of the vpn-endpoint and vpn-concentrator profiles. The extraction sign-off is rfc/extraction/rfc4754.json over rfc/full/rfc4754.txt. The single MUST-level requirement, RFC4754-7-1 (the Section 7 r-and-s signature encoding), is met on the receive side by `internal/component/ike/engine/auth_ecdsa.go::verifyECDSAAuth`, which `verifyRemoteAuth` reaches for AUTH methods 9, 10 and 11, and is proven by TestRFC4754SignatureIsRConcatS in both polarities (rfc/discrimination/rfc4754/RFC4754-7-1.json). The send side is met by `auth_ecdsa.go::signECDSAAuth`, which `computeX509Auth` reaches through `auth_legacy.go::computeLegacySignatureAuth` when the peer sent no SIGNATURE_HASH_ALGORITHMS notify (Thomas approved signing with these methods on 2026-10-31): TestRFC8247LegacySignatureWithoutNotify and TestRFC4754SignerPadsRAndS prove the r-and-s encoding Ze emits, and the `x509-legacy-ecdsa-p256-signature`, `-p384-` and `-p521-` interop scenarios prove strongSwan 6.1.0 with RFC 7427 disabled verifies it.</p>
+<p>Included in automatic checks: ENROLLED by owner decision, 2026-10-30: Thomas brought RFC 4754 into scope, so it moved from the optional to the required tier of the vpn-endpoint and vpn-concentrator profiles. The extraction sign-off is standards/rfc/extraction/rfc4754.json over standards/rfc/full/rfc4754.txt. The single MUST-level requirement, RFC4754-7-1 (the Section 7 r-and-s signature encoding), is met on the receive side by `internal/component/ike/engine/auth_ecdsa.go::verifyECDSAAuth`, which `verifyRemoteAuth` reaches for AUTH methods 9, 10 and 11, and is proven by TestRFC4754SignatureIsRConcatS in both polarities (standards/rfc/discrimination/rfc4754/RFC4754-7-1.json). The send side is met by `auth_ecdsa.go::signECDSAAuth`, which `computeX509Auth` reaches through `auth_legacy.go::computeLegacySignatureAuth` when the peer sent no SIGNATURE_HASH_ALGORITHMS notify (Thomas approved signing with these methods on 2026-10-31): TestRFC8247LegacySignatureWithoutNotify and TestRFC4754SignerPadsRAndS prove the r-and-s encoding Ze emits, and the `x509-legacy-ecdsa-p256-signature`, `-p384-` and `-p521-` interop scenarios prove strongSwan 6.1.0 with RFC 7427 disabled verifies it.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> ECDSA authentication methods 9, 10 and 11</p>
@@ -490,13 +490,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc4754.txt</td>
+<td>standards/rfc/full/rfc4754.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>fc7087d50dadf19f</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc4754.json</td>
+<td>standards/rfc/extraction/rfc4754.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>1</td>
@@ -653,7 +653,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 16 November 2026 18:33 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

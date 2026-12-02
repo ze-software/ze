@@ -75,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc8571.md` |
+| Summary | `standards/rfc/short/rfc8571.md` |
 | Requirement table | no requirements are listed, so no table is generated |
-| RFC text | `rfc/full/rfc8571.txt` |
+| RFC text | `standards/rfc/full/rfc8571.txt` |
 
 ## Automatic checks
 
@@ -150,9 +150,9 @@ RFC 8571 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | Main integration; independent source-mapping review: SourceIdentityReview |
 | Signed off | 2026-09-22 |
 | Register | prose |
-| Source | rfc/full/rfc8571.txt |
+| Source | standards/rfc/full/rfc8571.txt |
 | Source fingerprint | 4418647079d036e7 |
-| Record | rfc/extraction/rfc8571.json |
+| Record | standards/rfc/extraction/rfc8571.json |
 | Mapped sentences | 0 |
 | Declined as scope | 3 |
 | Relocated to a spec, which Ze OWES | 0 |

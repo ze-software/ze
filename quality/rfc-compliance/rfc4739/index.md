@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 4 |
-| Summary | `rfc/short/rfc4739.md` |
-| Requirement table | `rfc/requirements/rfc4739.md` |
-| RFC text | `rfc/full/rfc4739.txt` |
+| Summary | `standards/rfc/short/rfc4739.md` |
+| Requirement table | `standards/rfc/requirements/rfc4739.md` |
+| RFC text | `standards/rfc/full/rfc4739.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Brought into scope by owner decision, 2026-10-30, ending the 2026-10-26 out-of-scope decision. Under the owner rule in ai/META-DECISIONS.md (Goal and scope), an optional RFC counts once Thomas brings it into scope, and docs/contributing/rfc-conformance-gates.md says bringing it into scope means moving its profile name from `Optional use cases` to `Use cases`. vpn-concentrator is therefore a required use case. The extraction is complete: the source text is rfc/full/rfc4739.txt and the sign-off is rfc/extraction/rfc4739.json. Both MUST-level requirements (the Protocol ID and SPI Size of the two notifications) are met by the one builder of each notification in `internal/component/ike/engine/multiple_auth.go` (multipleAuthNotify, anotherAuthFollowsNotify), proven by tagged tests in `internal/component/ike/engine/rfc4739_test.go` and `rfc4739_rounds_test.go`.
+Included in automatic checks: Brought into scope by owner decision, 2026-10-30, ending the 2026-10-26 out-of-scope decision. Under the owner rule in ai/META-DECISIONS.md (Goal and scope), an optional RFC counts once Thomas brings it into scope, and docs/contributing/rfc-conformance-gates.md says bringing it into scope means moving its profile name from `Optional use cases` to `Use cases`. vpn-concentrator is therefore a required use case. The extraction is complete: the source text is standards/rfc/full/rfc4739.txt and the sign-off is standards/rfc/extraction/rfc4739.json. Both MUST-level requirements (the Protocol ID and SPI Size of the two notifications) are met by the one builder of each notification in `internal/component/ike/engine/multiple_auth.go` (multipleAuthNotify, anotherAuthFollowsNotify), proven by tagged tests in `internal/component/ike/engine/rfc4739_test.go` and `rfc4739_rounds_test.go`.
 
 ## Published support status
 
@@ -192,9 +192,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4739.txt |
+| Source | standards/rfc/full/rfc4739.txt |
 | Source fingerprint | 797349d9f7bf7b48 |
-| Record | rfc/extraction/rfc4739.json |
+| Record | standards/rfc/extraction/rfc4739.json |
 | Mapped sentences | 2 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

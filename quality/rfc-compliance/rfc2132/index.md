@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 8 |
 | Recorded audit verdicts | 8 |
 | Fault test records | 8 |
-| Summary | `rfc/short/rfc2132.md` |
-| Requirement table | `rfc/requirements/rfc2132.md` |
-| RFC text | `rfc/full/rfc2132.txt` |
+| Summary | `standards/rfc/short/rfc2132.md` |
+| Requirement table | `standards/rfc/requirements/rfc2132.md` |
+| RFC text | `standards/rfc/full/rfc2132.txt` |
 
 ## Automatic checks
 
@@ -558,9 +558,9 @@ No test carries RFC2132-9.14-1, so there is no linked test.
 | Reviewer | claude (independent judge of the services dhcpserver package) |
 | Signed off | 2026-09-29 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc2132.txt |
+| Source | standards/rfc/full/rfc2132.txt |
 | Source fingerprint | 671b4cd5878737e5 |
-| Record | rfc/extraction/rfc2132.json |
+| Record | standards/rfc/extraction/rfc2132.json |
 | Mapped sentences | 33 |
 | Declined as scope | 4 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 4 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 4 |
-| Summary | `rfc/short/rfc2548.md` |
-| Requirement table | `rfc/requirements/rfc2548.md` |
-| RFC text | `rfc/full/rfc2548.txt` |
+| Summary | `standards/rfc/short/rfc2548.md` |
+| Requirement table | `standards/rfc/requirements/rfc2548.md` |
+| RFC text | `standards/rfc/full/rfc2548.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-11-08 (decision D-8 of spec-home-cpe-23b-dns-source-consumers): Thomas listed RFC 2548 in the optional tier of the lns profile, and the owner rule in ai/META-DECISIONS.md (Goal and scope) counts an optional RFC only once he brings it into scope. The extraction is COMPLETE: the source text is at rfc/full/rfc2548.txt and every capitalised MUST-level sentence is a row of this summary, mapped in rfc/extraction/rfc2548.json; none is gated.
+Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-11-08 (decision D-8 of spec-home-cpe-23b-dns-source-consumers): Thomas listed RFC 2548 in the optional tier of the lns profile, and the owner rule in ai/META-DECISIONS.md (Goal and scope) counts an optional RFC only once he brings it into scope. The extraction is COMPLETE: the source text is at standards/rfc/full/rfc2548.txt and every capitalised MUST-level sentence is a row of this summary, mapped in standards/rfc/extraction/rfc2548.json; none is gated.
 
 ## Published support status
 
@@ -542,9 +542,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-11-09 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc2548.txt |
+| Source | standards/rfc/full/rfc2548.txt |
 | Source fingerprint | d24114b74cccc66f |
-| Record | rfc/extraction/rfc2548.json |
+| Record | standards/rfc/extraction/rfc2548.json |
 | Mapped sentences | 31 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

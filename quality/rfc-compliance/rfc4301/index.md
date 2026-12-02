@@ -82,13 +82,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 273 |
 | Recorded audit verdicts | 65 |
 | Fault test records | 264 |
-| Summary | `rfc/short/rfc4301.md` |
-| Requirement table | `rfc/requirements/rfc4301.md` |
-| RFC text | `rfc/full/rfc4301.txt` |
+| Summary | `standards/rfc/short/rfc4301.md` |
+| Requirement table | `standards/rfc/requirements/rfc4301.md` |
+| RFC text | `standards/rfc/full/rfc4301.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Security Architecture for IP (RFC 4301): native control-plane SPD/SAD projected to kernel XFRM. The extraction walk of 2026-09-21 read all 89 normative sites in `rfc/full/rfc4301.txt` and grew the checklist from 24 rows to 81. Later work added rows, and on 2026-11-19 the checklist holds 105 rows: 96 MUST, 6 MUST NOT, 2 SHOULD and 1 MAY. Each row carries its own annotation, or none.
+Included in automatic checks: Security Architecture for IP (RFC 4301): native control-plane SPD/SAD projected to kernel XFRM. The extraction walk of 2026-09-21 read all 89 normative sites in `standards/rfc/full/rfc4301.txt` and grew the checklist from 24 rows to 81. Later work added rows, and on 2026-11-19 the checklist holds 105 rows: 96 MUST, 6 MUST NOT, 2 SHOULD and 1 MAY. Each row carries its own annotation, or none.
 
 ## Published support status
 
@@ -1536,9 +1536,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-11-19 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4301.txt |
+| Source | standards/rfc/full/rfc4301.txt |
 | Source fingerprint | 263fd9a78175c888 |
-| Record | rfc/extraction/rfc4301.json |
+| Record | standards/rfc/extraction/rfc4301.json |
 | Mapped sentences | 72 |
 | Declined as scope | 17 |
 | Relocated to a spec, which Ze OWES | 0 |

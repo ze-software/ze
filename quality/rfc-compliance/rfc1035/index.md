@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 98 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 65 |
-| Summary | `rfc/short/rfc1035.md` |
-| Requirement table | `rfc/requirements/rfc1035.md` |
-| RFC text | `rfc/full/rfc1035.txt` |
+| Summary | `standards/rfc/short/rfc1035.md` |
+| Requirement table | `standards/rfc/requirements/rfc1035.md` |
+| RFC text | `standards/rfc/full/rfc1035.txt` |
 
 ## Automatic checks
 
@@ -604,9 +604,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | ze-implement agent, spec-rfcgate-4-ledger phase 6 |
 | Signed off | 2026-07-30 |
 | Register | prose |
-| Source | rfc/full/rfc1035.txt |
+| Source | standards/rfc/full/rfc1035.txt |
 | Source fingerprint | b8efa09ba52db966 |
-| Record | rfc/extraction/rfc1035.json |
+| Record | standards/rfc/extraction/rfc1035.json |
 | Mapped sentences | 16 |
 | Declined as scope | 15 |
 | Relocated to a spec, which Ze OWES | 0 |

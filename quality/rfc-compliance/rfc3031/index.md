@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 5 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 5 |
-| Summary | `rfc/short/rfc3031.md` |
-| Requirement table | `rfc/requirements/rfc3031.md` |
-| RFC text | `rfc/full/rfc3031.txt` |
+| Summary | `standards/rfc/short/rfc3031.md` |
+| Requirement table | `standards/rfc/requirements/rfc3031.md` |
+| RFC text | `standards/rfc/full/rfc3031.txt` |
 
 ## Automatic checks
 
@@ -285,9 +285,9 @@ No test carries RFC3031-4.1.2.2-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc3031.txt |
+| Source | standards/rfc/full/rfc3031.txt |
 | Source fingerprint | da270cc6acad74d1 |
-| Record | rfc/extraction/rfc3031.json |
+| Record | standards/rfc/extraction/rfc3031.json |
 | Mapped sentences | 8 |
 | Declined as scope | 73 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -53,7 +53,7 @@
     "repo.go_source_lines": "website/data/repo-facts.json: activity Go inventory: tracked first-party non-test Go files, including tooling, comments and blank lines; excluding dependencies",
     "repo.go_test_lines": "website/data/repo-facts.json: activity Go inventory: tracked first-party _test.go files, including comments and blank lines; excluding dependencies",
     "repo.go_vendor_lines": "website/data/repo-facts.json: activity Go inventory: tracked vendor Go files, including comments and blank lines",
-    "rfc": "internal/le/rfc.Collect, over rfc/short/*.md",
+    "rfc": "internal/le/rfc.Collect, over standards/rfc/short/*.md",
     "rfc.proven": "internal/le/rfc.ImplementedSectionsOf, the one producer of mandatory requirements proven, by Ze's tests or as OS verified (a layer under Ze performs the requirement and a recorded break proves the state Ze installs for it), divided by mandatory requirements Ze or the OS must meet, for implemented RFCs whose requirement lists have been reviewed",
     "rfc.proven_built": "internal/le/rfc.ImplementedSectionsOf, the same proven mandatory requirements divided by only those of what Ze builds: the mandatory requirements Ze or the OS must meet, less the ones for parts of an RFC Ze does not build yet",
     "tests": "internal/le/test/health.Render, over the tree this build read"
@@ -268,13 +268,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "55873",
+        "denominator": "55875",
         "numerator": "109",
         "percent": "0.2"
       },
       "value": {
         "1": "109",
-        "2": "55873",
+        "2": "55875",
         "3": "108"
       }
     },
@@ -289,14 +289,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "11976",
+        "1": "11977",
         "2": "124",
         "3": "167",
         "4": "3453",
         "5": "212"
       },
       "value": {
-        "1": "55919"
+        "1": "55921"
       }
     },
     "known-failures": {
@@ -309,13 +309,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "11976",
-        "numerator": "4995",
+        "denominator": "11977",
+        "numerator": "4996",
         "percent": "41.7"
       },
       "value": {
-        "1": "4995",
-        "2": "11976"
+        "1": "4996",
+        "2": "11977"
       },
       "worst": {
         "1": {
@@ -517,7 +517,7 @@
     "targets": 13
   },
   "plugin_registrations": 98,
-  "published_at": "2026-12-02T14:25:17Z",
+  "published_at": "2026-12-02T15:17:24Z",
   "release": null,
   "repo": {
     "design_comments": 14722,
@@ -606,7 +606,7 @@
     "editor_display": "210+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 55919,
+    "unit": 55921,
     "unit_display": "55,900+"
   }
 }

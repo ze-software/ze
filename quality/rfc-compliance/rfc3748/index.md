@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 160 |
 | Recorded audit verdicts | 36 |
 | Fault test records | 143 |
-| Summary | `rfc/short/rfc3748.md` |
-| Requirement table | `rfc/requirements/rfc3748.md` |
-| RFC text | `rfc/full/rfc3748.txt` |
+| Summary | `standards/rfc/short/rfc3748.md` |
+| Requirement table | `standards/rfc/requirements/rfc3748.md` |
+| RFC text | `standards/rfc/full/rfc3748.txt` |
 
 ## Automatic checks
 
@@ -932,9 +932,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Reviewer | rfc3748walk (extraction sign-off agent, spec rfcgate-6-supported-extraction-signoff) |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc3748.txt |
+| Source | standards/rfc/full/rfc3748.txt |
 | Source fingerprint | df5b1ebf6f637eef |
-| Record | rfc/extraction/rfc3748.json |
+| Record | standards/rfc/extraction/rfc3748.json |
 | Mapped sentences | 53 |
 | Declined as scope | 50 |
 | Relocated to a spec, which Ze OWES | 0 |

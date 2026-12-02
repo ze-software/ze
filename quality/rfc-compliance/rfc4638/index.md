@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc4638.md` |
-| Requirement table | `rfc/requirements/rfc4638.md` |
-| RFC text | `rfc/full/rfc4638.txt` |
+| Summary | `standards/rfc/short/rfc4638.md` |
+| Requirement table | `standards/rfc/requirements/rfc4638.md` |
+| RFC text | `standards/rfc/full/rfc4638.txt` |
 
 ## Automatic checks
 
@@ -281,9 +281,9 @@ No test carries RFC4638-5.2-2, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4638.txt |
+| Source | standards/rfc/full/rfc4638.txt |
 | Source fingerprint | 6f81020d0eba25ab |
-| Record | rfc/extraction/rfc4638.json |
+| Record | standards/rfc/extraction/rfc4638.json |
 | Mapped sentences | 10 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

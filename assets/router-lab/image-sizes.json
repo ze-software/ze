@@ -1,0 +1,9 @@
+{
+  "sha256": "83cb30db102a91174f78434a09b6a6ef5dde431eb129b0306502eafa22f5977a",
+  "imageBytes": 47738654,
+  "kernelBytes": 9381374,
+  "filesystemBytes": 38357280,
+  "baseArchiveBytes": 1985388,
+  "zeBytes": 111345824,
+  "configBytes": 2646
+}

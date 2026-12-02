@@ -207,7 +207,7 @@ See <code>ai/rules/rfc-compliance.md</code> and <code>docs/contributing/spec-wor
 <h2 id="phase-0-preparation">Phase 0: Preparation</h2>
 <h3 id="01-rfc-analysis">0.1 RFC Analysis</h3>
 <pre><code>[ ] Download RFC: curl -o rfc/rfcNNNN.txt https://www.rfc-editor.org/rfc/rfcNNNN.txt
-[ ] Create summary: rfc/short/rfcNNNN.md (use /rfc-summarisation)
+[ ] Create summary: standards/rfc/short/rfcNNNN.md (use /rfc-summarisation)
 [ ] Identify RFC dependencies (other RFCs this one references)
 [ ] Check dependency RFCs are implemented or summarized
 [ ] Identify which components this RFC affects (table above)
@@ -569,7 +569,7 @@ inside a <code>terminator=</code> block):</p>
 <ul>
 <li>
 <p><strong>Allocate the id with <code>/ze-rfc &lt;rfc&gt;</code>.</strong> Every Compliance Checklist line in
-<code>rfc/short/rfcNNNN.md</code> gets a permanent <code>RFC&lt;n&gt;-&lt;section&gt;-&lt;ordinal&gt;</code> id, and that
+<code>standards/rfc/short/rfcNNNN.md</code> gets a permanent <code>RFC&lt;n&gt;-&lt;section&gt;-&lt;ordinal&gt;</code> id, and that
 id is the contract the tag references. Never renumber or reuse one.</p>
 </li>
 <li>
@@ -617,7 +617,7 @@ test instead of reading as the gap standing. Only the ordering assertion runs
 inside <code>Demonstrate</code>. Today it logs
 <code>gap RFC7606-5.1-1 stands: first path attribute is type 1, ...</code>. With
 <code>OrderAttributes</code> changed to put MP_REACH_NLRI first, it fails with
-<code>gap RFC7606-5.1-1 closed: the behavior now conforms. Remove {gap} from rfc/short/rfc7606.md ...</code>.</p>
+<code>gap RFC7606-5.1-1 closed: the behavior now conforms. Remove {gap} from standards/rfc/short/rfc7606.md ...</code>.</p>
 </li>
 <li>
 <p><strong>Place the tag inline at the table case</strong> when one function covers many
@@ -631,7 +631,7 @@ recorded break under which that unit itself goes red. Both sides are
 committed, so the violation reaches you at your own commit rather than every
 other session at theirs. Record one with
 <code>./le rfc record</code>; <code>./le rfc discriminate stem &lt;stem&gt;</code> proposes
-the candidates. The full contract is <code>rfc/discrimination/README.md</code>.</p>
+the candidates. The full contract is <code>standards/rfc/discrimination/README.md</code>.</p>
 </li>
 <li>
 <p><strong>The prose after the polarity is the CLAIM, and it is fingerprinted.</strong> It is
@@ -726,7 +726,7 @@ never sums the two, because a nightly tier is not merge-gate proof.</p>
 <li><code>./le rfc update</code> renders one ledger per RFC and
 <code>ai/RFC-REQUIREMENTS.md</code>.</li>
 <li><code>./le rfc extraction create stem &lt;stem&gt;</code> writes an extraction skeleton. It
-reaches <code>rfc/extraction/</code> only when every site and section already carries a
+reaches <code>standards/rfc/extraction/</code> only when every site and section already carries a
 disposition; otherwise it lands in this session's scratch and the command
 prints the <code>mv</code> that ends the walk.</li>
 <li><code>./le rfc extraction report</code> prints the sign-off counts.</li>
@@ -741,8 +741,8 @@ reasoned annotation. Writing a summary does not enrol an RFC.</p>
 </li>
 <li>
 <p><strong>Declare enrolment in the summary, and the public row with it.</strong> Both live in
-the <code>## Meta</code> table of <code>rfc/short/&lt;stem&gt;.md</code>, and nowhere else.
-<code>rfc/enrolled.txt</code>, <code>rfc/not-enrolled.txt</code> and <code>docs/features/rfc-status.md</code> are
+the <code>## Meta</code> table of <code>standards/rfc/short/&lt;stem&gt;.md</code>, and nowhere else.
+<code>standards/rfc/enrolled.txt</code>, <code>standards/rfc/not-enrolled.txt</code> and <code>docs/features/rfc-status.md</code> are
 generated from those tables by <code>./le rfc update</code>. A hand edit to one of the
 three is lost at the next run. Write <code>| Enrolment | &lt;kind&gt; |</code> beside
 <code>| Enrolment reason | &lt;why&gt; |</code>, kind one of <code>enrolled</code>, <code>non-normative</code>,
@@ -763,11 +763,11 @@ feature, so its reason carries the decision date and its row reads <code>Future<
 <code>Unsupported</code>. <code>backlog</code> and <code>blocked</code> are debt, and the ledger renders them as
 debt.</p>
 <p>The public row is declared by <code>| Support | &lt;aggregate&gt; |</code>, where the aggregate
-is the name of a technology file under <code>rfc/profiles/</code>; the row renders under
+is the name of a technology file under <code>standards/rfc/profiles/</code>; the row renders under
 that aggregate's heading, in RFC-number order. A summary with no public row
 writes <code>| Support | - |</code> and still names its aggregate in an
 <code>| Aggregate | &lt;aggregate&gt; |</code> row, so every summary belongs to one aggregate.
-A name with no file under <code>rfc/profiles/</code> does not parse. The format of those
+A name with no file under <code>standards/rfc/profiles/</code> does not parse. The format of those
 files is in <code>rfc-conformance-gates.md</code>, "Profiles and aggregates".</p>
 <p>Every summary also declares its use cases in two mandatory rows, each <code>-</code> when
 empty: <code>| Use cases | route-server, looking-glass |</code> names the use-case
@@ -789,7 +789,7 @@ it only on a row that exists.</p>
 <p><strong>Audit letter and spirit with <code>/ze-rfc-audit &lt;rfc&gt;</code>.</strong> The gate proves a link
 exists, but it cannot read the test. The audit reads the RFC itself and each
 tagged test. It then judges whether the test would fail if the code stopped
-complying, and records a per-requirement verdict in <code>rfc/audit/&lt;rfc&gt;/&lt;requirement-id&gt;.json</code>.
+complying, and records a per-requirement verdict in <code>standards/rfc/audit/&lt;rfc&gt;/&lt;requirement-id&gt;.json</code>.
 The verdict uses the closed vocabulary the gate reads:</p>
 <ul>
 <li><code>enforced</code> is the only one that means whole-requirement proof.</li>
@@ -940,7 +940,7 @@ command.</p>
 <p>A trailer commit that cannot be read is never counted as discharging the act:
 <code>./le commit create</code> refuses with <code>commit &lt;sha&gt;: cannot judge "&lt;subject&gt;", so it stays owed</code>, the read error, and <code>git show &lt;sha&gt;</code> to inspect it.</p>
 <p>Full rules: <code>ai/skills/ze-rfc.md</code>; audit method: <code>ai/skills/ze-rfc-audit.md</code>.</p>
-<pre><code>[ ] Every MUST-level line in rfc/short/rfcNNNN.md has an id (allocated by /ze-rfc)
+<pre><code>[ ] Every MUST-level line in standards/rfc/short/rfcNNNN.md has an id (allocated by /ze-rfc)
 [ ] Each gated MUST has a positive AND a negative tagged test, or a reasoned annotation
 [ ] ./le rfc check passes; the summary's Meta table declares Enrolment: enrolled once its tests exist
 [ ] If not enrolled: that same row carries the kind, and Enrolment reason says why
@@ -955,12 +955,12 @@ command.</p>
 [ ] Update NLRI list if new family
 </code></pre>
 <h3 id="102-rfc-summary">10.2 RFC Summary</h3>
-<pre><code>[ ] Ensure rfc/short/rfcNNNN.md is complete
+<pre><code>[ ] Ensure standards/rfc/short/rfcNNNN.md is complete
 [ ] Add Ze implementation notes section
 [ ] Cross-reference related RFCs
 [ ] Every MUST-level line has a stable id (see 9.7); disclose any {gap} in docs/features/rfc-status.md
 [ ] Extraction sign-off recorded: ./le rfc extraction create stem rfcNNNN, then classify
-    every derived site and section in rfc/extraction/rfcNNNN.json (see 10.4)
+    every derived site and section in standards/rfc/extraction/rfcNNNN.json (see 10.4)
 </code></pre>
 <h3 id="103-config-examples">10.3 Config Examples</h3>
 <pre><code>[ ] Add example configs showing feature usage
@@ -981,7 +981,7 @@ to a requirement id or <code>excluded</code> with a kind from a closed set and a
 each section is <code>walked</code> or <code>skipped</code>. An unclassified site fails the gate, so
 generating the skeleton cannot produce a sign-off, only the walk can. Enrolling
 a stem that was not enrolled at HEAD REQUIRES this artifact. Contract and field
-reference: <code>rfc/extraction/README.md</code>.</p>
+reference: <code>standards/rfc/extraction/README.md</code>.</p>
 <p>Only the native writer derives source hashes and locators. A source revision
 requires a new walk of changed sites and sections; retaining an older artifact
 preserves history but does not sign off the revised document.</p>
@@ -1130,7 +1130,7 @@ func (n *MyNLRI) SupportsAddPath() bool { return true }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

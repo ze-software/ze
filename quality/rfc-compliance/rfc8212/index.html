@@ -258,20 +258,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc8212.md</code></td>
+<td><code>standards/rfc/short/rfc8212.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc8212.md</code></td>
+<td><code>standards/rfc/requirements/rfc8212.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc8212.txt</code></td>
+<td><code>standards/rfc/full/rfc8212.txt</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Two MUST-level requirements, both in Section 3 and both at SHALL NOT: an EBGP peer&#39;s received routes are not eligible for the Decision Process without an explicit Import Policy (RFC8212-3-1), and nothing is added to an EBGP peer&#39;s Adj-RIB-Out without an explicit Export Policy (RFC8212-3-2). Ze meets both: an absent policy rejects at exhaustion for an EBGP session and accepts for an IBGP one (internal/component/bgp/filterapi/policy.go::Policy.AcceptsAtEnd), read by internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChain and runEgressPolicyChain. The one MAY (RFC8212-3-3, a configuration option to deviate) is not gated, and Ze offers no such option. The walk is recorded in rfc/extraction/rfc8212.json at register rfc2119, both sites mapped. Enrolled 2026-10-26.</p>
+<p>Included in automatic checks: Two MUST-level requirements, both in Section 3 and both at SHALL NOT: an EBGP peer&#39;s received routes are not eligible for the Decision Process without an explicit Import Policy (RFC8212-3-1), and nothing is added to an EBGP peer&#39;s Adj-RIB-Out without an explicit Export Policy (RFC8212-3-2). Ze meets both: an absent policy rejects at exhaustion for an EBGP session and accepts for an IBGP one (internal/component/bgp/filterapi/policy.go::Policy.AcceptsAtEnd), read by internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChain and runEgressPolicyChain. The one MAY (RFC8212-3-3, a configuration option to deviate) is not gated, and Ze offers no such option. The walk is recorded in standards/rfc/extraction/rfc8212.json at register rfc2119, both sites mapped. Enrolled 2026-10-26.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> EBGP default reject without policy</p>
@@ -539,13 +539,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc8212.txt</td>
+<td>standards/rfc/full/rfc8212.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>2049ae390841ef7d</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc8212.json</td>
+<td>standards/rfc/extraction/rfc8212.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>2</td>
@@ -684,7 +684,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

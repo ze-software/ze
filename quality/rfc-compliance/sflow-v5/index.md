@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 66 |
 | Recorded audit verdicts | 25 |
 | Fault test records | 66 |
-| Summary | `rfc/short/sflow-v5.md` |
-| Requirement table | `rfc/requirements/sflow-v5.md` |
-| RFC text | `rfc/full/sflow-v5.txt` |
+| Summary | `standards/rfc/short/sflow-v5.md` |
+| Requirement table | `standards/rfc/requirements/sflow-v5.md` |
+| RFC text | `standards/rfc/full/sflow-v5.txt` |
 
 ## Automatic checks
 
@@ -603,9 +603,9 @@ No test carries SFLOW-V5-4.3-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-27 |
 | Register | prose |
-| Source | rfc/full/sflow-v5.txt |
+| Source | standards/rfc/full/sflow-v5.txt |
 | Source fingerprint | cd9e27ebcba6e68b |
-| Record | rfc/extraction/sflow-v5.json |
+| Record | standards/rfc/extraction/sflow-v5.json |
 | Mapped sentences | 22 |
 | Declined as scope | 36 |
 | Relocated to a spec, which Ze OWES | 0 |

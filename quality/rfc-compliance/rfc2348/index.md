@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 5 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 5 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 20 | 20 of 20 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 5 | of 5 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 20 |
 | Recorded audit verdicts | 5 |
 | Fault test records | 20 |
-| Summary | `rfc/short/rfc2348.md` |
-| Requirement table | `rfc/requirements/rfc2348.md` |
-| RFC text | `rfc/full/rfc2348.txt` |
+| Summary | `standards/rfc/short/rfc2348.md` |
+| Requirement table | `standards/rfc/requirements/rfc2348.md` |
+| RFC text | `standards/rfc/full/rfc2348.txt` |
 
 ## Automatic checks
 
@@ -200,7 +201,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The reception of a data packet with a data length less than the negotiated blocksize is the final packet. (§Blocksize Option Specification)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512, internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile moved. Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments (producer now windowSender.sendWindow, which returns final when n < blksize); assertions identical. Server TestRFC2348ShortBlockIsTheFinalPacket at negotiated blksize; client TestRFC2348ClientFinalBlockByNegotiatedSize unchanged (1024 not final, 1023 final, red against 512 or 1468).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments (producer now windowSender.sendWindow, which returns final when n < blksize); assertions identical. Server TestRFC2348ShortBlockIsTheFinalPacket at negotiated blksize; client TestRFC2348ClientFinalBlockByNegotiatedSize unchanged (1024 not final, 1023 final, red against 512 or 1468).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -215,7 +216,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 If the amount of data to be transfered is an integral multiple of the blocksize, an extra data packet containing no data is sent to end the transfer. (§Blocksize Option Specification)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512, internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile moved. Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments; assertions identical: 1500 bytes end on the short block with no extra empty one, 512 bytes end with a zero-length block 2 (readBlock gives an empty block past EOF). Sender-only row. TestRFC2348ZeroLengthBlockEndsAnExactMultiple at 1024: 2048 is [1024,1024,0], 1500 [1024,476], 512 [512], each followed by silence.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments; assertions identical: 1500 bytes end on the short block with no extra empty one, 512 bytes end with a zero-length block 2 (readBlock gives an empty block past EOF). Sender-only row. TestRFC2348ZeroLengthBlockEndsAnExactMultiple at 1024: 2048 is [1024,1024,0], 1500 [1024,476], 512 [512], each followed by silence.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -231,9 +232,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | prose |
-| Source | rfc/full/rfc2348.txt |
+| Source | standards/rfc/full/rfc2348.txt |
 | Source fingerprint | 5603bbee0abe1b05 |
-| Record | rfc/extraction/rfc2348.json |
+| Record | standards/rfc/extraction/rfc2348.json |
 | Mapped sentences | 2 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

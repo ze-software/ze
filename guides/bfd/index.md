@@ -1066,6 +1066,6 @@ document for the full gap list and the intended follow-up order.
 
 ## Reference
 
-- Protocol details: `rfc/short/rfc5880.md`, `rfc5881.md`, `rfc5882.md`, `rfc5883.md`
+- Protocol details: `standards/rfc/short/rfc5880.md`, `rfc5881.md`, `rfc5882.md`, `rfc5883.md`
 - Internal architecture: `docs/architecture/bfd.md`
 - Implementation research: `docs/research/bfd-implementation-guide.md`

@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 2 |
 | Recorded audit verdicts | 1 |
 | Fault test records | 2 |
-| Summary | `rfc/short/rfc5561.md` |
-| Requirement table | `rfc/requirements/rfc5561.md` |
-| RFC text | `rfc/full/rfc5561.txt` |
+| Summary | `standards/rfc/short/rfc5561.md` |
+| Requirement table | `standards/rfc/requirements/rfc5561.md` |
+| RFC text | `standards/rfc/full/rfc5561.txt` |
 
 ## Automatic checks
 
@@ -351,9 +351,9 @@ No test carries RFC5561-10-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc5561.txt |
+| Source | standards/rfc/full/rfc5561.txt |
 | Source fingerprint | f521ece72256d999 |
-| Record | rfc/extraction/rfc5561.json |
+| Record | standards/rfc/extraction/rfc5561.json |
 | Mapped sentences | 17 |
 | Declined as scope | 4 |
 | Relocated to a spec, which Ze OWES | 0 |

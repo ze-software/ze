@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 19 |
 | Recorded audit verdicts | 4 |
 | Fault test records | 19 |
-| Summary | `rfc/short/rfc6811.md` |
-| Requirement table | `rfc/requirements/rfc6811.md` |
-| RFC text | `rfc/full/rfc6811.txt` |
+| Summary | `standards/rfc/short/rfc6811.md` |
+| Requirement table | `standards/rfc/requirements/rfc6811.md` |
+| RFC text | `standards/rfc/full/rfc6811.txt` |
 
 ## Automatic checks
 
@@ -249,9 +249,9 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 4, rfc6811 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc6811.txt |
+| Source | standards/rfc/full/rfc6811.txt |
 | Source fingerprint | 1d1449c6d19aa61f |
-| Record | rfc/extraction/rfc6811.json |
+| Record | standards/rfc/extraction/rfc6811.json |
 | Mapped sentences | 5 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

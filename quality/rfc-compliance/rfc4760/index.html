@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 6 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 6 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>21</strong><b>21 of 33 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>7</strong><b>of 6 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -258,13 +259,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>21</td>
 </tr>
 <tr><td>Summary</td>
-<td><code>rfc/short/rfc4760.md</code></td>
+<td><code>standards/rfc/short/rfc4760.md</code></td>
 </tr>
 <tr><td>Requirement table</td>
-<td><code>rfc/requirements/rfc4760.md</code></td>
+<td><code>standards/rfc/requirements/rfc4760.md</code></td>
 </tr>
 <tr><td>RFC text</td>
-<td><code>rfc/full/rfc4760.txt</code></td>
+<td><code>standards/rfc/full/rfc4760.txt</code></td>
 </tr>
 </tbody>
 </table>
@@ -743,7 +744,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc4760-7-1"><code>RFC4760-7-1</code></a></h3>
 <p>If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute. (Section 7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/rib/rib_test.go::TestHandleState_PeerDown moved. Independent rejudgment 2026-11-24 against RFC 4760 Section 7 (rfc/full/rfc4760.txt): &#34;If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute.&#34; Verified changes since 9ab57ae45c (ba0f3a3a7d): TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes and TestHandleState_PeerDown migrated peer-table keying from IP address to PeerOwner ID with DestinationSession; both still assert the offender&#39;s PeerRIB is deleted on peer-down while a bystander neighbor&#39;s routes remain untouched. All message and reactor units (TestRFC4760IncorrectMPAttributeResetsTheSession, TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB, TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes, TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes, and all three CorrectMPReach negatives) are unchanged and prove both the reset trigger and route deletion. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2026-11-24 against RFC 4760 Section 7 (rfc/full/rfc4760.txt): &#34;If a BGP speaker receives from a neighbor an UPDATE message that contains the MP_REACH_NLRI or MP_UNREACH_NLRI attribute, and if the speaker determines that the attribute is incorrect, the speaker MUST delete all the BGP routes received from that neighbor whose AFI/SAFI is the same as the one carried in the incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute.&#34; Verified changes since 9ab57ae45c (ba0f3a3a7d): TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes and TestHandleState_PeerDown migrated peer-table keying from IP address to PeerOwner ID with DestinationSession; both still assert the offender&#39;s PeerRIB is deleted on peer-down while a bystander neighbor&#39;s routes remain untouched. All message and reactor units (TestRFC4760IncorrectMPAttributeResetsTheSession, TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB, TestRFC4760IncorrectMPReachDeletesTheNeighborsRoutes, TestRFC4760IncorrectMPUnreachDeletesTheNeighborsRoutes, and all three CorrectMPReach negatives) are unchanged and prove both the reset trigger and route deletion. Verdict stands: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -857,13 +858,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>rfc2119</td>
 </tr>
 <tr><td>Source</td>
-<td>rfc/full/rfc4760.txt</td>
+<td>standards/rfc/full/rfc4760.txt</td>
 </tr>
 <tr><td>Source fingerprint</td>
 <td>7b28975d269770a5</td>
 </tr>
 <tr><td>Record</td>
-<td>rfc/extraction/rfc4760.json</td>
+<td>standards/rfc/extraction/rfc4760.json</td>
 </tr>
 <tr><td>Mapped sentences</td>
 <td>6</td>
@@ -1041,7 +1042,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
                 </div>
             </div>
         </footer>

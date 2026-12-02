@@ -81,13 +81,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc6911.md` |
-| Requirement table | `rfc/requirements/rfc6911.md` |
-| RFC text | `rfc/full/rfc6911.txt` |
+| Summary | `standards/rfc/short/rfc6911.md` |
+| Requirement table | `standards/rfc/requirements/rfc6911.md` |
+| RFC text | `standards/rfc/full/rfc6911.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at rfc/full/rfc6911.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in rfc/extraction/rfc6911.json (walked 2026-10-26), and none is gated. Ze reads none of the five attributes (types 168 to 172) from an Access-Accept and writes none (internal/component/l2tp/plugins/authradius/extract.go extractAuthMetadata).
+Excluded from automatic checks (out-of-scope, the requirements ARE extracted and the owner decided not to offer the feature for now, so the absence is a scope decision rather than a conformance gap): OUT OF SCOPE as a document by owner decision, 2026-10-26: the owner rule committed in 1e7a9dbc34 (ai/META-DECISIONS.md, Goal and scope) counts an RFC a profile lists as optional only once Thomas brings it into scope, and this summary's `Optional use cases` row lists this RFC in the optional tier of the lns profile. The extraction is COMPLETE: the source text is at standards/rfc/full/rfc6911.txt, every capitalised MUST-level sentence is a row of this summary or an exclusion in standards/rfc/extraction/rfc6911.json (walked 2026-10-26), and none is gated. Ze reads none of the five attributes (types 168 to 172) from an Access-Accept and writes none (internal/component/l2tp/plugins/authradius/extract.go extractAuthMetadata).
 
 ## Published support status
 
@@ -215,9 +215,9 @@ No test carries RFC6911-3.5-1, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc6911.txt |
+| Source | standards/rfc/full/rfc6911.txt |
 | Source fingerprint | b20f9aa7e2880b8f |
-| Record | rfc/extraction/rfc6911.json |
+| Record | standards/rfc/extraction/rfc6911.json |
 | Mapped sentences | 3 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

@@ -82,9 +82,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 37 |
 | Recorded audit verdicts | 11 |
 | Fault test records | 33 |
-| Summary | `rfc/short/rfc9728.md` |
-| Requirement table | `rfc/requirements/rfc9728.md` |
-| RFC text | `rfc/full/rfc9728.txt` |
+| Summary | `standards/rfc/short/rfc9728.md` |
+| Requirement table | `standards/rfc/requirements/rfc9728.md` |
+| RFC text | `standards/rfc/full/rfc9728.txt` |
 
 ## Automatic checks
 
@@ -500,9 +500,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. [MAY
 | Reviewer | Main integration; independent source-mapping review: OAuthMappingReview; 2026-09-29 section 3.1 re-walk: services verdict-fix author (spec-rfc-verdict-fix-services), for independent re-judge |
 | Signed off | 2026-09-29 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc9728.txt |
+| Source | standards/rfc/full/rfc9728.txt |
 | Source fingerprint | 77e3256aa4514f31 |
-| Record | rfc/extraction/rfc9728.json |
+| Record | standards/rfc/extraction/rfc9728.json |
 | Mapped sentences | 25 |
 | Declined as scope | 2 |
 | Relocated to a spec, which Ze OWES | 0 |

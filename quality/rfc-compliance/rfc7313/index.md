@@ -74,9 +74,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 42 |
 | Recorded audit verdicts | 10 |
 | Fault test records | 23 |
-| Summary | `rfc/short/rfc7313.md` |
-| Requirement table | `rfc/requirements/rfc7313.md` |
-| RFC text | `rfc/full/rfc7313.txt` |
+| Summary | `standards/rfc/short/rfc7313.md` |
+| Requirement table | `standards/rfc/requirements/rfc7313.md` |
+| RFC text | `standards/rfc/full/rfc7313.txt` |
 
 ## Automatic checks
 
@@ -328,9 +328,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 5, rfc7313 |
 | Signed off | 2026-08-31 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc7313.txt |
+| Source | standards/rfc/full/rfc7313.txt |
 | Source fingerprint | 963962f4ec722372 |
-| Record | rfc/extraction/rfc7313.json |
+| Record | standards/rfc/extraction/rfc7313.json |
 | Mapped sentences | 10 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

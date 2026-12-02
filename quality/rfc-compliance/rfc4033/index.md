@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc4033.md` |
+| Summary | `standards/rfc/short/rfc4033.md` |
 | Requirement table | no requirements are listed, so no table is generated |
-| RFC text | `rfc/full/rfc4033.txt` |
+| RFC text | `standards/rfc/full/rfc4033.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): DNS Security Introduction and Requirements, the introduction to the DNSSEC document set. The text carries no RFC 2119 key-words section, and a capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED / SHOULD / MAY scan over rfc/full/rfc4033.txt finds zero keywords. Its lowercase "must" sentences introduce obligations that RFC 4034 (the resource records) and RFC 4035 (the protocol modifications) state with RFC 2119 keywords; both carry their own summaries. Every such sentence is classified in rfc/extraction/rfc4033.json.
+Excluded from automatic checks (non-normative, the document imposes no MUST-level obligation on an implementation, so there is nothing to gate): DNS Security Introduction and Requirements, the introduction to the DNSSEC document set. The text carries no RFC 2119 key-words section, and a capitalised MUST / MUST NOT / SHALL / SHALL NOT / REQUIRED / SHOULD / MAY scan over standards/rfc/full/rfc4033.txt finds zero keywords. Its lowercase "must" sentences introduce obligations that RFC 4034 (the resource records) and RFC 4035 (the protocol modifications) state with RFC 2119 keywords; both carry their own summaries. Every such sentence is classified in standards/rfc/extraction/rfc4033.json.
 
 ## Published support status
 
@@ -150,9 +150,9 @@ RFC 4033 has no requirements included in automatic checks, linked to tests, or r
 | Reviewer | claude |
 | Signed off | 2026-10-26 |
 | Register | prose |
-| Source | rfc/full/rfc4033.txt |
+| Source | standards/rfc/full/rfc4033.txt |
 | Source fingerprint | 3eaa39b61a869484 |
-| Record | rfc/extraction/rfc4033.json |
+| Record | standards/rfc/extraction/rfc4033.json |
 | Mapped sentences | 0 |
 | Declined as scope | 12 |
 | Relocated to a spec, which Ze OWES | 0 |

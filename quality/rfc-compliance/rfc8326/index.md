@@ -75,13 +75,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc8326.md` |
-| Requirement table | `rfc/requirements/rfc8326.md` |
-| RFC text | `rfc/full/rfc8326.txt` |
+| Summary | `standards/rfc/short/rfc8326.md` |
+| Requirement table | `standards/rfc/requirements/rfc8326.md` |
+| RFC text | `standards/rfc/full/rfc8326.txt` |
 
 ## Automatic checks
 
-Excluded from automatic checks (blocked, something outside the summary stops the extraction, and it is named in the reason): Graceful BGP Session Shutdown. The text is at rfc/full/rfc8326.txt (fetched 2026-09-26); enrolment waits on its extraction walk.
+Excluded from automatic checks (blocked, something outside the summary stops the extraction, and it is named in the reason): Graceful BGP Session Shutdown. The text is at standards/rfc/full/rfc8326.txt (fetched 2026-09-26); enrolment waits on its extraction walk.
 
 ## Published support status
 

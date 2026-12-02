@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 5 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 5 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 26 | 26 of 26 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 5 | of 5 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -74,9 +75,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 26 |
 | Recorded audit verdicts | 5 |
 | Fault test records | 26 |
-| Summary | `rfc/short/rfc1997.md` |
-| Requirement table | `rfc/requirements/rfc1997.md` |
-| RFC text | `rfc/full/rfc1997.txt` |
+| Summary | `standards/rfc/short/rfc1997.md` |
+| Requirement table | `standards/rfc/requirements/rfc1997.md` |
+| RFC text | `standards/rfc/full/rfc1997.txt` |
 
 ## Automatic checks
 
@@ -232,7 +233,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 The following communities have global significance and their operations shall be implemented in any community-attribute-aware BGP speaker. (§Well-known Communities)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardOtherReservedCommunitiesReachExternalPeer, internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardWellKnownNeedsNoOperatorPolicy moved. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc1997): "The following communities have global significance and their operations shall be implemented in any community-attribute-aware BGP speaker." be95c10053 gave the wkPeer fixture explicit accepting import and export policies (FinalAccept, no refs) for an EBGP peer, and reworded TestForwardWellKnownNeedsNoOperatorPolicy's comment and precondition from 'no operator export policy' to 'export policy names NO operator filter'. Under RFC 8212 an EBGP destination with no policy refuses everything, so the old precondition can no longer hold on a delivering session; the precondition still pins that no filter, community-match rule or in-process egress filter exists, so the NO_EXPORT/NO_ADVERTISE suppression the test asserts still comes from the wire values alone, which is what 'shall be implemented' asks. Assertions unchanged. Verdict unchanged: enforced. Earlier judgements are in this file's git history.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc1997): "The following communities have global significance and their operations shall be implemented in any community-attribute-aware BGP speaker." be95c10053 gave the wkPeer fixture explicit accepting import and export policies (FinalAccept, no refs) for an EBGP peer, and reworded TestForwardWellKnownNeedsNoOperatorPolicy's comment and precondition from 'no operator export policy' to 'export policy names NO operator filter'. Under RFC 8212 an EBGP destination with no policy refuses everything, so the old precondition can no longer hold on a delivering session; the precondition still pins that no filter, community-match rule or in-process egress filter exists, so the NO_EXPORT/NO_ADVERTISE suppression the test asserts still comes from the wire values alone, which is what 'shall be implemented' asks. Assertions unchanged. Verdict unchanged: enforced. Earlier judgements are in this file's git history.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -248,9 +249,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Reviewer | ze-work agent, spec-rfcgate-6 phase 5, rfc1997 |
 | Signed off | 2026-08-31 |
 | Register | prose |
-| Source | rfc/full/rfc1997.txt |
+| Source | standards/rfc/full/rfc1997.txt |
 | Source fingerprint | ea2a9bee2501b9f7 |
-| Record | rfc/extraction/rfc1997.json |
+| Record | standards/rfc/extraction/rfc1997.json |
 | Mapped sentences | 4 |
 | Declined as scope | 1 |
 | Relocated to a spec, which Ze OWES | 0 |

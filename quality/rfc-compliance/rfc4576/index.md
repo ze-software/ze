@@ -81,9 +81,9 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 0 |
 | Recorded audit verdicts | 0 |
 | Fault test records | 0 |
-| Summary | `rfc/short/rfc4576.md` |
-| Requirement table | `rfc/requirements/rfc4576.md` |
-| RFC text | `rfc/full/rfc4576.txt` |
+| Summary | `standards/rfc/short/rfc4576.md` |
+| Requirement table | `standards/rfc/requirements/rfc4576.md` |
+| RFC text | `standards/rfc/full/rfc4576.txt` |
 
 ## Automatic checks
 
@@ -216,9 +216,9 @@ No test carries RFC4576-4-4, so there is no linked test.
 | Reviewer | claude |
 | Signed off | 2026-09-21 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc4576.txt |
+| Source | standards/rfc/full/rfc4576.txt |
 | Source fingerprint | b8082c52301f1b60 |
-| Record | rfc/extraction/rfc4576.json |
+| Record | standards/rfc/extraction/rfc4576.json |
 | Mapped sentences | 4 |
 | Declined as scope | 0 |
 | Relocated to a spec, which Ze OWES | 0 |

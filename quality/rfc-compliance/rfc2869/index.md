@@ -74,13 +74,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Tests linked to requirements | 27 |
 | Recorded audit verdicts | 6 |
 | Fault test records | 24 |
-| Summary | `rfc/short/rfc2869.md` |
-| Requirement table | `rfc/requirements/rfc2869.md` |
-| RFC text | `rfc/full/rfc2869.txt` |
+| Summary | `standards/rfc/short/rfc2869.md` |
+| Requirement table | `standards/rfc/requirements/rfc2869.md` |
+| RFC text | `standards/rfc/full/rfc2869.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: RADIUS Extensions (NAS/accounting-client obligations). x-2 (§5.1) and 5.2-1 (§5.2): Acct-Input-Gigawords and Acct-Output-Gigawords count the wraps of the octet counters around 2^32 and appear only in Stop and Interim-Update records. Both are met for an L2TP and a PPPoE session, with positive and negative tags on the accounting builder tests (internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket and splitGigawords), the PPPoE pair counting the wraps above the session's baseline (rfc2869_pppoe_gigawords_test.go). x-1, x-3, x-4 and x-6 were retired on 2026-09-27, and x-5 on 2026-09-30, because no sentence of RFC 2869 states an obligation for them beyond the rows kept (rfc/corrections/rfc2869.md).
+Included in automatic checks: RADIUS Extensions (NAS/accounting-client obligations). x-2 (§5.1) and 5.2-1 (§5.2): Acct-Input-Gigawords and Acct-Output-Gigawords count the wraps of the octet counters around 2^32 and appear only in Stop and Interim-Update records. Both are met for an L2TP and a PPPoE session, with positive and negative tags on the accounting builder tests (internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket and splitGigawords), the PPPoE pair counting the wraps above the session's baseline (rfc2869_pppoe_gigawords_test.go). x-1, x-3, x-4 and x-6 were retired on 2026-09-27, and x-5 on 2026-09-30, because no sentence of RFC 2869 states an obligation for them beyond the rows kept (standards/rfc/corrections/rfc2869.md).
 
 ## Published support status
 
@@ -235,7 +235,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update. (§5.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords moved. Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: "This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update." Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter's zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: "This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update." Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter's zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -287,9 +287,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Reviewer | claude |
 | Signed off | 2026-09-27 |
 | Register | rfc2119 |
-| Source | rfc/full/rfc2869.txt |
+| Source | standards/rfc/full/rfc2869.txt |
 | Source fingerprint | 5b468f2205956613 |
-| Record | rfc/extraction/rfc2869.json |
+| Record | standards/rfc/extraction/rfc2869.json |
 | Mapped sentences | 6 |
 | Declined as scope | 38 |
 | Relocated to a spec, which Ze OWES | 0 |

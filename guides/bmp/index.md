@@ -510,7 +510,7 @@ that owed them is reset.
 
 <!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- RFC 9069 Loc-RIB monitoring -->
 <!-- source: internal/component/bgp/plugins/bmp/header.go -- PeerTypeLocRIB (Peer Type 3) -->
-<!-- source: rfc/short/rfc9069.md -- RFC 9069 requirement summary -->
+<!-- source: standards/rfc/short/rfc9069.md -- RFC 9069 requirement summary -->
 
 #### Shutdown
 
