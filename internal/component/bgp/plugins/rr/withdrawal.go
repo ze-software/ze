@@ -19,8 +19,10 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -321,20 +323,80 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 	keyFunc := nlrisplit.GetPrefixKey(fam)
 	var scratch [nlrisplit.PrefixKeyScratchSize]byte
 	var tb textbuf.Buffer
+	defectRaised := false
+	untrackedRaised := false
+	resetFix := resetPeerFix(sourcePeer)
 	for _, n := range nlris {
 		wire, ok := n.(*nlri.WireNLRI)
 		if !ok {
-			logger().Warn("VPN inventory requires native NLRI", "family", familyName)
+			if !defectRaised {
+				defectRaised = true
+				msg := tb.Reset().Str("bgp-rr: VPN inventory requires native NLRI for peer ").Str(sourcePeer).
+					Str(" family ").Str(familyName).String()
+				reportErr := rr.reportInternalDefect(sourcePeer, msg)
+				logger().Warn("VPN inventory requires native NLRI",
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"peer", sourcePeer,
+					"family", familyName,
+					"fix", replayDoctorFix,
+					issuequeue.Outcome(reportErr))
+			} else {
+				logger().Warn("VPN inventory requires native NLRI",
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"peer", sourcePeer,
+					"family", familyName,
+					"fix", replayDoctorFix)
+			}
 			continue
 		}
 		pathID, payload, err := nlri.SplitPathID(wire.Bytes(), wire.HasAddPath())
 		if err != nil {
-			logger().Warn("VPN inventory path identifier rejected", "family", familyName, "error", err)
+			if !untrackedRaised {
+				untrackedRaised = true
+				msg := tb.Reset().Str("bgp-rr: VPN inventory path identifier rejected for peer ").Str(sourcePeer).
+					Str(" family ").Str(familyName).Str(": ").Err(err).
+					Str("; clients may keep stale routes if this source disconnects").String()
+				reportErr := rr.raiseTransientError(codeDoctorBGPWithdrawalUntracked, sourcePeer, msg, resetFix)
+				logger().Warn("VPN inventory path identifier rejected",
+					"code", codeDoctorBGPWithdrawalUntracked,
+					"peer", sourcePeer,
+					"family", familyName,
+					"error", err,
+					"fix", resetFix,
+					issuequeue.Outcome(reportErr))
+			} else {
+				logger().Warn("VPN inventory path identifier rejected",
+					"code", codeDoctorBGPWithdrawalUntracked,
+					"peer", sourcePeer,
+					"family", familyName,
+					"error", err,
+					"fix", resetFix)
+			}
 			continue
 		}
 		key, err := keyFunc(payload, scratch[:], action == actionDel)
 		if err != nil {
-			logger().Warn("VPN inventory identity rejected", "family", familyName, "error", err)
+			if !untrackedRaised {
+				untrackedRaised = true
+				msg := tb.Reset().Str("bgp-rr: VPN inventory identity rejected for peer ").Str(sourcePeer).
+					Str(" family ").Str(familyName).Str(": ").Err(err).
+					Str("; clients may keep stale routes if this source disconnects").String()
+				reportErr := rr.raiseTransientError(codeDoctorBGPWithdrawalUntracked, sourcePeer, msg, resetFix)
+				logger().Warn("VPN inventory identity rejected",
+					"code", codeDoctorBGPWithdrawalUntracked,
+					"peer", sourcePeer,
+					"family", familyName,
+					"error", err,
+					"fix", resetFix,
+					issuequeue.Outcome(reportErr))
+			} else {
+				logger().Warn("VPN inventory identity rejected",
+					"code", codeDoctorBGPWithdrawalUntracked,
+					"peer", sourcePeer,
+					"family", familyName,
+					"error", err,
+					"fix", resetFix)
+			}
 			continue
 		}
 		routeKey := tb.Reset().Str(familyName).Byte('|').Bool(wire.HasAddPath()).Byte('|').Uint32(pathID).Byte('|').Hex(key).String()

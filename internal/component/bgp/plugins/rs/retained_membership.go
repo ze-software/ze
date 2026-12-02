@@ -404,6 +404,7 @@ func (rs *routeServer) noteGateCommands(text string) bool {
 		rs.mu.Lock()
 		rs.flowSpecGate = flow.Command
 		rs.mu.Unlock()
+		rs.clearGateQueryFailure()
 		ribevents.NoteFlowSpecGate(flow)
 		return true
 	}

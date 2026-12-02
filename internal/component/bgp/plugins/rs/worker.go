@@ -6,6 +6,7 @@ package rs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"runtime"
 	"sync"
@@ -13,7 +14,11 @@ import (
 	"time"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -69,6 +74,8 @@ type poolConfig struct {
 	chanSize           int
 	idleTimeout        time.Duration
 	bpReminderInterval time.Duration
+	issues             *issuequeue.Queue
+	clk                clock.Clock
 
 	// onDrained completes an outstanding handled batch when both queues empty,
 	// including final retirement after its overflow producer joins. The callback
@@ -143,10 +150,12 @@ type workerPool struct {
 	// Used by BackpressureDetected (clear-on-read for dispatch polling).
 	backpressure sync.Map // workerKey → bool
 
-	// inBackpressure tracks keys currently in backpressure state.
-	// Used by flow control low-water check (cleared when channel drains below 10%).
+	// inBackpressure tracks keys currently in backpressure state along with
+	// when backpressure started (time.Time).
+	// Used by flow control low-water check (cleared when channel drains below 10%)
+	// and by the AC-23 doctor check.
 	// Separate from backpressure because BackpressureDetected clears on read.
-	inBackpressure sync.Map // workerKey → bool
+	inBackpressure sync.Map // workerKey → time.Time
 
 	// bpLastLog tracks the last time a backpressure WARN was emitted per key.
 	// Used as a rate-limiter: logs only when absent (first event) or when
@@ -161,6 +170,14 @@ type workerPool struct {
 
 	// count tracks active workers for WorkerCount() without holding mu.
 	count atomic.Int32
+}
+
+// now returns the current time from wp's configured clock, or time.Now().
+func (wp *workerPool) now() time.Time {
+	if wp.cfg.clk != nil {
+		return wp.cfg.clk.Now()
+	}
+	return time.Now()
 }
 
 // newWorkerPool creates a new worker pool with the given handler and configuration.
@@ -261,6 +278,18 @@ func (wp *workerPool) ensureDraining(_ workerKey, w *worker) {
 	go wp.drainLoop(w)
 }
 
+// panicText formats a recovered panic value without fmt.Sprintf.
+func panicText(r any) string {
+	switch v := r.(type) {
+	case string:
+		return v
+	case error:
+		return v.Error()
+	default:
+		return fmt.Sprint(r)
+	}
+}
+
 // drainLoop is a temporary goroutine that moves items from the overflow buffer
 // into the channel as space opens. Retirement seals admission and MUST join
 // this producer after it sends every admitted item, before closing the channel.
@@ -270,9 +299,15 @@ func (wp *workerPool) drainLoop(w *worker) {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
+			var tb textbuf.Buffer
+			tb.Str("bgp-rs: worker drain loop panic recovered: ").Str(panicText(r))
+			reportErr := raiseTransientIssue(wp.cfg.issues, rpc.ReportError, diagnostic.CodeDoctorInternalDefect, rsPluginName, tb.String(), lifecycleDoctorFix)
 			logger().Error("drain loop panic recovered",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"panic", r,
 				"stack", string(buf[:n]),
+				"fix", lifecycleDoctorFix,
+				issuequeue.Outcome(reportErr),
 			)
 			// Clear draining flag so peer shutdown isn't blocked.
 			w.overflowMu.Lock()
@@ -306,23 +341,26 @@ func (wp *workerPool) drainLoop(w *worker) {
 // backpressure). This prevents log spam during pause/resume oscillation.
 func (wp *workerPool) checkBackpressure(key workerKey, w *worker) {
 	if w.depth() >= cap(w.ch) { // channel full
-		wp.inBackpressure.Store(key, true)
+		now := wp.now()
+		wp.inBackpressure.LoadOrStore(key, now)
 		wp.backpressure.Store(key, true)
 
 		var shouldLog bool
 		if lastRaw, ok := wp.bpLastLog.Load(key); ok {
 			last, _ := lastRaw.(time.Time)
-			shouldLog = time.Since(last) >= wp.cfg.bpReminderInterval
+			shouldLog = now.Sub(last) >= wp.cfg.bpReminderInterval
 		} else {
 			shouldLog = true // First backpressure event for this key.
 		}
 		if shouldLog {
 			logger().Warn("backpressure",
+				"code", codeDoctorBGPRSSourcePaused,
 				"source-peer", key.address, "source-owner", key.owner, "connection-id", key.connectionID,
 				"queue-depth", w.depth(),
 				"capacity", cap(w.ch),
+				"fix", lifecycleDoctorFix,
 			)
-			wp.bpLastLog.Store(key, time.Now())
+			wp.bpLastLog.Store(key, now)
 		}
 	}
 }
@@ -508,10 +546,17 @@ func (wp *workerPool) backpressureDetected(key workerKey) bool {
 func (wp *workerPool) safeHandle(key workerKey, item workItem) {
 	defer func() {
 		if r := recover(); r != nil {
+			peerAddr := key.address.String()
+			var tb textbuf.Buffer
+			tb.Str("bgp-rs: worker handler panic for peer ").Str(peerAddr).Str(" msgID ").Uint(item.msgID).Str(": ").Str(panicText(r))
+			reportErr := raiseTransientIssue(wp.cfg.issues, rpc.ReportError, diagnostic.CodeDoctorInternalDefect, peerAddr, tb.String(), lifecycleDoctorFix)
 			logger().Error("worker handler panic",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"source-peer", key.address, "source-owner", key.owner, "connection-id", key.connectionID,
 				"msgID", item.msgID,
 				"panic", r,
+				"fix", lifecycleDoctorFix,
+				issuequeue.Outcome(reportErr),
 			)
 		}
 	}()

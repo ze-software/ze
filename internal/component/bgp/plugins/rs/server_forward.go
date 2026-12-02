@@ -100,6 +100,10 @@ func (rs *routeServer) explainNoTarget(source workerKey, msgID uint64, families 
 }
 
 func (rs *routeServer) batchForwardUpdate(key workerKey, sourcePeer string, msgID uint64, families map[family.Family]bool) {
+	rs.batchForwardUpdateWithWithdraw(key, sourcePeer, msgID, families, false)
+}
+
+func (rs *routeServer) batchForwardUpdateWithWithdraw(key workerKey, sourcePeer string, msgID uint64, families map[family.Family]bool, hasWithdraw bool) {
 	batch := rs.workerBatch(key)
 	rs.mu.RLock()
 	batch.targetBuf = rs.selectForwardTargets(batch.targetBuf, key, msgID, families)
@@ -109,7 +113,7 @@ func (rs *routeServer) batchForwardUpdate(key workerKey, sourcePeer string, msgI
 	}
 	rs.mu.RUnlock()
 	if len(batch.targetBuf) == 0 {
-		logger().Warn("forward matched no target", "source-peer", sourcePeer, "peer-owner", key.owner, "message-id", msgID, "why", reason)
+		rs.reportForwardDiscarded(sourcePeer, key.owner, msgID, reason, hasWithdraw)
 	}
 	rs.accumulateForward(batch, msgID, batch.targetBuf)
 }

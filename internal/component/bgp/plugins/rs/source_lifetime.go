@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -616,11 +617,25 @@ func (rs *routeServer) sourceRelayFailure(owner uint64) error {
 }
 
 func (rs *routeServer) failReplay(key workerKey, generation uint64, cause error) {
+	recorded := false
 	rs.mu.Lock()
-	defer rs.mu.Unlock()
 	if actor := rs.peers[key]; actor != nil && actor.ReplayGen == generation {
 		actor.replayFailure = cause
+		recorded = true
 	}
+	rs.mu.Unlock()
+	if !recorded {
+		return
+	}
+	if cause == nil {
+		return
+	}
+	peerAddr := key.address.String()
+	var tb textbuf.Buffer
+	tb.Str("bgp-rs: peer-up replay for peer ").Str(peerAddr).
+		Str(" failed (").Err(cause).
+		Str("); the peer may be missing routes learned before it came up")
+	_ = raiseTransientIssue(rs.issues, rpc.ReportError, lifecycleDoctorCode, peerAddr, tb.String(), lifecycleDoctorFix)
 }
 
 func (rs *routeServer) finishReplayOutput(ctx context.Context, key workerKey, generation, initial uint64) {

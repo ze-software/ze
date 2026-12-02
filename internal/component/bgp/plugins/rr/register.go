@@ -67,6 +67,9 @@ func appendClusterListJSON(buf []byte, attr attribute.Attribute) []byte {
 	return append(buf, ']')
 }
 
+// rrPluginName is the compiled registration name of the route reflector plugin.
+const rrPluginName = "bgp-rr"
+
 // rrDependencies are the stores the reflector replays from. Declared once for
 // the registry and for Stage 1 (routeReflectorRegistration): a forked bgp-rr is
 // ordered by its Stage 1 edges alone, so it takes a DOWN before them as an
@@ -110,7 +113,7 @@ func init() {
 	attribute.RegisterJSONFormatter(attribute.AttrClusterList, "cluster-list", appendClusterListJSON)
 
 	reg := registry.Registration{
-		Name:         "bgp-rr",
+		Name:         rrPluginName,
 		Description:  "Route Reflector",
 		RFCs:         []string{"4456"},
 		Dependencies: rrDependencies,
@@ -132,6 +135,15 @@ func init() {
 		Commands:           commandDecls(),
 		Sends:              rrBusSends(),
 		Receives:           rrBusReceives(),
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         rrAttachGrantsCheckName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2140,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPRRGrantMissing},
+			Check:        checkReflectorAttachGrants,
+		}},
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},

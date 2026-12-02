@@ -68,13 +68,17 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	// deferred to the withdrawal map update after forwarding.
 	var wireRecords *nlriRecords
 	var recordsErr error
+	var hasWithdraw bool
 	if item.msg != nil {
+		hasWithdraw = wireHasWithdrawal(item.msg)
 		wireRecords, recordsErr = extractWireNLRIRecords(item.msg)
 		if wireRecords != nil {
 			if wireRecords.msgID == 0 {
 				wireRecords.msgID = item.msgID
 			}
 		}
+	} else {
+		hasWithdraw = textHasWithdrawal(item.textPayload)
 	}
 
 	// Both transports carry the same owned delivery receipt. The reactor
@@ -85,7 +89,7 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	if item.reactorForwarded {
 		rs.batchForwardUpdateSkipped(key, item.sourcePeer, item.msgID, families, item.fastPathSkipped)
 	} else {
-		rs.batchForwardUpdate(key, item.sourcePeer, item.msgID, families)
+		rs.batchForwardUpdateWithWithdraw(key, item.sourcePeer, item.msgID, families, hasWithdraw)
 	}
 
 	// Update withdrawal map AFTER forwarding using pre-extracted data.
@@ -94,9 +98,17 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	// on: the inventory misses its routes, so the refusal is logged with the
 	// message it lost, and the text path is never run over an empty payload.
 	if recordsErr != nil {
-		logger().Error("route server inventory not updated: NLRI records not extracted",
-			"error", recordsErr, "source-peer", item.sourcePeer, "message-id", item.msgID)
+		rs.reportWithdrawalUntracked(item.sourcePeer, family.Family{}, recordsErr.Error(), item.msgID)
 		return
+	}
+	if wireRecords != nil {
+		for _, sf := range wireRecords.splitFailures {
+			rs.recordNLRISplitFailure(key, sf.fam, sf.reason)
+		}
+		if len(wireRecords.withdrawalFailures) > 0 {
+			first := wireRecords.withdrawalFailures[0]
+			rs.reportWithdrawalUntracked(item.sourcePeer, first.fam, first.reason, item.msgID)
+		}
 	}
 	var textOps map[string][]FamilyOperation
 	var textAnnouncement withdrawalEntry
@@ -123,6 +135,39 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	rs.withdrawalMu.Unlock()
 
 	returnNLRIRecords(wireRecords)
+}
+
+// wireHasWithdrawal reports whether msg carries classic Withdrawn Routes or
+// MP_UNREACH_NLRI. O(1), zero allocation on the wire path.
+func wireHasWithdrawal(msg *bgptypes.RawMessage) bool {
+	if msg == nil {
+		return false
+	}
+	wu := msg.WireUpdate
+	if wu == nil {
+		return false
+	}
+	if mp, err := wu.MPUnreach(); err == nil && mp != nil {
+		return true
+	}
+	if wd, err := wu.Withdrawn(); err == nil && len(wd) > 0 {
+		return true
+	}
+	return false
+}
+
+// textHasWithdrawal reports whether a text-encoded UPDATE payload contains any
+// withdrawal (del) operation.
+func textHasWithdrawal(payload string) bool {
+	ops := parseTextNLRIOps(payload)
+	for _, familyOps := range ops {
+		for _, op := range familyOps {
+			if op.Action == actionDel {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // extractWireFamilies extracts address families from a raw UPDATE message.

@@ -39,17 +39,27 @@ type nlriRecord struct {
 	pathID    uint32
 }
 
+// nlriInventoryFailure records one non-fatal NLRI split or withdrawal-identity
+// rejection observed during extractWireNLRIRecords so processForward can record
+// runtime doctor state and raise a transient event off the allocation path.
+type nlriInventoryFailure struct {
+	fam    family.Family
+	reason string
+}
+
 // nlriRecords holds one extraction's records and CIDR scratch together so the
 // registered CIDR decoder cannot make a scratch allocation for each NLRI.
 type nlriRecords struct {
-	records           []nlriRecord
-	scratch           [nlrisplit.PrefixKeyScratchSize]byte
-	sourcePolicyEpoch uint64
-	sourceReceipt     uint64
-	sourceConnection  uint64
-	sourceOwner       uint64
-	msgID             uint64
-	noLLGR            bool
+	records            []nlriRecord
+	splitFailures      []nlriInventoryFailure
+	withdrawalFailures []nlriInventoryFailure
+	scratch            [nlrisplit.PrefixKeyScratchSize]byte
+	sourcePolicyEpoch  uint64
+	sourceReceipt      uint64
+	sourceConnection   uint64
+	sourceOwner        uint64
+	msgID              uint64
+	noLLGR             bool
 }
 
 // nlriRecordPool amortizes records and scratch allocation for NLRI extraction.
@@ -93,6 +103,8 @@ func extractWireNLRIRecords(msg *bgptypes.RawMessage) (*nlriRecords, error) {
 		return nil, errNLRIRecordPool
 	}
 	sp.records = sp.records[:0]
+	sp.splitFailures = sp.splitFailures[:0]
+	sp.withdrawalFailures = sp.withdrawalFailures[:0]
 	sp.sourcePolicyEpoch = msg.SourcePolicyEpoch
 	sp.sourceReceipt = msg.SourceReceipt
 	sp.sourceConnection = msg.SourceConnectionID
@@ -118,7 +130,7 @@ func extractWireNLRIRecords(msg *bgptypes.RawMessage) (*nlriRecords, error) {
 			sp.records = appendUnicastRecords(sp.records, fam, fam.String(), mp.NLRIIterator(addPath), addPath, actionDel)
 		} else {
 			nlris, nlriErr := mp.NLRIs(addPath)
-			sp.records = appendAllocatingUnreachRecords(sp.records, fam, nlris, nlriErr, sp.scratch[:])
+			sp.records = appendAllocatingUnreachRecords(sp.records, fam, nlris, nlriErr, sp.scratch[:], &sp.splitFailures, &sp.withdrawalFailures)
 		}
 	}
 
@@ -134,7 +146,7 @@ func extractWireNLRIRecords(msg *bgptypes.RawMessage) (*nlriRecords, error) {
 		if isUnicast(fam) {
 			sp.records = appendUnicastRecords(sp.records, fam, fam.String(), mp.NLRIIterator(addPath), addPath, actionAdd)
 		} else {
-			sp.records = appendAllocatingRecords(sp.records, fam, mp, addPath, actionAdd, sp.scratch[:])
+			sp.records = appendAllocatingRecords(sp.records, fam, mp, addPath, actionAdd, sp.scratch[:], &sp.splitFailures, &sp.withdrawalFailures)
 		}
 	}
 
@@ -153,6 +165,8 @@ func returnNLRIRecords(sp *nlriRecords) {
 		return
 	}
 	sp.records = sp.records[:0]
+	sp.splitFailures = sp.splitFailures[:0]
+	sp.withdrawalFailures = sp.withdrawalFailures[:0]
 	nlriRecordPool.Put(sp)
 }
 
@@ -206,20 +220,40 @@ func appendUnicastRecords(records []nlriRecord, f family.Family, famName string,
 // Falls back to NLRIs() which allocates -- acceptable for rare non-unicast traffic.
 func appendAllocatingRecords(records []nlriRecord, fam family.Family, mp interface {
 	NLRIs(bool) ([]nlri.NLRI, error)
-}, addPath bool, action string, scratch []byte) []nlriRecord {
+}, addPath bool, action string, scratch []byte, splitFailures, withdrawalFailures *[]nlriInventoryFailure) []nlriRecord {
 	nlris, err := mp.NLRIs(addPath)
-	if err != nil || len(nlris) == 0 {
+	if err != nil {
+		logger().Warn("failed to split received MP_REACH NLRI section",
+			"code", codeDoctorBGPNLRIUnsplittable,
+			"family", fam.String(), "error", err,
+			"fix", fixShowBGPPeers)
+		if splitFailures != nil {
+			*splitFailures = append(*splitFailures, nlriInventoryFailure{fam: fam, reason: err.Error()})
+		}
 		return records
 	}
-	return appendParsedRecords(records, fam, nlris, action, scratch)
+	if len(nlris) == 0 {
+		return records
+	}
+	return appendParsedRecordsWithFailures(records, fam, nlris, action, scratch, splitFailures, withdrawalFailures)
 }
 
 // appendAllocatingUnreachRecords appends records for non-unicast MP_UNREACH families.
-func appendAllocatingUnreachRecords(records []nlriRecord, fam family.Family, nlris []nlri.NLRI, err error, scratch []byte) []nlriRecord {
-	if err != nil || len(nlris) == 0 {
+func appendAllocatingUnreachRecords(records []nlriRecord, fam family.Family, nlris []nlri.NLRI, err error, scratch []byte, splitFailures, withdrawalFailures *[]nlriInventoryFailure) []nlriRecord {
+	if err != nil {
+		logger().Warn("failed to split received MP_UNREACH NLRI section",
+			"code", codeDoctorBGPNLRIUnsplittable,
+			"family", fam.String(), "error", err,
+			"fix", fixShowBGPPeers)
+		if splitFailures != nil {
+			*splitFailures = append(*splitFailures, nlriInventoryFailure{fam: fam, reason: err.Error()})
+		}
 		return records
 	}
-	return appendParsedRecords(records, fam, nlris, actionDel, scratch)
+	if len(nlris) == 0 {
+		return records
+	}
+	return appendParsedRecordsWithFailures(records, fam, nlris, actionDel, scratch, splitFailures, withdrawalFailures)
 }
 
 // appendParsedRecords turns parsed NLRIs into inventory records.
@@ -231,11 +265,15 @@ func appendAllocatingUnreachRecords(records []nlriRecord, fam family.Family, nlr
 // command grammar. Those go in as hex instead, and their withdrawal goes out
 // as "update hex" (sendBatchedWithdrawals).
 func appendParsedRecords(records []nlriRecord, fam family.Family, nlris []nlri.NLRI, action string, scratch []byte) []nlriRecord {
+	return appendParsedRecordsWithFailures(records, fam, nlris, action, scratch, nil, nil)
+}
+
+func appendParsedRecordsWithFailures(records []nlriRecord, fam family.Family, nlris []nlri.NLRI, action string, scratch []byte, splitFailures, withdrawalFailures *[]nlriInventoryFailure) []nlriRecord {
 	famStr := fam.String()
 	cidrKeyed := nlrisplit.KeysByCIDR(fam)
 	for _, n := range nlris {
 		if w, ok := n.(*nlri.WireNLRI); ok {
-			records = appendOpaqueRecords(records, fam, famStr, w, action, cidrKeyed, scratch)
+			records = appendOpaqueRecords(records, fam, famStr, w, action, cidrKeyed, scratch, splitFailures, withdrawalFailures)
 			continue
 		}
 		// A withdrawal of a CIDR-keyed family arrives as an INET of the prefix
@@ -275,7 +313,7 @@ func appendParsedRecords(records []nlriRecord, fam family.Family, nlris []nlri.N
 // which carries a Compatibility field where this carried a label stack, keys
 // the same (RFC 8277 Section 2.4), and a relabel replaces the entry (Section
 // 2.5). The hex stays in the record: the peer-down withdrawal is sent as it.
-func appendOpaqueRecords(records []nlriRecord, fam family.Family, famStr string, w *nlri.WireNLRI, action string, cidrKeyed bool, scratch []byte) []nlriRecord {
+func appendOpaqueRecords(records []nlriRecord, fam family.Family, famStr string, w *nlri.WireNLRI, action string, cidrKeyed bool, scratch []byte, splitFailures, withdrawalFailures *[]nlriInventoryFailure) []nlriRecord {
 	data := w.Bytes()
 	if len(data) == 0 {
 		return records
@@ -287,16 +325,38 @@ func appendOpaqueRecords(records []nlriRecord, fam family.Family, famStr string,
 		walk = nlrisplit.GetWithdraw(fam)
 	}
 	if walk == nil {
-		logger().Warn("opaque NLRI inventory has no registered framer", "family", famStr)
+		logger().Warn("opaque NLRI inventory has no registered framer",
+			"code", codeDoctorBGPNLRIUnsplittable,
+			"family", famStr,
+			"fix", fixShowBGPPeers)
+		if splitFailures != nil {
+			*splitFailures = append(*splitFailures, nlriInventoryFailure{fam: fam, reason: "no registered NLRI framer"})
+		}
 		return records
 	}
 	count, err := walk(data, addPath, nil)
 	if err != nil {
-		logger().Warn("opaque NLRI inventory framing rejected", "family", famStr, "error", err)
+		logger().Warn("opaque NLRI inventory framing rejected",
+			"code", codeDoctorBGPNLRIUnsplittable,
+			"family", famStr, "error", err,
+			"fix", fixShowBGPPeers)
+		if splitFailures != nil {
+			*splitFailures = append(*splitFailures, nlriInventoryFailure{fam: fam, reason: err.Error()})
+		}
 		return records
 	}
 	if count != 1 {
-		logger().Warn("opaque NLRI inventory requires one framed route", "family", famStr, "count", count)
+		logger().Warn("opaque NLRI inventory requires one framed route",
+			"code", codeDoctorBGPNLRIUnsplittable,
+			"family", famStr, "count", count,
+			"fix", fixShowBGPPeers)
+		if splitFailures != nil {
+			var tb textbuf.Buffer
+			*splitFailures = append(*splitFailures, nlriInventoryFailure{
+				fam:    fam,
+				reason: tb.Str("expected 1 framed route, got ").Int(int64(count)).String(),
+			})
+		}
 		return records
 	}
 
@@ -314,7 +374,13 @@ func appendOpaqueRecords(records []nlriRecord, fam family.Family, famStr string,
 	} else {
 		pathID, payload, splitErr := nlri.SplitPathID(data, addPath)
 		if splitErr != nil {
-			logger().Warn("VPN inventory path identifier rejected", "family", famStr, "error", splitErr)
+			logger().Warn("VPN inventory path identifier rejected",
+				"code", codeDoctorBGPWithdrawalUntracked,
+				"family", famStr, "error", splitErr,
+				"fix", lifecycleDoctorFix)
+			if withdrawalFailures != nil {
+				*withdrawalFailures = append(*withdrawalFailures, nlriInventoryFailure{fam: fam, reason: splitErr.Error()})
+			}
 			return records
 		}
 		// RFC 8277 Section 2.4: "Upon reception, the value of the
@@ -322,7 +388,13 @@ func appendOpaqueRecords(records []nlriRecord, fam family.Family, famStr string,
 		// retains RD and prefix, but neither label nor Compatibility.
 		key, keyErr := nlrisplit.GetPrefixKey(fam)(payload, scratch, action == actionDel)
 		if keyErr != nil {
-			logger().Warn("VPN inventory identity rejected", "family", famStr, "error", keyErr)
+			logger().Warn("VPN inventory identity rejected",
+				"code", codeDoctorBGPWithdrawalUntracked,
+				"family", famStr, "error", keyErr,
+				"fix", lifecycleDoctorFix)
+			if withdrawalFailures != nil {
+				*withdrawalFailures = append(*withdrawalFailures, nlriInventoryFailure{fam: fam, reason: keyErr.Error()})
+			}
 			return records
 		}
 		// Wire text and native identity have one immutable owner. Keeping

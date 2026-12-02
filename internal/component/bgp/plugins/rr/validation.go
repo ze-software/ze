@@ -7,11 +7,14 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -65,7 +68,16 @@ func (rr *routeReflector) startValidation(parent context.Context) func() {
 func (rr *routeReflector) validationChanged(routes []ribevents.ValidationRoute) {
 	q := rr.validation
 	if q == nil {
-		logger().Warn("bgp-rr: validation-change before the revalidation worker started, dropped", "routes", len(routes))
+		var tb textbuf.Buffer
+		tb.Str("bgp-rr: validation-change for ").Int(int64(len(routes))).
+			Str(" routes arrived before the revalidation worker started and was dropped; target peers may keep stale route eligibility")
+		msg := tb.String()
+		reportErr := rr.raiseTransientError(codeDoctorBGPValidationRelayFailed, rrPluginName, msg, replayDoctorFix)
+		logger().Warn("bgp-rr: validation-change before the revalidation worker started, dropped",
+			"code", codeDoctorBGPValidationRelayFailed,
+			"routes", len(routes),
+			"fix", replayDoctorFix,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 	q.mu.Lock()
@@ -150,8 +162,26 @@ func (rr *routeReflector) settleValidation(ctx context.Context) error {
 	}
 }
 
+type validationTargetFailure struct {
+	count   int
+	lastErr error
+}
+
 func (rr *routeReflector) replayValidation(ctx context.Context, routes []ribevents.ValidationRoute) error {
 	var failed error
+	var targetFailures map[string]*validationTargetFailure
+	noteTargetFailure := func(targetAddr string, err error) {
+		if targetFailures == nil {
+			targetFailures = make(map[string]*validationTargetFailure)
+		}
+		rec := targetFailures[targetAddr]
+		if rec == nil {
+			rec = &validationTargetFailure{}
+			targetFailures[targetAddr] = rec
+		}
+		rec.count++
+		rec.lastErr = err
+	}
 	for _, key := range routes {
 		if !key.Prefix.IsValid() && !ribevents.IsFlowSpec(key.Family) {
 			continue
@@ -162,6 +192,7 @@ func (rr *routeReflector) replayValidation(ctx context.Context, routes []ribeven
 		}
 		targets := rr.targets(source, key.Family)
 		for _, target := range targets {
+			targetAddr := target.identity.address.String()
 			if key.Prefix.IsValid() {
 				// The store answers the path and this reflector relays it, under
 				// the `send [ update ]` grant the operator gave this reflector
@@ -170,13 +201,14 @@ func (rr *routeReflector) replayValidation(ctx context.Context, routes []ribeven
 				_, err := ribevents.RelayReplayPath(callCtx, rr.dispatchCommand, func(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
 					return rr.relayToPeer(ctx, target, destination, routes)
 				},
-					target.identity.address.String(), key.Peer.String(), key.Family.String(), key.Prefix.String(),
+					targetAddr, key.Peer.String(), key.Family.String(), key.Prefix.String(),
 					strconv.FormatUint(uint64(key.PathID), 10), key.PeerOwner, key.ConnectionID)
 				cancel()
 				if err != nil {
 					if failed == nil {
 						failed = err
 					}
+					noteTargetFailure(targetAddr, err)
 				}
 				continue
 			}
@@ -192,13 +224,25 @@ func (rr *routeReflector) replayValidation(ctx context.Context, routes []ribeven
 			}
 			rr.fillValidationReceipt(&stored)
 			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err := rr.relayToPeer(callCtx, target, target.identity.address.String(), []rpc.StoredRoute{stored})
+			err := rr.relayToPeer(callCtx, target, targetAddr, []rpc.StoredRoute{stored})
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				if failed == nil {
 					failed = err
 				}
+				noteTargetFailure(targetAddr, err)
 			}
+		}
+	}
+	if len(targetFailures) > 0 {
+		failedTargets := make([]string, 0, len(targetFailures))
+		for addr := range targetFailures {
+			failedTargets = append(failedTargets, addr)
+		}
+		slices.Sort(failedTargets)
+		for _, addr := range failedTargets {
+			rec := targetFailures[addr]
+			rr.reportValidationRelayFailed(addr, rec.count, rec.lastErr)
 		}
 	}
 	return failed

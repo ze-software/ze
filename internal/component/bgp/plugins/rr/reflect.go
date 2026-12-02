@@ -46,6 +46,7 @@ func (rr *routeReflector) reflectWire(event *rpc.StructuredEvent, msg *bgptypes.
 	if err := rr.updateWithdrawalMapWire(event.PeerAddress, msg, source.connection); err != nil {
 		rr.withdrawalMu.Unlock()
 		state.leaseMu.Unlock()
+		rr.reportWithdrawalUntracked(event.PeerAddress, family.Family{}, err.Error(), msg.MessageID)
 		return rr.rejectCached(msg.MessageID, err)
 	}
 	state.inventoryRevision++

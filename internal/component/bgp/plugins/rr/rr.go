@@ -28,17 +28,18 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/syncutil"
-	"github.com/ze-software/ze/internal/core/textbuf"
-
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/syncutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -154,6 +155,15 @@ type routeReflector struct {
 	receiveGate     string
 	replays         replayLifetimes
 	plugin          *sdk.Plugin
+	// issues is immutable after construction; serveRouteReflector MUST stop it
+	// after every RR producer stops and before closing the SDK connection.
+	issues *issuequeue.Queue
+	// doctorMu guards runtime doctor health fields independently of peer locks.
+	doctorMu             sync.Mutex
+	gateQueryErr         string
+	replayClaimErr       string
+	sessionReadyOwed     map[peerIdentity]sessionReadyFailure
+	sessionReadyOverflow uint64
 	// retained holds bgp-gr's retention verdict per peer, recorded from the
 	// bgp-gr/retention event and taken by handleStateDown for that peer.
 	retained retention.Ledger
@@ -226,9 +236,13 @@ func runRouteReflector(conn net.Conn) int {
 // serveRouteReflector registers the reflector's callbacks on p and runs it
 // until the connection ends.
 func serveRouteReflector(p *sdk.Plugin) int {
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	downCtx, stopDown := context.WithCancel(context.Background())
 	rr := &routeReflector{
 		plugin:      p,
+		issues:      issues,
 		peers:       make(map[peerIdentity]*peerState),
 		withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo),
 		downCtx:     downCtx,
@@ -316,19 +330,10 @@ func serveRouteReflector(p *sdk.Plugin) int {
 		// Every plugin has started, so the RIB's gate-query subscription is
 		// live: ask it to announce its flowspec-gate again, in case it did so
 		// before this plugin subscribed.
-		if err := rr.askFlowSpecGate(); err != nil {
-			logger().Error("bgp-rr: gate-query not sent: FlowSpec replay reads no rule until the RIB announces", "error", err)
-		}
+		rr.queryFlowSpecGate()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		status, _, err := rr.dispatchCommand(ctx, "request bgp adj-rib-in claim-replay")
-		if err == nil && status != statusDone {
-			err = fmt.Errorf("adj-rib-in replay claim returned status %q", status)
-		}
-		if err != nil {
-			logger().Warn("could not claim adj-rib-in replay ownership; peer-up routes may be announced twice", "error", err)
-		}
-		return err
+		return rr.claimReplayOwnership(ctx)
 	})
 
 	// Event subscriptions come from Stage 1 Receives (rrBusReceives in
@@ -347,11 +352,48 @@ func serveRouteReflector(p *sdk.Plugin) int {
 	err := p.Run(ctx, routeReflectorRegistration())
 
 	if err != nil {
-		logger().Error("rr plugin failed", "error", err)
+		logger().Error("rr plugin failed",
+			"code", diagnostic.CodeDoctorPluginStopped,
+			"error", err,
+			"fix", fixShowRRStatus)
 		return 1
 	}
 
 	return 0
+}
+
+// queryFlowSpecGate asks bgp-rib to announce its flowspec-gate and records any
+// failure for the runtime doctor check (AC-8).
+func (rr *routeReflector) queryFlowSpecGate() {
+	if err := rr.askFlowSpecGate(); err != nil {
+		rr.recordGateQueryFailure(err)
+		logger().Error("bgp-rr: gate-query not sent: FlowSpec replay reads no rule until the RIB announces",
+			"code", codeDoctorBGPRIBGateUnannounced,
+			"error", err,
+			"fix", fixShowRRStatus)
+		return
+	}
+	rr.clearGateQueryFailure()
+}
+
+// claimReplayOwnership claims peer-up replay ownership from bgp-adj-rib-in and
+// records any refusal or error for the runtime doctor check (AC-14).
+func (rr *routeReflector) claimReplayOwnership(ctx context.Context) error {
+	status, _, err := rr.dispatchCommand(ctx, "request bgp adj-rib-in claim-replay")
+	if err == nil && status != statusDone {
+		var tb textbuf.Buffer
+		err = errors.New(tb.Str("adj-rib-in replay claim returned status ").Quoted(status).String())
+	}
+	if err != nil {
+		rr.recordReplayClaimFailure(err)
+		logger().Warn("could not claim adj-rib-in replay ownership; peer-up routes may be announced twice",
+			"code", codeDoctorBGPReplayUnclaimed,
+			"error", err,
+			"fix", fixShowRRStatus)
+		return err
+	}
+	rr.clearReplayClaimFailure()
+	return nil
 }
 
 // forwardUpdate forwards a cached UPDATE to all peers via cache-forward.
@@ -405,18 +447,36 @@ func (rr *routeReflector) updateRouteWithMeta(peerSelector, command string, meta
 }
 
 func (rr *routeReflector) reportUpdateFailure(peerSelector, command string, err error) {
-	if err != nil { //nolint:gocritic // ifElseChain: switch blocked by block-silent-ignore hook
-		if rr.stopping.Load() {
-			logger().Debug("update-route failed (shutting down)",
-				"peer", peerSelector, "command", command, "error", err)
-		} else if isConnectionError(err) {
-			logger().Warn("update-route failed (peer disconnected)",
-				"peer", peerSelector, "command", command, "error", err)
-		} else {
-			logger().Error("update-route failed",
-				"peer", peerSelector, "command", command, "error", err)
-		}
+	if err == nil {
+		return
 	}
+	if rr.stopping.Load() {
+		logger().Debug("update-route failed (shutting down)",
+			"peer", peerSelector, "command", command, "error", err)
+		return
+	}
+	fix := peerDetailFix(peerSelector)
+	peerLabel := peerSelector
+	if peerLabel == "" {
+		peerLabel = rrUnknownPeerLabel
+	}
+	var tb textbuf.Buffer
+	tb.Str("bgp-rr: BGP engine refused update-route for destination peer ").Str(peerLabel).
+		Str(" (").Str(command).Str("): ").Err(err)
+	reportErr := rr.raiseTransientError(codeDoctorBGPForwardRefused, peerLabel, tb.String(), fix)
+	if isConnectionError(err) {
+		logger().Warn("update-route failed (peer disconnected)",
+			"code", codeDoctorBGPForwardRefused,
+			"peer", peerSelector, "command", command, "error", err,
+			"fix", fix,
+			issuequeue.Outcome(reportErr))
+		return
+	}
+	logger().Error("update-route failed",
+		"code", codeDoctorBGPForwardRefused,
+		"peer", peerSelector, "command", command, "error", err,
+		"fix", fix,
+		issuequeue.Outcome(reportErr))
 }
 
 // recoverRouteSel sends a departed source's withdrawal as a source-owned DOWN
@@ -614,7 +674,9 @@ func (rr *routeReflector) handleStateDown(source peerIdentity, generation uint64
 	state.DownSeen = true
 	state.awaitingSessionReady = false
 	state.optionalReplayErr = nil
+	state.replayDebt = nil
 	rr.mu.Unlock()
+	rr.clearSessionReadyFailure(source)
 	rr.withdrawalMu.Lock()
 	entries := make(map[withdrawalKey]withdrawalInfo)
 	for key, info := range rr.withdrawals[source.address.String()] {
@@ -856,13 +918,19 @@ func (rr *routeReflector) handleStructuredOpen(se *rpc.StructuredEvent, msg *bgp
 
 	open, err := message.UnpackOpen(msg.RawBytes)
 	if err != nil {
-		logger().Warn(rrOpenUnreadable, "peer", se.PeerAddress, "error", err)
+		logger().Warn(rrOpenUnreadable,
+			"code", codeDoctorBGPMalformedFromPeer,
+			"peer", se.PeerAddress, "error", err,
+			"fix", peerDetailFix(se.PeerAddress))
 		return errors.New("bgp-rr: received OPEN is unreadable")
 	}
 	// RFC 9072 Section 2: the OPEN's own framing decides the Parameter Length width.
 	caps, err := capability.ParseFromOptionalParams(open.OptionalParams, open.ExtendedParams)
 	if err != nil {
-		logger().Warn(rrOpenUnreadable, "peer", se.PeerAddress, "error", err)
+		logger().Warn(rrOpenUnreadable,
+			"code", codeDoctorBGPMalformedFromPeer,
+			"peer", se.PeerAddress, "error", err,
+			"fix", peerDetailFix(se.PeerAddress))
 		return errors.New("bgp-rr: received OPEN is unreadable")
 	}
 
@@ -939,6 +1007,9 @@ func (rr *routeReflector) dispatchText(text string) error {
 		return rr.retained.Record(envelope)
 	}
 	if matched, err := ribevents.ApplyFlowSpecGate(text); matched {
+		if err == nil {
+			rr.clearGateQueryFailure()
+		}
 		return err
 	}
 	gate, matched, err := ribevents.DecodeValidationGate(text)
@@ -1240,7 +1311,10 @@ func (rr *routeReflector) signalSessionReady(parent context.Context, target peer
 			state.awaitingSessionReady = false
 		}
 		rr.mu.Unlock()
+		rr.clearSessionReadyFailure(target.identity)
+		return nil
 	}
+	rr.recordSessionReadyFailure(target, initialReplay, err)
 	return err
 }
 

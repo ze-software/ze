@@ -1,9 +1,11 @@
 package rs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"reflect"
@@ -15,8 +17,10 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -2231,4 +2235,28 @@ func testReplayPage(lastIndex uint64, n int, source ...rpc.StoredRoute) json.Raw
 		panic("BUG: replay fixture did not marshal: " + err.Error())
 	}
 	return encoded
+}
+
+// TestRouteServerRunFailureNamesBgpRs proves AC-68: when bgp-rs's SDK run fails,
+// RunRouteServer logs an error naming bgp-rs (not "rr plugin failed") carrying
+// code=doctor-plugin-stopped.
+//
+// VALIDATES: AC-68 (rs/server.go RunRouteServer).
+// PREVENTS: a failed bgp-rs run misreporting itself as "rr plugin failed" or omitting doctor-plugin-stopped.
+func TestRouteServerRunFailureNamesBgpRs(t *testing.T) {
+	var buf bytes.Buffer
+	prev := logger()
+	SetLogger(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { SetLogger(prev) })
+
+	pluginEnd, engineEnd := net.Pipe()
+	require.NoError(t, engineEnd.Close())
+
+	exitCode := RunRouteServer(pluginEnd)
+	assert.Equal(t, 1, exitCode)
+
+	out := buf.String()
+	assert.Contains(t, out, "bgp-rs")
+	assert.NotContains(t, out, "rr plugin failed")
+	assert.Contains(t, out, "code="+diagnostic.CodeDoctorPluginStopped)
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -231,6 +232,14 @@ type routeServer struct {
 	// lifecycleReportMu guards the single transient-report window, not route state.
 	lifecycleReportMu sync.Mutex
 	lifecycleReportAt time.Time
+	// doctorMu guards runtime doctor health fields independently of peer locks.
+	doctorMu             sync.Mutex
+	nlriSplitFailures    map[workerKey]*nlriSplitFailure
+	nlriSplitOverflow    uint64
+	gateQueryErr         string
+	replayClaimErr       string
+	sessionReadyOwed     map[sessionReadyKey]sessionReadyFailure
+	sessionReadyOverflow uint64
 	// retained holds bgp-gr's retention verdict per peer, recorded from the
 	// bgp-gr/retention event and taken by handleStateDown for that peer.
 	retained retention.Ledger
@@ -259,8 +268,10 @@ type routeServer struct {
 	clk clock.Clock
 
 	// pausedPeers tracks source peers for which we have sent a pause RPC.
+	// pausedSince records when each source was paused for AC-23 duration checks.
 	// Protected by mu. Nil until wireFlowControl is called.
 	pausedPeers map[workerKey]bool
+	pausedSince map[workerKey]time.Time
 
 	// seenMsgID is the highest reactor MessageID this plugin has taken delivery
 	// of. Protected by mu. handleStateUp snapshots it into PeerState.ForwardFrom
@@ -402,6 +413,8 @@ func RunRouteServer(conn net.Conn) int {
 	}, poolConfig{
 		chanSize:    rrChanSize,
 		idleTimeout: 5 * time.Second,
+		issues:      issues,
+		clk:         rs.clk,
 		onDrained:   rs.flushWorkerBatch,
 		onIdle:      rs.releaseParkedValidations,
 		onClose:     rs.dropParkedValidations,
@@ -437,9 +450,7 @@ func RunRouteServer(conn net.Conn) int {
 		// Every plugin has started, so the RIB's gate-query subscription is
 		// live: ask it to announce its flowspec-gate again, in case it did so
 		// before this plugin subscribed.
-		if err := rs.askFlowSpecGate(); err != nil {
-			logger().Error("bgp-rs: gate-query not sent: FlowSpec replay reads no rule until the RIB announces", "error", err)
-		}
+		rs.queryFlowSpecGate()
 		rs.claimReplayOwnership()
 		return nil
 	})
@@ -515,11 +526,28 @@ func RunRouteServer(conn net.Conn) int {
 	err := p.Run(ctx, routeServerRegistration())
 
 	if err != nil {
-		logger().Error("rr plugin failed", "error", err)
+		logger().Error("bgp-rs plugin failed",
+			"code", diagnostic.CodeDoctorPluginStopped,
+			"error", err,
+			"fix", lifecycleDoctorFix)
 		return 1
 	}
 
 	return 0
+}
+
+// queryFlowSpecGate asks bgp-rib to announce its flowspec-gate and records any
+// failure for the runtime doctor check (AC-8).
+func (rs *routeServer) queryFlowSpecGate() {
+	if err := rs.askFlowSpecGate(); err != nil {
+		rs.recordGateQueryFailure(err)
+		logger().Error("bgp-rs: gate-query not sent: FlowSpec replay reads no rule until the RIB announces",
+			"code", codeDoctorBGPRIBGateUnannounced,
+			"error", err,
+			"fix", lifecycleDoctorFix)
+		return
+	}
+	rs.clearGateQueryFailure()
 }
 
 // handleStructuredEvent dispatches one structured BGP event received over the
@@ -661,16 +689,26 @@ func (rs *routeServer) sessionEnded(err error) bool {
 // closed peer connection is a WARN, anything else an ERROR. attrs are the
 // call's own key-value pairs; the error is appended to them.
 func (rs *routeServer) logEngineCallFailure(failure string, err error, attrs ...any) {
-	attrs = append(attrs, "error", err)
 	if rs.sessionEnded(err) {
-		logger().Debug(failure+" (shutting down)", attrs...)
+		logger().Debug(failure+" (shutting down)", "error", err, slog.Group("context", attrs...))
 		return
 	}
+	reportErr := rs.reportForwardRefused(failure, err)
 	if isConnectionError(err) {
-		logger().Warn(failure+" (peer disconnected)", attrs...)
+		logger().Warn(failure+" (peer disconnected)",
+			"code", codeDoctorBGPForwardRefused,
+			"error", err,
+			"fix", lifecycleDoctorFix,
+			issuequeue.Outcome(reportErr),
+			slog.Group("context", attrs...))
 		return
 	}
-	logger().Error(failure, attrs...)
+	logger().Error(failure,
+		"code", codeDoctorBGPForwardRefused,
+		"error", err,
+		"fix", lifecycleDoctorFix,
+		issuequeue.Outcome(reportErr),
+		slog.Group("context", attrs...))
 }
 
 // isConnectionError reports whether err indicates the target peer's
@@ -693,12 +731,14 @@ func isConnectionError(err error) bool {
 // and sends "peer resume <addr>" to the engine.
 func (rs *routeServer) wireFlowControl() {
 	rs.pausedPeers = make(map[workerKey]bool)
+	rs.pausedSince = make(map[workerKey]time.Time)
 
 	rs.workers.onLowWater = func(key workerKey) {
 		rs.mu.Lock()
 		wasPaused := rs.pausedPeers[key]
 		if wasPaused {
 			delete(rs.pausedPeers, key)
+			delete(rs.pausedSince, key)
 		}
 		rs.mu.Unlock()
 
@@ -718,6 +758,7 @@ func (rs *routeServer) resumeAllPaused() {
 		paused = append(paused, addr)
 	}
 	rs.pausedPeers = make(map[workerKey]bool)
+	rs.pausedSince = make(map[workerKey]time.Time)
 	rs.mu.Unlock()
 
 	for _, addr := range paused {
@@ -757,14 +798,24 @@ func (rs *routeServer) dispatchText(text string) {
 	// bgp-gr's verdict, delivered ahead of the DOWN it decides.
 	if envelope, ok := retention.Accepts(text); ok {
 		if err := rs.retained.Record(envelope); err != nil {
-			logger().Warn("bgp-rs: retention verdict refused", "err", err)
+			reportErr := rs.reportInternalDefect(rsPluginName, textbuf.New().Str("bgp-rs: retention verdict refused: ").Err(err).String())
+			logger().Warn("bgp-rs: retention verdict refused",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"err", err,
+				"fix", lifecycleDoctorFix,
+				issuequeue.Outcome(reportErr))
 		}
 		return
 	}
 	// The receive store's eligibility change: the revalidation relay.
 	routes, matched, err := ribevents.DecodeValidationChange(text)
 	if err != nil {
-		logger().Warn("bgp-rs: validation-change refused", "err", err)
+		reportErr := rs.reportInternalDefect(rsPluginName, textbuf.New().Str("bgp-rs: validation-change refused: ").Err(err).String())
+		logger().Warn("bgp-rs: validation-change refused",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"err", err,
+			"fix", lifecycleDoctorFix,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 	if matched {
@@ -773,13 +824,23 @@ func (rs *routeServer) dispatchText(text string) {
 	}
 	text, receipt, enveloped, err := bgptypes.UnwrapUpdateText(text)
 	if err != nil {
-		logger().Warn("received UPDATE envelope rejected", "error", err)
+		reportErr := rs.reportInternalDefect(rsPluginName, textbuf.New().Str("bgp-rs: received UPDATE envelope rejected: ").Err(err).String())
+		logger().Warn("received UPDATE envelope rejected",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"error", err,
+			"fix", lifecycleDoctorFix,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 
 	eventType, msgID, peerAddr, payload, err := quickParseTextEvent(text)
 	if err != nil {
-		logger().Warn("parse error", "error", err, "line", text[:min(100, len(text))])
+		reportErr := rs.reportInternalDefect(rsPluginName, textbuf.New().Str("bgp-rs: text event parse error: ").Err(err).String())
+		logger().Warn("parse error",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"error", err, "line", text[:min(100, len(text))],
+			"fix", lifecycleDoctorFix,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 
@@ -789,13 +850,23 @@ func (rs *routeServer) dispatchText(text string) {
 		}
 		sourcePolicyEpoch, sourceReceipt, peerOwner, connectionID, err := textparse.SourcePhysicalProvenance(text)
 		if err != nil {
-			logger().Warn("received UPDATE provenance rejected", "peer", peerAddr, "error", err)
+			reportErr := rs.reportInternalDefect(peerAddr, textbuf.New().Str("bgp-rs: received UPDATE provenance rejected for peer ").Str(peerAddr).Str(": ").Err(err).String())
+			logger().Warn("received UPDATE provenance rejected",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"peer", peerAddr, "error", err,
+				"fix", lifecycleDoctorFix,
+				issuequeue.Outcome(reportErr))
 			rs.releaseCache(msgID)
 			return
 		}
 		if enveloped {
 			if err := receipt.Validate(peerAddr, peerOwner, msgID, sourcePolicyEpoch, sourceReceipt); err != nil {
-				logger().Warn("received UPDATE receipt rejected", "peer", peerAddr, "message-id", msgID, "error", err)
+				reportErr := rs.reportInternalDefect(peerAddr, textbuf.New().Str("bgp-rs: received UPDATE receipt rejected for peer ").Str(peerAddr).Str(": ").Err(err).String())
+				logger().Warn("received UPDATE receipt rejected",
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"peer", peerAddr, "message-id", msgID, "error", err,
+					"fix", lifecycleDoctorFix,
+					issuequeue.Outcome(reportErr))
 				rs.releaseCache(msgID)
 				return
 			}
@@ -831,7 +902,10 @@ func (rs *routeServer) dispatchText(text string) {
 		}
 		if err := rs.dispatchSourceUpdate(key, item, sourceReceipt); err != nil {
 			rs.warnLifecycle("source lease admission refused", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
-			logger().Error("dispatch dropped (pool stopped)", "msgID", msgID, "source-peer", peerAddr)
+			logger().Error("dispatch dropped (pool stopped)",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"msgID", msgID, "source-peer", peerAddr,
+				"fix", lifecycleDoctorFix)
 			rs.releaseCache(msgID)
 			return
 		}
@@ -840,9 +914,14 @@ func (rs *routeServer) dispatchText(text string) {
 		// BackpressureDetected is clear-on-read, so each transition fires once.
 		// Guard on pausedPeers != nil: flow control is only active after wireFlowControl().
 		if rs.workers.backpressureDetected(key) {
+			now := rs.now()
 			rs.mu.Lock()
 			if rs.pausedPeers != nil && !rs.pausedPeers[key] {
 				rs.pausedPeers[key] = true
+				if rs.pausedSince == nil {
+					rs.pausedSince = make(map[workerKey]time.Time)
+				}
+				rs.pausedSince[key] = now
 				rs.mu.Unlock()
 				logger().Debug("pausing peer", "source-peer", peerAddr)
 				rs.peerReadAction(key, "pause")
@@ -913,16 +992,24 @@ func (rs *routeServer) dispatchStructured(peerAddr string, msg *bgptypes.RawMess
 		reactorForwarded: msg.ReactorForwarded, fastPathSkipped: slices.Clone(msg.FastPathSkipped)}
 	if err := rs.dispatchSourceUpdate(key, item, msg.SourceReceipt); err != nil {
 		rs.warnLifecycle("source lease admission refused", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
-		logger().Error("dispatch dropped (pool stopped)", "msgID", msgID, "source-peer", peerAddr)
+		logger().Error("dispatch dropped (pool stopped)",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"msgID", msgID, "source-peer", peerAddr,
+			"fix", lifecycleDoctorFix)
 		rs.releaseCache(msgID)
 		return
 	}
 
 	// Flow control: pause source peer if worker channel crossed high-water mark.
 	if rs.workers.backpressureDetected(key) {
+		now := rs.now()
 		rs.mu.Lock()
 		if rs.pausedPeers != nil && !rs.pausedPeers[key] {
 			rs.pausedPeers[key] = true
+			if rs.pausedSince == nil {
+				rs.pausedSince = make(map[workerKey]time.Time)
+			}
+			rs.pausedSince[key] = now
 			rs.mu.Unlock()
 			logger().Debug("pausing peer", "source-peer", peerAddr)
 			rs.peerReadAction(key, "pause")
@@ -981,13 +1068,19 @@ func parseStructuredOpen(se *rpc.StructuredEvent, msg *bgptypes.RawMessage) *Eve
 	}
 	open, err := message.UnpackOpen(msg.RawBytes)
 	if err != nil {
-		logger().Warn(rsOpenUnreadable, "peer", se.PeerAddress, "error", err)
+		logger().Warn(rsOpenUnreadable,
+			"code", codeDoctorBGPMalformedFromPeer,
+			"peer", se.PeerAddress, "error", err,
+			"fix", peerDetailFix(se.PeerAddress))
 		return nil
 	}
 	// RFC 9072 Section 2: the OPEN's own framing decides the Parameter Length width.
 	caps, err := capability.ParseFromOptionalParams(open.OptionalParams, open.ExtendedParams)
 	if err != nil {
-		logger().Warn(rsOpenUnreadable, "peer", se.PeerAddress, "error", err)
+		logger().Warn(rsOpenUnreadable,
+			"code", codeDoctorBGPMalformedFromPeer,
+			"peer", se.PeerAddress, "error", err,
+			"fix", peerDetailFix(se.PeerAddress))
 		return nil
 	}
 

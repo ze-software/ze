@@ -132,6 +132,15 @@ func init() {
 		ParticipantNodes: busparticipant.RouteServer(),
 		Sends:            rsBusSends(),
 		Receives:         rsBusReceives(),
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         rsReplayStoreCheckName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2145,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPRSReplayStoreAbsent},
+			Check:        checkRSReplayStore,
+		}},
 		ConfigureEngineLogger: func(loggerName string) {
 			SetLogger(slogutil.Logger(loggerName))
 		},

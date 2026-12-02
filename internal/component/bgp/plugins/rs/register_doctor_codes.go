@@ -65,7 +65,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP withdrawal inventory could not be updated",
 		Description: "A route server or route reflector could not extract withdrawal records, lacked a negotiated encoding " +
 			"context, or rejected a VPN path ID or identity while updating its withdrawal inventory, so clients may keep stale " +
-			"routes. Remedy: reset the affected source peer session with `ze clear bgp peer <peer>`.",
+			"routes. Remedy: reset the affected source peer session with `ze request peer <peer> teardown 4`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPWithdrawalUntracked},
 	},
 }

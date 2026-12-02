@@ -185,9 +185,13 @@ func (rs *routeServer) handleOwnerRemoved(event *Event) {
 		actor.downGeneration = event.SessionGeneration
 		actor.retainedFamilies = nil
 		actor.adoptionOpen = false
+		actor.replayFailure = nil
+		delete(rs.pausedPeers, key)
+		delete(rs.pausedSince, key)
 		keys = append(keys, key)
 	}
 	rs.mu.Unlock()
+	rs.clearOwnerDoctorState(event.PeerOwner)
 	rs.dropEndedUnknownOutputs()
 	for _, key := range keys {
 		if !rs.enqueueDeparture(key, make(map[withdrawalKey]withdrawalEntry)) {
@@ -224,7 +228,12 @@ func (rs *routeServer) handleStateDown(key workerKey, generation uint64) {
 	peer.downPending = true
 	peer.downGeneration = generation
 	peer.retainedFamilies = keep
+	peer.replayFailure = nil
+	destSession := peer.DestinationSession
+	delete(rs.pausedPeers, key)
+	delete(rs.pausedSince, key)
 	rs.mu.Unlock()
+	rs.clearPeerDoctorState(key, destSession)
 	// This peer as a destination: an unknown outcome toward its ended session
 	// can no longer reach it, so it stops gating every other source's work.
 	rs.dropEndedUnknownOutputs()
@@ -495,11 +504,17 @@ func (rs *routeServer) claimReplayOwnership() {
 	switch {
 	case isDispatchUnknownCommand(err):
 		// adj-rib-in not loaded; nothing replays but this plugin anyway.
+		rs.clearReplayClaimFailure()
 	case err != nil || status != statusDone:
 		// Not fatal, but the duplicate-announce this claim prevents is now
 		// possible, so say so rather than fail silently.
+		rs.recordReplayClaimFailure(status, err)
 		logger().Warn("could not claim adj-rib-in replay ownership; peer-up routes may be announced twice",
-			"status", status, "error", err)
+			"code", codeDoctorBGPReplayUnclaimed,
+			"status", status, "error", err,
+			"fix", lifecycleDoctorFix)
+	default:
+		rs.clearReplayClaimFailure()
 	}
 }
 
@@ -535,6 +550,7 @@ func (rs *routeServer) handleStateUp(key workerKey, initialReplay, destinationSe
 	}
 	peer.downApplied = false
 	peer.adoptionOpen = true
+	peer.replayFailure = nil
 	peer.SessionGeneration = generation
 	peer.DestinationSession = destinationSession
 	peer.Up = true
@@ -693,14 +709,19 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 			// cut is knowingly suppressing UPDATEs the replay could not cover
 			// (ai/rules/evidence.md).
 			logger().Warn("peer-up replay gave up waiting for adj-rib-in to reach the cut; routes at or below it may be missing",
-				"peer", peerAddr, "cut", cut, "ingested", progress.ingestedString(), "budget", replayCatchUpBudget)
+				"code", lifecycleDoctorCode,
+				"peer", peerAddr, "cut", cut, "ingested", progress.ingestedString(), "budget", replayCatchUpBudget,
+				"fix", lifecycleDoctorFix)
 			rs.failReplay(key, gen, errors.New("original peer-up replay did not cover its captured cut"))
 			return
 		}
 		rs.sleep(replayConvergenceDelay)
 		next, deltaErr := rs.deltaReplay(ctx, peerAddr, cutArg, progress)
 		if deltaErr != nil {
-			logger().Warn("catch-up replay failed", "peer", peerAddr, "error", deltaErr)
+			logger().Warn("catch-up replay failed",
+				"code", lifecycleDoctorCode,
+				"peer", peerAddr, "error", deltaErr,
+				"fix", lifecycleDoctorFix)
 			rs.finishOptionalReplayRead(parent, key, gen, cut, initialReplay, deltaErr)
 			return
 		}
@@ -716,7 +737,10 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 		}
 		next, deltaErr := rs.deltaReplay(ctx, peerAddr, cutArg, progress)
 		if deltaErr != nil {
-			logger().Warn("delta replay failed", "peer", peerAddr, "attempt", i, "error", deltaErr)
+			logger().Warn("delta replay failed",
+				"code", lifecycleDoctorCode,
+				"peer", peerAddr, "attempt", i, "error", deltaErr,
+				"fix", lifecycleDoctorFix)
 			rs.finishOptionalReplayRead(parent, key, gen, cut, initialReplay, deltaErr)
 			return
 		}
@@ -788,10 +812,18 @@ func (rs *routeServer) sendEOR(ctx context.Context, key workerKey, gen, initialR
 // initialReplay MUST come from the replay's peer-up event, never a current-session lookup.
 func (rs *routeServer) signalSessionReady(ctx context.Context, target rpc.ForwardTarget, initialReplay uint64) error {
 	if initialReplay == 0 {
-		return errors.New("replay readiness has no original receipt")
+		err := errors.New("replay readiness has no original receipt")
+		rs.recordSessionReadyFailure(target, initialReplay, err)
+		return err
 	}
 	var action textbuf.Buffer
-	return rs.peerDestinationAction(ctx, target, action.Str("plugin session ready session ").Uint(initialReplay).String())
+	err := rs.peerDestinationAction(ctx, target, action.Str("plugin session ready session ").Uint(initialReplay).String())
+	if err != nil {
+		rs.recordSessionReadyFailure(target, initialReplay, err)
+		return err
+	}
+	rs.clearSessionReadyFailure(target.DestinationOwner, target.DestinationSession)
+	return nil
 }
 
 // replayProgress preserves the receive store's page cursor, delivered count,

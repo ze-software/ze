@@ -336,7 +336,9 @@ func (rr *routeReflector) endOwner(owner uint64) {
 		state.awaitingSessionReady = false
 		state.RetainPending = false
 		state.optionalReplayErr = nil
+		state.replayDebt = nil
 		rr.mu.Unlock()
+		rr.clearOwnerDoctorState(owner)
 		rr.withdrawalMu.Lock()
 		entries := make(map[withdrawalKey]withdrawalInfo)
 		for key, info := range rr.withdrawals[source.address.String()] {

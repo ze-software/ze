@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -77,7 +78,7 @@ func (rs *routeServer) replayValidation(key workerKey, route ribevents.Validatio
 			target.Destination, key.address.String(), route.Family.String(), route.Prefix.String(), strconv.FormatUint(uint64(route.PathID), 10), route.PeerOwner, route.ConnectionID)
 		cancel()
 		if err != nil {
-			logger().Error("validation replay failed", "source", key.address.String(), "target", target, "prefix", route.Prefix, "error", err)
+			rs.reportValidationRelayFailed(key.address.String(), target.Destination, route.Prefix.String(), 1, err)
 		}
 	}
 }
@@ -112,7 +113,7 @@ func (rs *routeServer) relayFlowSpecValidation(key workerKey, route ribevents.Va
 		err := rs.relayToTarget(ctx, target, routes)
 		cancel()
 		if err != nil {
-			logger().Error("FlowSpec validation replay failed", "source", key.address.String(), "target", target, "error", err)
+			rs.reportValidationRelayFailed(key.address.String(), target.Destination, "", 1, err)
 		}
 	}
 }
@@ -188,11 +189,25 @@ func (rs *routeServer) releaseParkedValidations(key workerKey) {
 	if !ok {
 		return
 	}
+	count := len(batch.parked)
+	reported := false
 	for len(batch.parked) > 0 {
 		parked := batch.parked[0]
 		batch.parked = slices.Delete(batch.parked, 0, 1)
-		logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
-			"source-peer", key.address.String(), "msg-id", parked.msgID, "handled-msg-id", batch.processed)
+		if !reported {
+			reported = true
+			reportErr := rs.reportFlowSpecOutOfOrder(key.address.String(), count, parked.msgID, batch.processed)
+			logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
+				"code", codeDoctorBGPRSFlowSpecOutOfOrder,
+				"source-peer", key.address.String(), "msg-id", parked.msgID, "handled-msg-id", batch.processed,
+				"fix", lifecycleDoctorFix,
+				issuequeue.Outcome(reportErr))
+		} else {
+			logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
+				"code", codeDoctorBGPRSFlowSpecOutOfOrder,
+				"source-peer", key.address.String(), "msg-id", parked.msgID, "handled-msg-id", batch.processed,
+				"fix", lifecycleDoctorFix)
+		}
 		rs.replayValidation(key, parked.route, false)
 	}
 }

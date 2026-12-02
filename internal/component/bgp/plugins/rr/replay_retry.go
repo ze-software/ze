@@ -5,6 +5,9 @@ package rr
 import (
 	"context"
 	"errors"
+
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // storedAdmissionError proves this complete page failed before its one output
@@ -27,25 +30,44 @@ type peerReplayDebt struct {
 
 func (rr *routeReflector) rememberReplay(target peerTarget, initialReplay uint64, cause error) {
 	rr.mu.Lock()
-	defer rr.mu.Unlock()
 	state := rr.peers[target.identity]
 	if state == nil {
+		rr.mu.Unlock()
 		return
 	}
 	if !state.Up {
+		rr.mu.Unlock()
 		return
 	}
 	if state.DestinationSession != target.session {
+		rr.mu.Unlock()
 		return
 	}
 	if state.ReplayGen != target.generation {
+		rr.mu.Unlock()
 		return
 	}
 	if cause == nil {
 		state.replayDebt = nil
+		rr.mu.Unlock()
 		return
 	}
 	state.replayDebt = &peerReplayDebt{target: target, initialReplay: initialReplay, cause: cause}
+	rr.mu.Unlock()
+
+	peerAddr := target.identity.address.String()
+	var tb textbuf.Buffer
+	tb.Str("bgp-rr: peer-up replay for peer ").Str(peerAddr).
+		Str(" failed (").Err(cause).
+		Str("); the peer may be missing reflected routes")
+	msg := tb.String()
+	reportErr := rr.raiseTransientError(replayDoctorCode, peerAddr, msg, replayDoctorFix)
+	logger().Warn(msg,
+		"code", replayDoctorCode,
+		"peer", peerAddr,
+		"error", cause,
+		"fix", replayDoctorFix,
+		issuequeue.Outcome(reportErr))
 }
 
 // retryPeerReplays is called after joining the already admitted lifecycles.
