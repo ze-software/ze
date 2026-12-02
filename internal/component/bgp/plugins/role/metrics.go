@@ -6,8 +6,12 @@
 package role
 
 import (
+	"cmp"
 	"net/netip"
+	"slices"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
 )
@@ -133,18 +137,164 @@ func rmetrics() *roleMetrics {
 // dropWarned latches the one-per-reason WARN emitted by recordDrop.
 var dropWarned [dropReasonCount]atomic.Bool
 
-// resetDropWarnedForTest re-arms the WARN latches so a test can observe the
-// first-occurrence log. Test-only, mirroring the ResetForTest convention used
-// by internal/core/redistevents and internal/component/config/redistribute.
+const (
+	// dropWindow is the rolling window over which bgp-role reports dropped
+	// routes in its runtime doctor check (AC-58).
+	dropWindow = time.Hour
+	// dropBucketCount divides dropWindow into fixed 1-minute buckets so
+	// recording stays O(1) with bounded memory even under a route-leak flood.
+	dropBucketCount = 60
+	// maxDropTrackerKeys caps the number of distinct (peer, reason) entries
+	// retained in the rolling drop tracker.
+	maxDropTrackerKeys = 4096
+)
+
+// roleNow returns the current time; tests override it to drive the 1-hour
+// rolling drop window deterministically.
+var roleNow = time.Now
+
+type dropKey struct {
+	peer   netip.Addr
+	reason dropReason
+}
+
+type dropBucket struct {
+	minute int64
+	count  uint64
+	lastAt time.Time
+}
+
+type roleDropWindow struct {
+	buckets [dropBucketCount]dropBucket
+}
+
+// roleDropSample is one (peer, reason) drop total within the rolling 1-hour
+// window, read by runtimeDoctorCheck.
+type roleDropSample struct {
+	peer   string
+	reason string
+	count  uint64
+}
+
+var (
+	dropTrackerMu sync.Mutex
+	dropTracker   map[dropKey]*roleDropWindow
+)
+
+// recordDropEvent adds one route drop to the bounded 1-hour rolling window for
+// (peer, reason). Safe for concurrent use.
+func recordDropEvent(peer netip.Addr, r dropReason, now time.Time) {
+	if r >= dropReasonCount {
+		return
+	}
+	minute := now.Unix() / 60
+	slot := int(((minute % dropBucketCount) + dropBucketCount) % dropBucketCount)
+
+	dropTrackerMu.Lock()
+	defer dropTrackerMu.Unlock()
+	if dropTracker == nil {
+		dropTracker = make(map[dropKey]*roleDropWindow)
+	}
+	key := dropKey{peer: peer, reason: r}
+	win, ok := dropTracker[key]
+	if !ok {
+		if len(dropTracker) >= maxDropTrackerKeys {
+			pruneExpiredDropsLocked(now)
+		}
+		if len(dropTracker) >= maxDropTrackerKeys {
+			return
+		}
+		win = &roleDropWindow{}
+		dropTracker[key] = win
+	}
+	b := &win.buckets[slot]
+	if b.minute != minute {
+		*b = dropBucket{minute: minute}
+	}
+	b.count++
+	b.lastAt = now
+}
+
+// countInWindow sums drops in win whose last timestamp falls strictly after
+// cutoff (within dropWindow of now).
+func (w *roleDropWindow) countInWindow(cutoff time.Time) uint64 {
+	var total uint64
+	for i := range w.buckets {
+		b := &w.buckets[i]
+		if b.count == 0 {
+			continue
+		}
+		if !b.lastAt.After(cutoff) {
+			continue
+		}
+		total += b.count
+	}
+	return total
+}
+
+// pruneExpiredDropsLocked removes entries with no drops inside dropWindow of
+// now. Caller MUST hold dropTrackerMu.
+func pruneExpiredDropsLocked(now time.Time) {
+	cutoff := now.Add(-dropWindow)
+	for key, win := range dropTracker {
+		if win.countInWindow(cutoff) == 0 {
+			delete(dropTracker, key)
+		}
+	}
+}
+
+// recentDropsSnapshot returns all (peer, reason) pairs with at least one drop
+// in the last hour before now, sorted by peer then reason, and prunes expired
+// entries. Safe for concurrent use.
+func recentDropsSnapshot(now time.Time) []roleDropSample {
+	cutoff := now.Add(-dropWindow)
+
+	dropTrackerMu.Lock()
+	defer dropTrackerMu.Unlock()
+
+	var samples []roleDropSample
+	for key, win := range dropTracker {
+		count := win.countInWindow(cutoff)
+		if count == 0 {
+			delete(dropTracker, key)
+			continue
+		}
+		peerStr := roleUnknown
+		if key.peer.IsValid() {
+			peerStr = key.peer.String()
+		}
+		samples = append(samples, roleDropSample{
+			peer:   peerStr,
+			reason: dropReasonLabels[key.reason],
+			count:  count,
+		})
+	}
+	slices.SortFunc(samples, func(a, b roleDropSample) int {
+		if c := cmp.Compare(a.peer, b.peer); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.reason, b.reason)
+	})
+	return samples
+}
+
+// resetDropWarnedForTest re-arms the WARN latches and clears the rolling drop
+// window so a test starts from a clean state. Test-only, mirroring the
+// ResetForTest convention used by internal/core/redistevents and
+// internal/component/config/redistribute.
 func resetDropWarnedForTest() {
 	for i := range dropWarned {
 		dropWarned[i].Store(false)
 	}
+	dropTrackerMu.Lock()
+	dropTracker = nil
+	dropTrackerMu.Unlock()
 }
 
 // recordDrop is the single observability seam for every route the role plugin
-// refuses. It counts the drop, and the first time each reason occurs in this
-// process it also emits one WARN naming the peer.
+// refuses. It counts the drop, records it in the 1-hour rolling window for
+// `ze doctor`, and the first time each reason occurs in this process it also
+// emits one WARN naming the peer.
 //
 // Why both, and why the latch (ai/rules/evidence.md "or say
 // something"): these paths previously logged at Debug and nothing else, so at
@@ -159,6 +309,7 @@ func resetDropWarnedForTest() {
 // no closure and no boxed arguments. Per-route detail stays at Debug.
 func recordDrop(r dropReason, peer netip.Addr, peerRole string) {
 	rmetrics().drops[r].Inc()
+	recordDropEvent(peer, r, roleNow())
 
 	// Load first so the steady state is a plain atomic read; CompareAndSwap runs
 	// once per reason and settles the race between concurrent forward workers.
@@ -173,6 +324,7 @@ func recordDrop(r dropReason, peer netip.Addr, peerRole string) {
 		metric = metricRouteRejects
 	}
 	logger().Warn("role dropped a route",
+		"code", codeDoctorBGPRoleRoutesDropped,
 		"reason", dropReasonLabels[r],
 		"direction", direction,
 		"peer", peer,

@@ -16,8 +16,11 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/taskguard"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 var (
@@ -66,6 +69,17 @@ type RTRSession struct {
 	// state cannot answer that question: it returns to "idle" between polls, and
 	// "establish" only says a Cache Response arrived.
 	synced bool
+
+	// lastSync records when the most recent End of Data completed on this
+	// session; nextRetry records when cacheGroup will retry this cache after a
+	// failed attempt; lastSyncFailed tracks whether the most recent sync
+	// attempt failed (serial may be stale). All guarded by mu.
+	lastSync       time.Time
+	nextRetry      time.Time
+	lastSyncFailed bool
+
+	// issues routes transient RTR error reports and panic-guard defects to the daemon.
+	issues *issuequeue.Queue
 
 	// fullSync is true while the query in flight is a Reset Query whose answer is the
 	// cache's whole set, so its End of Data REPLACES the cached set instead of merging
@@ -319,9 +333,12 @@ func (g *cacheGroup) load(i int) bool {
 		err = s.syncOnce()
 	}
 	if err != nil {
+		retryAt := time.Now().Add(s.pollDelay(false))
+		g.retryAt[i] = retryAt
+		s.markSyncFailed(retryAt)
 		logger().Warn("rtr: cache did not answer, trying the next one in preference order",
-			"address", s.address, "preference", s.preference, "error", err)
-		g.retryAt[i] = time.Now().Add(s.pollDelay(false))
+			"code", codeDoctorRPKICacheDown,
+			"address", s.address, "preference", s.preference, "retry-at", retryAt.UTC().Format(time.RFC3339), "error", err)
 		return false
 	}
 
@@ -756,11 +773,36 @@ func (s *RTRSession) handlePDU(hdr rTRHeader, buf []byte) (bool, error) {
 	return false, fmt.Errorf("rtr: unknown PDU type %d", hdr.Type)
 }
 
+// markSyncFailed records that the latest poll/sync attempt for this cache
+// failed and stores when cacheGroup will retry it. Safe for concurrent use.
+func (s *RTRSession) markSyncFailed(retryAt time.Time) {
+	s.mu.Lock()
+	s.lastSyncFailed = true
+	s.nextRetry = retryAt
+	s.mu.Unlock()
+}
+
 // logNonFatalErrorReport logs a non-fatal RTR Error Report PDU from the cache
-// with the RTR error code under "error-code" and the doctor code under "code".
+// with the RTR error code under "error-code" and the doctor code under "code",
+// and raises a transient error event to the daemon (AC-65).
 func (s *RTRSession) logNonFatalErrorReport(errCode uint16) {
+	cache := net.JoinHostPort(s.address, strconv.Itoa(int(s.port)))
+	subject := fitReportText(cache, rpc.ReportSubjectMax)
+	var tb textbuf.Buffer
+	tb.Str("rtr: cache ").Str(cache).
+		Str(" sent non-fatal Error Report PDU (error code ").Uint16(errCode).
+		Str("); sync against this cache could not complete and will retry or fail over.")
+	msg := fitReportText(tb.String(), rpc.ReportMessageMax)
+	reportErr := s.issues.RaiseError(codeDoctorRPKICacheErrorReport, subject, msg, fixShowRPKI, func(cbErr error) {
+		logger().Warn("rtr: failed to report cache error report to daemon",
+			"code", codeDoctorRPKICacheErrorReport,
+			"address", s.address,
+			"error-code", errCode,
+			"error", cbErr)
+	})
 	logger().Warn("rtr: non-fatal error from cache",
-		"address", s.address, "error-code", errCode, "code", codeDoctorRPKICacheErrorReport)
+		"address", s.address, "error-code", errCode, "code", codeDoctorRPKICacheErrorReport,
+		issuequeue.Outcome(reportErr))
 }
 
 // endOfDataApplied is what applyEndOfData changed, for the callbacks, the metric and the log
@@ -793,6 +835,9 @@ func (s *RTRSession) applyEndOfData(params endOfDataParams, received time.Time) 
 	}
 	s.serial = params.SerialNumber
 	s.synced = true
+	s.lastSync = received
+	s.lastSyncFailed = false
+	s.nextRetry = time.Time{}
 	s.response = nil
 	if params.RefreshInterval > 0 {
 		s.refreshInterval = time.Duration(params.RefreshInterval) * time.Second
@@ -864,7 +909,12 @@ type SessionSnapshot struct {
 	Preference uint8
 	State      string
 	// Synced reports a completed sync whose published data has not expired.
-	Synced          bool
+	Synced bool
+	// Stale reports that the latest sync attempt failed or the cached serial
+	// expired, so this cache is not currently in sync (AC-64).
+	Stale           bool
+	LastSync        time.Time
+	NextRetry       time.Time
 	Version         uint8
 	SessionID       uint16
 	Serial          uint32
@@ -877,12 +927,16 @@ type SessionSnapshot struct {
 func (s *RTRSession) Snapshot() SessionSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	leaseCurrent := s.dataLease == nil || s.dataLease.current(s.dataGeneration)
 	return SessionSnapshot{
 		Address:         s.address,
 		Port:            s.port,
 		Preference:      s.preference,
 		State:           s.state,
-		Synced:          s.synced && (s.dataLease == nil || s.dataLease.current(s.dataGeneration)),
+		Synced:          s.synced && leaseCurrent,
+		Stale:           s.lastSyncFailed || (s.synced && !leaseCurrent),
+		LastSync:        s.lastSync,
+		NextRetry:       s.nextRetry,
 		Version:         s.version,
 		SessionID:       s.sessionID,
 		Serial:          s.serial,

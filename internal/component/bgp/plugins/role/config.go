@@ -5,10 +5,18 @@
 package role
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -95,7 +103,9 @@ func parseExportTokens(v any) []string {
 	// Single string token.
 	if s, ok := v.(string); ok && s != "" {
 		if !validExportTokens[s] {
-			logger().Warn("unrecognized export token", "token", s)
+			logger().Warn("unrecognized export token",
+				"code", codeDoctorBGPRoleConfigUnapplied,
+				"token", s)
 		}
 		return []string{s}
 	}
@@ -105,11 +115,15 @@ func parseExportTokens(v any) []string {
 		for _, item := range arr {
 			s, ok := item.(string)
 			if !ok || s == "" {
-				logger().Warn("non-string export token ignored", "value", item)
+				logger().Warn("non-string export token ignored",
+					"code", codeDoctorBGPRoleConfigUnapplied,
+					"value", item)
 				continue
 			}
 			if !validExportTokens[s] {
-				logger().Warn("unrecognized export token", "token", s)
+				logger().Warn("unrecognized export token",
+					"code", codeDoctorBGPRoleConfigUnapplied,
+					"token", s)
 			}
 			tokens = append(tokens, s)
 		}
@@ -164,7 +178,10 @@ var validExportTokens = map[string]bool{
 func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[string]string) {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
 	if !ok {
-		logger().Warn("invalid JSON in bgp config")
+		reportErr := raiseRoleInternalDefect("bgp-config/json", "bgp-role: invalid JSON in bgp config")
+		logger().Warn("invalid JSON in bgp config",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			issuequeue.Outcome(reportErr))
 		return nil, nil
 	}
 
@@ -196,7 +213,9 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 			// Peer has a config map but no role -- check if invalid role was present.
 			if roleMap, hasRole := peerMap["role"].(map[string]any); hasRole {
 				if parseRoleContainer(roleMap) == nil {
-					logger().Warn("invalid role config", "peer", peerAddr)
+					logger().Warn("invalid role config",
+						"code", codeDoctorBGPRoleConfigUnapplied,
+						"peer", peerAddr)
 				}
 			}
 		}
@@ -248,6 +267,7 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 		// (plugins/rpki/rpki_config.go:283-287).
 		if ip == dynamicPeerIP {
 			logger().Warn("role config ignored: peer has no usable remote ip",
+				"code", codeDoctorBGPRoleConfigUnapplied,
 				"peer", peerAddr, "remote-ip", ip,
 				"effect", "no Role capability is advertised and no RFC 9234 OTC gate runs for this peer",
 				"fix", "set connection > remote > ip to a literal address on the peer, not the group placeholder")
@@ -273,6 +293,7 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 			// that it was inert SILENTLY.
 			if _, err := netip.ParseAddr(peerAddr); err != nil {
 				logger().Warn("role config ignored: peer has no remote ip and its name is not an address",
+					"code", codeDoctorBGPRoleConfigUnapplied,
 					"peer", peerAddr,
 					"effect", "no Role capability is advertised and no RFC 9234 OTC gate runs for this peer",
 					"fix", "set connection > remote > ip on the peer or its group")
@@ -339,4 +360,280 @@ func extractRoleCapabilities(jsonStr string) []sdk.CapabilityDecl {
 	}
 
 	return caps
+}
+
+const (
+	validRolesList        = "provider, rs, rs-client, customer, peer"
+	validExportTokensList = "default, unknown, provider, rs, rs-client, customer, peer"
+	fixPrefixSetPeer      = "set bgp peer "
+	fixPrefixSetGroup     = "set bgp group "
+	fixRoleImportSuffix   = " role import <role>"
+	fixRoleExportSuffix   = " role export default"
+	fixRemoteIPSuffix     = " connection remote ip <ip>"
+)
+
+// roleConfigIssue describes one AC-60 or AC-66 role configuration problem.
+type roleConfigIssue struct {
+	subject string
+	message string
+	fix     string
+}
+
+func roleConfigFix(group, peer, suffix string) string {
+	var tb textbuf.Buffer
+	if group != "" && peer != "" {
+		return tb.Str(fixPrefixSetGroup).Str(group).Str(" peer ").Str(peer).Str(suffix).String()
+	}
+	if group != "" {
+		return tb.Str(fixPrefixSetGroup).Str(group).Str(suffix).String()
+	}
+	return tb.Str(fixPrefixSetPeer).Str(peer).Str(suffix).String()
+}
+
+// validateRoleContainer checks the value half (AC-66) of one role container:
+// import must be a valid RFC 9234 role name and export must carry only
+// recognized string export tokens.
+func validateRoleContainer(label, group, peer string, roleVal any) []roleConfigIssue {
+	roleMap, ok := roleVal.(map[string]any)
+	if !ok {
+		return []roleConfigIssue{{
+			subject: label,
+			message: textbuf.New().Str("bgp-role: ").Str(label).
+				Str(" has invalid role configuration (expected a container); valid roles are: ").
+				Str(validRolesList).Str(".").String(),
+			fix: roleConfigFix(group, peer, fixRoleImportSuffix),
+		}}
+	}
+
+	var issues []roleConfigIssue
+	if rawImport, present := roleMap["import"]; present {
+		roleName, isStr := rawImport.(string)
+		if !isStr || roleName == "" {
+			issues = append(issues, roleConfigIssue{
+				subject: label,
+				message: textbuf.New().Str("bgp-role: ").Str(label).
+					Str(" has invalid role import value ").Str(formatRoleRawValue(rawImport)).
+					Str("; valid roles are: ").Str(validRolesList).Str(".").String(),
+				fix: roleConfigFix(group, peer, fixRoleImportSuffix),
+			})
+		} else if _, valid := roleValues[roleName]; !valid {
+			issues = append(issues, roleConfigIssue{
+				subject: label,
+				message: textbuf.New().Str("bgp-role: ").Str(label).
+					Str(" has unrecognized role import value ").Str(strconv.Quote(roleName)).
+					Str("; valid roles are: ").Str(validRolesList).Str(".").String(),
+				fix: roleConfigFix(group, peer, fixRoleImportSuffix),
+			})
+		}
+	}
+
+	if rawExport, present := roleMap["export"]; present && rawExport != nil {
+		issues = append(issues, validateExportValue(label, group, peer, rawExport)...)
+	}
+	return issues
+}
+
+func formatRoleRawValue(v any) string {
+	if v == nil {
+		return "<nil>"
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "<invalid>"
+	}
+	return string(b)
+}
+
+func validateExportValue(label, group, peer string, rawExport any) []roleConfigIssue {
+	fix := roleConfigFix(group, peer, fixRoleExportSuffix)
+	switch v := rawExport.(type) {
+	case string:
+		if v == "" {
+			return []roleConfigIssue{{
+				subject: label,
+				message: textbuf.New().Str("bgp-role: ").Str(label).
+					Str(" has unrecognized role export token ").Str(strconv.Quote(v)).
+					Str("; valid tokens are: ").Str(validExportTokensList).Str(".").String(),
+				fix: fix,
+			}}
+		}
+		if !validExportTokens[v] {
+			return []roleConfigIssue{{
+				subject: label,
+				message: textbuf.New().Str("bgp-role: ").Str(label).
+					Str(" has unrecognized role export token ").Str(strconv.Quote(v)).
+					Str("; valid tokens are: ").Str(validExportTokensList).Str(".").String(),
+				fix: fix,
+			}}
+		}
+		return nil
+	case []any:
+		var issues []roleConfigIssue
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				issues = append(issues, roleConfigIssue{
+					subject: label,
+					message: textbuf.New().Str("bgp-role: ").Str(label).
+						Str(" has non-string or empty role export token ").Str(formatRoleRawValue(item)).
+						Str("; valid tokens are: ").Str(validExportTokensList).Str(".").String(),
+					fix: fix,
+				})
+				continue
+			}
+			if s == "" {
+				issues = append(issues, roleConfigIssue{
+					subject: label,
+					message: textbuf.New().Str("bgp-role: ").Str(label).
+						Str(" has non-string or empty role export token ").Str(formatRoleRawValue(item)).
+						Str("; valid tokens are: ").Str(validExportTokensList).Str(".").String(),
+					fix: fix,
+				})
+				continue
+			}
+			if !validExportTokens[s] {
+				issues = append(issues, roleConfigIssue{
+					subject: label,
+					message: textbuf.New().Str("bgp-role: ").Str(label).
+						Str(" has unrecognized role export token ").Str(strconv.Quote(s)).
+						Str("; valid tokens are: ").Str(validExportTokensList).Str(".").String(),
+					fix: fix,
+				})
+			}
+		}
+		return issues
+	default:
+		return []roleConfigIssue{{
+			subject: label,
+			message: textbuf.New().Str("bgp-role: ").Str(label).
+				Str(" has non-string role export value ").Str(formatRoleRawValue(rawExport)).
+				Str("; valid tokens are: ").Str(validExportTokensList).Str(".").String(),
+			fix: fix,
+		}}
+	}
+}
+
+// collectRoleValueIssues walks bgpSubtree in sorted order and returns every
+// invalid role or export-token value (AC-66).
+func collectRoleValueIssues(bgpSubtree map[string]any) []roleConfigIssue {
+	var issues []roleConfigIssue
+	if peersMap, ok := bgpSubtree["peer"].(map[string]any); ok {
+		names := sortedMapKeys(peersMap)
+		for _, name := range names {
+			peerMap, ok := peersMap[name].(map[string]any)
+			if !ok {
+				continue
+			}
+			if rawRole, hasRole := peerMap[roleKeyword]; hasRole {
+				issues = append(issues, validateRoleContainer("peer "+name, "", name, rawRole)...)
+			}
+		}
+	}
+	if groupsMap, ok := bgpSubtree["group"].(map[string]any); ok {
+		groupNames := sortedMapKeys(groupsMap)
+		for _, groupName := range groupNames {
+			groupMap, ok := groupsMap[groupName].(map[string]any)
+			if !ok {
+				continue
+			}
+			if rawRole, hasRole := groupMap[roleKeyword]; hasRole {
+				issues = append(issues, validateRoleContainer("group "+groupName, groupName, "", rawRole)...)
+			}
+			peersMap, ok := groupMap["peer"].(map[string]any)
+			if !ok {
+				continue
+			}
+			peerNames := sortedMapKeys(peersMap)
+			for _, peerName := range peerNames {
+				peerMap, ok := peersMap[peerName].(map[string]any)
+				if !ok {
+					continue
+				}
+				if rawRole, hasRole := peerMap[roleKeyword]; hasRole {
+					issues = append(issues, validateRoleContainer("peer "+peerName+" in group "+groupName, groupName, peerName, rawRole)...)
+				}
+			}
+		}
+	}
+	return issues
+}
+
+// validateRoleConfigValues enforces exact-or-reject for role values and export
+// tokens (AC-66) during verifyRoleConfig and Stage 2 config install.
+func validateRoleConfigValues(bgpSubtree map[string]any) error {
+	issues := collectRoleValueIssues(bgpSubtree)
+	if len(issues) == 0 {
+		return nil
+	}
+	first := issues[0]
+	return opererr.New(
+		first.message,
+		"An invalid role value or export token cannot be applied accurately by bgp-role.",
+		first.fix,
+	)
+}
+
+// collectRoleConfigIssues returns every AC-60 (missing usable remote IP) and
+// AC-66 (invalid role / export token) issue in bgpSubtree, sorted
+// deterministically. Dynamic group templates whose remote IP is filled per
+// connecting member are skipped (AC-60).
+func collectRoleConfigIssues(bgpSubtree map[string]any) []roleConfigIssue {
+	issues := collectRoleValueIssues(bgpSubtree)
+
+	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
+		if origin.Template {
+			// Dynamic group placeholder: remote IP is filled per connecting member.
+			return
+		}
+		useCfg := parseRoleFromMap(peerMap)
+		if useCfg == nil {
+			useCfg = parseRoleFromMap(groupMap)
+		}
+		if useCfg == nil {
+			return
+		}
+
+		ip := configjson.PeerRemoteIP(peerMap, groupMap)
+		if ip == dynamicPeerIP {
+			issues = append(issues, roleConfigIssue{
+				subject: peerAddr,
+				message: textbuf.New().Str("bgp-role: peer ").Str(peerAddr).
+					Str(" configures a role but inherits the group placeholder remote IP \"dynamic\"; ").
+					Str("no Role capability is advertised and no RFC 9234 OTC gate runs on this peer.").String(),
+				fix: roleConfigFix(origin.Group, peerAddr, fixRemoteIPSuffix),
+			})
+			return
+		}
+		if ip == "" {
+			if _, err := netip.ParseAddr(peerAddr); err != nil {
+				issues = append(issues, roleConfigIssue{
+					subject: peerAddr,
+					message: textbuf.New().Str("bgp-role: peer ").Str(peerAddr).
+						Str(" configures a role but has no usable static remote IP address; ").
+						Str("no Role capability is advertised and no RFC 9234 OTC gate runs on this peer.").String(),
+					fix: roleConfigFix(origin.Group, peerAddr, fixRemoteIPSuffix),
+				})
+			}
+		}
+	})
+
+	slices.SortFunc(issues, func(a, b roleConfigIssue) int {
+		if c := cmp.Compare(a.subject, b.subject); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.message, b.message)
+	})
+	return issues
+}
+
+func sortedMapKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }

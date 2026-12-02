@@ -36,7 +36,27 @@ const maxASPARecords = 1_000_000
 // Thread-safe for concurrent read/write access. Separate from ROACache.
 type aSPACache struct {
 	records map[uint32]map[uint32]struct{}
-	mu      sync.RWMutex
+	// maxEntries overrides maxASPARecords when positive (for unit tests).
+	maxEntries int
+	// overflowed is true once an ASPA record was dropped at capacity; cleared
+	// by clear or a fresh full-sync Replace.
+	overflowed bool
+	mu         sync.RWMutex
+}
+
+func (c *aSPACache) limit() int {
+	if c.maxEntries > 0 {
+		return c.maxEntries
+	}
+	return maxASPARecords
+}
+
+// overflowStatus reports whether the ASPA cache dropped records at capacity,
+// along with its current size and limit. Safe for concurrent use.
+func (c *aSPACache) overflowStatus() (full bool, size, limit int) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.overflowed, len(c.records), c.limit()
 }
 
 // newASPACache creates an empty ASPA cache.
@@ -52,9 +72,13 @@ func (c *aSPACache) Set(customerAS uint32, providers []uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if len(c.records) >= maxASPARecords {
+	limit := c.limit()
+	if len(c.records) >= limit {
 		if _, exists := c.records[customerAS]; !exists {
-			logger().Warn("aspa: cache full, dropping record", "customer-as", customerAS)
+			c.overflowed = true
+			logger().Warn("aspa: cache full, dropping record",
+				"code", codeDoctorRPKITableFull,
+				"customer-as", customerAS, "size", len(c.records), "limit", limit)
 			return
 		}
 	}
@@ -118,9 +142,13 @@ func (c *aSPACache) ApplyDelta(dels []uint32, adds []ASPARecord) {
 	for _, customerAS := range dels {
 		delete(c.records, customerAS)
 	}
+	limit := c.limit()
+	dropped := 0
 	for _, rec := range adds {
-		if len(c.records) >= maxASPARecords {
+		if len(c.records) >= limit {
 			if _, exists := c.records[rec.CustomerAS]; !exists {
+				c.overflowed = true
+				dropped++
 				continue
 			}
 		}
@@ -129,6 +157,11 @@ func (c *aSPACache) ApplyDelta(dels []uint32, adds []ASPARecord) {
 			provSet[p] = struct{}{}
 		}
 		c.records[rec.CustomerAS] = provSet
+	}
+	if dropped > 0 {
+		logger().Warn("aspa: cache full, records dropped from delta sync",
+			"code", codeDoctorRPKITableFull,
+			"dropped", dropped, "size", len(c.records), "limit", limit)
 	}
 }
 
@@ -142,6 +175,7 @@ func (c *aSPACache) ApplyDelta(dels []uint32, adds []ASPARecord) {
 func (c *aSPACache) Replace(recs []ASPARecord) []uint32 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.overflowed = false
 	if len(recs) == 0 {
 		changed := slices.Collect(maps.Keys(c.records))
 		c.records = make(map[uint32]map[uint32]struct{})
@@ -154,9 +188,11 @@ func (c *aSPACache) Replace(recs []ASPARecord) []uint32 {
 	}
 
 	c.records = make(map[uint32]map[uint32]struct{}, len(recs))
+	limit := c.limit()
 	dropped := 0
 	for _, rec := range recs {
-		if len(c.records) >= maxASPARecords {
+		if len(c.records) >= limit {
+			c.overflowed = true
 			dropped++
 			continue
 		}
@@ -172,7 +208,8 @@ func (c *aSPACache) Replace(recs []ASPARecord) []uint32 {
 	// record after the limit, and a line for each would be a million lines.
 	if dropped > 0 {
 		logger().Warn("aspa: cache full, records dropped from the full sync",
-			"dropped", dropped, "limit", maxASPARecords)
+			"code", codeDoctorRPKITableFull,
+			"dropped", dropped, "size", len(c.records), "limit", limit)
 	}
 
 	return slices.Collect(maps.Keys(changed))
@@ -183,6 +220,7 @@ func (c *aSPACache) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.records = make(map[uint32]map[uint32]struct{})
+	c.overflowed = false
 }
 
 // Count returns the number of customer-AS entries.

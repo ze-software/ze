@@ -8,6 +8,8 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -65,7 +67,12 @@ type roleStateEvent struct {
 func handleRoleEvent(event string) error {
 	var parsed roleStateEvent
 	if err := json.Unmarshal([]byte(event), &parsed); err != nil {
-		logger().Warn("bgp-role: an event cannot be read, a removed peer's learned role may stay", "error", err)
+		reportErr := raiseRoleInternalDefect("removal/event-json",
+			"bgp-role: a state event cannot be read ("+err.Error()+"), so a removed peer's learned role may stay")
+		logger().Warn("bgp-role: an event cannot be read, a removed peer's learned role may stay",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"error", err,
+			issuequeue.Outcome(reportErr))
 		return nil
 	}
 	bgp := parsed.BGP
@@ -85,8 +92,12 @@ func handleRoleEvent(event string) error {
 func removedPeerInfo(address, name string) filterapi.PeerFilterInfo {
 	addr, err := netip.ParseAddr(address)
 	if err != nil {
+		reportErr := raiseRoleInternalDefect("removal/address/"+name,
+			"bgp-role: removed peer "+name+" address "+address+" cannot be read, so only its name is freed")
 		logger().Warn("bgp-role: a removed peer's address cannot be read, only its name is freed",
-			"peer", name, "address", address)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"peer", name, "address", address,
+			issuequeue.Outcome(reportErr))
 	}
 	return filterapi.PeerFilterInfo{Address: addr, Name: name}
 }

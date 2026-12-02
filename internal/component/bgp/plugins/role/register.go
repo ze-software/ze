@@ -97,15 +97,26 @@ func init() {
 		// (doctor.go). Order 2130 is the slot the check held in the BGP
 		// engine's table before it moved here, so the report prints in the
 		// order it always did.
-		DoctorChecks: []registry.DoctorCheckDef{{
-			Name:         "bgp-peer-no-role",
-			Phase:        rpc.DoctorPhasePostConfig,
-			Order:        2130,
-			Dependencies: []string{"config-tree"},
-			Platforms:    []string{"any"},
-			Codes:        []string{doctorPeerNoRoleCode},
-			Check:        checkRolelessPeers,
-		}},
+		DoctorChecks: []registry.DoctorCheckDef{
+			{
+				Name:         "bgp-peer-no-role",
+				Phase:        rpc.DoctorPhasePostConfig,
+				Order:        2130,
+				Dependencies: []string{"config-tree"},
+				Platforms:    []string{"any"},
+				Codes:        []string{doctorPeerNoRoleCode},
+				Check:        checkRolelessPeers,
+			},
+			{
+				Name:         "bgp-role-config",
+				Phase:        rpc.DoctorPhasePostConfig,
+				Order:        2131,
+				Dependencies: []string{"config-tree"},
+				Platforms:    []string{"any"},
+				Codes:        []string{codeDoctorBGPRoleConfigUnapplied},
+				Check:        checkRoleConfigUnapplied,
+			},
+		},
 		ConfigureEngineLogger: func(loggerName string) {
 			ConfigureLogger(slogutil.Logger(loggerName))
 		},

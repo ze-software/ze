@@ -148,6 +148,7 @@ func warnPeersWithoutRole(log *slog.Logger, names []string) {
 		shown = shown[:rolelessPeersNamed]
 	}
 	log.Warn("peers and dynamic groups declare no RFC 9234 role, so no check a role inserts runs on them",
+		"code", doctorPeerNoRoleCode,
 		"peers", len(names),
 		"first", textbuf.Join(shown, ", "),
 		"action", "add `role { import <role> }` to each peer or group that should carry one, or leave it out deliberately")

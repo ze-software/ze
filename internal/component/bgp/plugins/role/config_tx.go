@@ -168,6 +168,9 @@ func parseRoleConfig(sections []sdk.ConfigSection) (roleConfig, bool, error) {
 		if !ok {
 			return roleConfig{}, false, errRoleInvalidBGPConfigJSON
 		}
+		if err := validateRoleConfigValues(bgpSubtree); err != nil {
+			return roleConfig{}, false, err
+		}
 		upstream, err := deriveUpstreamSet(bgpSubtree, policyRoot)
 		if err != nil {
 			return roleConfig{}, false, err

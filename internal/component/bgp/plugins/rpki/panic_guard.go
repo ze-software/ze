@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/taskguard"
 )
 
@@ -128,18 +130,27 @@ func (s *RTRSession) describeRead(inFlight pduInFlight) taskguard.Context {
 // The write is bounded like every other Error Report this session sends, so a
 // cache that stopped reading cannot hold the cache group's goroutine.
 func (s *RTRSession) reportInternalError(conn net.Conn, inFlight pduInFlight) {
+	subject := "rtr-panic/" + s.address
 	// RFC 8210 Section 5.11: "Error reports are only sent as responses to other
 	// PDUs, not to report errors in Error Report PDUs."
 	if !inFlight.parsed {
+		reportErr := raiseRPKIInternalDefect(s.issues, subject,
+			"rtr: no Error Report sent after the contained panic for cache "+s.address+": no PDU from the cache was being handled")
 		logger().Warn("rtr: no Error Report sent after the contained panic: no PDU from the cache was being handled",
-			"address", s.address)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"address", s.address,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 	// RFC 8210 Section 5.11: "An Error Report PDU MUST NOT be sent for an Error
 	// Report PDU."
 	if inFlight.header.Type == pduErrorRpt {
+		reportErr := raiseRPKIInternalDefect(s.issues, subject,
+			"rtr: no Error Report sent after the contained panic for cache "+s.address+": the PDU being handled was itself an Error Report")
 		logger().Warn("rtr: no Error Report sent after the contained panic: the PDU being handled was itself an Error Report",
-			"address", s.address)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"address", s.address,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 
@@ -150,10 +161,20 @@ func (s *RTRSession) reportInternalError(conn net.Conn, inFlight pduInFlight) {
 	var report [16]byte
 	n := writeErrorReport(report[:], s.version, errInternalError, nil)
 	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		logger().Warn("rtr: no Error Report sent after the contained panic", "address", s.address, "error", err)
+		reportErr := raiseRPKIInternalDefect(s.issues, subject,
+			"rtr: no Error Report sent after the contained panic for cache "+s.address+": "+err.Error())
+		logger().Warn("rtr: no Error Report sent after the contained panic",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"address", s.address, "error", err,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 	if _, err := conn.Write(report[:n]); err != nil {
-		logger().Warn("rtr: no Error Report sent after the contained panic", "address", s.address, "error", err)
+		reportErr := raiseRPKIInternalDefect(s.issues, subject,
+			"rtr: no Error Report sent after the contained panic for cache "+s.address+": "+err.Error())
+		logger().Warn("rtr: no Error Report sent after the contained panic",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"address", s.address, "error", err,
+			issuequeue.Outcome(reportErr))
 	}
 }

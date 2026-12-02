@@ -13,8 +13,12 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -41,12 +45,23 @@ const unionTimeout = 2 * time.Second
 // eventTypeUpdateRPKI is the event type produced by this decorator.
 const eventTypeUpdateRPKI = "update-rpki"
 
+const (
+	// codeDoctorRPKIVerdictUndelivered is registered by bgp-rpki (our
+	// dependency) and raised when emitting a decorated update-rpki event fails
+	// (AC-67).
+	codeDoctorRPKIVerdictUndelivered = "doctor-rpki-verdict-undelivered"
+	fixShowDoctor                    = "ze show doctor"
+)
+
 // runDecorator runs the bgp-rpki-decorator plugin using the SDK RPC protocol.
 func runDecorator(conn net.Conn) int {
 	logger().Debug("bgp-rpki-decorator plugin starting")
 
 	p := sdk.NewWithConn("bgp-rpki-decorator", conn)
 	defer func() { _ = p.Close() }()
+
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
 
 	// Union correlates UPDATE (primary) with RPKI (secondary) events.
 	u := sdk.NewUnion("update", "rpki", unionTimeout, func(primary, secondary string) {
@@ -63,7 +78,7 @@ func runDecorator(conn net.Conn) int {
 		defer cancel()
 		_, err := p.EmitEvent(ctx, "bgp", eventTypeUpdateRPKI, "received", peerAddr, merged)
 		if err != nil {
-			logger().Warn("rpki-decorator: emit event failed", "error", err)
+			reportDecoratorEmitFailed(issues, peerAddr, err)
 		}
 	})
 	defer u.Stop()
@@ -94,6 +109,60 @@ func runDecorator(conn net.Conn) int {
 	return 0
 }
 
+// reportDecoratorEmitFailed logs the emit failure tagged with
+// codeDoctorRPKIVerdictUndelivered and raises a transient error event stating
+// downstream subscribers miss validation state (AC-67).
+func reportDecoratorEmitFailed(issues *issuequeue.Queue, peerAddr string, err error) {
+	subject := "emit-update-rpki"
+	if peerAddr != "" {
+		subject = "emit-update-rpki/" + peerAddr
+	}
+	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
+
+	var tb textbuf.Buffer
+	tb.Str("rpki-decorator: failed to emit decorated update-rpki event")
+	if peerAddr != "" {
+		tb.Str(" for peer ").Str(peerAddr)
+	}
+	tb.Str(" (").Err(err).Str("); subscribers miss validation state")
+	msg := fitReportText(tb.String(), rpc.ReportMessageMax)
+
+	reportErr := issues.RaiseError(codeDoctorRPKIVerdictUndelivered, boundedSubject, msg, fixShowDoctor, func(cbErr error) {
+		logger().Warn("rpki-decorator: failed to report undelivered event to daemon",
+			"code", codeDoctorRPKIVerdictUndelivered,
+			"fix", fixShowDoctor,
+			"peer", peerAddr,
+			"error", cbErr)
+	})
+	logger().Warn("rpki-decorator: emit event failed",
+		"code", codeDoctorRPKIVerdictUndelivered,
+		"peer", peerAddr,
+		"error", err,
+		issuequeue.Outcome(reportErr))
+}
+
+func fitReportText(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	const suffix = "..."
+	if maxBytes <= len(suffix) {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		return s[:cut]
+	}
+	cut := maxBytes - len(suffix)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + suffix
+}
+
 // extractPeerAddress extracts the peer address from a JSON event for emit-event routing.
 func extractPeerAddress(jsonStr string) string {
 	var envelope struct {
@@ -105,6 +174,7 @@ func extractPeerAddress(jsonStr string) string {
 			} `json:"peer"`
 		} `json:"bgp"`
 	}
+	// refuse-by-default: guards runDecorator -- peer address is optional routing metadata for emit-event; an unparseable envelope falls back to empty peer
 	if err := json.Unmarshal([]byte(jsonStr), &envelope); err != nil {
 		return ""
 	}

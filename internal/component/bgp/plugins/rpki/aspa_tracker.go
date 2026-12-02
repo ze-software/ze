@@ -58,7 +58,26 @@ const maxTrackedRoutes = 1_000_000
 type aSPATracker struct {
 	routes       map[routeKey]*trackedRoute
 	reverseIndex map[uint32]map[routeKey]struct{}
-	mu           sync.Mutex
+	// maxEntries overrides maxTrackedRoutes when positive (for unit tests).
+	maxEntries int
+	// overflowed is true once a route was dropped at capacity; cleared by clear.
+	overflowed bool
+	mu         sync.Mutex
+}
+
+func (t *aSPATracker) limit() int {
+	if t.maxEntries > 0 {
+		return t.maxEntries
+	}
+	return maxTrackedRoutes
+}
+
+// overflowStatus reports whether the ASPA route tracker dropped routes at
+// capacity, along with its current size and limit. Safe for concurrent use.
+func (t *aSPATracker) overflowStatus() (full bool, size, limit int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.overflowed, len(t.routes), t.limit()
 }
 
 // newASPATracker creates an empty route tracker.
@@ -80,9 +99,12 @@ func (t *aSPATracker) Track(rt trackedRoute) {
 			return
 		}
 		t.removeFromIndexLocked(existing)
-	} else if len(t.routes) >= maxTrackedRoutes {
+	} else if len(t.routes) >= t.limit() {
+		t.overflowed = true
 		logger().Warn("aspa: tracker full, dropping route",
-			"peer", rt.key.peerAddr, "family", rt.key.family, "prefix", rt.key.prefix)
+			"code", codeDoctorRPKITableFull,
+			"peer", rt.key.peerAddr, "family", rt.key.family, "prefix", rt.key.prefix,
+			"size", len(t.routes), "limit", t.limit())
 		return
 	}
 
@@ -123,6 +145,7 @@ func (t *aSPATracker) clear() {
 	defer t.mu.Unlock()
 	clear(t.routes)
 	clear(t.reverseIndex)
+	t.overflowed = false
 }
 
 // revalidate re-verifies routes affected by ASPA cache changes.

@@ -10,7 +10,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 // OTC attribute constants.
@@ -445,8 +447,11 @@ func resolveSrcRole(meta map[string]any, srcCfg *peerRoleConfig) string {
 		// unobservable. The risk is real, not theoretical: ingressMeta is one
 		// map shared by every in-process ingress filter
 		// (reactor_notify.go:450-453), so any filter can clobber the key.
+		reportErr := raiseRoleInternalDefect("otc/src-role", "bgp-role: OTC src-role metadata present but unusable, falling back to config")
 		logger().Warn("OTC src-role present but unusable, falling back to config",
-			"value", raw)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"value", raw,
+			issuequeue.Outcome(reportErr))
 	}
 	if srcCfg != nil {
 		return srcCfg.role
@@ -504,8 +509,12 @@ func resolvePeerRole(capRole string, cfg *peerRoleConfig) string {
 		// while parseRoleContainer rejects any name outside roleValues
 		// (config.go:72), so this fires only if that validation and this table
 		// drift apart -- exactly the case a silent "" would hide.
+		reportErr := raiseRoleInternalDefect("otc/peer-role-complement",
+			"bgp-role: role "+cfg.role+" has no peer-role complement, RFC 9234 gates cannot resolve this peer")
 		logger().Warn("role has no peer-role complement, RFC 9234 gates cannot resolve this peer",
-			"configured-role", cfg.role)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"configured-role", cfg.role,
+			issuequeue.Outcome(reportErr))
 	}
 	return role
 }
@@ -692,8 +701,12 @@ func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta ma
 				// Fail closed and say so (ai/rules/evidence.md): a peer
 				// with no local AS cannot be established (config parsing rejects
 				// it), so a zero here signals a wiring gap, not a valid answer.
+				reportErr := raiseRoleInternalDefect("otc/local-as/"+dest.Address.String(),
+					"bgp-role: OTC egress stamp skipped because destination peer "+dest.Address.String()+" has no local AS")
 				logger().Warn("OTC egress stamp skipped: no local AS for destination peer",
-					"src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole)
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole,
+					issuequeue.Outcome(reportErr))
 			}
 		}
 	}
@@ -783,8 +796,12 @@ func otcAttrModHandler(p *filterapi.AttrPlan) {
 	// the refusal instead of rediscovering the silence.
 	if p.Source() != nil {
 		if suppress {
+			reportErr := raiseRoleInternalDefect("otc/suppress",
+				"bgp-role: OTC suppression refused because RFC 9234 Section 5 requires a set OTC attribute to be preserved unchanged")
 			logger().Warn("OTC suppression refused: RFC 9234 Section 5 requires a set OTC attribute to be preserved unchanged",
-				"attribute-code", otcAttrCode)
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"attribute-code", otcAttrCode,
+				issuequeue.Outcome(reportErr))
 		}
 		p.KeepAll()
 		return

@@ -6,15 +6,80 @@
 package rpki
 
 import (
+	"net"
 	"strconv"
+	"time"
+	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// rpkiRuntimeDoctorName names the Stage 1 runtime doctor check for bgp-rpki.
-// Distinct from bgp-rpki-cache-servers (the post-config probe in doctor.go).
-const rpkiRuntimeDoctorName = "bgp-rpki-runtime"
+const (
+	// rpkiRuntimeDoctorName names the Stage 1 runtime doctor check for bgp-rpki.
+	// Distinct from bgp-rpki-cache-servers (doctor.go) and bgp-rpki-config (register.go).
+	rpkiRuntimeDoctorName = "bgp-rpki-runtime"
+
+	fixShowDoctor   = "ze show doctor"
+	fixShowErrors   = "ze show errors"
+	fixShowRPKI     = "ze show bgp rpki"
+	fixShowRPKIASPA = "ze show bgp rpki aspa"
+)
+
+// raiseRPKIInternalDefect queues a transient error event under
+// diagnostic.CodeDoctorInternalDefect (AC-80 / AC-82) without blocking.
+// Safe for concurrent use (including when q is nil).
+func raiseRPKIInternalDefect(q *issuequeue.Queue, subject, detail string) error {
+	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
+	boundedMsg := fitReportText(detail, rpc.ReportMessageMax)
+	return q.RaiseError(diagnostic.CodeDoctorInternalDefect, boundedSubject, boundedMsg, fixShowErrors, func(cbErr error) {
+		logger().Warn("rpki: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"fix", fixShowErrors,
+			"subject", boundedSubject,
+			"error", cbErr)
+	})
+}
+
+// raiseVerdictUndelivered queues a transient error event under
+// codeDoctorRPKIVerdictUndelivered (AC-67) without blocking.
+// Safe for concurrent use.
+func (rp *rPKIPlugin) raiseVerdictUndelivered(subject, detail string) error {
+	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
+	boundedMsg := fitReportText(detail, rpc.ReportMessageMax)
+	return rp.issues.RaiseError(codeDoctorRPKIVerdictUndelivered, boundedSubject, boundedMsg, fixShowDoctor, func(cbErr error) {
+		logger().Warn("rpki: failed to report undelivered verdict to daemon",
+			"code", codeDoctorRPKIVerdictUndelivered,
+			"fix", fixShowDoctor,
+			"subject", boundedSubject,
+			"error", cbErr)
+	})
+}
+
+func fitReportText(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	const suffix = "..."
+	if maxBytes <= len(suffix) {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		return s[:cut]
+	}
+	cut := maxBytes - len(suffix)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + suffix
+}
 
 // rpkiRuntimeDoctorDeclarations returns the Stage 1 runtime doctor checks declared by bgp-rpki.
 func rpkiRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
@@ -35,14 +100,104 @@ func (rp *rPKIPlugin) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, err
 		return nil, opererr.New(
 			"bgp-rpki has no doctor check named "+strconv.Quote(name),
 			"The requested check is not declared by bgp-rpki.",
-			"ze show doctor",
+			fixShowDoctor,
 		)
 	}
 	return rp.runtimeDoctorCheck(), nil
 }
 
-// runtimeDoctorCheck reports live bgp-rpki runtime health findings.
+// runtimeDoctorCheck reports live bgp-rpki runtime health findings across
+// AC-61 (VRP, ASPA, ASPA tracker, and origin tracker capacity overflow) and
+// AC-64 (RTR session group with no cache in sync).
 // Safe for concurrent use.
 func (rp *rPKIPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
-	return nil
+	var findings []rpc.DoctorCheckDiagnostic
+
+	if rp.cache != nil {
+		if full, size, limit := rp.cache.overflowStatus(); full {
+			findings = append(findings, tableFullDiagnostic("VRP cache", size, limit,
+				"additional VRPs were dropped, so origin validation may miss covering ROAs", fixShowRPKI))
+		}
+	}
+	if rp.aspaCache != nil {
+		if full, size, limit := rp.aspaCache.overflowStatus(); full {
+			findings = append(findings, tableFullDiagnostic("ASPA cache", size, limit,
+				"additional ASPA records were dropped, so ASPA path verification may miss provider authorizations", fixShowRPKIASPA))
+		}
+	}
+	if rp.aspaTracker != nil {
+		if full, size, limit := rp.aspaTracker.overflowStatus(); full {
+			findings = append(findings, tableFullDiagnostic("ASPA route tracker", size, limit,
+				"additional routes are not tracked for ASPA re-validation when the cache changes", fixShowRPKI))
+		}
+	}
+	if rp.originTracker != nil {
+		if full, size, limit := rp.originTracker.overflowStatus(); full {
+			findings = append(findings, tableFullDiagnostic("origin route tracker", size, limit,
+				"additional routes are not tracked for RFC 6811 origin re-validation when the VRP set changes", fixShowRPKI))
+		}
+	}
+
+	if rp.active.Load() {
+		snaps := rp.snapshots()
+		if len(snaps) > 0 && !anyCacheInSync(snaps) {
+			findings = append(findings, cacheGroupDownDiagnostic(snaps))
+		}
+	}
+
+	return findings
+}
+
+func tableFullDiagnostic(tableName string, size, limit int, impact, fix string) rpc.DoctorCheckDiagnostic {
+	var tb textbuf.Buffer
+	tb.Str("bgp-rpki: ").Str(tableName).
+		Str(" reached its capacity limit (size: ").Int(int64(size)).
+		Str(", limit: ").Int(int64(limit)).
+		Str("); ").Str(impact).Byte('.')
+	return rpc.DoctorCheckDiagnostic{
+		Code:     codeDoctorRPKITableFull,
+		Severity: string(diagnostic.SeverityError),
+		Message:  tb.String(),
+		Fix:      fix,
+	}
+}
+
+func anyCacheInSync(snaps []SessionSnapshot) bool {
+	for _, snap := range snaps {
+		if snap.Synced && !snap.Stale {
+			return true
+		}
+	}
+	return false
+}
+
+func cacheGroupDownDiagnostic(snaps []SessionSnapshot) rpc.DoctorCheckDiagnostic {
+	var tb textbuf.Buffer
+	tb.Str("bgp-rpki: no RTR cache server in the session group is in sync, so origin and ASPA validation may rely on empty or stale data: ")
+	for i, snap := range snaps {
+		if i > 0 {
+			tb.Str("; ")
+		}
+		tb.Str(net.JoinHostPort(snap.Address, strconv.Itoa(int(snap.Port)))).
+			Str(" (last-sync: ")
+		if snap.LastSync.IsZero() {
+			tb.Str("never")
+		} else {
+			tb.Str(snap.LastSync.UTC().Format(time.RFC3339))
+		}
+		tb.Str(", next-retry: ")
+		if snap.NextRetry.IsZero() {
+			tb.Str("pending")
+		} else {
+			tb.Str(snap.NextRetry.UTC().Format(time.RFC3339))
+		}
+		tb.Byte(')')
+	}
+	tb.Byte('.')
+	return rpc.DoctorCheckDiagnostic{
+		Code:     codeDoctorRPKICacheDown,
+		Severity: string(diagnostic.SeverityError),
+		Message:  tb.String(),
+		Fix:      fixShowRPKI,
+	}
 }

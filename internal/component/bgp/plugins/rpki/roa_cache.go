@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 )
 
 // vrpEntry stores a single VRP record in the cache.
@@ -30,7 +32,33 @@ type ROACache struct {
 
 	total int // running count, avoids O(N) totalLocked() per add
 
+	// maxEntries overrides maxVRPs when positive (used by unit tests to prove
+	// cap overflow without allocating 1,000,000 entries).
+	maxEntries int
+	// overflowed is true once at least one VRP was dropped because the table
+	// reached its capacity; cleared by Clear or a fresh full-sync Replace.
+	overflowed bool
+
+	// issues routes Validate's AC-80 internal-defect reports to the daemon.
+	issues *issuequeue.Queue
+
 	mu sync.RWMutex
+}
+
+// limit returns the effective capacity cap for this cache.
+func (c *ROACache) limit() int {
+	if c.maxEntries > 0 {
+		return c.maxEntries
+	}
+	return maxVRPs
+}
+
+// overflowStatus reports whether the cache dropped VRPs at its capacity cap,
+// along with its current size and configured limit. Safe for concurrent use.
+func (c *ROACache) overflowStatus() (full bool, size, limit int) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.overflowed, c.total, c.limit()
 }
 
 // newROACache creates an empty ROA cache.
@@ -56,14 +84,18 @@ func (c *ROACache) Add(vrp VRP) {
 	key := vrp.Prefix.String()
 	entry := vrpEntry{MaxLength: vrp.MaxLength, ASN: vrp.ASN}
 
+	limit := c.limit()
 	if vrp.Prefix.IP.To4() != nil {
 		for _, e := range c.ipv4[key] {
 			if e.ASN == entry.ASN && e.MaxLength == entry.MaxLength {
 				return
 			}
 		}
-		if c.total >= maxVRPs {
-			logger().Warn("roa: cache full, dropping VRP", "prefix", key)
+		if c.total >= limit {
+			c.overflowed = true
+			logger().Warn("roa: cache full, dropping VRP",
+				"code", codeDoctorRPKITableFull,
+				"prefix", key, "size", c.total, "limit", limit)
 			return
 		}
 		c.ipv4[key] = append(c.ipv4[key], entry)
@@ -74,8 +106,11 @@ func (c *ROACache) Add(vrp VRP) {
 				return
 			}
 		}
-		if c.total >= maxVRPs {
-			logger().Warn("roa: cache full, dropping VRP", "prefix", key)
+		if c.total >= limit {
+			c.overflowed = true
+			logger().Warn("roa: cache full, dropping VRP",
+				"code", codeDoctorRPKITableFull,
+				"prefix", key, "size", c.total, "limit", limit)
 			return
 		}
 		c.ipv6[key] = append(c.ipv6[key], entry)
@@ -183,8 +218,16 @@ func (c *ROACache) ApplyDelta(dels, adds []VRP) {
 	for _, vrp := range dels {
 		c.removeLocked(vrp)
 	}
+	dropped := 0
 	for _, vrp := range adds {
-		c.addLocked(vrp)
+		if !c.addLocked(vrp) {
+			dropped++
+		}
+	}
+	if dropped > 0 {
+		logger().Warn("roa: cache full, VRPs dropped from delta sync",
+			"code", codeDoctorRPKITableFull,
+			"dropped", dropped, "size", c.total, "limit", c.limit())
 	}
 }
 
@@ -203,43 +246,57 @@ func (c *ROACache) Replace(vrps []VRP) {
 	c.ipv4 = make(map[string][]vrpEntry, len(c.ipv4))
 	c.ipv6 = make(map[string][]vrpEntry, len(c.ipv6))
 	c.total = 0
+	c.overflowed = false
 
+	dropped := 0
 	for _, vrp := range vrps {
-		c.addLocked(vrp)
+		if !c.addLocked(vrp) {
+			dropped++
+		}
+	}
+	if dropped > 0 {
+		logger().Warn("roa: cache full, VRPs dropped from full sync",
+			"code", codeDoctorRPKITableFull,
+			"dropped", dropped, "size", c.total, "limit", c.limit())
 	}
 }
 
-// addLocked inserts a VRP. Caller must hold write lock.
-func (c *ROACache) addLocked(vrp VRP) {
+// addLocked inserts a VRP and reports false only when dropped at capacity.
+// Caller must hold write lock.
+func (c *ROACache) addLocked(vrp VRP) bool {
 	if vrp.Prefix.IP == nil {
-		return
+		return true
 	}
 	key := vrp.Prefix.String()
 	entry := vrpEntry{MaxLength: vrp.MaxLength, ASN: vrp.ASN}
+	limit := c.limit()
 
 	if vrp.Prefix.IP.To4() != nil {
 		for _, e := range c.ipv4[key] {
 			if e.ASN == entry.ASN && e.MaxLength == entry.MaxLength {
-				return
+				return true
 			}
 		}
-		if c.total >= maxVRPs {
-			return
+		if c.total >= limit {
+			c.overflowed = true
+			return false
 		}
 		c.ipv4[key] = append(c.ipv4[key], entry)
 		c.total++
 	} else {
 		for _, e := range c.ipv6[key] {
 			if e.ASN == entry.ASN && e.MaxLength == entry.MaxLength {
-				return
+				return true
 			}
 		}
-		if c.total >= maxVRPs {
-			return
+		if c.total >= limit {
+			c.overflowed = true
+			return false
 		}
 		c.ipv6[key] = append(c.ipv6[key], entry)
 		c.total++
 	}
+	return true
 }
 
 // removeLocked deletes a VRP. Caller must hold write lock.
@@ -425,4 +482,5 @@ func (c *ROACache) Clear() {
 	c.ipv4 = make(map[string][]vrpEntry)
 	c.ipv6 = make(map[string][]vrpEntry)
 	c.total = 0
+	c.overflowed = false
 }

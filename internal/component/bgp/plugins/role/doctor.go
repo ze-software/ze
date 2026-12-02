@@ -64,16 +64,31 @@ func checkRolelessPeers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagno
 // It prunes a CLONE: PruneInactive modifies in place, and the doctor runner
 // shares one tree across every later check.
 func rolelessPeersFromTree(tree *config.Tree) ([]string, error) {
-	schema, err := config.YANGSchema()
+	bgpSubtree, present, err := roleBGPSubtreeFromTree(tree)
 	if err != nil {
 		return nil, err
+	}
+	// refuse-by-default: guards checkRolelessPeers -- an absent bgp section means no peers exist to lack a role
+	if !present {
+		return nil, nil
+	}
+	return rolelessPeers(bgpSubtree)
+}
+
+// roleBGPSubtreeFromTree clones tree, prunes inactive nodes, and returns the
+// delivered bgp subtree. present is false when the bgp block is absent or
+// prunes to nothing.
+func roleBGPSubtreeFromTree(tree *config.Tree) (map[string]any, bool, error) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, false, err
 	}
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
 
 	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, section := range sections {
 		if section.Root != configRootBGP {
@@ -81,13 +96,58 @@ func rolelessPeersFromTree(tree *config.Tree) ([]string, error) {
 		}
 		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
 		if !ok {
-			return nil, errRoleInvalidBGPConfigJSON
+			return nil, false, errRoleInvalidBGPConfigJSON
 		}
-		return rolelessPeers(bgpSubtree)
+		return bgpSubtree, true, nil
 	}
-	// The bgp container is present (checkRolelessPeers) and prunes to nothing
-	// only when every node under it is inactive: no peer runs, none is named.
-	return nil, nil
+	return nil, false, nil
+}
+
+// checkRoleConfigUnapplied reports role configuration issues that prevent
+// bgp-role from applying the Role capability and OTC leak protection on a peer
+// (AC-60: no usable static remote IP; AC-66: invalid role value or unrecognized
+// / non-string export token). Dynamic group templates are skipped.
+func checkRoleConfigUnapplied(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
+	tree, ok := ctx.Tree.(*config.Tree)
+	// refuse-by-default: guards registry.DoctorCheckDef -- no config tree supplied to this post-config check means no BGP role config to inspect
+	if !ok {
+		return nil
+	}
+	if tree == nil {
+		return nil
+	}
+	if tree.GetContainer(configRootBGP) == nil {
+		return nil
+	}
+	bgpSubtree, present, err := roleBGPSubtreeFromTree(tree)
+	if err != nil {
+		return []rpc.DoctorCheckDiagnostic{{
+			Code:     codeDoctorBGPRoleConfigUnapplied,
+			Severity: string(diagnostic.SeverityError),
+			Message: textbuf.New().
+				Str("bgp-role: role configuration could not be verified because the bgp section could not be read: ").
+				Err(err).Str(".").String(),
+			Fix: fixConfigValidate,
+		}}
+	}
+	// refuse-by-default: guards registry.DoctorCheckDef -- an absent or fully inactive bgp section has no role config to check
+	if !present {
+		return nil
+	}
+	issues := collectRoleConfigIssues(bgpSubtree)
+	if len(issues) == 0 {
+		return nil
+	}
+	diags := make([]rpc.DoctorCheckDiagnostic, 0, len(issues))
+	for _, issue := range issues {
+		diags = append(diags, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorBGPRoleConfigUnapplied,
+			Severity: string(diagnostic.SeverityError),
+			Message:  issue.message,
+			Fix:      issue.fix,
+		})
+	}
+	return diags
 }
 
 // rolelessDiagnostic is a warning under doctorPeerNoRoleCode.

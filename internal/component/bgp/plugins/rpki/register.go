@@ -63,6 +63,18 @@ func init() {
 		Pipes:                   pipeDecls(),
 		Sends:                   rpkiBusSends(),
 		Receives:                rpkiBusReceives(),
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         rpkiConfigDoctorName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2205,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes: []string{
+				codeDoctorRPKIPeerConfigUnapplied,
+				codeDoctorRPKIASPAAsTrans,
+			},
+			Check: checkRPKIPeerConfig,
+		}},
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},

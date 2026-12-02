@@ -11,11 +11,22 @@
 package rpki
 
 import (
+	"cmp"
 	"net"
+	"net/netip"
+	"slices"
+	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
+	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // codeRPKIUnreachable names a configuration none of whose RPKI caches accepts
@@ -101,4 +112,252 @@ func checkRPKICacheServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured RPKI cache servers are reachable",
 	}}
+}
+
+const (
+	rpkiConfigDoctorName       = "bgp-rpki-config"
+	fixRPKIConfigValidate      = "ze config validate"
+	fixRPKISetPeerPrefix       = "set bgp peer "
+	fixRPKISetGroupPrefix      = "set bgp group "
+	fixRPKIRemoteIPSuffix      = " connection remote ip <ip>"
+	fixRPKIBlackholeCommSuffix = " blackhole communities 65535:666"
+	fixRPKIEnableASN4Suffix    = " session capability asn4 enable"
+)
+
+// checkRPKIPeerConfig inspects the pruned BGP config tree for:
+//   - AC-62: an RPKI action override or blackhole-exempt on a peer with no
+//     static remote IP, or blackhole-exempt without a blackhole community
+//     (codeDoctorRPKIPeerConfigUnapplied);
+//   - AC-63: a peer with remote AS 23456 (AS_TRANS), asn4 disabled, and global
+//     ASPA validation enabled (codeDoctorRPKIASPAAsTrans).
+func checkRPKIPeerConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
+	tree, ok := ctx.Tree.(*config.Tree)
+	// refuse-by-default: guards registry.DoctorCheckDef -- no config tree supplied to this post-config check means no BGP peer RPKI config to inspect
+	if !ok {
+		return nil
+	}
+	if tree == nil {
+		return nil
+	}
+	if tree.GetContainer(configRootBGP) == nil {
+		return nil
+	}
+	bgpSubtree, present, err := rpkiBGPSubtreeFromTree(tree)
+	if err != nil {
+		return []rpc.DoctorCheckDiagnostic{{
+			Code:     codeDoctorRPKIPeerConfigUnapplied,
+			Severity: string(diagnostic.SeverityWarning),
+			Message: textbuf.New().
+				Str("bgp-rpki: could not inspect peer RPKI configuration because the bgp section could not be read: ").
+				Err(err).Str(".").String(),
+			Fix: fixRPKIConfigValidate,
+		}}
+	}
+	// refuse-by-default: guards registry.DoctorCheckDef -- an absent or fully inactive bgp section has no peer RPKI overrides to check
+	if !present {
+		return nil
+	}
+	return collectRPKIPeerConfigDiagnostics(bgpSubtree)
+}
+
+func rpkiBGPSubtreeFromTree(tree *config.Tree) (map[string]any, bool, error) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, false, err
+	}
+	clone := tree.Clone()
+	config.PruneInactive(clone, schema)
+
+	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
+	if err != nil {
+		return nil, false, err
+	}
+	for _, section := range sections {
+		if section.Root != configRootBGP {
+			continue
+		}
+		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
+		if !ok {
+			return nil, false, errRpkiInvalidBgpConfigJson
+		}
+		return bgpSubtree, true, nil
+	}
+	return nil, false, nil
+}
+
+func collectRPKIPeerConfigDiagnostics(bgpSubtree map[string]any) []rpc.DoctorCheckDiagnostic {
+	agreements, _ := blackholecfg.Parse(bgpSubtree)
+	aspaEnabled := isASPAValidationEnabled(bgpSubtree)
+
+	var diags []rpc.DoctorCheckDiagnostic
+	configjson.ForEachPeer(bgpSubtree, func(peerName string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
+		var peerRPKI, groupRPKI map[string]any
+		if peerMap != nil {
+			peerRPKI, _ = peerMap["rpki"].(map[string]any)
+		}
+		if groupMap != nil {
+			groupRPKI, _ = groupMap["rpki"].(map[string]any)
+		}
+
+		peerOv := parseActionOverride(peerRPKI)
+		groupOv := parseActionOverride(groupRPKI)
+		blackholeExempt := resolveBoolLeaf(groupOv.blackholeExempt, peerOv.blackholeExempt)
+		leaves := rpkiOverrideLeaves(peerOv, groupOv, blackholeExempt)
+
+		if len(leaves) > 0 {
+			key, ok := configjson.KeyFor(peerName, peerMap, groupMap, origin)
+			if !ok {
+				diags = append(diags, rpc.DoctorCheckDiagnostic{
+					Code:     codeDoctorRPKIPeerConfigUnapplied,
+					Severity: string(diagnostic.SeverityWarning),
+					Message: textbuf.New().Str("bgp-rpki: peer ").Str(peerName).
+						Str(" configures ").Join(leaves, ", ").
+						Str(" without a static remote IP address, so the override is ignored and global RPKI actions apply.").String(),
+					Fix: rpkiPeerFix(origin.Group, peerName, fixRPKIRemoteIPSuffix),
+				})
+			} else if blackholeExempt {
+				if !key.Template {
+					if addr, addrErr := netip.ParseAddr(key.ID); addrErr == nil {
+						key.ID = addr.String()
+					}
+				}
+				rule, agreed := agreements[key]
+				if !agreed || len(rule.Communities) == 0 {
+					label := "peer " + peerName
+					fix := rpkiPeerFix(origin.Group, peerName, fixRPKIBlackholeCommSuffix)
+					if key.Template {
+						label = "group " + key.ID
+						fix = fixRPKISetGroupPrefix + key.ID + fixRPKIBlackholeCommSuffix
+					}
+					diags = append(diags, rpc.DoctorCheckDiagnostic{
+						Code:     codeDoctorRPKIPeerConfigUnapplied,
+						Severity: string(diagnostic.SeverityWarning),
+						Message: textbuf.New().Str("bgp-rpki: ").Str(label).
+							Str(" configures rpki blackhole-exempt without a blackhole community, so the exemption has no effect.").String(),
+						Fix: fix,
+					})
+				}
+			}
+		}
+
+		if aspaEnabled && !origin.Template && configuredLocalRole(peerMap, groupMap) != roleRSClient {
+			remoteAS, hasRemoteAS := peerRemoteASN(peerMap, groupMap, bgpSubtree)
+			if hasRemoteAS && remoteAS == attribute.ASTrans && peerASN4Disabled(peerMap, groupMap, bgpSubtree) {
+				diags = append(diags, rpc.DoctorCheckDiagnostic{
+					Code:     codeDoctorRPKIASPAAsTrans,
+					Severity: string(diagnostic.SeverityWarning),
+					Message: textbuf.New().Str("bgp-rpki: peer ").Str(peerName).
+						Str(" configures remote AS 23456 (AS_TRANS) with asn4 disabled while ASPA validation is enabled; ").
+						Str("every route received from this peer evaluates as ASPA Invalid.").String(),
+					Fix: rpkiPeerFix(origin.Group, peerName, fixRPKIEnableASN4Suffix),
+				})
+			}
+		}
+	})
+
+	slices.SortFunc(diags, func(a, b rpc.DoctorCheckDiagnostic) int {
+		if c := cmp.Compare(a.Code, b.Code); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Message, b.Message)
+	})
+	return diags
+}
+
+func rpkiPeerFix(group, peer, suffix string) string {
+	var tb textbuf.Buffer
+	if group != "" {
+		return tb.Str(fixRPKISetGroupPrefix).Str(group).Str(" peer ").Str(peer).Str(suffix).String()
+	}
+	return tb.Str(fixRPKISetPeerPrefix).Str(peer).Str(suffix).String()
+}
+
+func rpkiOverrideLeaves(peerOv, groupOv actionOverride, blackholeExempt bool) []string {
+	var leaves []string
+	if peerOv.originInvalid != nil || groupOv.originInvalid != nil {
+		leaves = append(leaves, "rpki action invalid")
+	}
+	if peerOv.originNotFound != nil || groupOv.originNotFound != nil {
+		leaves = append(leaves, "rpki action not-found")
+	}
+	if peerOv.aspaInvalid != nil || groupOv.aspaInvalid != nil {
+		leaves = append(leaves, "rpki aspa action invalid")
+	}
+	if peerOv.aspaUnknown != nil || groupOv.aspaUnknown != nil {
+		leaves = append(leaves, "rpki aspa action unknown")
+	}
+	if blackholeExempt {
+		leaves = append(leaves, "rpki blackhole-exempt")
+	}
+	return leaves
+}
+
+func isASPAValidationEnabled(bgpSubtree map[string]any) bool {
+	rpkiMap, ok := bgpSubtree["rpki"].(map[string]any)
+	if !ok {
+		return false
+	}
+	aspaMap, ok := rpkiMap["aspa"].(map[string]any)
+	if !ok {
+		return false
+	}
+	if b := parseBoolLeaf(aspaMap["validation"]); b != nil {
+		return *b
+	}
+	valStr, ok := aspaMap["validation"].(string)
+	return ok && valStr == "1"
+}
+
+func peerRemoteASN(layers ...map[string]any) (uint32, bool) {
+	for _, m := range layers {
+		if m == nil {
+			continue
+		}
+		session, ok := m["session"].(map[string]any)
+		if !ok {
+			continue
+		}
+		asnMap, ok := session["asn"].(map[string]any)
+		if !ok {
+			continue
+		}
+		raw, present := asnMap["remote"]
+		if !present {
+			continue
+		}
+		var text string
+		switch v := raw.(type) {
+		case string:
+			text = v
+		case float64:
+			text = strconv.FormatFloat(v, 'f', -1, 64)
+		default:
+			continue
+		}
+		parsed, err := asn.Parse(text)
+		if err != nil {
+			continue
+		}
+		return parsed, true
+	}
+	return 0, false
+}
+
+func peerASN4Disabled(layers ...map[string]any) bool {
+	for _, m := range layers {
+		capMap := configjson.GetCapability(m)
+		if capMap == nil {
+			continue
+		}
+		mode, ok := capMap["asn4"].(string)
+		if !ok {
+			continue
+		}
+		if mode == "" {
+			continue
+		}
+		return mode == "disable" || mode == "refuse"
+	}
+	// YANG default for session > capability > asn4 is enable.
+	return false
 }

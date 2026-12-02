@@ -47,7 +47,26 @@ type originRevalidation struct {
 // Validate over every tracked route (a correct superset of "affected prefixes").
 type originTracker struct {
 	routes map[routeKey]*originRoute
-	mu     sync.Mutex
+	// maxEntries overrides maxTrackedRoutes when positive (for unit tests).
+	maxEntries int
+	// overflowed is true once a route was dropped at capacity; cleared by clear.
+	overflowed bool
+	mu         sync.Mutex
+}
+
+func (t *originTracker) limit() int {
+	if t.maxEntries > 0 {
+		return t.maxEntries
+	}
+	return maxTrackedRoutes
+}
+
+// overflowStatus reports whether the origin route tracker dropped routes at
+// capacity, along with its current size and limit. Safe for concurrent use.
+func (t *originTracker) overflowStatus() (full bool, size, limit int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.overflowed, len(t.routes), t.limit()
 }
 
 // newOriginTracker creates an empty origin route tracker.
@@ -63,9 +82,12 @@ func (t *originTracker) Track(key routeKey, route originRoute) {
 	if current := t.routes[key]; current != nil && route.msgID != 0 && current.msgID > route.msgID {
 		return
 	}
-	if _, ok := t.routes[key]; !ok && len(t.routes) >= maxTrackedRoutes {
+	if _, ok := t.routes[key]; !ok && len(t.routes) >= t.limit() {
+		t.overflowed = true
 		logger().Warn("rpki: origin tracker full, dropping route",
-			"peer", key.peerAddr, "family", key.family, "prefix", key.prefix)
+			"code", codeDoctorRPKITableFull,
+			"peer", key.peerAddr, "family", key.family, "prefix", key.prefix,
+			"size", len(t.routes), "limit", t.limit())
 		return
 	}
 	t.routes[key] = &route
@@ -97,6 +119,7 @@ func (t *originTracker) clear() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	clear(t.routes)
+	t.overflowed = false
 }
 
 // revalidate updates origin states and returns routes whose eligibility must be

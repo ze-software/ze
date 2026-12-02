@@ -5,7 +5,12 @@
 // Related: roa_cache.go — ROA cache providing VRP lookups
 package rpki
 
-import "net"
+import (
+	"net"
+
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 // Validation state constants (must match adj_rib_in values).
 const (
@@ -30,7 +35,12 @@ func (c *ROACache) Validate(prefix string, originAS uint32) uint8 {
 	// it must run before the cache lookup rather than after it.
 	_, ipnet, err := net.ParseCIDR(prefix)
 	if err != nil {
-		logger().Warn("roa: prefix is not a CIDR, refusing to validate", "prefix", prefix)
+		reportErr := raiseRPKIInternalDefect(c.issues, "roa/prefix/"+prefix,
+			"roa: prefix "+prefix+" is not a CIDR, refusing to validate")
+		logger().Warn("roa: prefix is not a CIDR, refusing to validate",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"prefix", prefix,
+			issuequeue.Outcome(reportErr))
 		return ValidationInvalid
 	}
 

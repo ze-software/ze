@@ -11,17 +11,21 @@
 package role
 
 import (
+	"cmp"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
-
-	"github.com/ze-software/ze/internal/component/policy"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/role/yang"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -68,13 +72,27 @@ func ConfigureLogger(l *slog.Logger) {
 // carry the group's name and no address the config document holds. No address
 // can carry that prefix, so the two namespaces cannot collide.
 var (
-	filterMu          sync.RWMutex
-	filterPeerConfigs map[string]*peerRoleConfig // IP or group selector -> role config (from the config transaction)
-	filterRemoteRoles map[string]remoteRoleState // filter key -> what the peer's OPEN declared (from OnValidateOpen)
-	filterNameToIP    map[string]string          // peer name -> IP (for OnValidateOpen name resolution)
-	filterPeerKeys    map[string]struct{}        // every configured peer's name and address, every group selector (installed)
-	prunedPeerKeys    map[string]struct{}        // filterPeerKeys as the last pruneLearnedRoles saw it
+	filterMu             sync.RWMutex
+	filterPeerConfigs    map[string]*peerRoleConfig    // IP or group selector -> role config (from the config transaction)
+	filterRemoteRoles    map[string]remoteRoleState    // filter key -> what the peer's OPEN declared (from OnValidateOpen)
+	filterRoleMismatches map[string]roleMismatchRecord // filter key -> last Role Mismatch refusal (AC-59)
+	filterNameToIP       map[string]string             // peer name -> IP (for OnValidateOpen name resolution)
+	filterPeerKeys       map[string]struct{}           // every configured peer's name and address, every group selector (installed)
+	prunedPeerKeys       map[string]struct{}           // filterPeerKeys as the last pruneLearnedRoles saw it
 )
+
+// roleMismatchRecord holds the last RFC 9234 Role Mismatch OPEN refusal for one
+// peer, cleared when that peer's OPEN validates cleanly or when the peer is
+// removed from config or the reactor. Guarded by filterMu.
+type roleMismatchRecord struct {
+	peer         string
+	group        string
+	isDynamic    bool
+	localRole    string
+	receivedRole string
+	reason       string
+	opened       uint64
+}
 
 // remoteRoleState is what one peer's OPEN declared about its role, plus the
 // group that peer belongs to.
@@ -113,6 +131,11 @@ func pruneLearnedRoles() {
 	for key, state := range filterRemoteRoles {
 		if !learnedRolePeerConfiguredLocked(key, state) {
 			delete(filterRemoteRoles, key)
+		}
+	}
+	for key, rec := range filterRoleMismatches {
+		if !learnedRolePeerConfiguredLocked(key, remoteRoleState{group: rec.group}) {
+			delete(filterRoleMismatches, key)
 		}
 	}
 	prunedPeerKeys = filterPeerKeys
@@ -168,17 +191,39 @@ func learnedRolePeerConfiguredLocked(key string, state remoteRoleState) bool {
 // entry as the removal it reports, with a warning. Safe for concurrent use.
 func forgetRemovedPeer(peer filterapi.PeerFilterInfo, removed uint64) {
 	if removed == 0 {
+		reportErr := raiseRoleInternalDefect("removal/zero-generation/"+peer.Name,
+			"bgp-role: peer removal for "+peer.Name+" names no session generation, so its learned role is freed even if a newer session stored it")
 		logger().Warn("bgp-role: a peer removal names no session generation, its learned role is freed even if a newer session stored it",
-			"peer", peer.Name, "address", peer.Address)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"peer", peer.Name, "address", peer.Address,
+			issuequeue.Outcome(reportErr))
 	}
 	filterMu.Lock()
 	defer filterMu.Unlock()
 	if peer.Name != "" {
-		forgetLearnedRoleLocked(filterKeyLocked(peer.Name), peer.Name, removed)
+		key := filterKeyLocked(peer.Name)
+		forgetLearnedRoleLocked(key, peer.Name, removed)
+		forgetRoleMismatchLocked(key, removed)
+		forgetRoleMismatchLocked(peer.Name, removed)
 	}
 	if peer.Address.IsValid() {
-		forgetLearnedRoleLocked(peer.Address.String(), peer.Name, removed)
+		addr := peer.Address.String()
+		forgetLearnedRoleLocked(addr, peer.Name, removed)
+		forgetRoleMismatchLocked(addr, removed)
 	}
+}
+
+// forgetRoleMismatchLocked clears a recorded Role Mismatch verdict for key
+// unless a newer OPEN stored it. Caller MUST hold filterMu.
+func forgetRoleMismatchLocked(key string, removed uint64) {
+	rec, recorded := filterRoleMismatches[key]
+	if !recorded {
+		return
+	}
+	if removed != 0 && rec.opened >= removed {
+		return
+	}
+	delete(filterRoleMismatches, key)
 }
 
 // forgetLearnedRoleLocked deletes the learned role under key, unless an OPEN
@@ -397,6 +442,13 @@ func RunRolePlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-role", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
+	issues := issuequeue.Start(p)
+	prevIssues := roleIssues.Swap(issues)
+	defer func() {
+		roleIssues.CompareAndSwap(issues, prevIssues)
+		issues.Stop()
+	}()
+
 	// The role config: installed at Stage 2 and at every reload that changes it,
 	// restored at rollback (config_tx.go). The local AS for OTC egress stamping
 	// is supplied per destination peer by the reactor
@@ -508,6 +560,23 @@ func applyValidateOpen(
 		return result
 	}
 
+	if result.Accept {
+		clearRoleMismatch(input.Peer)
+	} else {
+		localRole := ""
+		if cfg != nil {
+			localRole = cfg.role
+		}
+		receivedRole := describeReceivedRole(input.Remote.Capabilities)
+		recordRoleMismatch(input.Peer, input.Group, localRole, receivedRole, result.Reason, input.Generation)
+		logger().Warn("bgp-role: session refused due to RFC 9234 Role Mismatch",
+			"code", codeDoctorBGPRoleMismatch,
+			"peer", input.Peer,
+			"local-role", localRole,
+			"received-role", receivedRole,
+			"reason", result.Reason)
+	}
+
 	// A roleless destination advertises the value a source's export set reads,
 	// even before any source declares a role. Observe every configured peer
 	// and dynamic member across policy activation and deactivation; the OPEN
@@ -558,6 +627,85 @@ func observeRolelessPeer(input *sdk.ValidateOpenInput) bool {
 	}
 	_, configured := filterPeerKeys[configjson.CapabilityGroupKey(input.Group)]
 	return configured
+}
+
+// describeReceivedRole summarizes the Role capability value(s) advertised in a
+// remote OPEN for operator diagnostics.
+func describeReceivedRole(caps []sdk.ValidateOpenCapability) string {
+	roles := extractRolesFromCaps(caps)
+	if len(roles) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, len(roles))
+	for _, r := range roles {
+		name, ok := roleValueToName(r)
+		if !ok {
+			name = textbuf.StrIntStr("unknown(", int64(r), ")")
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return textbuf.Join(names, ", ")
+}
+
+// recordRoleMismatch stores the latest Role Mismatch refusal for peerID.
+// Safe for concurrent use.
+func recordRoleMismatch(peerID, group, localRole, receivedRole, reason string, opened uint64) {
+	filterMu.Lock()
+	defer filterMu.Unlock()
+	if filterRoleMismatches == nil {
+		filterRoleMismatches = make(map[string]roleMismatchRecord)
+	}
+	key := filterKeyLocked(peerID)
+	_, nameConfigured := filterPeerKeys[peerID]
+	_, keyConfigured := filterPeerKeys[key]
+	filterRoleMismatches[key] = roleMismatchRecord{
+		peer:         peerID,
+		group:        group,
+		isDynamic:    group != "" && !nameConfigured && !keyConfigured,
+		localRole:    localRole,
+		receivedRole: receivedRole,
+		reason:       reason,
+		opened:       opened,
+	}
+}
+
+// clearRoleMismatch removes any recorded Role Mismatch refusal for peerID once
+// an OPEN validates cleanly. Safe for concurrent use.
+func clearRoleMismatch(peerID string) {
+	filterMu.Lock()
+	defer filterMu.Unlock()
+	if len(filterRoleMismatches) == 0 {
+		return
+	}
+	delete(filterRoleMismatches, filterKeyLocked(peerID))
+	delete(filterRoleMismatches, peerID)
+}
+
+// roleMismatchesSnapshot returns all active per-peer Role Mismatch refusals,
+// sorted by peer name. Safe for concurrent use.
+func roleMismatchesSnapshot() []roleMismatchRecord {
+	filterMu.RLock()
+	defer filterMu.RUnlock()
+	if len(filterRoleMismatches) == 0 {
+		return nil
+	}
+	out := make([]roleMismatchRecord, 0, len(filterRoleMismatches))
+	for _, rec := range filterRoleMismatches {
+		out = append(out, rec)
+	}
+	slices.SortFunc(out, func(a, b roleMismatchRecord) int {
+		return cmp.Compare(a.peer, b.peer)
+	})
+	return out
+}
+
+// resetRoleMismatchesForTest clears recorded Role Mismatch verdicts.
+func resetRoleMismatchesForTest() {
+	filterMu.Lock()
+	filterRoleMismatches = nil
+	filterMu.Unlock()
 }
 
 // GetYANG returns the embedded YANG for the Role plugin.

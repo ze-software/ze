@@ -31,8 +31,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
@@ -142,6 +144,7 @@ func aspaOverridesAccept(aspaState, invalidAction, unknownAction uint8) bool {
 type rPKIPlugin struct {
 	retentionVerdicts retention.Ledger
 	plugin            *sdk.Plugin
+	issues            *issuequeue.Queue
 	cache             *ROACache
 	aspaCache         *aSPACache
 	dataLease         *rtrDataLease
@@ -333,9 +336,16 @@ func runRPKIPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-rpki", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
+	cache := newROACache()
+	cache.issues = issues
+
 	rp := &rPKIPlugin{
 		plugin:        p,
-		cache:         newROACache(),
+		issues:        issues,
+		cache:         cache,
 		aspaCache:     newASPACache(),
 		aspaTracker:   newASPATracker(),
 		originTracker: newOriginTracker(),
@@ -378,7 +388,12 @@ func runRPKIPlugin(conn net.Conn) int {
 		}
 		event, err := bgp.ParseEvent([]byte(jsonStr))
 		if err != nil {
-			logger().Warn("rpki: parse error", "error", err, "line", jsonStr[:min(100, len(jsonStr))])
+			reportErr := raiseRPKIInternalDefect(rp.issues, "event/parse",
+				"rpki: failed to parse BGP event JSON: "+err.Error())
+			logger().Warn("rpki: parse error",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"error", err, "line", jsonStr[:min(100, len(jsonStr))],
+				issuequeue.Outcome(reportErr))
 			return nil
 		}
 		rp.handleEvent(event)
@@ -575,6 +590,7 @@ func (rp *rPKIPlugin) startSessions(cfg *rpkiConfig) {
 		session.tlsSettings = cs.TLS
 		session.pkiConfig = cfg.pkiConfig
 		session.dataLease = rp.dataLease
+		session.issues = rp.issues
 		session.onASPAChange = rp.handleASPAChange
 		session.onROAChange = rp.handleROAChange
 		sessions = append(sessions, session)
@@ -664,7 +680,12 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 	// upstream from downstream for it, so it is not validated under AS 0.
 	peerASN, peerASKnown := se.PeerAS.ASN()
 	if !peerASKnown {
-		logger().Warn("UPDATE not validated: the peer's AS is not negotiated", "peer", se.PeerAddress)
+		reportErr := raiseRPKIInternalDefect(rp.issues, "update/peer-as/"+se.PeerAddress,
+			"rpki: UPDATE from peer "+se.PeerAddress+" was not validated because the peer's AS is not negotiated")
+		logger().Warn("UPDATE not validated: the peer's AS is not negotiated",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"peer", se.PeerAddress,
+			issuequeue.Outcome(reportErr))
 		return
 	}
 	msgID := se.MessageID
@@ -1047,7 +1068,12 @@ func (rp *rPKIPlugin) emitRPKIEvent(peerAddr, peerName string, peerASN uint32, m
 	defer cancel()
 	_, err := rp.plugin.EmitEvent(ctx, configRootBGP, "rpki", "received", peerAddr, event)
 	if err != nil {
-		logger().Warn("rpki: emit event failed", "error", err)
+		reportErr := rp.raiseVerdictUndelivered("emit/"+peerAddr,
+			"rpki: failed to emit RPKI validation event for peer "+peerAddr+" ("+err.Error()+"); subscribers miss validation state")
+		logger().Warn("rpki: emit event failed",
+			"code", codeDoctorRPKIVerdictUndelivered,
+			"peer", peerAddr, "error", err,
+			issuequeue.Outcome(reportErr))
 	}
 }
 
@@ -1163,8 +1189,14 @@ func (rp *rPKIPlugin) dispatchBatch(batch []validationRequest) {
 	defer cancel()
 	_, err := rp.plugin.BatchValidate(ctx, decisions)
 	if err != nil {
+		var tb textbuf.Buffer
+		tb.Str("rpki: batch validation command failed for ").Int(int64(len(batch))).
+			Str(" route(s) (").Err(err).Str("); the BGP engine misses validation state")
+		reportErr := rp.raiseVerdictUndelivered("batch-validate", tb.String())
 		logger().Warn("rpki: batch validation command failed",
-			"count", len(batch), "error", err)
+			"code", codeDoctorRPKIVerdictUndelivered,
+			"count", len(batch), "error", err,
+			issuequeue.Outcome(reportErr))
 	}
 }
 
@@ -1239,13 +1271,13 @@ func (rp *rPKIPlugin) buildDecisions(batch []validationRequest) []rpc.Validation
 					"reason", "invalid by prefix length only, RFC 7999 Section 3.3")
 			}
 			if originInvalidAction == ASPAPolicyLogOnly {
-				logger().Warn("rpki: Invalid origin retained under log-only policy",
+				logger().Info("rpki: Invalid origin retained under log-only policy",
 					"prefix", req.prefix, "peer", req.peerAddr)
 			}
 		case ValidationNotFound:
 			reject = originNotFoundAction == ASPAPolicyReject
 			if originNotFoundAction == ASPAPolicyLogOnly {
-				logger().Warn("rpki: NotFound origin retained under log-only policy",
+				logger().Info("rpki: NotFound origin retained under log-only policy",
 					"prefix", req.prefix, "peer", req.peerAddr)
 			}
 		}
@@ -1254,7 +1286,7 @@ func (rp *rPKIPlugin) buildDecisions(batch []validationRequest) []rpc.Validation
 		}
 		if (req.aspaState == ASPAInvalid && invalidAction == ASPAPolicyLogOnly) ||
 			(req.aspaState == ASPAUnknown && unknownAction == ASPAPolicyLogOnly) {
-			logger().Warn("rpki: ASPA log-only policy", "prefix", req.prefix,
+			logger().Info("rpki: ASPA log-only policy", "prefix", req.prefix,
 				"peer", req.peerAddr, "aspa-state", aspaStateString(req.aspaState))
 		}
 

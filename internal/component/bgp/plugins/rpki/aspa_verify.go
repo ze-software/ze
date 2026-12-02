@@ -213,6 +213,7 @@ func (rp *rPKIPlugin) verifyASPANeighbor(neighbor aspaNeighbor, state uint8, pat
 		logger().Warn("rpki: ASPA marks every route from this peer Invalid. "+
 			"The peer is configured as AS_TRANS (remote 23456) on a session with asn4 disabled, "+
 			"so Ze cannot confirm that the first AS of the path is the peer's AS",
+			"code", codeDoctorRPKIASPAAsTrans,
 			"peer", peer,
 			"fix", "set session asn remote <the peer's real AS> and capability { asn4 enable; } for this peer")
 	}

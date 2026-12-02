@@ -36,6 +36,8 @@ const (
 	ASPAPolicyReject  uint8 = 0
 	ASPAPolicyLogOnly uint8 = 1
 	ASPAPolicyAccept  uint8 = 2
+
+	roleRSClient = "rs-client"
 )
 
 // aspaPolicyNames maps a policy action to the config keyword that names it,
@@ -421,7 +423,7 @@ func parsePeerActions(bgpTree map[string]any, global *rpkiConfig) (map[configjso
 			ASPAUnknown:     resolveLeaf(global.ASPAUnknownAction, groupOv.aspaUnknown, peerOv.aspaUnknown),
 			BlackholeExempt: resolveBoolLeaf(groupOv.blackholeExempt, peerOv.blackholeExempt),
 			ASPAMode:        configuredASPAMode(peerMap, groupMap),
-			LocalRSClient:   configuredLocalRole(peerMap, groupMap) == "rs-client",
+			LocalRSClient:   configuredLocalRole(peerMap, groupMap) == roleRSClient,
 		}
 
 		// All-global: no override, so the global path already covers this peer.
@@ -442,6 +444,7 @@ func parsePeerActions(bgpTree map[string]any, global *rpkiConfig) (map[configjso
 		key, ok := configjson.KeyFor(peerName, peerMap, groupMap, origin)
 		if !ok {
 			logger().Warn("rpki: per-peer action override ignored: no static remote ip",
+				"code", codeDoctorRPKIPeerConfigUnapplied,
 				"peer", peerName,
 				"effect", "origin validation and ASPA use the global actions for this session",
 				"fix", "set connection > remote > ip to a literal address on the peer")
@@ -468,6 +471,7 @@ func parsePeerActions(bgpTree map[string]any, global *rpkiConfig) (map[configjso
 		// reading a running config that exempts nothing.
 		if set.BlackholeExempt && len(set.BlackholeCommunities) == 0 {
 			logger().Warn("rpki: blackhole-exempt has no effect on this session: it names no blackhole community",
+				"code", codeDoctorRPKIPeerConfigUnapplied,
 				subjectKind(key), key.ID,
 				"fix", "add `blackhole { communities <value>; }` or `blackhole { prefixes <block>; }` to the same peer or its group")
 		}
