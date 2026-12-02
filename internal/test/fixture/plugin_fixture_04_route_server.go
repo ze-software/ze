@@ -45,7 +45,7 @@ func summaryFlat04(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("%s appeared without a family filter", key)
 		}
 	}
-	filtered, err := requireDone04(ctx, p, "show bgp ipv4/unicast")
+	filtered, err := requireDone04(ctx, p, "show bgp family ipv4 unicast")
 	if err != nil {
 		return err
 	}
@@ -93,9 +93,6 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	if _, ok := peer["routes-filtered"]; ok {
 		return fmt.Errorf("routes-filtered present; Ze does not track filtered routes")
 	}
-	if _, err := requireDone04(ctx, p, "request bgp rib inject 127.0.0.1 ipv6/unicast 2001:db8::/32 origin igp nexthop 2001:db8::1"); err != nil {
-		return err
-	}
 	_, _, err = pollCommand04(ctx, p, 100, "show bgp", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		return status == statusDone && number04(findPeer04(data)["routes-received"]) >= 2
@@ -103,11 +100,14 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
+	if _, err := requireDone04(ctx, p, "request bgp rib inject 127.0.0.1 ipv6/unicast 2001:db8::/32 origin igp nexthop 2001:db8::1"); err != nil {
+		return err
+	}
 	both, err := requireDone04(ctx, p, "show bgp")
 	if err != nil {
 		return err
 	}
-	v4, err := requireDone04(ctx, p, "show bgp ipv4/unicast")
+	v4, err := requireDone04(ctx, p, "show bgp family ipv4 unicast")
 	if err != nil {
 		return err
 	}
@@ -116,6 +116,12 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	}
 	if number04(findPeer04(v4)["routes-received"]) != 1 {
 		return fmt.Errorf("ipv4/unicast routes-received is not 1: %v", v4)
+	}
+	if number04(findPeer04(both)["accepted-prefixes"]) != 2 {
+		return fmt.Errorf("distinct learned prefixes did not stay scoped after synthetic injection: all=%v ipv4=%v", both, v4)
+	}
+	if number04(findPeer04(v4)["accepted-prefixes"]) != 1 {
+		return fmt.Errorf("distinct learned prefixes did not stay scoped after synthetic injection: all=%v ipv4=%v", both, v4)
 	}
 	fmt.Fprintln(os.Stderr, "OK: summary route counts merged and family scoped")
 	return nil

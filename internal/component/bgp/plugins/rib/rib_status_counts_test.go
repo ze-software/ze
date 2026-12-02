@@ -1,0 +1,86 @@
+package rib
+
+import (
+	"net/netip"
+	"testing"
+	"unsafe"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/core/family"
+)
+
+func TestRIBStatusCountsDestinationsPerOwner(t *testing.T) {
+	r := newTestRIBManager(t)
+	addr := netip.MustParseAddr("192.0.2.1")
+	fam := family.IPv4Unicast
+	in := storage.NewPeerRIB(addr.String())
+	in.SetAddPath(fam, true)
+	attrs := concatBytes(testWireOriginIGP, testWireNextHop)
+	in.Insert(fam, attrs, []byte{0, 0, 0, 1, 24, 10, 0, 0})
+	in.Insert(fam, attrs, []byte{0, 0, 0, 2, 24, 10, 0, 0})
+	r.bgpPeers[1] = in
+	r.peerMeta[1] = &peerMetadata{Address: addr}
+	r.peerMeta[2] = &peerMetadata{Address: addr}
+	r.peerUp[2] = true
+	prefix := netip.MustParsePrefix("10.0.0.0/24")
+	r.ribOut[1] = map[family.Family]map[ribOutKey]ribOutEntry{
+		fam: {
+			{Prefix: prefix, PathID: 1}: {},
+			{Prefix: prefix, PathID: 2}: {},
+		},
+	}
+
+	plain := r.status(fam.String()).(map[string]any)
+	plainOwners := plain["route-counts-by-owner"].(map[string]any)
+	require.Equal(t, map[string]any{"in": 2, "out": 2}, plainOwners["1"])
+
+	resultCode, status, err := r.handleCommand("show bgp rib status", "", []string{fam.String(), "prefix-counts"})
+	require.NoError(t, err)
+	require.Equal(t, statusDone, resultCode)
+	data := status.(map[string]any)
+	owners := data["route-counts-by-owner"].(map[string]any)
+	require.Equal(t, map[string]any{"in": 2, "out": 2, "accepted-prefixes": 1, "sent-prefixes": 1}, owners["1"])
+	require.Equal(t, map[string]any{"in": 0, "out": 0, "accepted-prefixes": 0, "sent-prefixes": 0}, owners["2"])
+}
+
+func TestRIBStatusSelectedTableRevisionIsFamilyScoped(t *testing.T) {
+	r := newTestRIBManager(t)
+	v4 := family.IPv4Unicast
+	v6 := family.IPv6Unicast
+	prefix4 := netip.MustParsePrefix("203.0.113.0/24")
+	prefix6 := netip.MustParsePrefix("2001:db8::/32")
+	shard4 := r.bestPrev.familyShards(v4, true).shardFor(prefix4)
+	shard6 := r.bestPrev.familyShards(v6, true).shardFor(prefix6)
+	shard4.store.insert(prefix4, nil, bestPrevRecord{}, "")
+	shard6.store.insert(prefix6, nil, bestPrevRecord{}, "")
+	shard6.store.delete(prefix6, nil)
+
+	scoped := r.statusWithPrefixCounts(v4.String(), true)
+	require.Equal(t, uint64(1), scoped["rib-entries"])
+	require.Equal(t, uint64(1), scoped["table-version"])
+	all := r.statusWithPrefixCounts("", true)
+	require.Equal(t, uint64(1), all["rib-entries"])
+	require.Equal(t, uint64(3), all["table-version"])
+}
+
+// VALIDATES: Inline selected-record bytes follow the selected family and
+// include the native record shape for families without CIDR storage.
+func TestRIBStatusBytesCountSelectedRecordsByFamily(t *testing.T) {
+	r := newTestRIBManager(t)
+	cidr := family.IPv4Unicast
+	native := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec}
+	prefix := netip.MustParsePrefix("203.0.113.0/24")
+	key := []byte{5, 1, 24, 203, 0, 113}
+	r.bestPrev.familyShards(cidr, true).shardFor(prefix).store.insert(prefix, nil, bestPrevRecord{}, "")
+	nativeTable := r.bestPrev.familyShards(native, true)
+	nativeTable.shards[0].store.insert(netip.Prefix{}, key, bestPrevRecord{}, string(key))
+
+	wantCIDR := uint64(unsafe.Sizeof(bestPrevRecord{}))
+	wantNative := uint64(unsafe.Sizeof(opaqueBestPrev{}))
+	require.Equal(t, wantCIDR, r.statusWithPrefixCounts(cidr.String(), true)["rib-record-bytes"])
+	require.Equal(t, wantNative, r.statusWithPrefixCounts(native.String(), true)["rib-record-bytes"])
+	require.Equal(t, wantCIDR+wantNative, r.statusWithPrefixCounts("", true)["rib-record-bytes"])
+	require.Equal(t, uint64(0), r.statusWithPrefixCounts(family.IPv6Unicast.String(), true)["rib-record-bytes"])
+}

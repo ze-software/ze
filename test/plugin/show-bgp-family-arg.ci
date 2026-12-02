@@ -1,14 +1,10 @@
-# Test: `show bgp ipv4` still passes the family as an argument.
+# Test: Does the live dispatcher accept a modeled family path and its summary,
+#       while refusing both old paths with the replacement spelling?
 #
-# VALIDATES: spec-cli-dispatch-child-guard AC-4 and AC-5 of
-#            spec-cli-show-bgp-is-the-command. The dispatch guard refuses a
-#            parent match only when the leftover tokens reach a REGISTERED path.
-#            A value typed after a command still reaches its handler, in the
-#            shorthand form and in the full afi/safi form.
-# PREVENTS:  R-1, a guard that refuses any match leaving tokens over. That rule
-#            passes its own unit test and breaks every argument-taking command.
-#            Also the family filter losing its own diagnosis: a family nobody
-#            negotiated must name the family, never report an unknown command.
+# The fixture crosses the process dispatch boundary and queries a live
+# Established session whose IPv4 unicast family can be observed.
+# VALIDATES: family and summary resolve through the live dispatcher. A
+#            supported family with no configured peer gives an empty view.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

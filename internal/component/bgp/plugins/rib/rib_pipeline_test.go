@@ -180,7 +180,9 @@ func TestFilterCommunity(t *testing.T) {
 	}
 
 	src := &sliceSource{items: items}
-	f := newCommunityFilter(src, "65000:100")
+	value, err := attribute.ParseCommunity("65000:100")
+	require.NoError(t, err)
+	f := newCommunityFilter(src, attribute.Community(value))
 
 	var results []RouteItem
 	for {
@@ -425,6 +427,71 @@ func TestShowPipelineReceivedScope(t *testing.T) {
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	count := parsed["count"]
 	assert.Equal(t, float64(1), count, "expected 1 received route")
+}
+
+// VALIDATES: A path ID does not split a destination, and filters apply before
+// either total is counted.
+func TestShowRIBTotalsCountsPrefixesAndPaths(t *testing.T) {
+	r := newTestRIBManager(t)
+	fam := family.IPv4Unicast
+	addr := netip.MustParseAddr("192.0.2.1")
+	peerRIB := storage.NewPeerRIB(addr.String())
+	peerRIB.SetAddPath(fam, true)
+	attrs := concatBytes(testWireOriginIGP, testWireNextHop)
+	peerRIB.Insert(fam, attrs, []byte{0, 0, 0, 0, 24, 10, 0, 0})
+	peerRIB.Insert(fam, attrs, []byte{0, 0, 0, 1, 24, 10, 0, 0})
+	peerRIB.Insert(fam, attrs, []byte{0, 0, 0, 0, 24, 10, 0, 1})
+	r.peerMeta[1] = &peerMetadata{Address: addr}
+	r.bgpPeers[1] = peerRIB
+	sentPrefix := netip.MustParsePrefix("10.0.0.0/24")
+	r.ribOut[1] = map[family.Family]map[ribOutKey]ribOutEntry{
+		fam: {
+			{Prefix: sentPrefix, PathID: 8}: {AddPath: true},
+			{Prefix: sentPrefix, PathID: 9}: {AddPath: true},
+		},
+	}
+
+	for _, tc := range []struct {
+		scope, prefix   string
+		prefixes, paths int
+	}{
+		{"received", "10.0.", 2, 3},
+		{"received", "10.0.0.", 1, 2},
+		{"received", "10.0.2.", 0, 0},
+		{"advertised", "10.0.", 1, 2},
+		{"sent-received", "10.0.", 2, 5},
+	} {
+		t.Run(tc.scope+"/"+tc.prefix, func(t *testing.T) {
+			result := r.showPipeline("*", ribPipe(tc.scope, "prefix", tc.prefix, "totals"))
+			_, _, err := commandAnswer(result)
+			require.NoError(t, err)
+			var totals map[string]int
+			require.NoError(t, json.Unmarshal(mustMarshal(t, result), &totals))
+			require.Equal(t, map[string]int{"prefix-count": tc.prefixes, "path-count": tc.paths}, totals)
+		})
+	}
+}
+
+// VALIDATES: Received and advertised FlowSpec paths share a destination when
+// their wire lengths use different encodings.
+func TestShowRIBTotalsCountOneFlowSpecRuleAcrossDirections(t *testing.T) {
+	r := newTestRIBManager(t)
+	fam := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec}
+	addr := netip.MustParseAddr("192.0.2.1")
+	peerRIB := storage.NewPeerRIB(addr.String())
+	peerRIB.Insert(fam, testWireOriginIGP, []byte{5, 1, 24, 203, 0, 113})
+	r.peerMeta[1] = &peerMetadata{Address: addr}
+	r.bgpPeers[1] = peerRIB
+	wire := []byte{240, 5, 1, 24, 203, 0, 113}
+	sent, ok := ribOutRouteKey(fam, wire, false)
+	require.True(t, ok)
+	r.ribOut[1] = map[family.Family]map[ribOutKey]ribOutEntry{
+		fam: {sent: {NativeNLRI: string(wire)}},
+	}
+	result := r.showPipeline("*", ribPipe("sent-received", "family", fam.String(), "totals"))
+	_, _, err := commandAnswer(result)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"prefix-count":1,"path-count":2}`, string(mustMarshal(t, result)))
 }
 
 // TestShowPipelineSentScope verifies sent scope returns only outbound.
@@ -1099,6 +1166,32 @@ func TestShowRibLastPipeline(t *testing.T) {
 	require.Len(t, results, 2)
 	assert.Equal(t, "10.0.3.0/24", results[0].Prefix)
 	assert.Equal(t, "10.0.4.0/24", results[1].Prefix)
+}
+
+// VALIDATES: A path buffered by last keeps its attributes after the source
+// advances to another peer and the first peer withdraws the path.
+func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
+	r := newTestRIBManager(t)
+	fam := family.IPv4Unicast
+	first := storage.NewPeerRIB("192.0.2.1")
+	second := storage.NewPeerRIB("192.0.2.2")
+	firstNLRI := []byte{24, 203, 0, 113}
+	first.Insert(fam, concatBytes(testWireOriginIGP, testWireNextHop), firstNLRI)
+	second.Insert(fam, testWireOriginIGP, []byte{24, 198, 51, 100})
+	r.bgpPeers[1], r.bgpPeers[2] = first, second
+	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
+	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
+
+	source, release := r.newShowSource("*", scopeReceived, wholeTableRead{}, false)
+	defer release()
+	var inspection inspectionRun
+	defer inspection.release()
+	current := inspection.apply(pipelineStage{kind: filterLast, arg: "2"}, source)
+	item, more := current.Next()
+	require.True(t, more)
+	require.Equal(t, "203.0.113.0/24", item.Prefix)
+	require.True(t, first.Remove(fam, firstNLRI))
+	require.Contains(t, showRow(item), "next-hop")
 }
 
 // TestShowRibLastHugeN verifies that a huge N does not preallocate: the lazy

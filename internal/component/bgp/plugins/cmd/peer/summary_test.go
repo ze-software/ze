@@ -17,6 +17,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -52,7 +53,7 @@ func TestBgpSummaryFormat(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -94,7 +95,7 @@ func TestBgpSummaryNoPeers(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -106,11 +107,8 @@ func TestBgpSummaryNoPeers(t *testing.T) {
 	assert.Equal(t, 0, summary["peers-established"])
 }
 
-// TestBgpSummary_FilterByFamily verifies summary-family handler returns
-// only peers that have negotiated the requested family.
-//
-// VALIDATES: `show bgp <family> summary` filters on NegotiatedFamilies.
-// PREVENTS: returning peers that never negotiated the family.
+// TestBgpSummary_FilterByFamily verifies the selected family includes
+// configured down peers and excludes peers configured solely for other families.
 func TestBgpSummary_FilterByFamily(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -130,6 +128,9 @@ func TestBgpSummary_FilterByFamily(t *testing.T) {
 				Address:            netip.MustParseAddr("192.0.2.3"),
 				PeerAS:             rpc.RemoteASOf(65003),
 				State:              plugin.PeerStateStopped,
+				ConfiguredFamilies: []family.Family{family.IPv6Unicast},
+				FSMState:           "IDLE",
+				AdministrativeDown: true,
 				NegotiatedFamilies: nil,
 			},
 		},
@@ -137,7 +138,7 @@ func TestBgpSummary_FilterByFamily(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args("ipv6/unicast"))
+	resp, err := handleBgpSummary(ctx, family.IPv6Unicast)
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -146,17 +147,19 @@ func TestBgpSummary_FilterByFamily(t *testing.T) {
 	summary := map[string]any(data)
 	assert.Equal(t, "ipv6/unicast", summary["family"])
 	assert.Equal(t, 3, summary["peers-configured"])
-	assert.Equal(t, 1, summary["peers-in-family"])
+	assert.Equal(t, 2, summary["peers-in-family"])
 
 	peers, ok := summary["peers"].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, peers, 1)
+	require.Len(t, peers, 2)
 	assert.Equal(t, "192.0.2.1", peers[0]["address"])
+	assert.Equal(t, "192.0.2.3", peers[1]["address"])
+	assert.Equal(t, false, peers[1]["family-negotiated"])
+	assert.Equal(t, true, peers[1]["administrative-down"])
 }
 
-// TestBgpSummary_FamilyShorthand verifies that "ipv4"/"ipv6"/"l2vpn"
-// short forms expand correctly.
-func TestBgpSummary_FamilyShorthand(t *testing.T) {
+// TestBgpSummary_FamilyPath exercises the AFI and SAFI through the dispatcher.
+func TestBgpSummary_FamilyPath(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
 			{
@@ -167,9 +170,9 @@ func TestBgpSummary_FamilyShorthand(t *testing.T) {
 		},
 		stats: plugin.ReactorStats{PeerCount: 1},
 	}
-	ctx := newTestContext(reactor)
+	ctx := newDispatchContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args("ipv4"))
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp family ipv4 unicast")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	data, ok := resp.Data.(plugin.Map)
@@ -178,8 +181,8 @@ func TestBgpSummary_FamilyShorthand(t *testing.T) {
 	assert.Equal(t, "ipv4/unicast", summary["family"])
 }
 
-// TestBgpSummary_UnknownFamilyRejects verifies the handler rejects an
-// un-negotiated family with the valid-list in the error message.
+// TestBgpSummary_UnknownFamilyRejects verifies the handler refuses an
+// unregistered family with the valid-list in the error message.
 //
 // VALIDATES: exact-or-reject rule; operator gets the concrete valid set.
 func TestBgpSummary_UnknownFamilyRejects(t *testing.T) {
@@ -192,13 +195,14 @@ func TestBgpSummary_UnknownFamilyRejects(t *testing.T) {
 			},
 		},
 	}
-	ctx := newTestContext(reactor)
+	ctx := newDispatchContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args("ipv6/unicast"))
-	require.NoError(t, err)
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp family ipv4 evpn")
+	require.Error(t, err)
+	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	msg := resp.Error
-	assert.Contains(t, msg, "ipv6/unicast")
+	assert.Contains(t, msg, "ipv4/evpn")
 	assert.Contains(t, msg, "ipv4/unicast")
 }
 
@@ -208,13 +212,13 @@ func TestBgpSummary_UnknownFamilyRejects(t *testing.T) {
 // VALIDATES: daemon-not-running path; no nil-pointer dereference.
 func TestBgpSummary_NilReactor(t *testing.T) {
 	t.Run("nil ctx", func(t *testing.T) {
-		resp, err := handleBgpSummary(nil, commandtest.Args())
+		resp, err := handleBgpSummary(nil, family.Family{})
 		require.Error(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Equal(t, "reactor not available", resp.Error)
 	})
 	t.Run("nil reactor on ctx", func(t *testing.T) {
-		resp, err := handleBgpSummary(newTestContext(nil), commandtest.Args())
+		resp, err := handleBgpSummary(newTestContext(nil), family.Family{})
 		require.Error(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Equal(t, "reactor not available", resp.Error)
@@ -228,7 +232,7 @@ func TestBgpSummary_NilReactor(t *testing.T) {
 // VALIDATES: ISSUE #2 from /ze-review -- unbounded operator string is
 // rejected at the boundary before it lands in the response envelope.
 func TestBgpSummary_FamilyArgValidation(t *testing.T) {
-	ctx := newTestContext(&mockReactor{})
+	ctx := newDispatchContext(&mockReactor{})
 	cases := []struct {
 		name string
 		arg  string
@@ -241,11 +245,15 @@ func TestBgpSummary_FamilyArgValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, err := handleBgpSummary(ctx, commandtest.Args(tc.arg))
-			require.NoError(t, err)
+			var invocation textbuf.Buffer
+			invocation.Str("show bgp family ")
+			command.WriteInvocationValue(&invocation, tc.arg)
+			invocation.Str(" unicast")
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, invocation.String())
+			require.Error(t, err)
+			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
-			msg := resp.Error
-			assert.NotEmpty(t, msg)
+			assert.NotEmpty(t, resp.Error)
 		})
 	}
 }
@@ -391,7 +399,7 @@ func TestBgpSummaryUptimeTruncatedToSecond(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)
@@ -468,7 +476,7 @@ func TestBgpSummaryEmitsStateChangedAndLastError(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)
@@ -501,7 +509,7 @@ func TestBgpSummaryStateChangedAndLastErrorEmpty(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)
@@ -580,15 +588,15 @@ func TestLastErrorFormat(t *testing.T) {
 func TestParseRibRouteCounts(t *testing.T) {
 	raw := []byte(`{"running":true,"routes-in":3,"route-counts":{` +
 		`"192.0.2.1":{"in":2,"out":3},"192.0.2.2":{"in":1,"out":0}}}`)
-	counts := parseRibRouteCounts(raw)
+	counts := parseRIBSummary(raw).RouteCounts
 	require.Len(t, counts, 2)
-	assert.Equal(t, ribRouteCount{in: 2, out: 3}, counts["192.0.2.1"])
-	assert.Equal(t, ribRouteCount{in: 1, out: 0}, counts["192.0.2.2"])
+	assert.Equal(t, ribRouteCount{In: 2, Out: 3}, counts["192.0.2.1"])
+	assert.Equal(t, ribRouteCount{In: 1, Out: 0}, counts["192.0.2.2"])
 
 	// Best-effort: absent map, malformed JSON, and empty input all yield nil.
-	assert.Nil(t, parseRibRouteCounts([]byte(`{"running":true}`)))
-	assert.Nil(t, parseRibRouteCounts([]byte(`not json`)))
-	assert.Nil(t, parseRibRouteCounts(nil))
+	assert.Nil(t, parseRIBSummary([]byte(`{"running":true}`)).RouteCounts)
+	assert.Nil(t, parseRIBSummary([]byte(`not json`)).RouteCounts)
+	assert.Nil(t, parseRIBSummary(nil).RouteCounts)
 }
 
 // TestMergeRibRouteCounts verifies the birdwatcher route-count keys are added
@@ -599,7 +607,7 @@ func TestParseRibRouteCounts(t *testing.T) {
 // keys; a nil map (RIB absent) adds nothing.
 // PREVENTS: faking accepted/exported to 0 when the RIB is unavailable (AC-5).
 func TestMergeRibRouteCounts(t *testing.T) {
-	counts := map[string]ribRouteCount{"192.0.2.1": {in: 60, out: 50}}
+	counts := map[string]ribRouteCount{"192.0.2.1": {In: 60, Out: 50}}
 
 	row := map[string]any{"address": "192.0.2.1"}
 	mergeRibRouteCounts(row, "192.0.2.1", counts)
@@ -639,7 +647,7 @@ func TestBgpSummaryWithoutRibOmitsRouteCounts(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -831,24 +839,31 @@ func declaredColumnNames(t *testing.T, cmd string) map[string]bool {
 // declaration covering only part of the row, which reads as an arbitrary break
 // rather than an order.
 func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
+	establishedAt := time.Date(2026, 12, 1, 13, 42, 0, 0, time.UTC)
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
 			{
-				Address:            netip.MustParseAddr("192.0.2.1"),
-				PeerHostname:       "edge1",
-				PeerDomainName:     "example.net",
-				PeerAS:             rpc.RemoteASOf(65001),
-				State:              plugin.PeerStateEstablished,
-				NegotiatedFamilies: []family.Family{family.IPv4Unicast},
+				Address:                 netip.MustParseAddr("192.0.2.1"),
+				PeerHostname:            "edge1",
+				PeerDomainName:          "example.net",
+				PeerAS:                  rpc.RemoteASOf(65001),
+				State:                   plugin.PeerStateEstablished,
+				NegotiatedFamilies:      []family.Family{family.IPv4Unicast},
+				EstablishedAt:           establishedAt,
+				WireMessagesMeasured:    true,
+				SessionMessagesMeasured: true,
+				IncomingQueueMeasured:   true,
+				OutgoingQueueMeasured:   true,
+				OutgoingBufferMeasured:  true,
 			},
 		},
-		stats: plugin.ReactorStats{PeerCount: 1, RouterID: 0x0a000001, LocalAS: 65000},
+		stats: plugin.ReactorStats{PeerCount: 1, RouterID: 0x0a000001, LocalAS: 65000, PeerRecordSizeBytes: 256},
 	}
 	ctx := newTestContext(reactor)
 
 	// The family argument is what adds "family" and "peers-in-family", so the
 	// filtered call is the one whose outer record carries every key.
-	resp, err := handleBgpSummary(ctx, commandtest.Args("ipv4/unicast"))
+	resp, err := handleBgpSummary(ctx, family.IPv4Unicast)
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -857,11 +872,16 @@ func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, peers, 1)
 
-	// The rib plugin is absent from this context, so its three keys never reach
-	// the row. Merge them here so the comparison covers the full key set the
-	// command can produce (R-4).
+	// The RIB plugin is absent in this context. Merge a measured snapshot
+	// to cover the columns that only render with a loaded RIB.
 	row := peers[0]
-	mergeRibRouteCounts(row, "192.0.2.1", map[string]ribRouteCount{"192.0.2.1": {in: 7, out: 3}})
+	in, out := 6, 3
+	mergeRibRouteCounts(row, "192.0.2.1", map[string]ribRouteCount{
+		"192.0.2.1": {In: 7, Out: 3, AcceptedPrefixes: &in, SentPrefixes: &out},
+	})
+	rib := parseRIBSummary([]byte(`{"rib-entries":7,"rib-record-bytes":512,"table-version":7}`))
+	mergeRIBTableStats(data, &rib)
+	assert.Equal(t, uint64(512), data[fieldRIBRecordBytes])
 
 	declared := declaredColumnNames(t, "show bgp")
 	for key := range row {
@@ -941,7 +961,7 @@ func TestBgpSummaryPayloadIsFlat(t *testing.T) {
 		},
 	}
 
-	resp, err := handleBgpSummary(newTestContext(reactor), commandtest.Args())
+	resp, err := handleBgpSummary(newTestContext(reactor), family.Family{})
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -994,7 +1014,7 @@ func TestBgpSummaryFamilyKeysAreSiblings(t *testing.T) {
 		stats: plugin.ReactorStats{PeerCount: 2, RouterID: 0x0a000001, LocalAS: 65000},
 	}
 
-	resp, err := handleBgpSummary(newTestContext(reactor), commandtest.Args("ipv4"))
+	resp, err := handleBgpSummary(newTestContext(reactor), family.IPv4Unicast)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -1036,23 +1056,16 @@ func TestBgpOverviewAnswersTheSummary(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusDone, resp.Status)
 
-		want, err := handleBgpSummary(newTestContext(reactor), commandtest.Args())
+		want, err := handleBgpSummary(newTestContext(reactor), family.Family{})
 		require.NoError(t, err)
 		assert.Equal(t, want.Data, resp.Data, "the object command must give the summary")
 	})
 
-	// AC-5. The family reaches the overview as `show bgp ipv4` now that the
-	// longer path is gone, so the scoping is asserted here rather than only on
-	// handleBgpSummary (TestBgpSummary_FilterByFamily).
-	t.Run("family argument", func(t *testing.T) {
+	t.Run("retired family argument", func(t *testing.T) {
 		resp, err := handleBgpOverview(newTestContext(reactor), commandtest.Args("ipv4"))
-		require.NoError(t, err)
-		assert.Equal(t, plugin.StatusDone, resp.Status, "a family still scopes the overview")
-
-		data, ok := resp.Data.(plugin.Map)
-		require.True(t, ok)
-		assert.Equal(t, "ipv4/unicast", data["family"], "the shorthand expands and the scope is reported")
-		assert.Equal(t, 1, data["peers-in-family"], "the filtered count is the family's, not the total")
+		require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "show bgp family ipv4 unicast")
 	})
 
 	t.Run("an oversized token is bounded in the message", func(t *testing.T) {
@@ -1144,7 +1157,7 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	// this test is about.
 	ribRoutes := command.ColumnOrder{
 		"peer", "direction", "family", "prefix",
-		"next-hop", "path-id", "as-path", "origin", "local-pref", "med", "communities",
+		"next-hop", "path-id", "as-path", "origin", "local-preference", "med", "community",
 	}
 	// The orders the other in-tree packages declare for their own commands.
 	// Each is a value the empty declarations here never override.
@@ -1336,7 +1349,7 @@ func TestSummaryCarriesDescriptionAndGroup(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)

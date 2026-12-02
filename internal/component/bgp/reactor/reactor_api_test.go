@@ -3,6 +3,7 @@ package reactor
 import (
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,9 @@ func TestPeerInfoPopulatesStats(t *testing.T) {
 
 	settings := NewPeerSettings(mustParseAddr("192.0.2.1"), 65000, 65001, 0x01010101)
 	peer := NewPeer(settings)
+	peer.session = peer.newSession()
+	establishUpdateReadFixture(t, peer.session)
+	peer.establishedSession.Store(peer.session)
 	peer.incrUpdatesReceived()
 	peer.incrUpdatesReceived()
 	peer.incrUpdatesSent()
@@ -48,6 +52,68 @@ func TestPeerInfoPopulatesStats(t *testing.T) {
 	assert.True(t, p.Uptime > 0, "uptime should be non-zero for established peer")
 }
 
+// VALIDATES: queue depth reflects waiting entries, keyed by the full peer
+// endpoint even when another configured peer shares its address.
+func TestPeerInfoMeasuresWaitingQueueEntries(t *testing.T) {
+	r := New(&Config{})
+	address := mustParseAddr("192.0.2.1")
+	firstSettings := NewPeerSettings(address, 65000, 65001, 0x01010101)
+	firstSettings.Port = 179
+	secondSettings := NewPeerSettings(address, 65000, 65001, 0x01010101)
+	secondSettings.Port = 1179
+	first, second := NewPeer(firstSettings), NewPeer(secondSettings)
+	first.deliverChan = make(chan deliveryItem, 2)
+	first.deliverChan <- deliveryItem{}
+	r.peers[firstSettings.PeerKey()] = first
+	r.peers[secondSettings.PeerKey()] = second
+
+	// Hold a worker's queues still while reading the snapshot. Inflated
+	// credits stand in for work already removed from the waiting queues.
+	worker := &fwdWorker{
+		ch:              make(chan fwdItem, 2),
+		overflow:        []fwdItem{{peer: first}, {peer: first}},
+		overflowPending: new(atomic.Int64),
+	}
+	worker.ch <- fwdItem{peer: first}
+	worker.pending.Store(6)
+	worker.overflowPending.Store(7)
+	first.fwdChannelPending.Store(8)
+	firstKey := fwdKey{peerAddr: firstSettings.PeerKey()}
+	r.fwdPool.workers[firstKey] = worker
+	const bufferSize = 128
+	r.fwdPool.registerOutgoingPool(firstKey, bufferSize)
+
+	peers := (&reactorAPIAdapter{r: r}).Peers()
+	require.Len(t, peers, 2)
+	require.True(t, peers[0].IncomingQueueMeasured)
+	require.Equal(t, 1, peers[0].IncomingQueueUpdates)
+	require.True(t, peers[0].OutgoingQueueMeasured)
+	require.Equal(t, 3, peers[0].OutgoingQueueWorkItems)
+	require.True(t, peers[0].OutgoingBufferMeasured)
+	require.Equal(t, uint64(peerPoolSize*bufferSize), peers[0].OutgoingBufferBytes)
+	require.True(t, peers[1].IncomingQueueMeasured)
+	require.Zero(t, peers[1].IncomingQueueUpdates)
+	require.True(t, peers[1].OutgoingQueueMeasured)
+	require.Zero(t, peers[1].OutgoingQueueWorkItems)
+	require.True(t, peers[1].OutgoingBufferMeasured)
+	require.Zero(t, peers[1].OutgoingBufferBytes)
+}
+
+// VALIDATES: a pool that began shutdown cannot report a measured empty queue.
+func TestPeerInfoOmitsUnavailableForwardQueueMeasurement(t *testing.T) {
+	r := New(&Config{})
+	settings := NewPeerSettings(mustParseAddr("192.0.2.1"), 65000, 65001, 0x01010101)
+	r.peers[settings.PeerKey()] = NewPeer(settings)
+	r.fwdPool.Stop()
+
+	peers := (&reactorAPIAdapter{r: r}).Peers()
+	require.Len(t, peers, 1)
+	require.True(t, peers[0].IncomingQueueMeasured)
+	require.False(t, peers[0].OutgoingQueueMeasured)
+	require.True(t, peers[0].OutgoingBufferMeasured)
+	require.Zero(t, peers[0].OutgoingBufferBytes)
+}
+
 // TestPeerInfoUptimeUsesEstablishedAt verifies per-peer uptime, not reactor start time.
 //
 // VALIDATES: Uptime comes from peer's EstablishedAt, not reactor.startTime.
@@ -58,6 +124,9 @@ func TestPeerInfoUptimeUsesEstablishedAt(t *testing.T) {
 
 	settings := NewPeerSettings(mustParseAddr("192.0.2.1"), 65000, 65001, 0x01010101)
 	peer := NewPeer(settings)
+	peer.session = peer.newSession()
+	establishUpdateReadFixture(t, peer.session)
+	peer.establishedSession.Store(peer.session)
 	peer.state.Store(int32(PeerStateEstablished))
 	// Peer established just now — uptime should be ~0, not ~1 hour
 	peer.setEstablishedNow()
@@ -69,6 +138,7 @@ func TestPeerInfoUptimeUsesEstablishedAt(t *testing.T) {
 
 	require.Len(t, peers, 1)
 	// Uptime should be close to 0, not close to 1 hour
+	assert.Positive(t, peers[0].Uptime)
 	assert.Less(t, peers[0].Uptime, 10*time.Second, "uptime should reflect peer establishment, not reactor start")
 }
 

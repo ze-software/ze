@@ -156,6 +156,15 @@ func reconstructRoute(entry ribOutEntry, fam family.Family, key ribOutKey) *Rout
 	if err != nil || len(wireBytes) == 0 {
 		return route
 	}
+	readRouteAttributes(route, wireBytes, true)
+	if entry.NextHop != "" {
+		route.NextHop = entry.NextHop
+	}
+	return route
+}
+
+// readRouteAttributes projects preserved attributes for route inspection.
+func readRouteAttributes(route *Route, wireBytes []byte, asn4 bool) {
 	route.RawAttrs = hex.EncodeToString(wireBytes)
 
 	// The MP_REACH_NLRI next hop wins over a legacy NEXT_HOP whatever their order:
@@ -176,8 +185,17 @@ func reconstructRoute(entry ribOutEntry, fam family.Family, key ribOutKey) *Rout
 				route.Origin = &o
 			}
 		case attribute.AttrASPath:
-			// Route.ASPath is []uint32 (flat); AS_SET segments are flattened.
-			route.ASPath = parseASPathWire(value)
+			if asn4 {
+				route.ASPath = parseASPathWire(value)
+			} else {
+				segments := attribute.NewASPathIterator(value, false)
+				for _, asns, ok := segments.Next(); ok; _, asns, ok = segments.Next() {
+					numbers := attribute.NewASNIterator(asns, false)
+					for number, present := numbers.Next(); present; number, present = numbers.Next() {
+						route.ASPath = append(route.ASPath, number)
+					}
+				}
+			}
 		case attribute.AttrNextHop:
 			if len(value) == 4 {
 				route.NextHop = net.IP(value).String()
@@ -205,11 +223,6 @@ func reconstructRoute(entry ribOutEntry, fam family.Family, key ribOutKey) *Rout
 	if mpNextHop != "" {
 		route.NextHop = mpNextHop
 	}
-	if entry.NextHop != "" {
-		route.NextHop = entry.NextHop
-	}
-
-	return route
 }
 
 // parseASPathWire extracts ASN sequence from wire AS_PATH value (4-byte ASNs).

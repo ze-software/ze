@@ -152,6 +152,10 @@ func (s *Session) routeRefreshBoRRBeforeEOR(body []byte) bool {
 // negotiated family list, which already includes classic IPv4 without MP.
 // It MUST NOT be copied into a replacement observedBGPWriter.
 func (w *observedBGPWriter) complete(frame []byte) {
+	w.session.wireMessages.sent.Add(1)
+	if peer := w.session.peerWireMessages; peer != nil {
+		peer.sent.Add(1)
+	}
 	// RFC 7313 Section 4. These are the complete RFC4724 EOR lengths:
 	// BGP header[0:19], IPv4 empty UPDATE[19:23], or MP_UNREACH carrying
 	// AFI[26:28]/SAFI[28] (extended attr length shifts that pair by one).

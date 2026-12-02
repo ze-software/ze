@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -32,6 +33,7 @@ type ribConfig struct {
 	selectionDeferral time.Duration
 	expectedPeers     []netip.Addr
 	aggregates        aggregateConfig
+	inspectionPolicy  *policy.Registry
 }
 
 // unconfiguredRIB is what the rib runs before any config: one best path, no
@@ -98,6 +100,18 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 	if readDistances {
 		cfg.distances = distances
 	}
+	readPolicy := false
+	for _, section := range sections {
+		if section.Root != policy.RootName {
+			continue
+		}
+		definitions, err := policy.RegistryFromSection(section)
+		if err != nil {
+			return ribConfig{}, false, err
+		}
+		cfg.inspectionPolicy = definitions
+		readPolicy = true
+	}
 	for _, section := range sections {
 		if section.Root != configRootBGP {
 			continue
@@ -145,6 +159,9 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 		return cfg, true, nil
 	}
 	if readDistances {
+		return cfg, true, nil
+	}
+	if readPolicy {
 		return cfg, true, nil
 	}
 	return ribConfig{}, false, nil
@@ -209,6 +226,7 @@ func (r *RIBManager) installConfig(cfg ribConfig, recordsNotation bool) error {
 	if !reflect.DeepEqual(previousAggregates, nextAggregates) {
 		r.recomputeAllAggregates()
 	}
+	r.inspectionPolicy.Store(cfg.inspectionPolicy)
 	return nil
 }
 

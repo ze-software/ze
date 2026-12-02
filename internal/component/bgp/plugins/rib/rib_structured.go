@@ -519,6 +519,7 @@ func (r *RIBManager) admitReceivedPeer(se *rpc.StructuredEvent, peerAddr netip.A
 		Address:        peerAddr,
 		PeerASN:        peerAS,
 		LocalASN:       se.LocalAS,
+		IsIBGP:         se.IsIBGP,
 		RemoteRouterID: se.RemoteRouterID,
 		ContextID:      contextID,
 		GroupName:      se.PeerGroup,
@@ -745,6 +746,7 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		}
 		stored.addRefs()
 		r.ribOut[destinationOwner][fam][key] = stored
+		r.noteSentPathIDLocked(destinationOwner, fam, key.PathID)
 		if recovery {
 			r.projectRecoveryWriteLocked(destinationOwner, fam, key)
 		}

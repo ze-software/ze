@@ -264,7 +264,25 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "*"); err != nil {
 		return err
 	}
-	for _, command := range []string{"show bgp ipv4", "show bgp ipv4/unicast"} {
+	// The EOR event can reach the observer before the successful socket flush
+	// credits the exact sent-frame counter.
+	flushed := func(result plugin15Result) bool {
+		if !plugin15Done(result) {
+			return false
+		}
+		data, _ := plugin15Map(result)
+		rows, _ := data["peers"].([]any)
+		if len(rows) != 1 {
+			return false
+		}
+		peer, _ := rows[0].(map[string]any)
+		return plugin15Number(peer["session-messages-sent"]) >= 3
+	}
+	ready := plugin15PollCommand(ctx, p, "show bgp family ipv4 unicast", 40, 25*time.Millisecond, flushed)
+	if !flushed(ready) {
+		return fmt.Errorf("IPv4 family overview did not report the flushed EOR frame: %s", ready.text())
+	}
+	for _, command := range []string{"show bgp family ipv4 unicast", "show bgp family ipv4 unicast | summary"} {
 		r := plugin15Dispatch(ctx, p, command)
 		if !plugin15Done(r) {
 			return fmt.Errorf("%s status=%s data=%s", command, r.status, r.text())
@@ -279,14 +297,64 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if data["family"] != familyIPv4Unicast {
 			return fmt.Errorf("%s did not scope to ipv4/unicast: %v", command, data["family"])
 		}
+		peers, ok := data["peers"].([]any)
+		if !ok {
+			return fmt.Errorf("%s did not include one configured peer: %v", command, data)
+		}
+		if len(peers) != 1 {
+			return fmt.Errorf("%s did not include one configured peer: %v", command, data)
+		}
+		peer, _ := peers[0].(map[string]any)
+		establishedAt, _ := peer["established-at"].(string)
+		badEstablished := func() error {
+			return fmt.Errorf("%s did not report the established session and complete frame counts: %v", command, peer)
+		}
+		if _, err := time.Parse(time.RFC3339Nano, establishedAt); err != nil {
+			return badEstablished()
+		}
+		if peer["fsm-state"] != "ESTABLISHED" {
+			return badEstablished()
+		}
+		if plugin15Number(peer["messages-received"]) < 2 {
+			return badEstablished()
+		}
+		if plugin15Number(peer["messages-sent"]) < 3 {
+			return badEstablished()
+		}
+		if !strings.Contains(command, "|") && (plugin15Number(peer["session-messages-received"]) < 2 ||
+			plugin15Number(peer["session-messages-sent"]) < 3) {
+			return fmt.Errorf("%s did not report current connection frame counts: %v", command, peer)
+		}
 	}
-	unnegotiated := plugin15Dispatch(ctx, p, "show bgp l2vpn")
-	message := unnegotiated.text()
-	if unnegotiated.status != statusError || !strings.Contains(message, "l2vpn") {
-		return fmt.Errorf("show bgp l2vpn must reject and name the family: status=%s data=%q", unnegotiated.status, message)
+	for _, command := range []string{"show bgp ipv4", "show bgp ipv4/unicast | summary"} {
+		retired := plugin15Dispatch(ctx, p, command)
+		if retired.status != statusError {
+			return fmt.Errorf("%s did not name the replacement: status=%s data=%q", command, retired.status, retired.text())
+		}
+		if !strings.Contains(retired.text(), "show bgp family ipv4 unicast") {
+			return fmt.Errorf("%s did not name the replacement: status=%s data=%q", command, retired.status, retired.text())
+		}
 	}
-	if strings.Contains(message, "unknown command") {
-		return fmt.Errorf("a known family is not an unknown command: %q", message)
+	unconfigured := plugin15Dispatch(ctx, p, "show bgp family ipv6 unicast | summary")
+	if !plugin15Done(unconfigured) {
+		return fmt.Errorf("registered unconfigured family must give an empty view: %s", unconfigured.text())
+	}
+	data, err := plugin15Map(unconfigured)
+	if err != nil {
+		return err
+	}
+	peers, ok := data["peers"].([]any)
+	badUnconfigured := func() error {
+		return fmt.Errorf("unconfigured IPv6 unicast view reported %v", data)
+	}
+	if data["family"] != "ipv6/unicast" {
+		return badUnconfigured()
+	}
+	if !ok {
+		return badUnconfigured()
+	}
+	if len(peers) != 0 {
+		return badUnconfigured()
 	}
 	fmt.Fprintln(os.Stderr, "OK: the family argument reaches the summary handler")
 	return nil

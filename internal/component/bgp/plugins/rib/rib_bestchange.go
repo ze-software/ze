@@ -447,10 +447,11 @@ func (r bestPathRecord) resolve(interner *bestPrevInterner, action routeaction.A
 // last published label values beside those records; pool handles can be reused
 // after a withdrawal and therefore cannot identify the previous publication.
 type bestPrevStore struct {
-	cidr   bool
-	direct *store.Store[bestPrevRecord] // cidr: one record per prefix
-	opaque map[string]opaqueBestPrev    // !cidr: one record per route key (routeIdentity)
-	labels map[netip.Prefix][]uint32    // CIDR labels only; bounded by direct's live records
+	revision uint64 // Selected record writes and removals, under the shard lock.
+	cidr     bool
+	direct   *store.Store[bestPrevRecord] // cidr: one record per prefix
+	opaque   map[string]opaqueBestPrev    // !cidr: one record per route key (routeIdentity)
+	labels   map[netip.Prefix][]uint32    // CIDR labels only; bounded by direct's live records
 }
 
 // bestPrevRecord is the stored best path of one route: the packed winner and
@@ -529,6 +530,7 @@ func (s *bestPrevStore) lookup(pfx netip.Prefix, routeKey []byte) (bestPrevRecor
 // insert stores rec, and for a non-CIDR route the winner's wire route, under
 // the same key lookup reads. Overwrites any previous record at that key.
 func (s *bestPrevStore) insert(pfx netip.Prefix, routeKey []byte, rec bestPrevRecord, route string) {
+	s.revision++
 	if !s.cidr {
 		s.opaque[string(routeKey)] = opaqueBestPrev{prev: rec, route: route}
 		return
@@ -539,11 +541,20 @@ func (s *bestPrevStore) insert(pfx netip.Prefix, routeKey []byte, rec bestPrevRe
 // delete removes the record under the same key lookup reads.
 func (s *bestPrevStore) delete(pfx netip.Prefix, nlriBytes []byte) {
 	if !s.cidr {
-		delete(s.opaque, string(nlriBytes))
+		s.deleteOpaque(string(nlriBytes))
 		return
 	}
 	delete(s.labels, pfx)
-	s.direct.Delete(pfx)
+	if s.direct.Delete(pfx) {
+		s.revision++
+	}
+}
+
+func (s *bestPrevStore) deleteOpaque(key string) {
+	if _, found := s.opaque[key]; found {
+		delete(s.opaque, key)
+		s.revision++
+	}
 }
 
 // purgeBestPrevForPeer walks every bestPrev shard across every family and
@@ -638,7 +649,7 @@ func (r *RIBManager) purgeBestPrevSlot(peerIdx uint16) map[family.Family][]bestC
 					if rec.rec.peerIdx() != peerIdx {
 						continue
 					}
-					delete(sh.store.opaque, key)
+					sh.store.deleteOpaque(key)
 					r.bestPathInterner.releasePeer(peerIdx)
 					changes = append(changes, bestChangeEntry{
 						Action:  ribevents.BestChangeWithdraw,

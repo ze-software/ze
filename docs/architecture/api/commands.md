@@ -171,15 +171,20 @@ rest to that handler as arguments. A parent registered at a short path would
 therefore own the whole subtree below it, children another owner registered
 included. `show bgp` is a builtin key; `show bgp rpki status` is a PLUGIN name that
 `Dispatch` reaches only after the builtin match fails, so an unguarded match sends
-the rpki subtree to the summary handler, which reads its first argument as an
-address family.
+the rpki subtree to the parent overview handler.
 
 `matchBuiltinTokens` refuses its match when a LONGER prefix of the input is itself a
 registered command. It asks all three registries the dispatcher resolves from: the
 builtin keys, the plugin registry, and the subsystem handlers. The test is a
 registered PATH, never the presence of leftover tokens, because leftovers are how
-every argument-taking command works: `show bgp ipv4` still reaches its
-handler with the family.
+every argument-taking command works. `show bgp family ipv4 unicast` reaches
+the registered family command with the two values after its path.
+
+A command whose required leaves carry `ze:positional-only` consumes them
+in command-model order after the last path keyword. The CLI takes bare values
+in those positions. REST, gRPC, MCP and web forms write their named fields
+into the same positions through `WriteInvocation`.
+<!-- source: internal/component/command/arguments.go -- WriteInvocation; internal/component/command/argbind.go -- bindOrderedArgs -->
 
 The client-side lookup carries the same rule, and the two are separate because they
 read different registries. Neither is derived from the other.
@@ -4137,6 +4142,14 @@ built, from the command string the wrapper already holds, and it reaches
 alphabetical keys, because a program reads those three and key order carries no
 meaning for a program.
 
+A command can also declare the child value to display for an object-valued
+column. BGP route tables display each path attribute's value in one cell.
+Structured formats continue to include the attribute flags. A column keeps
+its original field name, and selection and matching still run on the original
+answer.
+<!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+
 A command declares one order per record shape. `show bgp` renders an
 outer record and a list of peer rows. Both carry an `uptime` key in a different
 position. So the renderer applies the declaration that names the most of the
@@ -4283,14 +4296,14 @@ the chain it stands for. The chain is expanded in the process that PARSES it,
 and for a plugin's alias that process MUST be the daemon. Read "Where an alias
 resolves, and where it does not" below.
 
-`show bgp` registers the two in-tree aliases that exist. Both are a selection
-among sibling keys, because that answer carries its aggregates and its `peers`
-array at the same level:
+`show bgp` and `show bgp family` register two aliases. Their answers carry
+aggregate fields beside the `peers` array, so an alias can select fields from
+either level.
 
-| Alias | Expands to |
+| Alias | Fields selected |
 |-------|-----------|
-| `summary` | `display router-id local-as uptime peers-configured peers-established` |
-| `peers` | `display peers` |
+| `summary` | Router and family aggregates and a peer table with session state, establishment time, wire counters, queue depths and prefix counts. |
+| `peers` | The complete peer rows under `peers`. |
 
 The BGP RPKI plugin declares a third, `summary` on `show bgp rpki`, over the
 Stage 1 channel the next section describes.

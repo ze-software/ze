@@ -156,6 +156,10 @@ func (s *Session) observeReceivedFrame(kind msgtype.MessageType, wire []byte) {
 	if len(wire) == 0 {
 		return
 	}
+	s.wireMessages.received.Add(1)
+	if s.peerWireMessages != nil {
+		s.peerWireMessages.received.Add(1)
+	}
 	s.teeCapture(uint8(kind), wire)
 	s.observeReceivedWire(wire)
 	if s.prefixMetrics != nil {

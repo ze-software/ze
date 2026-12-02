@@ -20,6 +20,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -34,6 +35,7 @@ func init() {
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview", Handler: handleBgpOverview},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview-family", Handler: handleBgpFamilyOverview},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-capabilities", Handler: handleBgpPeerCapabilities},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-statistics", Handler: handleBgpPeerStatistics},
 	)
@@ -154,77 +156,74 @@ const cmdRibStatus = "show bgp rib status"
 
 // ribRouteCount is a peer's Adj-RIB-In (in) and Adj-RIB-Out (out) size.
 type ribRouteCount struct {
-	in  int
-	out int
+	In               int  `json:"in"`
+	Out              int  `json:"out"`
+	AcceptedPrefixes *int `json:"accepted-prefixes"`
+	SentPrefixes     *int `json:"sent-prefixes"`
 }
 
-// fetchRibRouteCounts asks the bgp-rib plugin for its per-peer route counts.
+type ribSummary struct {
+	RouteCounts        map[string]ribRouteCount `json:"route-counts"`
+	RouteCountsByOwner map[string]ribRouteCount `json:"route-counts-by-owner"`
+	RIBEntries         *uint64                  `json:"rib-entries"`
+	RIBRecordBytes     *uint64                  `json:"rib-record-bytes"`
+	TableVersion       *uint64                  `json:"table-version"`
+}
+
+// fetchRIBSummary asks the bgp-rib plugin for its per-peer and table counts.
 // famFilter (the summary's expanded afi/safi filter, or "") scopes the counts to
 // one family so a family-filtered summary reports family-scoped, not all-family,
-// counts. Best-effort by design: returns nil when the plugin is not loaded
+// counts. Returns an empty snapshot when the plugin is not loaded
 // (ForwardToPlugin -> ErrUnknownCommand) or on any error, so the summary still
 // renders — the route-count keys are omitted, never faked to 0.
-func fetchRibRouteCounts(ctx *pluginserver.CommandContext, famFilter string) map[string]ribRouteCount {
+func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSummary {
 	d := ctx.Dispatcher()
 	if d == nil {
-		return nil
+		return ribSummary{}
 	}
 	var args []string
 	if famFilter != "" {
 		args = []string{famFilter}
 	}
+	args = append(args, "prefix-counts")
 	resp, err := d.ForwardToPlugin(ctx, cmdRibStatus, args, "")
 	if err != nil || resp == nil || resp.Status != plugin.StatusDone {
-		return nil
+		return ribSummary{}
 	}
 	raw, ok := resp.Data.(plugin.RawJSON)
+	// refuse-by-default: guards handleBgpSummary -- unavailable RIB snapshot leaves pointer fields nil so summary omits counts rather than faking zero
 	if !ok {
-		return nil
+		return ribSummary{}
 	}
-	return parseRibRouteCounts([]byte(raw))
+	return parseRIBSummary([]byte(raw))
 }
 
-// parseRibRouteCounts extracts the per-peer `route-counts` map from a
-// `show bgp rib status` JSON response (produced by RIBManager.status). Returns
-// nil on absence or malformed input; a nil map merges as "no counts".
-func parseRibRouteCounts(raw []byte) map[string]ribRouteCount {
-	if len(raw) == 0 {
-		return nil
-	}
-	var payload struct {
-		RouteCounts map[string]struct {
-			In  int `json:"in"`
-			Out int `json:"out"`
-		} `json:"route-counts"`
-	}
+func parseRIBSummary(raw []byte) ribSummary {
+	var payload ribSummary
+	// refuse-by-default: guards handleBgpSummary -- unavailable RIB snapshot leaves pointer fields nil so summary omits counts rather than faking zero
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil
+		return ribSummary{}
 	}
-	if len(payload.RouteCounts) == 0 {
-		return nil
-	}
-	counts := make(map[string]ribRouteCount, len(payload.RouteCounts))
-	for addr, c := range payload.RouteCounts {
-		counts[addr] = ribRouteCount{in: c.In, out: c.Out}
-	}
-	return counts
+	return payload
 }
 
-// mergeRibRouteCounts adds the birdwatcher route-count keys to a peer row when
-// the RIB reported counts for that address. routes-received and routes-accepted
-// are both the Adj-RIB-In size: Ze retains only accepted routes (rejects are
-// dropped at the reactor gate and never stored), so there is no separate
-// pre-policy received count here. routes-filtered is deliberately never emitted
-// — Ze does not retain filtered routes (ai/rules/repo-maintenance.md).
-// When counts is nil (RIB absent) the keys are omitted rather than faked to 0.
-func mergeRibRouteCounts(row map[string]any, addr string, counts map[string]ribRouteCount) {
-	c, ok := counts[addr]
+// mergeRibRouteCounts keeps the birdwatcher compatibility names for path
+// counts. Both received and accepted describe the post-import paths held by
+// this RIB. The summary uses distinct accepted and sent prefixes instead.
+func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRouteCount) {
+	c, ok := counts[key]
 	if !ok {
 		return
 	}
-	row["routes-received"] = c.in
-	row["routes-accepted"] = c.in
-	row["routes-sent"] = c.out
+	row["routes-received"] = c.In
+	row["routes-accepted"] = c.In
+	row["routes-sent"] = c.Out
+	if c.AcceptedPrefixes != nil {
+		row["accepted-prefixes"] = *c.AcceptedPrefixes
+	}
+	if c.SentPrefixes != nil {
+		row["sent-prefixes"] = *c.SentPrefixes
+	}
 }
 
 // maxFamilyArgLen caps the address-family argument echoed back in
@@ -238,38 +237,38 @@ const maxFamilyArgLen = 32
 // reaching the rejection message.
 var familyArgRE = regexp.MustCompile(`^[a-z0-9/_-]+$`)
 
-// handleBgpOverview answers `show bgp`, the object typed with no subcommand.
-// It gives the summary, which is what every sibling object command gives:
-// `show ospf`, `show vrrp` and `show l2tp` each answer with an overview.
-//
-// A leftover token here is the address family the summary accepts, or a
-// subcommand nobody registered. The dispatcher has already refused every path
-// that IS registered below `show bgp` (matchBuiltinTokens in
-// internal/component/plugin/server/command.go). So a token that names no family
-// names no command either, and it is reported as the unknown command it is.
-//
-// The family test is a registry lookup, not validateFamilyArg. That guard bounds
-// the length and the charset of the string, and "nonsense" passes it.
-//
-// The command reads ONE token, so a second one is refused rather than dropped.
-// The dispatcher hands over every trailing token it could not consume
-// (matchBuiltinTokens), and a handler that indexes args[0] alone answers a
-// different question than the operator asked.
+// handleBgpOverview answers the all-family view and diagnoses retired spellings.
 func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	if len(args) > 0 && !isFamilyArg(args[0]) {
-		return unknownBgpPath(args[:1],
-			"names no subcommand and no address family")
+	if len(args) == 0 {
+		return handleBgpSummary(ctx, family.Family{})
 	}
-	// The family is the last token `show bgp` reads, so anything after it
-	// reached nobody. Answering the family-scoped summary here gave the
-	// operator a different question's answer and told them nothing about the
-	// token they typed (plan/journal/silent-fall-through.md, 2026-08-21).
-	if len(args) > 1 {
-		return unknownBgpPath(args[:2],
-			"names no subcommand: show bgp takes one address family and nothing after it")
+	if strings.EqualFold(args[0], "summary") {
+		path := retiredFamilyPath(args[1:])
+		return unknownBgpPath(args[:min(len(args), 2)], "uses a retired summary spelling; use "+path+" | summary")
 	}
-	return handleBgpSummary(ctx, validated)
+	if path := retiredFamilyPath(args); path != cmdBgp {
+		return unknownBgpPath(args[:min(len(args), 2)], "uses a retired family spelling; use "+path)
+	}
+	return unknownBgpPath(args[:1], "names no subcommand; see ze help command")
+}
+
+func retiredFamilyPath(args []string) string {
+	if len(args) == 0 {
+		return cmdBgp
+	}
+	if !isFamilyArg(args[0]) {
+		return cmdBgp
+	}
+	selected := expandFamilyShorthand(strings.ToLower(args[0]))
+	if len(args) > 1 && validateFamilyArg(args[1]) == nil {
+		pair := strings.ToLower(args[0] + "/" + args[1])
+		if _, ok := family.LookupFamily(pair); ok {
+			selected = pair
+		}
+	}
+	afi, safi, _ := strings.Cut(selected, "/")
+	return cmdBgpFamily + " " + afi + " " + safi
 }
 
 // unknownBgpPath answers the refusal for tokens below `show bgp` that name no
@@ -301,32 +300,24 @@ func isFamilyArg(in string) bool {
 	return ok
 }
 
-// handleBgpSummary returns a BGP summary table with per-peer
-// statistics: aggregate totals plus per-peer rows.
-//
-// It is registered against no wire method of its own. handleBgpOverview
-// (ze-bgp:overview, `show bgp`) is the only caller: the overview decides
-// whether the leftover token is an address family or an unknown subcommand,
-// and this builds the payload once that question is answered. Keeping the two
-// apart keeps a dispatch concern out of a payload builder.
-//
-// With no arguments: every configured peer appears in the table.
-//
-// With one argument: the argument is an AFI/SAFI string (full form
-// like "ipv4/unicast" / "l2vpn/evpn", or one of the shorthands
-// `ipv4`, `ipv6`, `l2vpn` which expand to `ipv4/unicast`,
-// `ipv6/unicast`, `l2vpn/evpn` respectively). Only peers that have
-// completed RFC 4760 multiprotocol negotiation for the requested
-// family appear in the table. Unknown or un-negotiated families
-// reject with the sorted set of families any peer has actually
-// negotiated, so the operator sees exactly what is reachable on the
-// current daemon.
-//
-// Any other shorthand (e.g. `bgp-ls`, IPv4/VPN, labeled-unicast)
-// requires the full `afi/safi` form — the shorthand table is
-// deliberately small to avoid masking typos.
-func handleBgpSummary(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+func handleBgpFamilyOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	afi, _ := validated.Value("afi")
+	safi, _ := validated.Value("safi")
+	selected, ok := family.LookupFamily(strings.ToLower(afi + "/" + safi))
+	if !ok {
+		known := family.RegisteredFamilyNames()
+		slices.Sort(known)
+		err := opererr.New("unknown BGP family "+afi+"/"+safi,
+			"Registered address families are "+textbuf.Join(known, ", ")+".",
+			"show bgp family ipv4 unicast")
+		return plugin.OperatorErrorResponse(err), err
+	}
+	return handleBgpSummary(ctx, selected)
+}
+
+// handleBgpSummary builds the same peer rows for all families or one selected
+// family. The family view includes configured peers before negotiation.
+func handleBgpSummary(ctx *pluginserver.CommandContext, selected family.Family) (*plugin.Response, error) {
 	if ctx == nil || ctx.Reactor() == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -334,49 +325,32 @@ func handleBgpSummary(ctx *pluginserver.CommandContext, validated command.Valida
 		}, errReactorNotAvailable
 	}
 
+	scoped := selected != (family.Family{})
 	var familyFilter string
-	if len(args) > 0 {
-		if err := validateFamilyArg(args[0]); err != nil {
-			return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
-		}
-		familyFilter = expandFamilyShorthand(args[0])
+	if scoped {
+		familyFilter = selected.String()
 	}
-
 	reactor := ctx.Reactor()
 	allPeers := reactor.Peers()
 	stats := reactor.Stats()
-
-	// Single pass over allPeers: build the `peers[]` rows, count
-	// established-in-filter, and collect the set of families any peer
-	// has negotiated. The family set is only consumed when the filter
-	// does not match any peer (rejectFamily); building it here avoids
-	// a second iteration in the reject path.
+	rib := fetchRIBSummary(ctx, familyFilter)
 	established := 0
-	matched := false
+	var peerOutgoingBufferBytes uint64
+	peerOutgoingBuffersMeasured := true
 	peerRows := make([]map[string]any, 0, len(allPeers))
-	var seen map[string]struct{}
-	var famFilter family.Family
-	if familyFilter != "" {
-		seen = make(map[string]struct{})
-		famFilter, _ = family.LookupFamily(familyFilter)
-	}
-	// Per-peer route counts owned by the bgp-rib plugin (Adj-RIB-In/Out sizes).
-	// Best-effort: nil when the plugin is absent, in which case the route-count
-	// keys are simply omitted (never faked to 0).
-	ribCounts := fetchRibRouteCounts(ctx, familyFilter)
 	for i := range allPeers {
 		p := &allPeers[i]
-		if familyFilter != "" {
-			for _, f := range p.NegotiatedFamilies {
-				seen[f.String()] = struct{}{}
-			}
-			if !slices.Contains(p.NegotiatedFamilies, famFilter) {
-				continue
-			}
-			matched = true
+		negotiated := scoped && slices.Contains(p.NegotiatedFamilies, selected)
+		if scoped && !negotiated && !slices.Contains(p.ConfiguredFamilies, selected) {
+			continue
 		}
 		if p.State == plugin.PeerStateEstablished {
 			established++
+		}
+		if p.OutgoingBufferMeasured {
+			peerOutgoingBufferBytes += p.OutgoingBufferBytes
+		} else {
+			peerOutgoingBuffersMeasured = false
 		}
 		// The description is what the operator wrote and nothing else: a peer
 		// with no `description` leaf answers "", never its group or its name.
@@ -400,13 +374,14 @@ func handleBgpSummary(ctx *pluginserver.CommandContext, validated command.Valida
 			fieldEORSent:            p.EORSent,
 			fieldConnectionsDropped: p.ConnectionsDropped,
 		}
+		addSummarySessionFields(row, p)
+		if scoped {
+			row["family-negotiated"] = negotiated
+		}
 		setRemoteAS(row, p)
 		addPeerFQDNRowFields(row, p.PeerHostname, p.PeerDomainName)
-		mergeRibRouteCounts(row, p.Address.String(), ribCounts)
+		mergeRibPeerCounts(row, p, &rib)
 		peerRows = append(peerRows, row)
-	}
-	if familyFilter != "" && !matched {
-		return rejectFamily(familyFilter, seen)
 	}
 
 	// Convert uint32 router-id to dotted-quad IP string. Note: 0 renders
@@ -427,11 +402,91 @@ func handleBgpSummary(ctx *pluginserver.CommandContext, validated command.Valida
 		"peers-established": established,
 		fieldPeers:          peerRows,
 	}
-	if familyFilter != "" {
+	if scoped {
 		summary["family"] = familyFilter
 		summary["peers-in-family"] = len(peerRows)
 	}
+	if peerOutgoingBuffersMeasured {
+		summary[fieldPeerOutgoingBufferBytes] = peerOutgoingBufferBytes
+	}
+	if stats.PeerRecordSizeBytes != 0 {
+		summary[fieldPeerRecordBytes] = uint64(len(peerRows)) * stats.PeerRecordSizeBytes
+	}
+	mergeRIBTableStats(summary, &rib)
 	return &plugin.Response{Status: plugin.StatusDone, Data: summary}, nil
+}
+
+func mergeRIBTableStats(summary plugin.Map, rib *ribSummary) {
+	if rib.RIBEntries != nil {
+		summary["rib-entries"] = *rib.RIBEntries
+	}
+	if rib.RIBRecordBytes != nil {
+		summary[fieldRIBRecordBytes] = *rib.RIBRecordBytes
+	}
+	if rib.TableVersion != nil {
+		summary["table-version"] = *rib.TableVersion
+	}
+}
+
+const (
+	fieldIncomingQueueUpdates    = "incoming-queue-updates"
+	fieldOutgoingQueueWorkItems  = "outgoing-queue-work-items"
+	fieldOutgoingBufferBytes     = "outgoing-buffer-bytes"
+	fieldPeerOutgoingBufferBytes = "peer-outgoing-buffer-bytes"
+	fieldPeerRecordBytes         = "peer-record-bytes"
+	fieldRIBRecordBytes          = "rib-record-bytes"
+)
+
+func addSummarySessionFields(row map[string]any, p *plugin.PeerInfo) {
+	const bgpVersion = 4
+	row["bgp-version"] = bgpVersion
+	row[fieldFSMState] = p.FSMState
+	row[fieldLocalAS] = asn.Of(p.LocalAS)
+	row["administrative-down"] = p.AdministrativeDown
+	row["connections-established"] = p.ConnectionsEstablished
+	if p.WireMessagesMeasured {
+		row["messages-received"] = p.WireMessagesReceived
+		row["messages-sent"] = p.WireMessagesSent
+	}
+	if p.SessionMessagesMeasured {
+		row["session-messages-received"] = p.SessionMessagesReceived
+		row["session-messages-sent"] = p.SessionMessagesSent
+	}
+	if p.IncomingQueueMeasured {
+		row[fieldIncomingQueueUpdates] = p.IncomingQueueUpdates
+	}
+	if p.OutgoingQueueMeasured {
+		row[fieldOutgoingQueueWorkItems] = p.OutgoingQueueWorkItems
+	}
+	if p.OutgoingBufferMeasured {
+		row[fieldOutgoingBufferBytes] = p.OutgoingBufferBytes
+	}
+	row["up-down"] = "never"
+	switch {
+	case !p.EstablishedAt.IsZero():
+		row["established-at"] = p.EstablishedAt.UTC().Format(time.RFC3339Nano)
+		row["up-down"] = p.Uptime.Truncate(time.Second).String()
+	case p.State == plugin.PeerStateEstablished:
+		row["up-down"] = "unavailable"
+	case p.HasEstablished:
+		row["up-down"] = p.Downtime.Truncate(time.Second).String()
+	}
+}
+
+func mergeRibPeerCounts(row map[string]any, p *plugin.PeerInfo, rib *ribSummary) {
+	if p.PeerOwner == 0 {
+		mergeRibRouteCounts(row, p.Address.String(), rib.RouteCounts)
+		return
+	}
+	// Address aggregates can combine sessions to the same transport address.
+	var tb textbuf.Buffer
+	tb.Uint(p.PeerOwner)
+	owner := tb.String()
+	mergeRibRouteCounts(row, owner, rib.RouteCountsByOwner)
+	if _, found := rib.RouteCountsByOwner[owner]; !found && rib.RouteCountsByOwner != nil {
+		row["accepted-prefixes"] = 0
+		row["sent-prefixes"] = 0
+	}
 }
 
 // validateFamilyArg caps length + charset on the operator-supplied
@@ -455,38 +510,7 @@ func validateFamilyArg(in string) error {
 	return nil
 }
 
-// rejectFamily builds the exact-or-reject error naming the families
-// actually negotiated on the current daemon so the operator sees the
-// concrete valid set. `seen` is the set populated during the single
-// handleBgpSummary pass over peers; callers never pass it nil when a
-// filter was active.
-func rejectFamily(wanted string, seen map[string]struct{}) (*plugin.Response, error) {
-	known := make([]string, 0, len(seen))
-	for f := range seen {
-		known = append(known, f)
-	}
-	slices.Sort(known)
-	msg := fmt.Sprintf("unknown or un-negotiated family %q", wanted)
-	if len(known) == 0 {
-		msg += "; no peer has completed negotiation"
-	} else {
-		msg += "; currently negotiated: " + textbuf.Join(known, ", ")
-	}
-	return &plugin.Response{Status: plugin.StatusError, Error: msg}, nil
-}
-
-// expandFamilyShorthand accepts three operator-friendly short forms, expanding
-// "ipv4" and "ipv6" to their unicast family and "l2vpn" to EVPN.
-//
-// WHICH three is a decision of this command and is written here. A family a
-// plugin registers gets no shorthand: the table is deliberately small so a typo
-// like `bgplb` cannot be mis-expanded to a valid-looking family, and any other
-// family (bgp-ls, flowspec, labeled unicast, the per-VRF SAFIs) requires the
-// full afi/safi form. What each one is CALLED is not decided here, so the name
-// comes from the family registry that composed it.
-//
-// Input is compared case-insensitive, and the caller validates the returned
-// name against the families actually negotiated.
+// expandFamilyShorthand expands only former spellings for the migration hint.
 func expandFamilyShorthand(in string) string {
 	switch strings.ToLower(in) {
 	case "ipv4":

@@ -34,7 +34,7 @@ func bestFactRowsDecoded(r *RIBManager, terminal bool) ([]map[string]any, error)
 		// when it answers the whole selection at once (routesDocument, which
 		// `show bgp rib protocol` answers). The `json` word that reached it
 		// on `show bgp rib` is gone (D-7).
-		source, release := r.newShowSource("*", scopeReceived, wholeTableRead{})
+		source, release := r.newShowSource("*", scopeReceived, wholeTableRead{}, false)
 		answer = []byte(newRoutesDocument(source).Meta().JSON)
 		release()
 	} else {

@@ -219,6 +219,32 @@ type PeerInfo struct {
 	FSMState string
 	Uptime   time.Duration
 
+	// Command snapshots carry these session facts. Event formats do not use them.
+	EstablishedAt      time.Time       `json:"-"`
+	Downtime           time.Duration   `json:"-"`
+	HasEstablished     bool            `json:"-"`
+	AdministrativeDown bool            `json:"-"`
+	ConfiguredFamilies []family.Family `json:"-"`
+	// Wire totals remain with this configured peer across TCP reconnects.
+	WireMessagesMeasured bool   `json:"-"`
+	WireMessagesReceived uint64 `json:"-"`
+	WireMessagesSent     uint64 `json:"-"`
+	// A physical session supplies its exact wire counts, including OPEN and EOR once.
+	SessionMessagesMeasured bool   `json:"-"`
+	SessionMessagesReceived uint64 `json:"-"`
+	SessionMessagesSent     uint64 `json:"-"`
+	// Queue depths cover the peer across all address families. The receive
+	// queue holds UPDATEs after coalescing. The forward queues hold work items,
+	// including synchronization entries. Both exclude batches removed by a worker.
+	IncomingQueueMeasured  bool `json:"-"`
+	IncomingQueueUpdates   int  `json:"-"`
+	OutgoingQueueMeasured  bool `json:"-"`
+	OutgoingQueueWorkItems int  `json:"-"`
+
+	// The registered per-peer outgoing buffer pool owns this backing array.
+	OutgoingBufferMeasured bool   `json:"-"`
+	OutgoingBufferBytes    uint64 `json:"-"`
+
 	// InitialReplay identifies the exact session whose peer-up replay is owed.
 	// Zero is not a replay receipt.
 	InitialReplay uint64
@@ -393,7 +419,7 @@ type PeerInfo struct {
 
 	// NegotiatedFamilies is the list of address families that completed
 	// RFC 4760 multiprotocol negotiation with this peer. Empty until OPEN
-	// exchange finishes. Used by `show bgp <family> summary` to scope the
+	// exchange finishes. Used by `show bgp family` to report the
 	// summary table to peers carrying a given address family.
 	NegotiatedFamilies []family.Family
 }
@@ -421,6 +447,8 @@ type ReactorStats struct {
 	PeerCount int
 	RouterID  uint32 // Local BGP router identifier (uint32 IP)
 	LocalAS   uint32 // Local AS number
+	// Size of a single inline peer record. Its referenced allocations are separate.
+	PeerRecordSizeBytes uint64 `json:"-"`
 }
 
 // PeerCapabilitiesInfo holds negotiated and configured BGP capability data for API display.

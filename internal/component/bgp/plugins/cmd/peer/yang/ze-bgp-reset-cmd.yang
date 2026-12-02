@@ -1,0 +1,113 @@
+module ze-bgp-reset-cmd {
+    namespace "urn:ze:bgp-reset:cmd";
+    prefix bgp-reset;
+
+    import ze-extensions { prefix ze; }
+    import ze-bgp-api { prefix bgpapi; }
+
+    description "Explicitly scoped BGP session resets and route refreshes.";
+
+    revision 2026-12-01 { description "Add operator-scoped bulk resets."; }
+
+    typedef group-name {
+        type string { length "1..255"; }
+        description "The exact name of a configured BGP peer group.";
+    }
+
+    container request {
+        config false;
+        container bgp {
+            config false;
+            container reset {
+                config false;
+                description "Choose an explicit scope. Every selected peer has its own result.";
+                ze:help "Reset BGP sessions or refresh their routes.";
+                container all {
+                    config false;
+                    ze:command "ze-bgp:reset-all";
+                    ze:task-support forbidden;
+                    description "Request an Administrative Reset of each current BGP session.";
+                    ze:help "Hard reset all BGP sessions.";
+                }
+                container external {
+                    config false;
+                    ze:command "ze-bgp:reset-external";
+                    ze:task-support forbidden;
+                    description "Select eBGP peers configured for the family and reset their whole sessions.";
+                    ze:help "Hard reset external peers for one family.";
+                    uses bgpapi:overview-family-input;
+                }
+                container peer-group {
+                    config false;
+                    description "Choose a reset mode before naming the peer group and address family.";
+                    ze:help "Reset the sessions or routes of a peer group.";
+                    container hard {
+                        config false;
+                        ze:command "ze-bgp:reset-group-hard";
+                        ze:task-support forbidden;
+                        description "Select group members configured for the family and reset their whole sessions.";
+                        ze:help "Hard reset group members for one family.";
+                        leaf group {
+                            type group-name;
+                            mandatory true;
+                            ze:positional-only;
+                            description "The exact name of the configured peer group to reset.";
+                            ze:help "Configured peer group name.";
+                        }
+                        uses bgpapi:overview-family-input;
+                    }
+                    container soft {
+                        config false;
+                        description "Refresh the named direction on established sessions that negotiated the family.";
+                        ze:help "Refresh group members without closing their sessions.";
+                        container in {
+                            config false;
+                            ze:command "ze-bgp:reset-group-soft-in";
+                            ze:task-support forbidden;
+                            description "Request Route Refresh from each eligible member of the group.";
+                            ze:help "Ask group members to re-advertise to Ze.";
+                            leaf group {
+                                type group-name;
+                                mandatory true;
+                                ze:positional-only;
+                                description "The exact name of the configured peer group to refresh.";
+                                ze:help "Configured peer group name.";
+                            }
+                            uses bgpapi:overview-family-input;
+                        }
+                        container out {
+                            config false;
+                            ze:command "ze-bgp:reset-group-soft-out";
+                            ze:task-support forbidden;
+                            description "Replay the outbound routes of each eligible group member.";
+                            ze:help "Re-advertise Ze routes to group members.";
+                            leaf group {
+                                type group-name;
+                                mandatory true;
+                                ze:positional-only;
+                                description "The exact name of the configured peer group to refresh.";
+                                ze:help "Configured peer group name.";
+                            }
+                            uses bgpapi:overview-family-input;
+                        }
+                        container both {
+                            config false;
+                            ze:command "ze-bgp:reset-group-soft-both";
+                            ze:task-support forbidden;
+                            description "Request inbound refresh and outbound replay independently for each member.";
+                            ze:help "Refresh routes in both directions for group members.";
+                            leaf group {
+                                type group-name;
+                                mandatory true;
+                                ze:positional-only;
+                                description "The exact name of the configured peer group to refresh.";
+                                ze:help "Configured peer group name.";
+                            }
+                            uses bgpapi:overview-family-input;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

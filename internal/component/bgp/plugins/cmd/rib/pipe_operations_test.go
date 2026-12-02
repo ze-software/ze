@@ -56,7 +56,7 @@ func TestPeerRibDeclaresItsOperations(t *testing.T) {
 	require.NotEmpty(t, peerRib, "%s declares no pipe operation", cmdBgpPeerRib)
 	assert.Equal(t, declaredNames(cmdRibShow), peerRib,
 		"%s and %s answer the same rows and must declare the same operations", cmdBgpPeerRib, cmdRibShow)
-	for _, scope := range []string{"received", "advertised", "sent", "sent-received"} {
+	for _, scope := range []string{"received", "advertised", "sent", "sent-received", "candidates"} {
 		assert.Contains(t, peerRib, scope, "%s does not declare the scope %s", cmdBgpPeerRib, scope)
 	}
 	assert.Empty(t, declaredNames("show bgp peer"), "show bgp peer inherits the peer RIB's operations")
@@ -86,8 +86,8 @@ func TestRibDeclaresTheWordsItsReadersAccept(t *testing.T) {
 	}
 }
 
-// TestProtocolRibDeclaresItsOwnSet holds `show bgp rib protocol` to the
-// operations of `show bgp rib` less the scope words.
+// TestProtocolRibDeclaresItsOwnSet checks that protocol reads expose the
+// route operations they support and omit BGP-only operations.
 //
 // VALIDATES: D-3, declaration half. The protocol tables hold received routes
 // only, so a scope means nothing there.
@@ -96,14 +96,15 @@ func TestRibDeclaresTheWordsItsReadersAccept(t *testing.T) {
 func TestProtocolRibDeclaresItsOwnSet(t *testing.T) {
 	protocol := declaredNames(cmdRibProtocol)
 	require.NotEmpty(t, protocol, "%s declares no pipe operation", cmdRibProtocol)
-	scopes := []string{"received", "advertised", "sent", "sent-received"}
+	scopes := []string{"received", "advertised", "sent", "sent-received", "candidates"}
 	for _, scope := range scopes {
 		assert.NotContains(t, protocol, scope, "%s declares the scope %s", cmdRibProtocol, scope)
 	}
-	withoutScopes := slices.DeleteFunc(declaredNames(cmdRibShow), func(name string) bool {
-		return slices.Contains(scopes, name)
+	bgpOnly := append(scopes, "detail", "totals", "community-list", "as-path-list")
+	expected := slices.DeleteFunc(declaredNames(cmdRibShow), func(name string) bool {
+		return slices.Contains(bgpOnly, name)
 	})
-	assert.Equal(t, withoutScopes, protocol)
+	assert.Equal(t, expected, protocol)
 }
 
 // protocolDispatcher registers `show bgp rib protocol` with the argument

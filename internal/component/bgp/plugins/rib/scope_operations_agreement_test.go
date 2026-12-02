@@ -59,7 +59,7 @@ func TestRIBScopeKeywordsMatchTheDeclaredOperations(t *testing.T) {
 	routes := declaredOperationNames(t, "show bgp rib")
 	protocol := declaredOperationNames(t, "show bgp rib protocol")
 	declared := slices.DeleteFunc(slices.Clone(routes), func(name string) bool {
-		return slices.Contains(protocol, name)
+		return name == terminalDetail || name == terminalTotals || isInspectionPolicy(name) || slices.Contains(protocol, name)
 	})
 	require.NotEmpty(t, declared, "show bgp rib declares no operation beyond the protocol reader's")
 
@@ -73,9 +73,9 @@ func TestRIBScopeKeywordsMatchTheDeclaredOperations(t *testing.T) {
 
 	peerRib := declaredOperationNames(t, "show bgp peer rib")
 	best := declaredOperationNames(t, "show bgp rib best")
-	// Every declared word resolves to one of the three scopes the pipeline
+	// Every declared word resolves to a scope the pipeline
 	// reads, so the table maps rather than merely covering the set.
-	resolved := []string{scopeSent, scopeReceived, scopeSentReceived}
+	resolved := []string{scopeSent, scopeReceived, scopeSentReceived, scopeCandidates}
 	for _, value := range declared {
 		require.Contains(t, resolved, scopeKeywords[value],
 			"show bgp rib declares scope %q and scopeKeywords resolves it to something the pipeline does not read", value)

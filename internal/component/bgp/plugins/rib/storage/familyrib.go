@@ -591,6 +591,21 @@ func (r *FamilyRIB) Len() int {
 	return n
 }
 
+// DestinationLen counts a route identity once regardless of the number of
+// ADD-PATH paths it has. Both storage variants key their outer layer by it.
+func (r *FamilyRIB) DestinationLen() int {
+	switch {
+	case r.cidr && r.addPath:
+		return r.multi.Len()
+	case r.cidr:
+		return r.direct.Len()
+	case r.addPath:
+		return len(r.opaqueMulti)
+	default:
+		return len(r.opaque)
+	}
+}
+
 // IterateEntry calls fn for each route with its NLRI bytes and RouteEntry.
 // Under ADD-PATH every (prefix, path-id) pair yields a separate callback.
 // For non-CIDR families the nlriBytes passed to fn is the wire route the path

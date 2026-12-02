@@ -11,9 +11,11 @@
 package rib
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"iter"
 	"net/netip"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -22,9 +24,13 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -42,9 +48,11 @@ type RouteItem struct {
 	Direction rpc.MessageDirection // DirectionReceived / DirectionSent
 
 	// Exactly one of these is set, depending on Direction.
-	HasInEntry bool               // true when InEntry is populated
-	InEntry    storage.RouteEntry // pool-based entry for adj-rib-in
-	OutRoute   *Route             // parsed route for adj-rib-out
+	HasInEntry  bool               // true when InEntry is populated
+	InEntry     storage.RouteEntry // pool-based entry for adj-rib-in
+	OutRoute    *Route             // parsed route for adj-rib-out
+	Origin      *originView        // present only for a local origination contribution
+	originBuild *rpc.OriginBuild
 
 	// MultipathPeers lists the peer addresses of additional equal-cost
 	// paths that share the multipath set with Peer (the primary best).
@@ -75,11 +83,12 @@ type RouteItem struct {
 	// and markNextHopFacts: the prefix for CIDR families, or cloned raw wire
 	// NLRI bytes for non-CIDR entries carrying OtherAttrs (such as transposed
 	// VPN SRv6 Service SIDs).
-	route      netip.Prefix
-	rawNLRI    []byte
-	pathID     uint32
-	addPath    bool
-	storeOwner uint64 // containing observation only, never source authority
+	route             netip.Prefix
+	rawNLRI           []byte
+	pathID            uint32
+	addPath           bool
+	storeOwner        uint64 // containing observation only, never source authority
+	nativeDestination string // canonical non-CIDR destination for prefix counts
 
 	// readAt is the route clock reading taken when the source read InEntry.
 	// The row's age is the time from InEntry.ChangedAt to it (writeRouteAge).
@@ -165,13 +174,14 @@ func retainEntry(entry *storage.RouteEntry) bool {
 }
 
 type inboundSource struct {
-	r       *RIBManager
-	walk    receivedWalk
-	peers   []inboundPeerRef
-	peerIdx int
-	items   []RouteItem
-	itemIdx int
-	count   int
+	r                 *RIBManager
+	walk              receivedWalk
+	peers             []inboundPeerRef
+	peerIdx           int
+	items             []RouteItem
+	itemIdx           int
+	count             int
+	countDestinations bool
 
 	// walked counts the entries the walk handed this source, kept or not. It
 	// is the cost a covering walk promises to bound by the address length,
@@ -251,6 +261,9 @@ func (s *inboundSource) Next() (RouteItem, bool) {
 			if !identified {
 				// An invalid prefix is what markBestFacts skips: no best fact.
 				route = netip.Prefix{}
+				if addPath[fam] && len(nlriBytes) >= 4 {
+					pathID = binary.BigEndian.Uint32(nlriBytes)
+				}
 			}
 			var rawNLRI []byte
 			if !identified {
@@ -258,18 +271,26 @@ func (s *inboundSource) Next() (RouteItem, bool) {
 					rawNLRI = slices.Clone(nlriBytes)
 				}
 			}
+			var nativeDestination string
+			if s.countDestinations && !storage.IsCIDRFamily(fam) {
+				var scratch [nlrisplit.PrefixKeyScratchSize]byte
+				if key, valid := routeIdentity(fam, nlriBytes, addPath[fam], false, scratch[:]); valid {
+					nativeDestination = string(key)
+				}
+			}
 			s.items = append(s.items, RouteItem{
-				Peer:       ref.peer,
-				Family:     fam,
-				Prefix:     prefixStr,
-				Direction:  rpc.DirectionReceived,
-				HasInEntry: true,
-				InEntry:    entry,
-				route:      route,
-				rawNLRI:    rawNLRI,
-				pathID:     pathID,
-				addPath:    addPath[fam],
-				storeOwner: ref.owner,
+				Peer:              ref.peer,
+				Family:            fam,
+				Prefix:            prefixStr,
+				Direction:         rpc.DirectionReceived,
+				HasInEntry:        true,
+				InEntry:           entry,
+				route:             route,
+				rawNLRI:           rawNLRI,
+				pathID:            pathID,
+				addPath:           addPath[fam],
+				storeOwner:        ref.owner,
+				nativeDestination: nativeDestination,
 			})
 			return true
 		})
@@ -459,12 +480,23 @@ func (s *outboundSource) Next() (RouteItem, bool) {
 		for fam, familyRoutes := range s.r.ribOut[peer] {
 			for key, entry := range familyRoutes {
 				rt := reconstructRoute(entry, fam, key)
+				destination, native := key.Prefix, key.Native
+				if fam.SAFI == family.SAFIMPLSLabel {
+					if _, prefix, valid := parsePrevKey(fam, []byte(native), false); valid {
+						destination, native = prefix, ""
+					}
+				} else if ribevents.IsFlowSpec(fam) {
+					// Received FlowSpec storage uses a canonical wire NLRI. The
+					// sent table key omits its length octets.
+					native = ribevents.FlowSpecKey([]byte(entry.NativeNLRI))
+				}
 				s.items = append(s.items, RouteItem{
 					Peer:      peerStr,
 					Family:    fam,
 					Prefix:    rt.Prefix,
 					Direction: rpc.DirectionSent,
 					OutRoute:  rt,
+					route:     destination, nativeDestination: native,
 				})
 			}
 		}
@@ -791,9 +823,8 @@ type communityFilter struct {
 	count     int
 }
 
-func newCommunityFilter(upstream pipelineIterator, communityStr string) *communityFilter {
-	v, _ := attribute.ParseCommunity(communityStr)
-	return &communityFilter{upstream: upstream, community: attribute.Community(v)}
+func newCommunityFilter(upstream pipelineIterator, community attribute.Community) *communityFilter {
+	return &communityFilter{upstream: upstream, community: community}
 }
 
 func (f *communityFilter) Next() (RouteItem, bool) {
@@ -968,14 +999,6 @@ type lastFilter struct {
 	full     bool        // true once buf reached limit and started overwriting
 	drained  bool
 	idx      int // emission cursor over the drained items
-
-	// retain says this filter takes a reference of its own to the pool entry
-	// of every item it keeps. It is set only by a chain whose SOURCE hands an
-	// item's reference back on the next pull (bestSource.Next,
-	// rib_pipeline_best.go): this filter holds items past that pull, so the row
-	// built from one later would otherwise read attributes no reference covers.
-	// The caller that sets it MUST call release when it stops pulling.
-	retain bool
 }
 
 func newLastFilter(upstream pipelineIterator, arg string) *lastFilter {
@@ -1033,11 +1056,8 @@ func (f *lastFilter) drain() {
 // cannot be referenced, and the item then carries the prefix and its peer with
 // no attributes, which is the same answer a route withdrawn mid-walk produces
 // (bestSource.Next).
-//
-// It does nothing when the chain's source keeps its items alive by other means
-// (retain), so `show bgp rib` is unchanged.
 func (f *lastFilter) keep(item RouteItem) RouteItem {
-	if !f.retain || !item.HasInEntry {
+	if !item.HasInEntry {
 		return item
 	}
 	if err := item.InEntry.AddRef(); err != nil {
@@ -1049,14 +1069,14 @@ func (f *lastFilter) keep(item RouteItem) RouteItem {
 
 // drop gives back the reference keep took, for an item leaving the ring.
 func (f *lastFilter) drop(item RouteItem) {
-	if !f.retain || !item.HasInEntry {
+	if !item.HasInEntry {
 		return
 	}
 	item.InEntry.Release()
 }
 
 // release gives back every reference this filter still holds. It MUST be called
-// by the caller that set retain, on every way out of the walk, and it is safe to
+// by the stage owner on every way out of the walk, and it is safe to
 // call more than once and safe to call before anything was pulled.
 func (f *lastFilter) release() {
 	for i := range f.buf {
@@ -1254,7 +1274,14 @@ func (jt *routesDocument) Meta() PipelineMeta {
 func showRow(item RouteItem) map[string]any {
 	row := serializeRouteItem(item)
 	row[rowKeyPeer] = item.Peer
-	row[rowKeyDirection] = item.Direction.String()
+	if item.Origin != nil {
+		row[rowKeyDirection] = "local"
+		row["origin-peer-owner"] = item.Origin.PeerOwner
+		row["origin-receipt"] = item.Origin.Receipt
+		row["origin-source"] = item.Origin.Source
+	} else {
+		row[rowKeyDirection] = item.Direction.String()
+	}
 	return row
 }
 
@@ -1272,6 +1299,10 @@ func serializeRouteItem(item RouteItem) map[string]any {
 
 	if item.HasInEntry {
 		enrichRouteMapFromEntry(routeMap, item.InEntry)
+		if item.addPath {
+			routeMap["path-id"] = item.pathID
+			routeMap["add-path"] = true
+		}
 		writeBestFact(routeMap, item.Best)
 		writeNextHopIneligible(routeMap, item.nextHopUnresolvable)
 		writeSRv6SIDIneligible(routeMap, item.srv6SIDUnresolvable)
@@ -1302,6 +1333,7 @@ const (
 	scopeSent         = "sent"
 	scopeReceived     = "received"
 	scopeSentReceived = "sent-received"
+	scopeCandidates   = "candidates"
 )
 
 // Pipeline stage keywords: the vocabulary an operator types after a pipe.
@@ -1312,12 +1344,16 @@ const (
 // selects on the field the output is keyed by.
 const (
 	// filterPath is the pipeline keyword for AS-path filtering.
-	filterPath      = "path"
-	filterASPath    = "aspath"
-	filterCommunity = "community"
-	filterMatch     = "match"
-	filterFirst     = "first"
-	filterLast      = "last"
+	filterPath          = "path"
+	filterASPath        = "aspath"
+	filterRegexp        = "regexp"
+	filterCIDROnly      = "cidr-only"
+	filterCommunity     = "community"
+	filterCommunityList = "community-list"
+	filterASPathList    = "as-path-list"
+	filterMatch         = "match"
+	filterFirst         = "first"
+	filterLast          = "last"
 
 	// filterCovering selects the received routes whose prefix contains one
 	// address. It is a source selector like `peer`, not a stage: the walk reads
@@ -1334,6 +1370,8 @@ const (
 	terminalCount     = "count"
 	terminalHistogram = "histogram"
 	terminalGraph     = "graph"
+	terminalDetail    = "detail"
+	terminalTotals    = "totals"
 )
 
 // showPipeline builds and executes a pipeline from the operations the engine
@@ -1360,17 +1398,20 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 	// that holds sent routes refuses it rather than answering half the scope.
 	switch held := walk.(type) {
 	case coveringRead:
-		if scope != scopeReceived {
+		if scope != scopeReceived && scope != scopeCandidates {
 			return refuseCoveringScope(held.address)
 		}
 	case exactRead:
-		if scope != scopeReceived {
+		if scope != scopeReceived && scope != scopeCandidates {
 			return refuseExactScope(held.prefix)
 		}
 	case wholeTableRead:
 	}
 	if pipeSelector != "" {
 		selector = pipeSelector
+	}
+	if err := r.bindInspectionPolicies(scope, stages); err != nil {
+		return pipelineRefusal{reason: err}
 	}
 
 	// A walk with no terminal STREAMS: it answers a row generator and the
@@ -1382,17 +1423,35 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 
 	// A terminal builds its whole answer here, so nothing is written to a
 	// transport while this runs and the sources may be drained in one go.
-	source, release := r.newShowSource(selector, scope, walk)
+	source, release := r.newShowSource(selector, scope, walk, stages[len(stages)-1].kind == terminalTotals)
 	defer release()
 
 	// Apply filter stages
 	current := source
+	var inspection inspectionRun
+	defer inspection.release()
 	for _, stage := range stages {
-		current = stage.apply(current)
+		var answer any
+		switch stage.kind {
+		case terminalTotals:
+			answer = countRouteDestinations(current)
+		case terminalDetail:
+			answer = r.routeDetail(current, scope, stage.arg, walk)
+		default:
+			current = inspection.apply(stage, current)
+			continue
+		}
+		if inspection.err != nil {
+			return pipelineRefusal{reason: inspection.err}
+		}
+		return answer
 	}
 
 	// Execute terminal — drain it and return metadata
 	meta := current.Meta()
+	if inspection.err != nil {
+		return pipelineRefusal{reason: inspection.err}
+	}
 	if meta.Refusal != nil {
 		return pipelineRefusal{reason: meta.Refusal}
 	}
@@ -1419,18 +1478,24 @@ const showRowsEnvelopeKey = "routes"
 // walk selects which received routes the received scope reads. showPipeline
 // refuses a covering or exact walk on the other two scopes before it gets here, which
 // is why only the received case passes it on.
-func (r *RIBManager) newShowSource(selector, scope string, walk receivedWalk) (pipelineIterator, func()) {
+func (r *RIBManager) newShowSource(selector, scope string, walk receivedWalk, countDestinations bool) (pipelineIterator, func()) {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
 
 	switch scope {
+	case scopeCandidates:
+		src := newCandidateTableSource(r, selector, walk)
+		src.inbound.countDestinations = countDestinations
+		return src, src.inbound.release
 	case scopeReceived:
 		src := newInboundSource(r, selector, walk)
+		src.countDestinations = countDestinations
 		return src, src.release
 	case scopeSent:
 		return newOutboundSource(r, selector), func() {}
 	default:
 		src := newCombinedSource(r, selector)
+		src.inbound.countDestinations = countDestinations
 		return src, src.release
 	}
 }
@@ -1444,17 +1509,24 @@ func (r *RIBManager) newShowSource(selector, scope string, walk receivedWalk) (p
 // re-interned in a release build.
 func (r *RIBManager) showRows(selector, scope string, walk receivedWalk, stages []pipelineStage) iter.Seq[rpc.RowRecord] {
 	return func(yield func(rpc.RowRecord) bool) {
-		source, release := r.newShowSource(selector, scope, walk)
+		source, release := r.newShowSource(selector, scope, walk, false)
 		defer release()
 
 		current := source
+		var inspection inspectionRun
+		defer inspection.release()
 		for _, stage := range stages {
-			current = stage.apply(current)
+			current = inspection.apply(stage, current)
 		}
 
 		for {
 			item, ok := current.Next()
 			if !ok {
+				if inspection.err != nil {
+					var fault textbuf.Buffer
+					fault.Str(`{"message":`).Quoted(inspection.err.Error()).Byte('}')
+					yield(rpc.RowRecord{Fault: rpc.RawRow(fault.String())})
+				}
 				return
 			}
 			encoded, err := showRowJSON(item)
@@ -1481,9 +1553,12 @@ func (r *RIBManager) showRows(selector, scope string, walk receivedWalk, stages 
 
 // pipelineStage represents a parsed pipeline stage (filter or terminal).
 type pipelineStage struct {
-	kind     string
-	arg      string
-	terminal bool
+	kind        string
+	arg         string
+	terminal    bool
+	pattern     *regexp.Regexp
+	community   attribute.Community
+	policyMatch *policy.Match[policychain.MatchRoute]
 	// row writes the row the stage's reader answers for a route, which is
 	// what a match stage searches (matchFilter). Each parser sets it on the
 	// filter stages it builds: parsePipelineOperations to showRowJSON,
@@ -1495,10 +1570,14 @@ func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 	switch s.kind {
 	case filterPath, filterASPath:
 		return newPathFilter(upstream, s.arg)
+	case filterRegexp:
+		return &routePredicateFilter{upstream: upstream, matches: asPathRegexpMatch(s.pattern)}
+	case filterCIDROnly:
+		return &routePredicateFilter{upstream: upstream, matches: hasNonClassfulMask}
 	case rowKeyPrefix:
 		return newPrefixFilter(upstream, s.arg)
 	case filterCommunity:
-		return newCommunityFilter(upstream, s.arg)
+		return newCommunityFilter(upstream, s.community)
 	case rowKeyFamily:
 		return newFamilyFilter(upstream, s.arg)
 	case filterMatch:
@@ -1531,6 +1610,7 @@ func isPathStage(keyword string) bool {
 var filterKeywords = map[string]bool{
 	filterPath:      true,
 	filterASPath:    true,
+	filterRegexp:    true,
 	rowKeyPrefix:    true,
 	filterCommunity: true,
 	rowKeyFamily:    true,
@@ -1557,6 +1637,7 @@ var scopeKeywords = map[string]string{
 	"sent":          scopeSent,
 	"received":      scopeReceived,
 	"sent-received": scopeSentReceived,
+	"candidates":    scopeCandidates,
 }
 
 // parsePipelineOperations reads the operations the engine declared for the
@@ -1585,6 +1666,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 	selector := ""
 	var walk receivedWalk = wholeTableRead{}
 	var stages []pipelineStage
+	inspection := false
 
 	sawTerminal := false
 	scopeName := ""
@@ -1608,7 +1690,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			continue
 		}
 
-		if terminalKeywords[keyword] {
+		if isShowTerminal(keyword) {
 			if problem := operationTakesNoValue(operation); problem != "" {
 				return "", "", nil, nil, problem
 			}
@@ -1620,7 +1702,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			continue
 		}
 
-		if !isShowFilter(keyword) {
+		if !isShowFilter(keyword) && keyword != filterCIDROnly {
 			var tb textbuf.Buffer
 			return "", "", nil, nil, tb.Str("unknown keyword: ").Str(keyword).String()
 		}
@@ -1630,6 +1712,30 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 		}
 
 		switch keyword {
+		case filterCommunityList, filterASPathList:
+			value, problem := operationValue(operation, keyword+" requires a list name")
+			if problem != "" {
+				return "", "", nil, nil, problem
+			}
+			inspection = true
+			stages = append(stages, pipelineStage{kind: keyword, arg: value})
+		case terminalDetail:
+			if _, whole := walk.(wholeTableRead); !whole {
+				return "", "", nil, nil, "detail takes its own prefix or address; remove exact or covering"
+			}
+			value, problem := operationValue(operation, "detail requires a prefix or IP address")
+			if problem != "" {
+				return "", "", nil, nil, problem
+			}
+			walk, problem = parseDetailWalk(value)
+			if problem != "" {
+				return "", "", nil, nil, problem
+			}
+			if scopeName == "" {
+				scope = scopeCandidates
+			}
+			stages = append(stages, pipelineStage{kind: keyword, arg: value, terminal: true})
+			sawTerminal = true
 		case rowKeyPeer:
 			if selector != "" {
 				return "", "", nil, nil, "duplicate peer filter"
@@ -1683,13 +1789,29 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 		}
 	}
 
+	if inspection && scopeName == "" {
+		scope = scopeCandidates
+	}
 	return scope, selector, walk, stages, ""
+}
+
+// isShowTerminal reports whether keyword is a value-free terminal operation of
+// `show bgp rib`.
+func isShowTerminal(keyword string) bool {
+	if keyword == terminalTotals {
+		return true
+	}
+	return terminalKeywords[keyword]
 }
 
 // isShowFilter reports whether keyword is a filter or a source selector of
 // `show bgp rib`: a word that takes a value and precedes the terminal.
 func isShowFilter(keyword string) bool {
-	if keyword == rowKeyPeer || keyword == filterCovering || keyword == filterExact {
+	switch keyword {
+	case rowKeyPeer, filterCovering, filterExact, terminalDetail:
+		return true
+	}
+	if isInspectionPolicy(keyword) {
 		return true
 	}
 	return filterKeywords[keyword]
@@ -1706,6 +1828,9 @@ func isShowFilter(keyword string) bool {
 // never preallocated.
 func filterStage(operation sdk.PipeOperation) (pipelineStage, string) {
 	keyword := operation.Name
+	if keyword == filterCIDROnly {
+		return pipelineStage{kind: keyword}, operationTakesNoValue(operation)
+	}
 	var missing textbuf.Buffer
 	value, problem := operationValue(operation, missing.Str(keyword).Str(" requires a value").String())
 	if problem != "" {
@@ -1722,7 +1847,22 @@ func filterStage(operation sdk.PipeOperation) (pipelineStage, string) {
 			return pipelineStage{}, tb.Str(keyword).Str(" requires a positive number").String()
 		}
 	}
-	return pipelineStage{kind: keyword, arg: value}, ""
+	stage := pipelineStage{kind: keyword, arg: value}
+	switch keyword {
+	case filterRegexp:
+		pattern, err := compileASPathRegexp(value)
+		if err != nil {
+			return pipelineStage{}, err.Error()
+		}
+		stage.pattern = pattern
+	case filterCommunity:
+		community, err := attribute.ParseCommunity(value)
+		if err != nil {
+			return pipelineStage{}, err.Error()
+		}
+		stage.community = attribute.Community(community)
+	}
+	return stage, ""
 }
 
 // operationValue answers the one value a filter operation carries, or the

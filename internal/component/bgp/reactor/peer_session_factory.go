@@ -29,6 +29,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	p.mu.RUnlock()
 	session.negotiationEpoch = epoch
 	session.doctorPeer = p
+	session.peerWireMessages = &p.counters.wireMessages
 	session.bfdOptIn = p.bfdSettings
 	session.typedNLRIHeld = &p.typedNLRIHeld
 	session.SetClock(p.clock)

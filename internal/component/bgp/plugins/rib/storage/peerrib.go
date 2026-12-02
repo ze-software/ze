@@ -321,6 +321,25 @@ func (r *PeerRIB) FamilyLen(fam family.Family) int {
 	return rib.Len()
 }
 
+// DestinationLen reports one count per route identity in each address
+// family. A zero family selects all families.
+func (r *PeerRIB) DestinationLen(fam family.Family) int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if fam != (family.Family{}) {
+		if table := r.families[fam]; table != nil {
+			return table.DestinationLen()
+		}
+		return 0
+	}
+	total := 0
+	for _, table := range r.families {
+		total += table.DestinationLen()
+	}
+	return total
+}
+
 // Iterate calls fn for each NLRI with its family and RouteEntry.
 // Stops if fn returns false.
 //
@@ -632,6 +651,7 @@ func (r *PeerRIB) PurgeFamilyStale(fam family.Family) int {
 	defer r.mu.Unlock()
 
 	rib, exists := r.families[fam]
+	// refuse-by-default: guards PurgeAllStale -- an absent family holds zero stale routes
 	if !exists {
 		return 0
 	}

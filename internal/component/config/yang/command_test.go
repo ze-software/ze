@@ -224,6 +224,7 @@ func TestPeerCmdModule(t *testing.T) {
 	loader := newFixtureCompiler()
 	err := loader.AddCoreSources()
 	require.NoError(t, err)
+	loadCmdModule(t, loader, "../../../component/bgp/yang/ze-bgp-api.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/peer/yang/ze-peer-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -547,6 +548,7 @@ func TestCliSetCmdModule(t *testing.T) {
 func TestPeerCmdModuleOwnsDeleteBgpPeer(t *testing.T) {
 	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddCoreSources())
+	loadCmdModule(t, loader, "../../../component/bgp/yang/ze-bgp-api.yang")
 	loadCmdModule(t, loader, "../../../component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -588,6 +590,7 @@ func TestBuildCommandTree(t *testing.T) {
 	require.NoError(t, err)
 
 	// Load 3 modules that all contribute to the "request > peer" container
+	loadCmdModule(t, loader, "../../../component/bgp/yang/ze-bgp-api.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/peer/yang/ze-peer-cmd.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/raw/yang/ze-raw-cmd.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"route_refresh/yang/ze-refresh-cmd.yang")

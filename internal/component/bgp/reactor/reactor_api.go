@@ -21,6 +21,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -157,6 +158,20 @@ var _ plugin.FSMHistoryProvider = (*reactorAPIAdapter)(nil)
 // []netip.AddrPort beside a []plugin.PeerInfo that is already far larger, and
 // this snapshot runs on a command goroutine, never on a wire path.
 func (a *reactorAPIAdapter) Peers() []plugin.PeerInfo {
+	result, peerKeys := a.peerSnapshots()
+	// Sample the forward workers after releasing the reactor lock. Workers
+	// can publish congestion events that look peers up in the reactor.
+	if pool := a.r.fwdPool; pool != nil {
+		for i, key := range peerKeys {
+			info := &result[i]
+			info.OutgoingQueueWorkItems, info.OutgoingBufferBytes, info.OutgoingQueueMeasured = pool.outboundSnapshot(key)
+			info.OutgoingBufferMeasured = true
+		}
+	}
+	return result
+}
+
+func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
 
@@ -186,6 +201,14 @@ func (a *reactorAPIAdapter) Peers() []plugin.PeerInfo {
 		localPort, remotePort := p.tCPPorts()
 		local, localString := connectedLocalEndpoint(p, s.LocalAddress, p.localAddrString)
 		importPolicy, exportPolicy := p.policyStatus()
+		p.mu.RLock()
+		session := p.session
+		incomingQueueUpdates := len(p.deliverChan)
+		p.mu.RUnlock()
+		fsmState := fsm.StateIdle
+		if session != nil {
+			fsmState = session.State()
+		}
 		info := plugin.PeerInfo{
 			PeerOwner:            p.sourceOwner,
 			Address:              s.Address,
@@ -206,7 +229,10 @@ func (a *reactorAPIAdapter) Peers() []plugin.PeerInfo {
 			Connect:              s.Connection.Connect,
 			Accept:               s.Connection.Accept,
 			State:                p.State().PluginState(),
-			FSMState:             p.SessionState().String(),
+			FSMState:             fsmState.String(),
+			AdministrativeDown:   p.AdminDown(),
+			ConfiguredFamilies:   p.offeredFamilies(),
+			HasEstablished:       stats.ConnectionsEstablished > 0,
 			InitialReplay:        p.initialReplayToken(),
 			BFDSubState:          p.bfdSubState(),
 			UpdatesReceived:      stats.UpdatesReceived,
@@ -253,8 +279,25 @@ func (a *reactorAPIAdapter) Peers() []plugin.PeerInfo {
 			NegotiatedHoldTime:      time.Duration(p.NegotiatedHoldTime()) * time.Second,
 			NegotiatedKeepaliveTime: time.Duration(p.NegotiatedKeepaliveTime()) * time.Second,
 		}
-		if estAt := p.EstablishedAt(); !estAt.IsZero() {
-			info.Uptime = a.r.clock.Now().Sub(estAt)
+		if estAt := p.EstablishedAt(); fsmState == fsm.StateEstablished && !estAt.IsZero() {
+			info.EstablishedAt = estAt
+			info.Uptime = max(p.clock.Now().Sub(estAt), 0)
+		} else if downSince := p.counters.lastEstablishedExit.Load(); downSince != 0 {
+			info.Downtime = max(p.clock.Now().Sub(time.Unix(0, downSince)), 0)
+		}
+		info.WireMessagesMeasured = true
+		info.WireMessagesReceived = p.counters.wireMessages.received.Load()
+		info.WireMessagesSent = p.counters.wireMessages.sent.Load()
+		info.IncomingQueueMeasured = true
+		info.IncomingQueueUpdates = incomingQueueUpdates
+		if session != nil {
+			info.SessionMessagesMeasured = true
+			info.SessionMessagesReceived = session.wireMessages.received.Load()
+			info.SessionMessagesSent = session.wireMessages.sent.Load()
+			if session == p.establishedSession.Load() {
+				info.ConnectionID = connectionIDOf(session)
+				info.DestinationSession = session.initialReplay.Load()
+			}
 		}
 		if p.health != nil {
 			info.FlapCount = p.health.FlapCount()
@@ -287,7 +330,7 @@ func (a *reactorAPIAdapter) Peers() []plugin.PeerInfo {
 		}
 		result = append(result, info)
 	}
-	return result
+	return result, peerKeys
 }
 
 // policyStatus reports both directions' effective policy from one p.mu
@@ -939,11 +982,12 @@ func (a *reactorAPIAdapter) PeerFSMHistory(addr string) []plugin.FSMTransitionRe
 func (a *reactorAPIAdapter) Stats() plugin.ReactorStats {
 	stats := a.r.Stats()
 	return plugin.ReactorStats{
-		StartTime: stats.StartTime,
-		Uptime:    stats.Uptime,
-		PeerCount: stats.PeerCount,
-		RouterID:  stats.RouterID,
-		LocalAS:   stats.LocalAS,
+		StartTime:           stats.StartTime,
+		Uptime:              stats.Uptime,
+		PeerCount:           stats.PeerCount,
+		RouterID:            stats.RouterID,
+		LocalAS:             stats.LocalAS,
+		PeerRecordSizeBytes: uint64(reflect.TypeFor[Peer]().Size()),
 	}
 }
 

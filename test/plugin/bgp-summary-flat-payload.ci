@@ -11,11 +11,9 @@
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=timeout:value=20s
-# The family-filtered half reads NegotiatedFamilies, which peer_run.go clears on
-# teardown (p.negotiated.Store(nil)). Without linger the peer exits the instant
-# it receives ze's End-of-RIB, so `show bgp ipv4/unicast` rejects with
-# "un-negotiated family" and the assertion becomes a race. linger holds the
-# session open past the expectation.
+# The observer reads the flat JSON payload through process dispatch. Linger
+# keeps the session Established after its first End-of-RIB so that the observer
+# can check the scoped and all-family records against the same session state.
 option=linger:value=true
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER

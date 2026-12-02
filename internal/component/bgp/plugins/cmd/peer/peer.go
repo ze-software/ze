@@ -24,6 +24,7 @@ import (
 // The command paths these handlers answer, as an operator types them.
 const (
 	cmdBgp                 = "show bgp"
+	cmdBgpFamily           = "show bgp family"
 	cmdBgpPeerList         = "show bgp peer list"
 	cmdBgpPeerDetail       = "show bgp peer detail"
 	cmdBgpPeerHistory      = "show bgp peer history"
@@ -54,8 +55,8 @@ var (
 // Both directions go through it, so the received half and the sent half cannot
 // name a message type differently: they were two hand-written tables of the
 // same seven keys, and a typo in either was a key an operator reads on one
-// side and never on the other. "total" stays uint32 arithmetic, which is what
-// the two tables computed.
+// side and never on the other. An EOR is also an UPDATE, so only UPDATE
+// contributes to the total.
 func messageCounters(opens, updates, notifications, keepalives, refresh, eor uint32) map[string]any {
 	return map[string]any{
 		"opens":         opens,
@@ -64,7 +65,7 @@ func messageCounters(opens, updates, notifications, keepalives, refresh, eor uin
 		"keepalives":    keepalives,
 		"route-refresh": refresh,
 		"eor":           eor,
-		"total":         opens + updates + notifications + keepalives + refresh + eor,
+		"total":         uint64(opens) + uint64(updates) + uint64(notifications) + uint64(keepalives) + uint64(refresh),
 	}
 }
 
@@ -72,7 +73,8 @@ func init() {
 	// Parent summary metadata describes this answer alone. A floor at the
 	// next typed keyword covers all registered branches and selector spellings
 	// without keeping a second inventory of commands owned by other packages.
-	// The overview handler's one accepted family argument keeps that summary.
+	// Retired single-token family spellings keep the metadata for their
+	// actionable refusal when followed by a pipe.
 	command.RegisterChildBoundary(cmdBgp, isFamilyArg)
 	registerColumns()
 	registerShapes()
@@ -122,20 +124,25 @@ func init() {
 func registerColumns() {
 	// Two orders, because `show bgp` renders two record shapes and both carry
 	// an "uptime" key: the peer rows, and the record that holds them.
-	command.RegisterColumns([]string{cmdBgp},
+	command.RegisterColumns([]string{cmdBgp, cmdBgpFamily},
 		command.ColumnOrder{
 			fieldAddress, fieldName, fieldHostname, fieldDomain, fieldDescription, fieldGroup, fieldRemoteAS, fieldPeerType,
-			fieldState, fieldUptime, "state-changed", "last-error",
+			fieldFSMState, "administrative-down", "family-negotiated", "up-down", "established-at",
+			"bgp-version", fieldLocalAS, fieldState, fieldUptime, "state-changed", "last-error",
+			"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
+			fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
+			"accepted-prefixes", "sent-prefixes",
 			"routes-received", "routes-accepted", "routes-sent",
 			fieldUpdatesReceived, fieldUpdatesSent,
 			fieldKeepalivesReceived, fieldKeepalivesSent,
 			fieldEORReceived, fieldEORSent,
-			fieldConnectionsDropped,
+			"connections-established", fieldConnectionsDropped,
 		},
 		command.ColumnOrder{
 			fieldRouterID, fieldLocalAS, fieldUptime,
 			"peers-configured", "peers-established",
-			"family", "peers-in-family", fieldPeers,
+			"family", "peers-in-family", "table-version", "rib-entries", fieldRIBRecordBytes,
+			fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
 		},
 	)
 	// `show bgp peer list` indexes its rows by address, so the address is
@@ -185,7 +192,7 @@ func registerColumns() {
 // The parent inheritance boundary leaves each branch's shape to its owner.
 // `show bgp update-delay` answers a document here, so this package declares it.
 func registerShapes() {
-	command.RegisterShape([]string{cmdBgp}, command.ShapeTab)
+	command.RegisterShape([]string{cmdBgp, cmdBgpFamily}, command.ShapeTab)
 	command.RegisterShape([]string{cmdBgpPeerList}, command.ShapeTab)
 	command.RegisterShape([]string{cmdBgpPeerDetail}, command.ShapeTab)
 	command.RegisterShape([]string{cmdBgpPeerHistory}, command.ShapeTab)
@@ -201,7 +208,7 @@ func registerShapes() {
 	//
 	// The parent boundary also stops "address" reaching a child. A branch
 	// that holds addresses declares its own fields, as rib and health do.
-	command.RegisterAddressFields([]string{cmdBgp}, fieldAddress)
+	command.RegisterAddressFields([]string{cmdBgp, cmdBgpFamily}, fieldAddress)
 	command.RegisterAddressFields([]string{cmdBgpPeerList})
 
 	// `show bgp peer detail` carries one field that holds an address: the local
@@ -251,11 +258,24 @@ func registerShapes() {
 // leaf widens that collision surface to the whole subtree. No filter carries
 // either name today.
 func registerAliases() {
-	command.RegisterAliases([]string{cmdBgp},
+	command.RegisterTableColumnLabels([]string{cmdBgp, cmdBgpFamily}, map[string]string{
+		"address": "Neighbor", "name": "Peer", "remote-as": "Remote AS", "local-as": "Local AS",
+		"bgp-version": "V", "fsm-state": "State", "administrative-down": "Admin down",
+		"up-down": "Up/Down", "established-at": "Established (UTC)", "family-negotiated": "Negotiated",
+		"messages-received": "MsgRcvd", "messages-sent": "MsgSent", "accepted-prefixes": "PfxRcd",
+		fieldIncomingQueueUpdates: "InQ (UPDATEs)", fieldOutgoingQueueWorkItems: "OutQ (work items)",
+		fieldOutgoingBufferBytes: "Out buffer (bytes)",
+		"sent-prefixes":          "PfxSnt", "uptime": "Uptime", "description": "Description",
+	})
+	command.RegisterAliases([]string{cmdBgp, cmdBgpFamily},
 		command.Alias{
 			Name:        "summary",
-			Description: "The aggregate fields, without the peer rows",
-			Expansion:   "display router-id local-as uptime peers-configured peers-established",
+			Description: "Router statistics and a compact per-peer session table",
+			Expansion: "display address name remote-as bgp-version fsm-state up-down established-at messages-received messages-sent " +
+				fieldIncomingQueueUpdates + " " + fieldOutgoingQueueWorkItems + " " + fieldOutgoingBufferBytes + " " +
+				"accepted-prefixes sent-prefixes administrative-down family-negotiated description " +
+				"router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries " +
+				fieldRIBRecordBytes + " " + fieldPeerRecordBytes + " " + fieldPeerOutgoingBufferBytes + " peers",
 		},
 		command.Alias{
 			Name:        "peers",

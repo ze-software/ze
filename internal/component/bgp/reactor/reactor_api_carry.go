@@ -65,3 +65,18 @@ func peerOffersFamily(peer *Peer, fam family.Family) bool {
 	}
 	return false
 }
+
+// offeredFamilies reports the families a peer will offer at its next OPEN.
+func (p *Peer) offeredFamilies() []family.Family {
+	offered := offeredMultiprotocol(p.configuredCapabilities(), p.getPluginFamilies)
+	if len(offered) == 0 {
+		return []family.Family{family.IPv4Unicast}
+	}
+	families := make([]family.Family, 0, len(offered))
+	for _, capabilityValue := range offered {
+		if mp, ok := capabilityValue.(*capability.Multiprotocol); ok {
+			families = append(families, family.Family{AFI: mp.AFI, SAFI: mp.SAFI})
+		}
+	}
+	return families
+}

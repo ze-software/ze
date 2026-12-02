@@ -1,0 +1,148 @@
+// Design: docs/architecture/api/commands.md -- BGP summary projection on both command paths.
+package peer
+
+import (
+	"encoding/json"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
+)
+
+func TestBgpSummaryPipeKeepsSessionRows(t *testing.T) {
+	established := time.Date(2026, 12, 1, 15, 30, 0, 123, time.UTC)
+	reactor := &mockReactor{stats: plugin.ReactorStats{PeerRecordSizeBytes: 256}, peers: []plugin.PeerInfo{
+		{
+			Address:                 netip.MustParseAddr("192.0.2.1"),
+			State:                   plugin.PeerStateEstablished,
+			FSMState:                "ESTABLISHED",
+			EstablishedAt:           established,
+			Uptime:                  time.Minute,
+			NegotiatedFamilies:      []family.Family{family.IPv4Unicast},
+			WireMessagesMeasured:    true,
+			WireMessagesReceived:    12,
+			WireMessagesSent:        8,
+			SessionMessagesMeasured: true,
+			SessionMessagesReceived: 6,
+			SessionMessagesSent:     5,
+			IncomingQueueMeasured:   true,
+			OutgoingQueueMeasured:   true,
+			OutgoingQueueWorkItems:  4,
+			OutgoingBufferMeasured:  true,
+			OutgoingBufferBytes:     8192,
+		},
+		{
+			Address:                netip.MustParseAddr("192.0.2.2"),
+			FSMState:               "IDLE",
+			AdministrativeDown:     true,
+			ConfiguredFamilies:     []family.Family{family.IPv4Unicast},
+			OutgoingBufferMeasured: true,
+		},
+	}}
+	ctx := newDispatchContext(reactor)
+	for _, path := range []string{"show bgp", "show bgp family ipv4 unicast"} {
+		t.Run(path, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | json")
+			require.NoError(t, err)
+			rendered, ok := resp.Data.(plugin.RawJSON)
+			require.True(t, ok)
+			var payload struct {
+				Peers                   []map[string]any `json:"peers"`
+				PeerOutgoingBufferBytes uint64           `json:"peer-outgoing-buffer-bytes"`
+				PeerRecordBytes         uint64           `json:"peer-record-bytes"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(rendered), &payload))
+			require.Len(t, payload.Peers, 2)
+			up, down := payload.Peers[0], payload.Peers[1]
+			assert.Equal(t, "ESTABLISHED", up["fsm-state"])
+			assert.Equal(t, established.Format(time.RFC3339Nano), up["established-at"])
+			assert.Equal(t, "1m0s", up["up-down"])
+			assert.Equal(t, float64(12), up["messages-received"])
+			assert.Equal(t, float64(8), up["messages-sent"])
+			assert.Equal(t, float64(0), up[fieldIncomingQueueUpdates])
+			assert.Equal(t, float64(4), up[fieldOutgoingQueueWorkItems])
+			assert.Equal(t, float64(8192), up[fieldOutgoingBufferBytes])
+			assert.Equal(t, "IDLE", down["fsm-state"])
+			assert.Equal(t, "never", down["up-down"])
+			assert.Equal(t, true, down["administrative-down"])
+			assert.NotContains(t, down, "established-at")
+			assert.NotContains(t, down, fieldIncomingQueueUpdates)
+			assert.NotContains(t, down, fieldOutgoingQueueWorkItems)
+			assert.Equal(t, float64(0), down[fieldOutgoingBufferBytes])
+			assert.Equal(t, uint64(8192), payload.PeerOutgoingBufferBytes)
+			assert.Equal(t, uint64(512), payload.PeerRecordBytes)
+
+			full, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | json")
+			require.NoError(t, err)
+			raw, ok := full.Data.(plugin.RawJSON)
+			require.True(t, ok)
+			require.NoError(t, json.Unmarshal([]byte(raw), &payload))
+			require.Len(t, payload.Peers, 2)
+			assert.Equal(t, float64(6), payload.Peers[0]["session-messages-received"])
+			assert.Equal(t, float64(5), payload.Peers[0]["session-messages-sent"])
+		})
+	}
+}
+
+// VALIDATES: a family summary sums bytes across its displayed peers and an
+// unmeasured peer suppresses only a total that would include it.
+func TestBgpSummarySumsMeasuredBuffersForSelectedPeers(t *testing.T) {
+	reactor := &mockReactor{stats: plugin.ReactorStats{PeerRecordSizeBytes: 256}, peers: []plugin.PeerInfo{
+		{
+			Address:                netip.MustParseAddr("192.0.2.1"),
+			ConfiguredFamilies:     []family.Family{family.IPv4Unicast},
+			OutgoingBufferMeasured: true,
+			OutgoingBufferBytes:    8192,
+		},
+		{
+			Address:            netip.MustParseAddr("192.0.2.2"),
+			ConfiguredFamilies: []family.Family{family.IPv6Unicast},
+		},
+	}}
+	ctx := newTestContext(reactor)
+	global, err := handleBgpSummary(ctx, family.Family{})
+	require.NoError(t, err)
+	require.NotContains(t, global.Data.(plugin.Map), fieldPeerOutgoingBufferBytes)
+
+	ipv4, err := handleBgpSummary(ctx, family.IPv4Unicast)
+	require.NoError(t, err)
+	ipv4Data := ipv4.Data.(plugin.Map)
+	require.Equal(t, uint64(8192), ipv4Data[fieldPeerOutgoingBufferBytes])
+	require.Equal(t, uint64(256), ipv4Data[fieldPeerRecordBytes])
+}
+
+func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
+	const input = `{"router-id":"192.0.2.254","local-as":65000,"peers":[{"address":"192.0.2.1","fsm-state":"ESTABLISHED","up-down":"5m0s","established-at":"2026-12-01T15:25:00Z","messages-received":10,"session-messages-received":5,"incoming-queue-updates":0,"outgoing-queue-work-items":4,"outgoing-buffer-bytes":8192}]}`
+	for _, path := range []string{"show bgp", "show bgp family ipv4 unicast"} {
+		t.Run(path, func(t *testing.T) {
+			_, render, problem := command.ProcessPipesDefaultFormatChecked(path+" | summary", "text")
+			require.Empty(t, problem)
+			out := render(input)
+			for _, value := range []string{"192.0.2.254", "65000", "Neighbor", "192.0.2.1", "ESTABLISHED", "5m0s", "2026-12-01T15:25:00Z", "MsgRcvd", "InQ (UPDATEs)", "OutQ (work items)", "Out buffer (bytes)"} {
+				assert.Contains(t, out, value)
+			}
+			assert.NotContains(t, out, "session-messages")
+		})
+	}
+}
+
+func TestBgpFamilyRejectsKeywordsAndExtraValues(t *testing.T) {
+	ctx := newDispatchContext(&mockReactor{})
+	for _, invocation := range []string{
+		"show bgp family afi ipv4 safi unicast",
+		"show bgp family ipv4 unicast unicast",
+		"show bgp family unicast ipv4",
+		"show bgp family ipv4",
+	} {
+		t.Run(invocation, func(t *testing.T) {
+			_, err := ctx.Server.Dispatcher().Dispatch(ctx, invocation)
+			require.Error(t, err)
+		})
+	}
+}

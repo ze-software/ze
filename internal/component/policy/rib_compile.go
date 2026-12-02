@@ -172,6 +172,19 @@ func registryFromPolicy(policyCfg map[string]any) (*Registry, error) {
 	return NewRegistry(instances...)
 }
 
+// RegistryFromSection decodes the published policy config for a plugin that
+// reads named filter definitions. The returned registry owns immutable config.
+func RegistryFromSection(section sdk.ConfigSection) (*Registry, error) {
+	if section.Root != RootName {
+		return nil, fmt.Errorf("policy registry requires the %s config section", RootName)
+	}
+	cfg, ok := parseSubtree(section.Data, section.Root)
+	if !ok {
+		return nil, fmt.Errorf("policy config section is not a JSON object")
+	}
+	return registryFromPolicy(cfg)
+}
+
 // readRIBChain reads `filter { import { filters [ ... ]; final ...; } }` from
 // one attachment's root and checks every name it holds. configured is false
 // when the root holds no import chain.

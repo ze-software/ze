@@ -101,7 +101,7 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			ctx.Peer = "192.0.2.1"
 
 			// 1. show bgp (summary)
-			sumResp, err := handleBgpSummary(ctx, commandtest.Args())
+			sumResp, err := handleBgpSummary(ctx, family.Family{})
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, sumResp.Status)
 			sumRow := arrayRowOf("peers")(t, sumResp)

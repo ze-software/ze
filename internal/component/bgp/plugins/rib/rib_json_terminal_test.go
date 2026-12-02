@@ -41,7 +41,7 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 		records, streaming := payload.(sdk.Records)
 		require.True(t, streaming, "the bare command answers a walk, got %T", payload)
 
-		source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{})
+		source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{}, false)
 		want := removedTerminalDocument(t, source, release)
 		require.Len(t, want["routes"], 4, "three received routes and one sent route were stored")
 		assert.Equal(t, want, roundTrip(t, drainShowRecords(t, records)))

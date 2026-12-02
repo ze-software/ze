@@ -428,28 +428,17 @@ func (r *RIBManager) bestPathRows(selectorStr string, stages []pipelineStage) it
 // The caller MUST call the returned release on every way out, beside
 // bestSource.release. It is bounded by N, which is what makes the ring's
 // references affordable where retaining the whole walk would not be.
-// A stage is recognized as a holder by its TYPE rather than by its keyword, so
-// the keyword lives in one place (pipelineStage.apply). A buffering stage added
-// later that is not a lastFilter is invisible here, which is why lastFilter's
-// retain field states the obligation on its own side of the pair.
+// The stage run owns the references buffered by each last filter.
 func applyBestStages(source *bestSource, stages []pipelineStage) (pipelineIterator, func()) {
 	var current pipelineIterator = source
-	var holders []*lastFilter
+	var inspection inspectionRun
 	for _, stage := range stages {
 		if stage.kind == bestTerminalReason {
 			continue
 		}
-		current = stage.apply(current)
-		if held, isHolder := current.(*lastFilter); isHolder {
-			held.retain = true
-			holders = append(holders, held)
-		}
+		current = inspection.apply(stage, current)
 	}
-	return current, func() {
-		for _, held := range holders {
-			held.release()
-		}
-	}
+	return current, inspection.release
 }
 
 // bestTerminalReason is the keyword that activates the cmd-9 "reason"
@@ -499,7 +488,7 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 		if keyword == filterExact {
 			return "", nil, exactOnBestRefusal
 		}
-		if keyword != rowKeyPeer && !filterKeywords[keyword] {
+		if keyword != rowKeyPeer && keyword != filterCIDROnly && !filterKeywords[keyword] {
 			var tb textbuf.Buffer
 			return "", nil, tb.Str("unknown keyword: ").Str(keyword).String()
 		}
@@ -595,36 +584,41 @@ func (rt *bestReasonTerminal) drain() {
 			break
 		}
 		candidates := rt.candidatesByKey[bestRouteKey(item.Family.String(), item.Prefix)]
-		exp := SelectBestExplain(candidates)
-		if exp == nil {
-			continue // defensive: prefix reached the terminal but has no candidates
+		if entry := explainBestCandidates(item.Family, item.Prefix, candidates); entry != nil {
+			entries = append(entries, *entry)
 		}
-
-		entry := reasonEntry{
-			Family:     item.Family.String(),
-			Prefix:     item.Prefix,
-			WinnerPeer: exp.Winner.PeerAddr,
-			Candidates: make([]string, len(exp.Candidates)),
-			Steps:      make([]reasonStep, len(exp.Steps)),
-		}
-		for i, c := range exp.Candidates {
-			entry.Candidates[i] = c.PeerAddr
-		}
-		for i, s := range exp.Steps {
-			entry.Steps[i] = reasonStep{
-				Step:       s.Step.String(),
-				Incumbent:  exp.Candidates[s.IncumbentIdx].PeerAddr,
-				Challenger: exp.Candidates[s.ChallengerIdx].PeerAddr,
-				Winner:     exp.Candidates[s.WinnerIdx].PeerAddr,
-				Reason:     s.Reason,
-			}
-		}
-		entries = append(entries, entry)
 	}
 
 	rt.meta.Count = len(entries)
 	data, _ := json.Marshal(map[string]any{"best-path-reason": entries})
 	rt.meta.JSON = string(data)
+}
+
+func explainBestCandidates(fam family.Family, prefix string, candidates []*Candidate) *reasonEntry {
+	exp := SelectBestExplain(candidates)
+	if exp == nil {
+		return nil
+	}
+	entry := &reasonEntry{
+		Family:     fam.String(),
+		Prefix:     prefix,
+		WinnerPeer: exp.Winner.PeerAddr,
+		Candidates: make([]string, len(exp.Candidates)),
+		Steps:      make([]reasonStep, len(exp.Steps)),
+	}
+	for i, candidate := range exp.Candidates {
+		entry.Candidates[i] = candidate.PeerAddr
+	}
+	for i, step := range exp.Steps {
+		entry.Steps[i] = reasonStep{
+			Step:       step.Step.String(),
+			Incumbent:  exp.Candidates[step.IncumbentIdx].PeerAddr,
+			Challenger: exp.Candidates[step.ChallengerIdx].PeerAddr,
+			Winner:     exp.Candidates[step.WinnerIdx].PeerAddr,
+			Reason:     step.Reason,
+		}
+	}
+	return entry
 }
 
 // --- Best-path row ---

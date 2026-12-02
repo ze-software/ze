@@ -1496,6 +1496,33 @@ func (fp *fwdPool) WorkerCount() int {
 	return int(fp.count.Load())
 }
 
+// outboundSnapshot samples waiting work and allocated per-peer buffer bytes.
+// A live pool without a worker has no queued work. A stopped pool may still
+// be draining, so its queue depth is unavailable. Buffer bytes describe the
+// currently registered allocation throughout either state.
+func (fp *fwdPool) outboundSnapshot(peerAddr netip.AddrPort) (depth int, bufferBytes uint64, queueMeasured bool) {
+	key := fwdKey{peerAddr: peerAddr}
+	fp.mu.RLock()
+	worker := fp.workers[key]
+	buffers := fp.outgoingPools[key]
+	stopped := fp.stopped
+	fp.mu.RUnlock()
+	if buffers != nil {
+		bufferBytes = uint64(len(buffers.backing))
+	}
+	if stopped {
+		return 0, bufferBytes, false
+	}
+	// refuse-by-default: guards reactorAPIAdapter.Peers -- a live pool without a worker holds zero queued outbound work
+	if worker == nil {
+		return 0, bufferBytes, true
+	}
+	worker.overflowMu.Lock()
+	depth = len(worker.ch) + len(worker.overflow)
+	worker.overflowMu.Unlock()
+	return depth, bufferBytes, true
+}
+
 // overflowDepths returns a snapshot of per-destination-peer overflow depth.
 // Each entry maps peer address string (IP-only, no port) to the number of
 // items currently in its overflow buffer. IP-only format matches the key

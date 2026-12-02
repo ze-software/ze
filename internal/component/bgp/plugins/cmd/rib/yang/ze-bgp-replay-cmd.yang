@@ -1,0 +1,50 @@
+module ze-bgp-replay-cmd {
+    namespace "urn:ze:bgp-replay:cmd";
+    prefix bgp-replay;
+
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    description "Private handoff grammar for a captured BGP destination replay.";
+
+    revision 2026-12-01 { description "Declare the owner and session required by the scoped replay handoff."; }
+
+    container request {
+        config false;
+        container bgp {
+            config false;
+            container rib {
+                config false;
+                container replay-destination {
+                    config false;
+                    ze:command "ze-bgp:rib-replay-destination";
+                    ze:hidden true;
+                    ze:task-support forbidden;
+                    description "The reset command selects a live destination and passes its immutable owner and session to the RIB.";
+                    ze:help "Replay routes to an already captured BGP session.";
+                    leaf owner {
+                        type uint64 { range "1..max"; }
+                        mandatory true;
+                        ze:positional-only;
+                        description "The original owner of the selected peer.";
+                        ze:help "Captured peer owner.";
+                    }
+                    leaf session {
+                        type uint64 { range "1..max"; }
+                        mandatory true;
+                        ze:positional-only;
+                        description "The token of the established session selected for replay.";
+                        ze:help "Captured destination session.";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        ze:positional-only;
+                        description "The address family to replay, given as afi/safi.";
+                        ze:help "Address family whose routes will be replayed.";
+                    }
+                }
+            }
+        }
+    }
+}

@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -68,7 +68,7 @@ func TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)

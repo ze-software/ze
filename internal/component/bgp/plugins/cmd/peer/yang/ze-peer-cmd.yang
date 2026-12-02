@@ -3,10 +3,12 @@ module ze-peer-cmd {
     prefix peercmd;
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
+    import ze-bgp-api { prefix bgpapi; }
     // This module owns the show bgp health overview, and the create bgp peer
     // and delete bgp peer command surface. Its show, create and delete subtrees
     // container-merge onto the show, create and delete verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-peer read-only sample producer."; }
     revision 2026-11-20 { description "show bgp peer rib declares no scope leaf: the direction of the routes is a pipe operation the RIB command declares, typed after a pipe, and the argument form is refused with the pipe form as its fix."; }
     revision 2026-10-23 { description "The request peer selector states which commands act on every peer it matches and which refuse all but one, delete bgp peer refuses a selector that is not one peer, disable states the communication Ze sends when no message is given, and teardown names RFC 9003."; }
@@ -56,10 +58,20 @@ module ze-peer-cmd {
             config false;
             ze:command "ze-bgp:overview";
             ze:rpc "ze-bgp-api:overview";
-            description "Typed with no subcommand, lists every peer with state, ASN,
-prefixes received, and uptime. Optionally scope by address family: ipv4, ipv6,
-or l2vpn.";
+            description "Lists the router and every configured peer. The summary pipe shows
+session status and route counts. Use the family command to limit the view
+to one address family.";
             ze:help "BGP peers, sessions, RIB, and protocol tools.";
+
+            container family {
+                config false;
+                ze:command "ze-bgp:overview-family";
+                ze:rpc "ze-bgp-api:overview-family";
+                description "Lists sessions configured to carry the selected AFI and SAFI,
+including peers whose sessions are down or have not negotiated that family.";
+                ze:help "Show the BGP peer overview for one address family.";
+                uses bgpapi:overview-family-input;
+            }
 
             container peer {
                 config false;

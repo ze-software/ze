@@ -105,6 +105,8 @@ type PeerStats struct {
 // Embedded in Peer for lock-free increment from hot paths.
 // NLRI-level counters (announce vs withdraw) are tracked by the RIB plugin.
 type peerCounters struct {
+	wireMessages wireMessageCounts
+
 	updatesReceived    atomic.Uint32
 	updatesSent        atomic.Uint32
 	keepalivesReceived atomic.Uint32
@@ -123,6 +125,7 @@ type peerCounters struct {
 	// Lifetime counters (not reset by ClearStats).
 	connectionsEstablished atomic.Uint32
 	connectionsDropped     atomic.Uint32
+	lastEstablishedExit    atomic.Int64 // UnixNano; maintained across reconnects.
 
 	// Last notification details (not reset by ClearStats).
 	lastNotifCode      atomic.Uint32 // uint8 stored in uint32
@@ -137,6 +140,12 @@ type peerCounters struct {
 	// Activity timestamps.
 	lastReadTime  atomic.Int64 // UnixNano
 	lastWriteTime atomic.Int64 // UnixNano
+}
+
+// wireMessageCounts counts complete transport frames, regardless of their type.
+type wireMessageCounts struct {
+	received atomic.Uint64
+	sent     atomic.Uint64
 }
 
 // Stats returns a snapshot of the peer's counters.
@@ -465,6 +474,7 @@ func (p *Peer) incrConnectionsEstablished() {
 
 // incrConnectionsDropped increments the lifetime connections-dropped counter.
 func (p *Peer) incrConnectionsDropped() {
+	p.counters.lastEstablishedExit.Store(p.clock.Now().UnixNano())
 	p.counters.connectionsDropped.Add(1)
 }
 
@@ -497,7 +507,7 @@ func (p *Peer) EstablishedAt() time.Time {
 
 // ClearStats resets per-session counters and the established timestamp.
 // Called on session teardown to start fresh for the next session.
-// Lifetime counters (connections, flaps, last notification) are preserved.
+// Lifetime counters (wire messages, connections, flaps, last notification) are preserved.
 func (p *Peer) ClearStats() {
 	p.counters.updatesReceived.Store(0)
 	p.counters.updatesSent.Store(0)

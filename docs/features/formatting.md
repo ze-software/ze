@@ -387,12 +387,17 @@ rib`, for example, adds:
 | Filter | Description |
 |--------|-------------|
 | `received` / `advertised` (`sent` is another spelling) / `sent-received` | Select the Adj-RIB-In side, the Adj-RIB-Out side, or both (the default) |
+| `candidates` | Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies |
 | `peer <selector>` | Filter by peer |
 | `family <afi/safi>` | Filter by address family |
 | `prefix <pattern>` | Filter by prefix |
 | `covering <address>` / `exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix |
+| `detail <prefix-or-address>` | Show the available paths, the learned-path decision and advertised peers for an exact prefix or the longest match for an address |
 | `path <pattern>` (`aspath` is another spelling) | Filter by AS path |
+| `regexp <expression>` | Match an RE2 expression against space-separated decimal ASNs. A plain underscore matches a boundary |
+| `cidr-only` | Select IPv4 unicast prefixes whose lengths differ from their natural IPv4 class masks |
 | `community <value>` | Filter by standard community |
+| `community-list <name>` / `as-path-list <name>` | On `show bgp rib` and `show bgp peer rib`, select routes the named Ze policy list permits. These filters read candidates by default and also take the `received` scope |
 | `match <pattern>` | An override of the generic `match`, with the generic's meaning: it keeps the routes whose row holds the pattern as a case-insensitive substring of the row's values. The row is the one the command answers for the route, so every value it shows is searched (the direction on `show bgp rib`, the large and extended communities in the text the row shows) and nothing the row does not show |
 | `count` | Count matching routes without serializing rows, an override of the generic `count` |
 | `first <n>` / `last <n>` | Take first or last N routes, overrides of the generic `first` and `last` |

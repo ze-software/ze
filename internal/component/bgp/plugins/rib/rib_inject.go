@@ -242,6 +242,15 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 		if _, isScope := scopeKeywords[operation.Name]; isScope {
 			return statusError, "", refuseProtocolScope(protocol, operation.Name)
 		}
+		if operation.Name == terminalDetail {
+			return statusError, "", errors.New("detail is available on show bgp rib; move the detail lookup to that command")
+		}
+		if operation.Name == terminalTotals {
+			return statusError, "", errors.New("totals is available on show bgp rib; move the totals operation to that command")
+		}
+		if isInspectionPolicy(operation.Name) {
+			return statusError, "", fmt.Errorf("%s is available on show bgp rib", operation.Name)
+		}
 	}
 	_, selector, walk, stages, errMsg := parsePipelineOperations(operations)
 	if errMsg != "" {
@@ -284,8 +293,10 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 	defer release()
 
 	current := source
+	var inspection inspectionRun
+	defer inspection.release()
 	for _, stage := range stages {
-		current = stage.apply(current)
+		current = inspection.apply(stage, current)
 	}
 
 	if !hasTerminal(stages) {

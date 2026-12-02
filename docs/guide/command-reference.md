@@ -2973,17 +2973,17 @@ either form. See [self-update](self-update.md).
 ### show bgp
 
 ```
-ze show bgp                          # Every configured peer
-ze show bgp ipv4                     # Expanded to ipv4/unicast
-ze show bgp ipv6                     # Expanded to ipv6/unicast
-ze show bgp l2vpn                    # Expanded to l2vpn/evpn
-ze show bgp <afi>/<safi>             # Full AFI/SAFI form (e.g. ipv4/vpn)
+ze show bgp
+ze show bgp family ipv4 unicast
+ze show bgp family ipv6 unicast
+ze show bgp family l2vpn evpn
 ```
 
-The family argument is validated against the families any peer has
-actually negotiated; unknown or un-negotiated families reject with the
-sorted set of currently-negotiated families so the operator sees
-exactly what is reachable on the running daemon.
+The family view names a registered AFI and SAFI. It shows configured peers
+including those that are down, with `family-negotiated` indicating whether
+the selected family was negotiated. When no peer is configured for a
+registered family, the peer table is empty. A rejected pair lists the
+registered families.
 
 The answer carries the aggregate fields and the peer rows as siblings, with no
 wrapper around them:
@@ -3012,44 +3012,60 @@ key. A script that read the group from `description` reads `group` now.
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerSettings -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
 
-A family argument adds `family` and `peers-in-family` beside them. Two aliases
-name the halves, so an operator asks for one half and names no field:
+The family view adds `family` and `peers-in-family` beside them. The same
+pipe aliases are available on both commands.
 
 ```
-ze show bgp | peers      # the peer rows alone, as a table
-ze show bgp | summary    # the aggregate fields alone
+ze show bgp | peers
+ze show bgp | summary
+ze show bgp family ipv4 unicast | summary
 ```
 
-`show bgp` takes an optional family argument and carries no subcommand of its
-own. A token that names no family and no subcommand comes back as an unknown
-command, so a mistyped subcommand is not reported as an invalid family. The
-family is the last token the command reads, so a token after it is refused the
-same way: `show bgp ipv4 rubbish` names no command and answers no summary.
+`| peers` selects the complete peer rows. `| summary` keeps router and table
+context and the peer session fields, including the actual BGP FSM state,
+administrative status, and elapsed up or down time. An Established session has
+an `established-at` UTC timestamp. Message counters count complete frames read
+or accepted by the transport. The End-of-RIB UPDATE counts once. The
+`messages-received` and `messages-sent` totals follow the configured peer across
+reconnects. Use either overview without `| summary` for the current connection's
+`session-messages-received` and `session-messages-sent` totals. The family view
+includes peers configured for the family and reports whether each negotiated it.
 
-The two aliases and the column order are declared on `show bgp`, and a command
-inherits a declaration from its own path or an ancestor of it. The BGP owner
-confines the parent's metadata with an inheritance boundary. The first keyword
-under `show bgp` supplies an empty floor: `show bgp peer` covers
-`show bgp peer 192.0.2.1 detail`, including selector spellings and newly
-registered branches. So no child command under `show bgp` inherits the parent's
-`| summary` or `| peers`.
+`InQ (UPDATEs)` counts UPDATEs waiting in the peer's receive queue.
+`OutQ (work items)` counts entries waiting in the outbound worker's queue and
+overflow buffer, including synchronization entries. Both depths cover the
+whole peer, including in a family summary.
+
+With the BGP RIB running, the summary shows distinct accepted and sent prefixes
+per peer. The table revision and destination count describe the learned
+best-path records in the selected family or across all families. The byte
+totals `rib-record-bytes` and `peer-record-bytes` cover the inline records
+in the displayed scope. `peer-outgoing-buffer-bytes` measures the backing
+arrays allocated for the selected peers' outbound buffers.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, addSummarySessionFields -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers, peerSnapshots, Stats -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- outboundSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- RIBManager.statusWithPrefixCounts -->
+<!-- source: internal/component/bgp/plugins/rib/bestprev_shard.go -- bestPrevShards.selectedTableStatus -->
+
+The bare output retains the underlying peer diagnostics. Former spellings
+such as `show bgp ipv4` and `show bgp ipv4/unicast` report the replacement
+`show bgp family ipv4 unicast`.
+
+Both overview commands declare their columns and aliases. Other branches
+declare their own metadata, including selector spellings and newly
+registered branches.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
 
-A single accepted family token remains an argument of `show bgp`, so
-`show bgp ipv4 | peers` keeps the summary's aliases, columns, shape and address
-fields. The boundary uses the same family predicate as the overview handler;
-a token after the family still meets the child floor. A child's own declaration
-on an equal or longer path takes precedence.
+A former one-token family spelling still routes through the overview's
+diagnostic when followed by a pipe. It is refused with the replacement
+syntax. A branch with its own declaration takes precedence.
 <!-- source: internal/component/command/column_order.go -- lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, isFamilyArg -->
 
-That empty floor is not a claim about a child's answer. A command on the branch
-root or deeper declares its own order and keeps it. Twenty
-commands under `show bgp` declare one, and each of the twenty also declares
-whether its answer holds rows. `ze help command "<path>" --json` answers what one
-of them declares.
+`ze help command "<path>" --json` shows a command's declared metadata.
 <!-- source: internal/component/command/column_order.go -- declarationRegistry.declare -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns, registerShapes -->
 
@@ -3069,11 +3085,8 @@ command's summary under `description` and its long explanation under
 <!-- source: internal/le/cli/list/report.go -- joinAliases -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, pipeOperationsFor -->
 
-`show bgp summary` was a second spelling of this command until 2026-08. It is
-removed, not aliased, so it answers an unknown-command error. `show bgp` gives
-the ordered table, and `show bgp | summary` gives the aggregate fields that
-`show bgp summary | summary` gave. An authorization entry keyed on the literal
-`show bgp summary` matches nothing after the removal; key it on `show bgp`.
+`show bgp summary` was removed in 2026-08. Use `show bgp | summary`.
+An authorization entry for this view keys on `show bgp`.
 
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd; internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, handleBgpOverview -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases, registerColumns -->
@@ -4460,7 +4473,7 @@ Many commands take a `peer <selector>` argument:
 | `show bgp peer <sel> history` | read-only | FSM transition history |
 | `show bgp` | read-only | BGP summary table (all peers) |
 | `show bgp update-delay` | read-only | The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (`converged`, `establish-wait`, `max-delay`), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon <!-- source: internal/component/bgp/plugins/cmd/peer/update_delay.go -- handleBgpUpdateDelay --> |
-| `show bgp <afi/safi>` | read-only | Per-family summary: filter to peers that negotiated this AFI/SAFI. Shorthands `ipv4`, `ipv6`, `l2vpn` expand to `ipv4/unicast`, `ipv6/unicast`, `l2vpn/evpn`. Unknown or un-negotiated families reject with the list of families currently negotiated on this daemon. Response adds `family` + `peers-in-family`; `peers-established` is the filtered count. A token after the family is refused as an unknown command |
+| `show bgp family <afi> <safi>` | read-only | Select peers configured for the registered family, including down sessions, and show whether they negotiated it. The payload adds `family` and `peers-in-family`. Use `\| summary` for a compact session view. |
 | `request peer <sel> pause` | write | Pause read loop (flow control) |
 | `request peer <sel> resume` | write | Resume read loop |
 | `request peer <sel> teardown [<code>] [<msg>]` | write | Graceful close with NOTIFICATION |
@@ -4690,12 +4703,20 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 |---------|--------|---------|
 | `show bgp rib status` | read-only | RIB summary (peer count, routes, families) |
 | `show bgp rib` | read-only | Stream Adj-RIB-In and Adj-RIB-Out routes |
+| `show bgp adj-rib-in pre-policy` | read-only | Show the original routes retained by `bgp pre-policy-rib`. Use `peer`, `family`, or `exact` pipes to select routes. `selection-totals` counts the retained destinations and paths for that selection, and `coverage` reports which snapshots are complete. <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show --> |
 | `show bgp rib \| received` | read-only | Stream received routes only. Each row carries `age`, the whole seconds since the route's stored attributes last changed: an equal re-announcement keeps it growing, and a daemon restart starts every route again <!-- source: internal/component/bgp/plugins/rib/rib_route_age.go -- writeRouteAge --> |
 | `show bgp rib \| advertised` | read-only | Stream advertised routes only |
+| `show bgp rib \| candidates \| family <family>` | read-only | Show accepted paths and locally originated contributions for the family, with `exact` for one prefix or `covering` for an address. Local rows identify the destination peer and receipt of the origination. |
+| `show bgp rib \| family <family> \| detail <prefix-or-address>` | read-only | Show available paths for one prefix. An address selects the longest match per selected family. The report includes the learned-path selection and peers with advertisements for the prefix. |
+| `show bgp rib \| family <family> \| totals` | read-only | Count distinct destinations and individual matching paths after applying the preceding RIB filters. A destination can have several paths, including paths with different ADD-PATH IDs. <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_totals.go -- countRouteDestinations --> |
 | `show bgp rib \| peer <selector>` | read-only | Stream routes for one peer selector |
 | `show bgp rib \| received \| covering <address>` | read-only | Stream the received routes whose prefix contains the address, most specific first within each peer; refused on advertised routes and on `show bgp rib best` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, refuseCoveringScope, coveringOnBestRefusal --> |
 | `show bgp rib \| received \| exact <prefix>` | read-only | Stream the received routes of exactly that prefix, every ADD-PATH path of it, for example `show bgp rib \| received \| exact 10.0.0.0/8`; `prefix` is a text filter that also matches longer prefixes sharing its leading text. Refused on advertised routes, on `show bgp rib best`, and beside `covering` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, parseExactPrefix, refuseExactScope, exactOnBestRefusal, walkConflictRefusal --> |
 | `show bgp rib \| path <pattern>` | read-only | Stream the routes whose AS path matches the pattern: AS numbers joined by commas, matched as a run anywhere in the path. `^` first ties the run to the start of the path and `$` last ties it to the end, so `path 65001$` lists the routes AS 65001 originates and `path ^65010,65001$` lists the routes whose path is exactly those two AS numbers. A `$` anywhere but directly after the last AS number is refused. `show bgp rib best` takes the same filter <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePathPattern, pathPattern.matches --> |
+| `show bgp rib \| regexp <expression>` | read-only | Match an RE2 expression against space-separated decimal ASNs. For example, `regexp _65001$` selects paths ending with AS 65001. Quote expressions containing whitespace or pipes |
+| `show bgp rib \| cidr-only` | read-only | Select IPv4 unicast prefixes that differ from the natural /8, /16 or /24 mask for their address class |
+| `show bgp rib \| community-list <name>` | read-only | Select retained candidates permitted by the named `policy community-match` list, using its ordered standard, extended or large community entries. Use `received` for accepted learned paths only |
+| `show bgp rib \| as-path-list <name>` | read-only | Select retained candidates permitted by the named `policy as-path-list`. Use `received` for accepted learned paths only |
 | `show bgp rib best` | read-only | Best-path per prefix |
 | `show bgp rib best status` | read-only | Best-path computation status |
 | `show bgp adj-rib-in` | read-only | Show raw hex Adj-RIB-In entries per peer; each route includes `filtered` (`bool`) and, when import-filtered, `filter-step` naming the denying ingress step <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- show --> |

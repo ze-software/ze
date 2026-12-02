@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -441,7 +442,7 @@ func TestBgpSummaryHandler(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, commandtest.Args())
+	resp, err := handleBgpSummary(ctx, family.Family{})
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -476,7 +477,7 @@ func TestBgpSummaryHandler(t *testing.T) {
 // PREVENTS: Nil pointer dereference.
 func TestBgpSummaryNilReactor(t *testing.T) {
 	ctx := newTestContext(nil)
-	_, err := handleBgpSummary(ctx, commandtest.Args())
+	_, err := handleBgpSummary(ctx, family.Family{})
 	require.Error(t, err)
 }
 

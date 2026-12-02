@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"runtime"
 	"sync"
+	"unsafe"
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
@@ -149,6 +150,43 @@ func (b *bestPrevShards) familyList() []family.Family {
 	return out
 }
 
+// selectedTableStatus reads live record counts, inline payload bytes, and
+// revisions under their shard locks. Bytes exclude keys, indexes and any
+// objects referenced by a record. The caller must not hold the peer lock.
+func (b *bestPrevShards) selectedTableStatus(scope family.Family, scoped bool) (entries, recordBytes, revision uint64) {
+	families := []family.Family{scope}
+	if !scoped {
+		families = b.familyList()
+	}
+	for _, fam := range families {
+		fs := b.familyShards(fam, false)
+		if fs == nil {
+			continue
+		}
+		recordSize := uint64(unsafe.Sizeof(bestPrevRecord{}))
+		if !fs.shards[0].store.cidr {
+			recordSize = uint64(unsafe.Sizeof(opaqueBestPrev{}))
+		}
+		for i := range fs.shards {
+			shard := &fs.shards[i]
+			shard.mu.RLock()
+			count := uint64(shard.store.len())
+			entries += count
+			recordBytes += count * recordSize
+			revision += shard.store.revision
+			shard.mu.RUnlock()
+		}
+	}
+	return entries, recordBytes, revision
+}
+
+func (s *bestPrevStore) len() int {
+	if s.cidr {
+		return s.direct.Len()
+	}
+	return len(s.opaque)
+}
+
 // bestprevLabelKey pairs a family string and a shard label so the metrics
 // loop can track emitted (family, shard) combinations across updateMetrics
 // cycles and delete stale series for vanished families without relying on
@@ -171,12 +209,7 @@ func (b *bestPrevShards) shardDepth(fam family.Family) []int {
 	for i := range fs.shards {
 		sh := &fs.shards[i]
 		sh.mu.RLock()
-		var count int
-		if sh.store.cidr {
-			count = sh.store.direct.Len()
-		} else {
-			count = len(sh.store.opaque)
-		}
+		count := sh.store.len()
 		sh.mu.RUnlock()
 		out[i] = count
 	}

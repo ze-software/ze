@@ -1,0 +1,146 @@
+// Design: docs/architecture/plugin/rib-storage-design.md — read-only selection from retained candidates
+// Related: filter_aspath/condition.go — the configured AS-path list evaluator
+// Related: filter_community_match/condition.go — the configured community list evaluator
+
+package rib
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+	"slices"
+
+	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/bgp/policyview"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/policy"
+	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+)
+
+func isInspectionPolicy(keyword string) bool {
+	return keyword == filterCommunityList || keyword == filterASPathList
+}
+
+func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage) error {
+	definitions := r.inspectionPolicy.Load()
+	resolve := func(name, kind string) (map[string]any, error) {
+		if definitions != nil {
+			if instance, ok := definitions.Lookup(name); ok && instance.Type == kind {
+				return instance.Config, nil
+			}
+		}
+		return nil, fmt.Errorf("policy has no %s named %q", kind, name)
+	}
+	for i := range stages {
+		stage := &stages[i]
+		if !isInspectionPolicy(stage.kind) {
+			continue
+		}
+		if scope != scopeCandidates && scope != scopeReceived {
+			return fmt.Errorf("%s requires the candidates or received route scope", stage.kind)
+		}
+		field := policy.FieldASPath
+		if stage.kind == filterCommunityList {
+			field = policy.FieldCommunity
+		}
+		match, err := policy.CompileMatch(policychain.MatchConditions,
+			map[string]any{"action": "accept", field.String(): stage.arg}, false, resolve)
+		if err != nil {
+			return fmt.Errorf("%s %q: %w", stage.kind, stage.arg, err)
+		}
+		if !match.Named() {
+			return fmt.Errorf("%s inspection is unavailable in this build", stage.kind)
+		}
+		stage.policyMatch = match
+	}
+	return nil
+}
+
+// inspectionRun owns the stages that retain route references, policy scratch,
+// and the first policy read error for one walk.
+type inspectionRun struct {
+	view      policyview.View
+	body      []byte
+	canonical []byte
+	err       error
+	lasts     []*lastFilter
+}
+
+func (r *inspectionRun) apply(stage pipelineStage, upstream pipelineIterator) pipelineIterator {
+	if stage.policyMatch != nil {
+		return &inspectionFilter{upstream: upstream, stage: stage, run: r}
+	}
+	next := stage.apply(upstream)
+	if last, holds := next.(*lastFilter); holds && stage.kind == filterLast {
+		r.lasts = append(r.lasts, last)
+	}
+	return next
+}
+
+func (r *inspectionRun) release() {
+	for _, last := range r.lasts {
+		last.release()
+	}
+}
+
+type inspectionFilter struct {
+	upstream pipelineIterator
+	stage    pipelineStage
+	run      *inspectionRun
+	count    int
+}
+
+func (f *inspectionFilter) Next() (RouteItem, bool) {
+	for f.run.err == nil {
+		item, ok := f.upstream.Next()
+		if !ok {
+			break
+		}
+		matches, err := f.run.matches(f.stage.policyMatch, item)
+		if err != nil {
+			f.run.err = fmt.Errorf("%s %q could not judge %s from %s: %w",
+				f.stage.kind, f.stage.arg, item.Prefix, item.Peer, err)
+			break
+		}
+		if matches {
+			f.count++
+			return item, true
+		}
+	}
+	return RouteItem{}, false
+}
+
+func (f *inspectionFilter) Meta() PipelineMeta {
+	return PipelineMeta{Count: f.count, Refusal: f.run.err}
+}
+
+func (r *inspectionRun) matches(match *policy.Match[policychain.MatchRoute], item RouteItem) (bool, error) {
+	// The checks read attributes, so an UPDATE with empty withdrawn and NLRI
+	// sections gives the existing policy view just the fields it needs.
+	r.body = append(r.body[:0], 0, 0, 0, 0)
+	if item.HasInEntry {
+		r.body = reconstructWireAttrs(item.InEntry, r.body)
+	} else if item.originBuild != nil {
+		r.body = append(r.body, item.originBuild.Attributes...)
+	}
+	attrs := len(r.body) - 4
+	if attrs > math.MaxUint16 {
+		return false, fmt.Errorf("stored attribute length %d exceeds an UPDATE", attrs)
+	}
+	binary.BigEndian.PutUint16(r.body[2:4], uint16(attrs)) //nolint:gosec // bounded above
+	body := r.body
+	if build := item.originBuild; build != nil && build.ASPathKnown && !build.ASPathASN4 {
+		size := wireu.CollapseAS4FamilySize(body)
+		r.canonical = slices.Grow(r.canonical[:0], size)[:size]
+		n, _, err := wireu.CollapseAS4Family(r.canonical, body, false)
+		if err != nil {
+			return false, err
+		}
+		if n != 0 {
+			body = r.canonical[:n]
+		}
+	}
+	r.view.Reset(wireu.NewWireUpdate(body, bgpctx.APIContextID), policyview.Session{})
+	defer r.view.Clear()
+	return match.Matches(&policychain.MatchRoute{View: &r.view})
+}

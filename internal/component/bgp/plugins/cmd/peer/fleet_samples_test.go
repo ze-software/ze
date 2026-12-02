@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	peeryang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer/yang"
+	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
@@ -107,7 +108,7 @@ func TestFleetSourceBGPPeerCounts(t *testing.T) {
 // drifting from their registered wire method.
 func TestFleetSourceBGPPeerSchemaAndRegistration(t *testing.T) {
 	loader := compiler.NewLoader()
-	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions, bgpyang.ZeBGPAPI))
 	require.NoError(t, loader.AddModuleFromText("ze-peer-cmd.yang", peeryang.ZePeerCmd.SourceText()))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)

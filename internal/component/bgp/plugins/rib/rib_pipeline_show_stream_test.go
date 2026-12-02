@@ -113,7 +113,7 @@ func showTerminalRowKeys(t *testing.T, r *RIBManager) []string {
 	t.Helper()
 
 	var document map[string]any
-	source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{})
+	source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{}, false)
 	buffered := newRoutesDocument(source).Meta().JSON
 	release()
 	require.NoError(t, json.Unmarshal([]byte(buffered), &document))

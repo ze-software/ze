@@ -10,6 +10,10 @@ module ze-bgp-api {
          RPCs for peer management, route operations, cache control,
          and event subscriptions. Notifications for BGP events.";
 
+    revision 2026-12-01 {
+        description "Declare the BGP peer overview for one address family.";
+    }
+
     // peer-add and the delete verb's bgp-peer were two spellings of one
     // lifecycle; ze-bgp:peer-create and ze-bgp:peer-delete name the pair.
     revision 2026-10-21 {
@@ -270,35 +274,223 @@ differ in their summary and not in their shape.";
         }
     }
 
-    rpc overview {
-        description "The answer opens with the daemon uptime, the count of configured peers, and the
-count of peers in the Established state. The peer rows follow. A first argument
-that names neither a subcommand nor an address family is refused.";
-        ze:help "Show the BGP overview (peer table with statistics).";
-        output {
-            leaf uptime {
-                type string;
-                description "The time since the daemon started, truncated to whole seconds and written as a
+    grouping overview-family-input {
+        description "The two required names in a registered BGP family.";
+        leaf afi {
+            type string {
+                length "1..32";
+                pattern "[A-Za-z0-9][A-Za-z0-9_-]*";
+            }
+            mandatory true;
+            ze:positional-only;
+            description "Registered address family identifier, such as ipv4, ipv6 or l2vpn.";
+            ze:help "Address family name.";
+        }
+        leaf safi {
+            type string {
+                length "1..32";
+                pattern "[A-Za-z0-9][A-Za-z0-9_-]*";
+            }
+            mandatory true;
+            ze:positional-only;
+            description "Registered subsequent address family, such as unicast or evpn.";
+            ze:help "Subsequent address family name.";
+        }
+    }
+
+    grouping overview-output {
+        description "Router context and the configured peers in the requested view.";
+        leaf router-id {
+            type zt:ipv4-address;
+            description "The speaker's BGP identifier, written in dotted decimal.";
+            ze:help "Local BGP identifier.";
+        }
+        leaf local-as {
+            type zt:asn-notated;
+            description "The autonomous system number configured for this router.";
+            ze:help "Global local AS number.";
+        }
+        leaf uptime {
+            type string;
+            description "The time since the daemon started, truncated to whole seconds and written as a
 Go duration such as '1h2m3s'.";
-                ze:help "Daemon uptime";
-            }
-            leaf peers-configured {
-                type uint32;
-                description "The number of peers in the running configuration, whatever FSM state each one
+            ze:help "Daemon uptime";
+        }
+        leaf peers-configured {
+            type uint32;
+            description "The number of peers in the running configuration, whatever FSM state each one
 is in.";
-                ze:help "Total configured peers";
-            }
-            leaf peers-established {
-                type uint32;
-                description "The number of configured peers whose FSM is in the Established state at the
+            ze:help "Total configured peers";
+        }
+        leaf peers-established {
+            type uint32;
+            description "The number of configured peers whose FSM is in the Established state at the
 time of the answer.";
-                ze:help "Peers in Established state";
-            }
-            list peer {
-                description "The rows follow the three aggregate leaves as their sibling, so a display
+            ze:help "Peers in Established state";
+        }
+        leaf table-version {
+            type uint64;
+            description "Cumulative revision of selected BGP RIB records in the displayed family scope since the RIB started.";
+            ze:help "BGP routing table revision.";
+        }
+        leaf rib-entries {
+            type uint64;
+            description "The number of distinct destinations with a selected BGP RIB record in the displayed family scope.";
+            ze:help "Destinations in the BGP RIB.";
+        }
+        leaf rib-record-bytes {
+            type uint64;
+            description "Measured memory attributed to the displayed RIB records, in bytes.";
+            ze:help "BGP routing table record memory.";
+        }
+        leaf peer-record-bytes {
+            type uint64;
+            description "Measured memory attributed to peer records in this view, in bytes.";
+            ze:help "BGP peer record memory.";
+        }
+        leaf peer-outgoing-buffer-bytes {
+            type uint64;
+            description "Total buffered outbound bytes across peers in this view.";
+            ze:help "BGP peer outbound buffer memory.";
+        }
+        leaf family {
+            type string;
+            description "Selected address family in afi/safi form when scoped to one family.";
+            ze:help "Selected address family.";
+        }
+        leaf peers-in-family {
+            type uint32;
+            description "The number of configured peers included in the selected family view.";
+            ze:help "Peers configured for the selected family.";
+        }
+        list peers {
+            description "The rows follow the aggregate leaves as their sibling, so a display
 filter selects them by key. Each row carries the peer-info fields.";
-                ze:help "One row for each configured peer.";
-                uses zt:peer-info;
+            ze:help "One row for each configured peer.";
+            uses zt:peer-info;
+            leaf sent-prefixes {
+                type uint64;
+                description "Distinct destinations present in the outbound RIB for this peer in the selected scope.";
+                ze:help "Prefixes advertised to this peer.";
+            }
+            leaf accepted-prefixes {
+                type uint64;
+                description "Distinct post-import destinations from this peer in the selected scope.";
+                ze:help "Prefixes accepted from this peer.";
+            }
+            leaf messages-sent {
+                type uint64;
+                description "Complete BGP frames sent for the configured peer over all of its TCP connections since the peer was created.";
+                ze:help "Messages sent across connections.";
+            }
+            leaf messages-received {
+                type uint64;
+                description "Complete BGP frames received for the configured peer over all of its TCP connections since the peer was created.";
+                ze:help "Messages received across connections.";
+            }
+            leaf session-messages-sent {
+                type uint64;
+                description "Complete BGP frames accepted by the transport on the current physical session.";
+                ze:help "Messages sent by this session.";
+            }
+            leaf session-messages-received {
+                type uint64;
+                description "Complete BGP frames received on the current physical session.";
+                ze:help "Messages received by this session.";
+            }
+            leaf connections-established {
+                type uint64;
+                description "Number of times this peer session has reached Established.";
+                ze:help "Times peer entered Established.";
+            }
+            leaf incoming-queue-updates {
+                type uint64;
+                description "Queued inbound UPDATE messages awaiting processing for this peer.";
+                ze:help "Inbound UPDATE queue depth.";
+            }
+            leaf outgoing-queue-work-items {
+                type uint64;
+                description "Queued outbound work items awaiting transmission for this peer.";
+                ze:help "Outbound work queue depth.";
+            }
+            leaf outgoing-buffer-bytes {
+                type uint64;
+                description "Buffered outbound wire bytes waiting on this peer session.";
+                ze:help "Outbound wire buffer bytes.";
+            }
+            leaf family-negotiated {
+                type boolean;
+                description "When a family is selected, reports whether the OPEN exchange negotiated that family.";
+                ze:help "Selected family was negotiated.";
+            }
+            leaf bgp-version {
+                type uint8;
+                description "The protocol version of the local BGP speaker.";
+                ze:help "BGP protocol version.";
+            }
+            leaf description {
+                type string;
+                description "Configured description for the peer, empty when unavailable.";
+                ze:help "Peer description.";
+            }
+            leaf local-as {
+                type zt:asn-notated;
+                description "The local autonomous system used on this peer session.";
+                ze:help "Local AS number for this peer.";
+            }
+            leaf remote-as {
+                type zt:asn-notated;
+                description "The remote autonomous system, when configured or learned.";
+                ze:help "Remote AS number.";
+            }
+            leaf fsm-state {
+                type string;
+                description "The RFC 4271 finite state machine state of the session.";
+                ze:help "Actual BGP session FSM state.";
+            }
+            leaf administrative-down {
+                type boolean;
+                description "True when the operator or configuration holds the session down.";
+                ze:help "Administrative shutdown is active.";
+            }
+            leaf established-at {
+                type string;
+                description "UTC timestamp when the current session entered Established, absent while down.";
+                ze:help "Current session establishment timestamp.";
+            }
+            leaf up-down {
+                type string;
+                description "Elapsed time since establishment or since the previous Established session ended. Never means the peer has yet to establish.";
+                ze:help "Time up or down.";
+            }
+        }
+    }
+
+    rpc overview {
+        description "Reports router context and all configured peers, including sessions that are down.";
+        ze:help "Show the BGP peer overview.";
+        output {
+            uses overview-output;
+        }
+    }
+
+    rpc overview-family {
+        description "Reports the peers configured for one registered AFI and SAFI, and their negotiation state for that family.";
+        ze:help "Show the BGP peer overview for an address family.";
+        input {
+            uses overview-family-input;
+        }
+        output {
+            uses overview-output;
+            leaf family {
+                type string;
+                description "The registered names of the AFI and SAFI, separated by a slash.";
+                ze:help "Selected BGP family.";
+            }
+            leaf peers-in-family {
+                type uint32;
+                description "The number of peers configured to carry the selected family.";
+                ze:help "Peers configured for this family.";
             }
         }
     }

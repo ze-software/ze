@@ -41,6 +41,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -254,6 +255,7 @@ type peerMetadata struct {
 	Session  uint64
 	PeerASN  uint32 // peer's AS number
 	LocalASN uint32 // local AS number (for eBGP/iBGP detection)
+	IsIBGP   bool   // authoritative session classification from the reactor
 	// RemoteRouterID is the peer's BGP Identifier from its OPEN. It is the
 	// ORIGINATOR_ID fallback of RFC 4271 Section 9.1.2.2 step f)
 	// (extractCandidate) and the per-peer BGP ID of a TABLE_DUMP_V2 dump
@@ -396,6 +398,9 @@ type RIBManager struct {
 	// Enables per-family operations (route refresh, LLGR readvertisement).
 	// Wire attribute bytes are deduplicated in pool.RibOut (idx 16).
 	ribOut map[uint64]map[family.Family]map[ribOutKey]ribOutEntry // original destination owner -> family -> sent path
+	// Per owner and family, record whether a nonzero advertised path ID was
+	// ever stored. Missing entries require the same walk as ADD-PATH.
+	ribOutMultipleIDs map[uint64]map[family.Family]bool
 
 	// peerUp tracks which peers are currently up
 	peerUp map[uint64]bool
@@ -548,6 +553,9 @@ type RIBManager struct {
 	// across the bgp, group and peer levels. nil, before any config, runs the
 	// check everywhere, the draft's default.
 	flowSpecRedirectCfg atomic.Pointer[flowSpecRedirectConfig]
+	// inspectionPolicy is the immutable config of the named read-only
+	// route inspection filters. Reload swaps it after applying the config.
+	inspectionPolicy atomic.Pointer[policy.Registry]
 
 	// srv6ResolvabilityCfg holds the RFC 9252 Section 5/6 local-policy bypass
 	// rules for SRv6 Service SID resolvability across bgp, group, and peer
@@ -1259,6 +1267,7 @@ func (r *RIBManager) handleSent(event *Event) {
 					}
 					stored.addRefs()
 					r.ribOut[destinationOwner][fam][key] = stored
+					r.noteSentPathIDLocked(destinationOwner, fam, key.PathID)
 					if recovery {
 						r.projectRecoveryWriteLocked(destinationOwner, fam, key)
 					}
@@ -1840,6 +1849,7 @@ func (r *RIBManager) updatePeerMetadata(event *Event, peerAddr netip.Addr, peerA
 		processingFailed: r.peerProcessingFailedLocked(event.PeerOwner, peerAddr, connectionID),
 		PeerASN:          peerAS,
 		LocalASN:         localASN,
+		IsIBGP:           event.IsIBGP,
 		RemoteRouterID:   remoteRouterID,
 		GroupName:        group,
 		LocalAddress:     localAddr,
@@ -1929,6 +1939,7 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: "clear bgp rib in"},
 		{Name: "clear bgp rib out"},
 		{Name: ownerExcludedResendCommand, Shape: shapeMap},
+		{Name: boundReplayCommand, Hidden: true, Shape: shapeMap},
 		// GR support: route retention and stale tracking (RFC 4724)
 		{Name: "request bgp rib retain-routes"},
 		{Name: "request bgp rib release-routes"},

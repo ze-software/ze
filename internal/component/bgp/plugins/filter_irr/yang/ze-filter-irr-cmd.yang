@@ -11,9 +11,9 @@ module ze-filter-irr-cmd {
 
         container bgp {
             config false;
-            description "Typed with no subcommand, lists every peer with state, ASN,
-prefixes received, and uptime. Optionally scope by address family: ipv4, ipv6,
-or l2vpn.";
+            description "Lists the router and every configured peer. The summary pipe shows
+session status and route counts. Use the family command to limit the view
+to one address family.";
             ze:help "BGP peers, sessions, RIB, and protocol tools.";
 
             container irr {

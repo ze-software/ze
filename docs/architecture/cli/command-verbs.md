@@ -449,6 +449,25 @@ counts a bare prefix in Go code as dead, because the dispatcher refuses it.
 <!-- source: internal/component/plugin/server/incomplete.go -- incompleteCommand, IncompleteCommandError -->
 <!-- source: internal/le/cli/dispatch/resolver.go -- Surface.Resolves -->
 
+### Bulk BGP resets
+
+`request bgp reset all` requests an Administrative Reset of every established
+session. `request bgp reset external <afi> <safi>` selects external peers
+configured for that family. `request bgp reset peer-group hard <group> <afi>
+<safi>` selects the named group's members for that family. A hard reset closes
+the whole selected session. The family selects peers.
+
+Use `request bgp reset peer-group soft in`, `soft out`, or `soft both` with
+the same group, AFI and SAFI. Inbound refresh requests re-advertisement from a
+peer that negotiated Route Refresh. Outbound refresh delegates the captured
+session and family to the RIB replay worker. A configured peer with no
+established session or without the family negotiated has a skipped result.
+Each action reports its own result. A queued action has been accepted for
+later processing. A refresh request leaves route convergence to the session.
+Reconnects create new sessions that an earlier reset cannot target.
+<!-- source: internal/component/bgp/plugins/cmd/peer/reset.go -- resetCommand.handle, resetOnePeer -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bound_replay.go -- RIBManager.replayBound -->
+
 **Every argument a handler reads MUST be declared in the schema.** An undeclared
 argument reaches the handler and reaches nothing else. Completion cannot offer
 it, help cannot print it, and typed validation cannot refuse a bad value.

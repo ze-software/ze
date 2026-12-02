@@ -229,13 +229,15 @@ func doRegisterBuiltinCommands() {
 		{[]string{flowSpecGateCommand}, "Answer the FlowSpec lookup for another process", (*RIBManager).flowSpecGateAnswerCommand},
 		{[]string{cmdFleetSourceBGPRIB}, "Read BGP RIB route count for fleet sampling", (*RIBManager).fleetSourceCommand},
 		{[]string{"show bgp rib status"}, "Show RIB status (peer count, route counts)",
-			func(r *RIBManager, sel string, args []string) (string, any, error) {
-				// Optional first arg scopes the per-peer route-counts to one
-				// family (summary.go passes its family filter here). No arg =
-				// all-family totals.
+			func(r *RIBManager, _ string, args []string) (string, any, error) {
+				// The summary requests distinct prefixes explicitly. The
+				// optional family is the first argument when present.
 				fam := ""
-				if len(args) > 0 {
+				if len(args) > 0 && args[0] != "prefix-counts" {
 					fam = args[0]
+				}
+				if slices.Contains(args, "prefix-counts") {
+					return statusDone, r.statusWithPrefixCounts(fam, true), nil
 				}
 				return statusDone, r.status(fam), nil
 			}},
@@ -258,6 +260,7 @@ func doRegisterBuiltinCommands() {
 				return statusDone, r.outboundResend(args[0], family), nil
 			}},
 		{[]string{ownerExcludedResendCommand}, "Replay to captured destinations except one original owner", (*RIBManager).ownerExcludedResendCommand},
+		{[]string{boundReplayCommand}, "Replay routes to an already captured BGP session", (*RIBManager).boundReplayCommand},
 		{[]string{"request bgp rib retain-routes"}, "Retain peer routes: <selector> [on-down] [family ...]; on-down delegates unretained withdrawals to the forwarding owner",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) == 0 {
@@ -1067,9 +1070,10 @@ func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) bool 
 
 // status returns RIB status.
 func (r *RIBManager) status(famFilter string) any {
-	r.peerMu.RLock()
-	defer r.peerMu.RUnlock()
+	return r.statusWithPrefixCounts(famFilter, false)
+}
 
+func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map[string]any {
 	// Per-peer Adj-RIB-In / Adj-RIB-Out sizes, keyed by peer address. summary.go
 	// merges these into `show bgp` (routes-received/accepted from "in",
 	// routes-sent from "out") via ForwardToPlugin, so the birdwatcher LG can show
@@ -1088,21 +1092,27 @@ func (r *RIBManager) status(famFilter string) any {
 	if famFilter != "" {
 		scopeFam, scoped = family.LookupFamily(famFilter)
 	}
+	// Elections take the selected-store shard before peerMu.
+	haveTable := distinct && r.bestPrev != nil
+	var destinations, recordBytes, revision uint64
+	if haveTable {
+		destinations, recordBytes, revision = r.bestPrev.selectedTableStatus(scopeFam, scoped)
+	}
+	r.peerMu.RLock()
+	defer r.peerMu.RUnlock()
 	// A peer with routes only in other families gets a {in:0,out:0} entry under
 	// a family filter. That is intentional, not spurious: a peer that appears in
 	// a family-filtered `show bgp <fam>` (it negotiated <fam>) but holds
 	// no <fam> routes should report 0, a real count, not an omitted key. Entries
 	// for peers absent from the summary are simply never merged. Bounded by peer
 	// count either way.
-	peerCounts := make(map[string]any, len(r.bgpPeers))
-	perPeer := func(addr netip.Addr) map[string]any {
-		key := addr.String()
-		if m, ok := peerCounts[key].(map[string]any); ok {
-			return m
+	counts := newRIBStatusCounts(len(r.bgpPeers))
+	// Keep a zero row for an up peer whose source and destination tables
+	// are both empty. Same-address peers remain distinct by owner.
+	for owner := range r.peerUp {
+		if addr, known := r.peerAddressLocked(owner); known {
+			counts.add(owner, addr, ribStatusCount{})
 		}
-		m := map[string]any{"in": 0, "out": 0}
-		peerCounts[key] = m
-		return m
 	}
 
 	routesIn := 0
@@ -1115,55 +1125,69 @@ func (r *RIBManager) status(famFilter string) any {
 		if !known {
 			continue
 		}
-		counts := perPeer(addr)
+		in := peerIn
 		if scoped {
-			counts["in"] = counts["in"].(int) + peerRIB.FamilyLen(scopeFam)
-		} else {
-			counts["in"] = counts["in"].(int) + peerIn
+			in = peerRIB.FamilyLen(scopeFam)
 		}
+		count := ribStatusCount{in: in}
+		if distinct {
+			count.accepted = peerRIB.DestinationLen(scopeFam)
+		}
+		counts.add(owner, addr, count)
 	}
 	for proto, protoPeers := range r.ribInPool {
 		for _, peerRIB := range protoPeers {
-			routesIn += peerRIB.Len()
+			peerIn := peerRIB.Len()
+			routesIn += peerIn
 			staleRoutes += peerRIB.StaleCount()
 			if proto == bgpProtocolID {
-				counts := perPeer(peerRIB.PeerAddress())
-				count := peerRIB.Len()
+				in := peerIn
 				if scoped {
-					count = peerRIB.FamilyLen(scopeFam)
+					in = peerRIB.FamilyLen(scopeFam)
 				}
-				counts["in"] = counts["in"].(int) + count
+				count := ribStatusCount{in: in}
+				if distinct {
+					count.accepted = peerRIB.DestinationLen(scopeFam)
+				}
+				counts.add(0, peerRIB.PeerAddress(), count)
 			}
 		}
 	}
 
 	routesOut := 0
-	for addr, peerFamilies := range r.ribOut {
-		peerOut := 0
+	for owner, peerFamilies := range r.ribOut {
+		var peerCount ribStatusCount
 		for fam, familyRoutes := range peerFamilies {
 			routesOut += len(familyRoutes)
-			if scoped {
-				if fam == scopeFam {
-					peerOut = len(familyRoutes)
+			if !scoped || fam == scopeFam {
+				peerCount.out += len(familyRoutes)
+				if distinct {
+					if r.sentUsesSingleKeyLocked(owner, fam) {
+						peerCount.sent += len(familyRoutes)
+					} else {
+						peerCount.sent += outDestinationCount(familyRoutes)
+					}
 				}
-			} else {
-				peerOut += len(familyRoutes)
 			}
 		}
-		address, known := r.peerAddressLocked(addr)
-		if known {
-			counts := perPeer(address)
-			counts["out"] = counts["out"].(int) + peerOut
+		if addr, known := r.peerAddressLocked(owner); known {
+			counts.add(owner, addr, peerCount)
 		}
 	}
 
 	result := map[string]any{
-		"running":      true,
-		"peers":        len(r.peerUp),
-		"routes-in":    routesIn,
-		"routes-out":   routesOut,
-		"stale-routes": staleRoutes,
-		"route-counts": peerCounts,
+		"running":               true,
+		"peers":                 len(r.peerUp),
+		"routes-in":             routesIn,
+		"routes-out":            routesOut,
+		"stale-routes":          staleRoutes,
+		"route-counts":          encodeRIBStatusCounts(counts.byAddress, distinct),
+		"route-counts-by-owner": encodeRIBStatusCounts(counts.byOwner, distinct),
+	}
+	if haveTable {
+		result["rib-entries"] = destinations
+		result["rib-record-bytes"] = recordBytes
+		result["table-version"] = revision
 	}
 	if r.selectedDispatch != nil {
 		result["selected-output"] = r.selectedDispatch.unsettledStatus()

@@ -132,39 +132,71 @@ in the Notes column.
 
 ## 1. BGP and Routing Policy
 
-BGP operational visibility. Ze is BGP-first; this table should be
-close to fully shipped.
+For the VyOS commands below, `<afi>` is `ipv4` or `ipv6`. In Ze, use
+`ipv4/unicast` or `ipv6/unicast` for `<afi/safi>`. The family summary takes
+`ipv4 unicast` or `ipv6 unicast` as two words. The notes describe the
+information each Ze command returns. [VyOS BGP operations](https://docs.vyos.io/en/rolling/configuration/protocols/bgp.html#operation)
+
+For `show bgp rib` route queries, append `| totals` after the route filters
+to return a distinct destination count (`prefix-count`) and a matching path
+count (`path-count`). Run the same query without `| totals` for the route
+rows. For example, `show bgp rib | received | peer upstream | family ipv4/unicast | totals`
+counts accepted routes for that peer and family.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_totals.go -- countRouteDestinations -->
 
 | Command (generic) | VyOS | Junos | Nokia | Arista | FRR | Ze command | Ze status | Backend | Notes |
 |-------------------|------|-------|-------|--------|-----|---------|-----------|---------|-------|
-| BGP summary | `show ip bgp summary` | `show bgp summary` | `show router bgp summary` | `show ip bgp summary` | `show ip bgp summary` | `show bgp` | shipped | bgp | |
-| BGP summary per-family | `show ip bgp ipv4/ipv6 summary` | `show bgp summary family inet` | `show router bgp summary family ...` | `show bgp ipv4/ipv6 summary` | `show bgp ipv4/ipv6 summary` | `show bgp <afi/safi>` | shipped | bgp | One handler (`ze-bgp:overview`) branches on argv; shorthands `ipv4`, `ipv6`, `l2vpn` expand to `/unicast` (or `/evpn`); unknown families rejected with the list actually negotiated on this daemon; length+charset guard on the argument |
-| Peer list brief | `show ip bgp neighbors` | `show bgp neighbor brief` | `show router bgp neighbor` | `show ip bgp neighbors` | `show bgp neighbors` | `show bgp peer list` | shipped | bgp | |
+| BGP summary (all families) | See the family summary below | `show bgp summary` | `show router bgp summary` | `show ip bgp summary` | `show ip bgp summary` | `show bgp \| summary` | partial | bgp | Router ID, local AS and a compact table of all configured peers. Peers show FSM state, Up/Down, the current Established timestamp when up, wire message totals and available distinct accepted/sent prefixes. The queue columns count waiting inbound updates after coalescing and waiting outbound work items, including synchronization entries. |
+| BGP summary per family | `show bgp <afi> summary` | `show bgp summary family inet` | `show router bgp summary family ...` | `show bgp ipv4/ipv6 summary` | `show bgp ipv4/ipv6 summary` | `show bgp family <afi> <safi> \| summary` | partial | bgp | Includes down peers and configured peers that have yet to negotiate the family. Prefix totals use the selected family. Queue depths are peer-wide. RIB entries and table version describe the selected learned best-path store. A per-peer table version is unavailable. |
+| Peer list brief | `show ip bgp neighbors` | `show bgp neighbor brief` | `show router bgp neighbor` | `show ip bgp neighbors` | `show bgp neighbors` | `show bgp peer list`, `monitor bgp` | shipped | bgp | The monitor refreshes the peer dashboard. |
 | Peer detail | `show ip bgp neighbors <addr>` | `show bgp neighbor <addr> extensive` | `show router bgp neighbor <addr> detail` | `show ip bgp neighbors <addr>` | `show bgp neighbors <addr>` | `show bgp peer <sel> detail` | shipped | bgp | |
-| Peer negotiated capabilities | `show ip bgp neighbors <addr> received-capabilities` | included in detail | included in detail | `show ip bgp neighbors <addr> capabilities` | `show bgp neighbors <addr>` | `show bgp peer <sel> capabilities` | shipped | bgp | |
-| Adj-RIB-In per peer | `show ip bgp neighbors <addr> received-routes` | `show route receive-protocol bgp <addr>` | `show router bgp neighbor <addr> received-routes` | `show ip bgp neighbors <addr> received-routes` | `show bgp ipv4 unicast neighbors <addr> received-routes` | `show bgp rib \| received \| peer <peer>` | shipped | bgp | Pipe filters are command-specific and registered by the RIB command. |
-| Adj-RIB-Out per peer | `show ip bgp neighbors <addr> advertised-routes` | `show route advertising-protocol bgp <addr>` | `show router bgp neighbor <addr> advertised-routes` | `show ip bgp neighbors <addr> advertised-routes` | `show bgp ipv4 unicast neighbors <addr> advertised-routes` | `show bgp rib \| advertised \| peer <peer>` | shipped | bgp | `advertised` is the user-facing Adj-RIB-Out filter. |
-| BGP best RIB | `show ip bgp` | `show route protocol bgp` | `show router bgp routes` | `show ip bgp` | `show ip bgp` | `show bgp rib best` | shipped | bgp | |
-| BGP route for prefix | `show ip bgp <prefix>` | `show route <prefix> protocol bgp` | `show router route-table <prefix>` | `show ip bgp <prefix>` | `show ip bgp <prefix>` | `show bgp rib best \| prefix <prefix>` | shipped | bgp | Prefix selection is a command-specific pipe filter. |
-| BGP route-map / policy view | `show policy route-map` | `show policy <name>` | `show router policy <name>` | `show route-map <name>` | `show route-map <name>` | | planned | config+bgp | Requires policy introspection API |
-| BGP communities | `show ip bgp community <community>` | `show route community <community>` | `show router bgp community <community>` | `show ip bgp community <community>` | `show ip bgp community <community>` | | planned | bgp | |
-| BGP as-path filter view | ~ | `show route aspath-regex <regex>` | `show router bgp as-path-list` | `show ip bgp regexp <regex>` | `show ip bgp regexp <regex>` | | planned | bgp | |
+| Peer negotiated capabilities | ~ | included in detail | included in detail | `show ip bgp neighbors <addr> capabilities` | `show bgp neighbors <addr>` | `show bgp peer <sel> capabilities` | shipped | bgp | |
+| Pre-policy routes per peer | `show bgp <afi> neighbors <addr> received-routes` | `show route receive-protocol bgp <addr>` | `show router bgp neighbor <addr> received-routes` | `show ip bgp neighbors <addr> received-routes` | `show bgp <afi> unicast neighbors <addr> received-routes` | `show bgp adj-rib-in pre-policy \| peer <peer> \| family <afi/safi>` | partial | bgp | Configure `bgp pre-policy-rib` for the peer and family. Shows original attributes, snapshot coverage and `selection-totals` (prefix and path counts after peer, family and exact-prefix filters). Presentation pipes may trim the displayed rows while retaining those totals. |
+| Accepted routes per peer | `show bgp <afi> neighbors <addr> routes` | ~ | ~ | ~ | `show bgp <afi> unicast neighbors <addr> routes` | `show bgp rib \| received \| peer <peer> \| family <afi/safi>` | partial | bgp | Shows stored post-import paths, including paths ineligible for best-path selection. Append `\| totals` for distinct prefixes and paths. |
+| Adj-RIB-Out per peer | `show bgp <afi> neighbors <addr> advertised-routes` | `show route advertising-protocol bgp <addr>` | `show router bgp neighbor <addr> advertised-routes` | `show ip bgp neighbors <addr> advertised-routes` | `show bgp <afi> unicast neighbors <addr> advertised-routes` | `show bgp rib \| advertised \| peer <peer> \| family <afi/safi>` | partial | bgp | Shows stored post-export paths. Append `\| totals` for distinct prefixes and paths. |
+| BGP family routing table | `show bgp <afi>` | `show route protocol bgp` | `show router bgp routes` | `show ip bgp` | `show ip bgp` | `show bgp rib \| candidates \| family <afi/safi>` | partial | bgp | Includes accepted and locally originated paths. `show bgp rib best \| family <afi/safi>` shows selected learned paths. Append `\| totals` for distinct prefixes and paths. The candidate table still lacks router context, weight and several per-path status fields. |
+| BGP route detail | `show bgp <afi> <address-or-prefix>` | `show route <prefix> protocol bgp` | `show router route-table <prefix>` | `show ip bgp <prefix>` | `show ip bgp <prefix>` | `show bgp rib \| family <afi/safi> \| detail <address-or-prefix>` | partial | bgp | Exact prefix or longest match for an address. Shows paths, learned selection reason, prefix-level advertised peers and positively attributed per-path advertisements. An attribute-change timestamp can differ from the last wire announcement. |
+| BGP non-classful prefixes | `show bgp cidr-only` | ~ | ~ | ~ | `show bgp ipv4 unicast cidr-only` | `show bgp rib \| candidates \| family ipv4/unicast \| cidr-only` | partial | bgp | Selects IPv4 unicast prefixes with non-classful masks. Shares the candidate table's output coverage. |
+| BGP named community list | `show bgp <afi> community-list <name>` | ~ | ~ | ~ | `show bgp <afi> unicast community-list <name>` | `show bgp rib \| candidates \| family <afi/safi> \| community-list <name>` | partial | bgp | Applies permit and deny rules from the configured named list to candidate paths. |
+| BGP dampened paths | `show bgp <afi> dampening dampened-paths` | ~ | ~ | ~ | `show bgp <afi> unicast dampening dampened-paths` | - | scope | bgp | Ze excludes [BGP route-flap dampening](../architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening). |
+| BGP flap statistics | `show bgp <afi> dampening flap-statistics` | ~ | ~ | ~ | `show bgp <afi> unicast dampening flap-statistics` | - | scope | bgp | Requires route-flap dampening. |
+| BGP dampened routes per peer | `show bgp <afi> neighbors <addr> dampened-routes` | ~ | ~ | ~ | `show bgp <afi> unicast neighbors <addr> dampened-routes` | - | scope | bgp | Requires route-flap dampening. |
+| BGP named AS-path list | `show bgp <afi> filter-list <name>` | ~ | ~ | ~ | `show bgp <afi> unicast filter-list <name>` | `show bgp rib \| candidates \| family <afi/safi> \| as-path-list <name>` | partial | bgp | Applies permit and deny rules from the configured named list to candidate paths. |
+| BGP route-map / policy view | `show policy route-map` | `show policy <name>` | `show router policy <name>` | `show route-map <name>` | `show route-map <name>` | `show policy list`, `show policy chain peer <peer>` | partial | config+bgp | Lists filters and shows the chain applied to a peer. |
+| BGP communities | `show bgp <afi> community <community>` | `show route community <community>` | `show router bgp community <community>` | `show ip bgp community <community>` | `show ip bgp community <community>` | `show bgp rib \| candidates \| family <afi/safi> \| community <community>` | partial | bgp | Matches one standard community on candidate paths. |
+| BGP AS-path regular expression | `show bgp <afi> regexp <regex>` | `show route aspath-regex <regex>` | `show router bgp as-path-list` | `show ip bgp regexp <regex>` | `show ip bgp regexp <regex>` | `show bgp rib \| candidates \| family <afi/safi> \| regexp <regex>` | partial | bgp | Uses RE2 and accepts the BGP underscore ASN-boundary convention. The path used for matching is flattened. |
 | BGP large-communities | - | `show route large-community` | ~ | `show ip bgp large-community` | `show ip bgp large-community` | | planned | bgp | |
-| BGP memory / attr pool stats | - | `show bgp summary` (partial) | `show router bgp statistics` | ~ | `show bgp memory` | `show bgp rib status` counters | shipped | bgp | Ze reports per-attr pool dedup |
+| BGP memory / attr pool stats | - | `show bgp summary` (partial) | `show router bgp statistics` | ~ | `show bgp memory` | `show metrics pool`, `show bgp \| summary` | partial | bgp | Pool figures cover live and dead attribute slots and bytes and deduplication in the serving process. The summary separately reports bytes in peer and selected RIB records and allocated outgoing buffer backing storage. These measurements cover specific allocations. |
 | BGP update groups | - | `show bgp group` | `show router bgp group` | `show ip bgp peer-group` | `show bgp peer-group` | | planned | bgp | |
 | BGP graceful restart state | ~ | `show bgp neighbor` detail | `show router bgp graceful-restart` | `show ip bgp neighbors <addr>` detail | `show bgp neighbors <addr>` | inside `show bgp peer <sel> detail`, gr plugin | shipped | bgp | |
 | BGP LLGR state | - | ~ | - | - | `show bgp ipv4 unicast` (long-lived) | bgp-gr plugin | shipped | bgp | |
-| BGP route-refresh send | `reset ip bgp <addr>` | `clear bgp neighbor <addr> soft-inbound` | `clear router bgp neighbor <addr> soft-inbound` | `clear ip bgp <addr> soft in` | `clear ip bgp <addr> soft in` | `route-refresh <family>` | shipped | bgp | |
-| BGP hard reset | `reset ip bgp <addr>` | `clear bgp neighbor <addr>` | `clear router bgp neighbor <addr>` | `clear ip bgp <addr>` | `clear ip bgp <addr>` | `peer <sel> teardown` | shipped | bgp | |
-| BGP pause/resume peer | - | - | `tools perform router bgp neighbor ... enable/disable` | ~ | - | `peer <sel> pause/resume` | shipped | bgp | Ze-unique (flow control) |
+| BGP soft reset per peer | `reset bgp <afi> <addr> soft [in-or-out]` | `clear bgp neighbor <addr> soft-inbound` | `clear router bgp neighbor <addr> soft-inbound` | `clear ip bgp <addr> soft in` | `clear bgp <afi> unicast <addr> soft` | Inbound `request peer <peer> refresh F`. Outbound `clear bgp rib out <peer> family <afi/safi>`. Run both for both directions. | partial | bgp | Requests Route Refresh or replays outbound routes. Retained inbound-policy reevaluation is unavailable. |
+| BGP hard reset | `reset bgp <afi> <addr>` | `clear bgp neighbor <addr>` | `clear router bgp neighbor <addr>` | `clear ip bgp <addr>` | `clear ip bgp <addr>` | `request peer <peer> teardown 4` | shipped | bgp | Resets one whole BGP session with Administrative Reset. |
+| BGP hard reset all | `reset bgp all` | ~ | ~ | ~ | `clear bgp *` | `request bgp reset all` | shipped | bgp | Explicitly targets all configured peers and reports an outcome per peer. |
+| BGP hard reset external peers | `reset bgp <afi> external` | ~ | ~ | ~ | `clear bgp <afi> unicast external` | `request bgp reset external <afi> <safi>` | shipped | bgp | Selects configured external peers by family and resets their sessions. |
+| BGP reset peer group | `reset bgp <afi> peer-group <group> [soft [in-or-out]]` | ~ | ~ | ~ | `clear bgp <afi> unicast peer-group <group> [soft [in-or-out]]` | `request bgp reset peer-group hard <group> <afi> <safi>`. For soft reset, use `request bgp reset peer-group soft in <group> <afi> <safi>`, with `out` or `both` as the other directions. | partial | bgp | Hard reset targets sessions. Soft reset requests refresh, replays outbound routes, or does both. Results identify outcomes per member. |
+| BGP pause/resume peer | - | - | `tools perform router bgp neighbor ... enable/disable` | ~ | - | `request peer <sel> pause`, `request peer <sel> resume` | shipped | bgp | Ze-unique (flow control) |
 | BGP inject route | ~ (conf-set only) | - | - | - | static + redist | `request bgp rib inject`, `send bgp ... update text` | shipped | bgp | Ze-unique (test tool) |
-| BGP update dump (live) | - | `monitor traffic protocol bgp` | `debug router bgp peer ... events` | - | `debug bgp updates` | `bgp monitor` | shipped | bgp | SSE stream |
-| BGP monitoring protocol (BMP) | ~ | ~ | `show router bmp` | `show bgp bmp` | `show bmp` | `show bmp sessions/peers/collectors/rib` | shipped | bgp | |
+| BGP message inspection | - | `monitor traffic protocol bgp` | `debug router bgp peer ... events` | - | `debug bgp updates` | `show capture protocol bgp` | partial | bgp | Reads captured BGP messages. |
+| BGP monitoring protocol (BMP) | ~ | ~ | `show router bmp` | `show bgp bmp` | `show bmp` | `show bmp sessions`, `show bmp peers`, `show bmp collectors`, `show bmp rib` | shipped | bgp | |
 | BGP FlowSpec rules | - | `show firewall filter detail` | `show filter ip-filter` | - | `show bgp ipv4 flowspec detailed` | installed via fibkernel; no dedicated view | partial | bgp+nl | Add `show bgp flowspec` |
-| BGP ASPA verification | - | - | - | - | ~ | | planned | bgp | spec-bgp-2-aspa |
-| BGP AIGP | - | - | - | - | ~ | | planned | bgp | spec-bgp-3-aigp |
-| BGP RPKI cache state | `show rpki cache` | `show validation session` | `show router rpki session` | `show rpki cache-connection` | `show rpki cache` | `show bgp rpki status/cache/roa` | shipped | bgp | |
+| BGP ASPA verification | - | - | - | - | ~ | `show bgp rpki aspa`, `show bgp rpki summary` | shipped | bgp | Inspect the ASPA cache or provider lookup and validation counters. |
+| BGP AIGP | - | - | - | - | ~ | | partial | bgp | AIGP support is present. A dedicated operational view is unavailable. |
+| BGP RPKI cache state | `show rpki cache` | `show validation session` | `show router rpki session` | `show rpki cache-connection` | `show rpki cache` | `show bgp rpki status`, `show bgp rpki cache`, `show bgp rpki roa` | shipped | bgp | |
 | BGP transit-leak filter lists | - | `show policy-options as-path-group` | `show router policy` | `show ip as-path access-list` | `show bgp as-path-access-list` | `show bgp reject-asn`, `show bgp reject-asn name <NAME>`, `show bgp reject-asn known transit-free` | shipped | bgp | Prints the effective position set per ASN with a curated annotation; `known transit-free` prints a pasteable config block |
+
+BGP Egress Peer Engineering and BGP Link-State export configuration live
+under `bgp epe` and `bgp ls-export`.
+<!-- source: internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang -- epe -->
+<!-- source: internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang -- ls-export -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- outboundSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/bestprev_shard.go -- selectedTableStatus -->
+<!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/reset.go -- resetOnePeer -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- ribScopeFilters -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_detail.go -- routeDetail -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- snapshot -->
 
 ## 2. Routing Table / FIB
 

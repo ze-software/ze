@@ -569,6 +569,10 @@ type Session struct {
 	// Negotiated sender limits and final write totals, owned by writeMu.
 	pathsLimit       pathsLimitAdmission
 	updateSendTotals updateSendCounts
+
+	// One count per complete original frame at the transport boundary.
+	wireMessages     wireMessageCounts
+	peerWireMessages *wireMessageCounts
 	// Replay transition state, owned by writeMu (zeroed on session retirement).
 	// replayMACKey is a random 32-byte per-Session HMAC-SHA256 secret used to
 	// authenticate opaque W denial certificates; replayRegister is the fixed

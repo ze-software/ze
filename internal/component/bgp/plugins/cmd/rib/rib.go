@@ -75,9 +75,9 @@ const (
 	fieldPathID      = "path-id"
 	fieldASPath      = "as-path"
 	fieldOrigin      = "origin"
-	fieldLocalPref   = "local-pref"
+	fieldLocalPref   = "local-preference"
 	fieldMED         = "med"
-	fieldCommunities = "communities"
+	fieldCommunities = "community"
 )
 
 func init() {
@@ -127,7 +127,12 @@ func init() {
 // refuses otherwise, and its meaning and answer shape.
 func registerPipeFilters() {
 	command.RegisterPipeFilters([]string{cmdRibShow, cmdBgpPeerRib},
-		slices.Concat(ribScopeFilters(), ribAttributeFilters(), ribSourceFilters(), ribRouteReducers())...)
+		slices.Concat(ribScopeFilters(), ribAttributeFilters(), ribSourceFilters(), ribRouteReducers(), []command.PipeFilter{
+			{Name: "detail", Description: "Show paths for one exact prefix or longest address match", Argument: command.ArgText},
+			{Name: "totals", Description: "Count distinct destinations and individual matching paths"},
+			{Name: "community-list", Description: "Select routes permitted by a configured community-match list", Argument: command.ArgText},
+			{Name: "as-path-list", Description: "Select routes permitted by a configured AS-path list", Argument: command.ArgText},
+		})...)
 	command.RegisterPipeFilters([]string{cmdRibProtocol},
 		slices.Concat(ribAttributeFilters(), ribSourceFilters(), ribRouteReducers())...)
 	command.RegisterPipeFilters([]string{cmdRibBest},
@@ -168,6 +173,14 @@ func registerPipeFilters() {
 			fieldNextHop, fieldPathID, fieldASPath, fieldOrigin, fieldLocalPref, fieldMED, fieldCommunities,
 		},
 	)
+	command.RegisterTableColumnValues([]string{cmdRibShow, cmdBgpPeerRib, cmdRibProtocol, cmdRibBest},
+		map[string]string{
+			fieldASPath: "value", fieldOrigin: "value", fieldLocalPref: "value",
+			fieldMED: "value", fieldCommunities: "value", "large-community": "value", "extended-community": "value",
+		})
+	command.RegisterTableColumnValues([]string{
+		cmdRibStatus, cmdRibBestStatus, cmdRibRPF, cmdRibHelp, cmdRibCommands, cmdRibEvents,
+	}, nil)
 
 	// The peer address is what `| resolve` and `| origin` act on. Nothing else
 	// in the row is declared an address, so neither operator decorates a field
@@ -177,8 +190,7 @@ func registerPipeFilters() {
 	registerRibAnswerShapes()
 }
 
-// ribScopeFilters answers the scope operations: which direction of the RIB a
-// route reader reads. Four names for three scopes, as scopeKeywords
+// ribScopeFilters answers scope operations, as scopeKeywords
 // (internal/component/bgp/plugins/rib/rib_pipeline.go) resolves them:
 // advertised and sent are two spellings of one scope. The reader accepts one
 // scope at any position of the declared list and refuses a second.
@@ -188,6 +200,7 @@ func ribScopeFilters() []command.PipeFilter {
 		{Name: "advertised", Description: "Select advertised routes"},
 		{Name: "sent", Description: "Select advertised routes, another spelling of advertised"},
 		{Name: "sent-received", Description: "Select received and advertised routes, the default"},
+		{Name: "candidates", Description: "Select accepted and locally originated route candidates"},
 	}
 }
 
@@ -201,6 +214,8 @@ func ribAttributeFilters() []command.PipeFilter {
 		{Name: "prefix", Description: "Filter by prefix", Argument: command.ArgText},
 		{Name: "path", Description: "Filter by AS path", Argument: command.ArgText},
 		{Name: "aspath", Description: "Filter by AS path, another spelling of path", Argument: command.ArgText},
+		{Name: "regexp", Description: "Match an AS-path regular expression", Argument: command.ArgText},
+		{Name: "cidr-only", Description: "Select IPv4 unicast routes with non-classful masks"},
 		{Name: "community", Description: "Filter by standard community", Argument: command.ArgText},
 		{Name: "match", Description: "Cross-field structured match", Argument: command.ArgText},
 	}

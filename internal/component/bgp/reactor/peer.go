@@ -2429,12 +2429,22 @@ func (p *Peer) TeardownNotification(code, subcode uint8, data []byte) error {
 // the target so the drain drops it once a later session holds the peer. A
 // restart decided for one session therefore never ends the session after it.
 func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool) error {
+	result, err := p.teardownOfResult(target, notice, automatic)
+	if result == plugin.BGPSessionResetRequested {
+		p.setState(PeerStateConnecting)
+	}
+	return err
+}
+
+// teardownOfResult reports the queue decision while holding the same lock that
+// checks the target. Only the captured form can distinguish a stale session.
+func (p *Peer) teardownOfResult(target *Session, notice teardownNotice, automatic bool) (plugin.BGPSessionResetResult, error) {
 	p.mu.Lock()
 	session := p.session
 	if target != nil && session != target {
 		p.mu.Unlock()
 		peerLogger().Debug("teardown of an earlier session dropped", "peer", p.settings.Address)
-		return nil
+		return plugin.BGPSessionResetSkipped, nil
 	}
 
 	// If the session's initial sync is pending (1) or running (2), queue the
@@ -2451,13 +2461,13 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 				Type: PeerOpTeardown, Notice: notice, Automatic: automatic, TeardownSession: target,
 			})
 			p.mu.Unlock()
-			return nil
+			return plugin.BGPSessionResetQueued, nil
 		}
 		size, limit := len(p.opQueue), p.opQueueMax
 		p.mu.Unlock()
 		routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
 		p.raiseOpQueueFull(size, limit, "teardown")
-		return ErrOpQueueFull
+		return plugin.BGPSessionResetUnspecified, ErrOpQueueFull
 	}
 
 	if session != nil {
@@ -2466,23 +2476,22 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 		if err := sessionTeardown(session, notice, automatic); err != nil {
 			peerLogger().Debug("teardown error", "peer", p.settings.Address, "error", err)
 		}
-		// beginTeardown seals before publishing the NOTIFICATION. API routes
-		// that still see Established queue for the next session once sealed.
-		p.setState(PeerStateConnecting)
-		return nil
+		// The FSM's leave arm publishes Connecting for the session it ended.
+		// A scoped reset does not update the Peer after that Session closes.
+		return plugin.BGPSessionResetRequested, nil
 	}
 
 	// No active session - queue teardown to maintain operation order
 	if len(p.opQueue) < p.opQueueMax {
 		p.opQueue = append(p.opQueue, peerOp{Type: PeerOpTeardown, Notice: notice, Automatic: automatic})
 		p.mu.Unlock()
-		return nil
+		return plugin.BGPSessionResetQueued, nil
 	}
 	size, limit := len(p.opQueue), p.opQueueMax
 	p.mu.Unlock()
 	routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
 	p.raiseOpQueueFull(size, limit, "teardown")
-	return ErrOpQueueFull
+	return plugin.BGPSessionResetUnspecified, ErrOpQueueFull
 }
 
 // claimInitialSyncEOR records that an End-of-RIB for fam is about to go on the
@@ -2917,8 +2926,8 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 // Before it, the gate that fills this queue was open within milliseconds of
 // establishment; `bgp update-delay max-delay 3600` holds it closed for up to an
 // hour, and a full-table feed arriving in that window overruns a 10000-entry
-// queue and loses routes silently. The report names the cap, because raising it
-// (`bgp peer behavior op-queue-size`) is the operator's remedy.
+// queue and loses routes silently. The cap is derived from the configured
+// prefix maximums; inspect the peer and retry the rejected operation once its queue drains.
 //
 // The caller MUST NOT hold p.mu: report.RaiseWarningFix takes its own locks and
 // runs the subscriber chain.
