@@ -293,7 +293,7 @@ func initUpdate() error {
 	if strings.Contains(rootdev.PARTUUID(), "-") {
 		gpt = ",gpt"
 	}
-	featureStr := fmt.Sprintf("partuuid,updatehash%s,", gpt)
+	featureStr := "partuuid,updatehash" + gpt + ",ze-signed,"
 	http.HandleFunc("/update/features", func(w http.ResponseWriter, r *http.Request) {
 		if !jsonRequested(r) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -320,10 +320,12 @@ func initUpdate() error {
 	})
 	inactiveRootPartition := rootdev.InactiveRootPartition()
 	log.Printf("update handler will be called with inactiveRootPartition = %v", inactiveRootPartition)
-	http.HandleFunc("/update/mbr", nonConcurrentUpdateHandler(rootdev.BlockDevice()))
-	http.HandleFunc("/update/root", nonConcurrentUpdateHandler(rootdev.Partition(inactiveRootPartition)))
-	http.HandleFunc("/update/switch", nonConcurrentSwitchHandler(inactiveRootPartition))
-	http.HandleFunc("/update/testboot", nonConcurrentTestbootHandler(inactiveRootPartition))
+	verifier := newSignedUpdateVerifier()
+	http.HandleFunc("/update/ze-statement", verifier.handleStatement)
+	http.HandleFunc("/update/mbr", verifier.handleMBR(rootdev.BlockDevice()))
+	http.HandleFunc("/update/root", verifier.handleRoot(rootdev.Partition(inactiveRootPartition)))
+	http.HandleFunc("/update/switch", verifier.handleSwitch(inactiveRootPartition))
+	http.HandleFunc("/update/testboot", verifier.handleTestboot(inactiveRootPartition))
 
 	for _, extraUpdateHandler := range extraUpdateHandlers {
 		http.HandleFunc(fmt.Sprintf("/update/device-specific/%s", extraUpdateHandler.name), nonConcurrentLimitedUpdateHandler(extraUpdateHandler.device, extraUpdateHandler.offset, extraUpdateHandler.maxLength))
@@ -331,16 +333,8 @@ func initUpdate() error {
 
 	// bakery updates only the boot partition, which would reset the active root
 	// partition to 2.
-	updateHandler := nonConcurrentUpdateHandler(rootdev.Partition(rootdev.Boot))
-	http.HandleFunc("/update/boot", updateHandler)
-	http.HandleFunc("/update/bootonly", func(w http.ResponseWriter, r *http.Request) {
-		updateHandler(w, r)
-		if err := switchRootPartition(rootdev.ActiveRootPartition()); err != nil {
-			log.Printf("switching root partition to %d failed: %v", rootdev.ActiveRootPartition(), err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	})
+	http.HandleFunc("/update/boot", verifier.handleBoot(rootdev.Partition(rootdev.Boot), false))
+	http.HandleFunc("/update/bootonly", verifier.handleBoot(rootdev.Partition(rootdev.Boot), true))
 	http.HandleFunc("/reboot", func(w http.ResponseWriter, r *http.Request) {
 		powerHandler(w, r, "reboot", "Rebooting", func() error {
 			return reboot(r.FormValue("kexec") != "off")
@@ -351,8 +345,8 @@ func initUpdate() error {
 			return unix.Reboot(unix.LINUX_REBOOT_CMD_POWER_OFF)
 		})
 	})
-	http.HandleFunc("/uploadtemp/", uploadTemp)
-	http.HandleFunc("/divert", divert)
+	http.HandleFunc("/uploadtemp/", handleDivertDisabled)
+	http.HandleFunc("/divert", handleDivertDisabled)
 
 	return nil
 }

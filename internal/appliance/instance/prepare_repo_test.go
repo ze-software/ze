@@ -230,10 +230,12 @@ func TestPreparedModulesResolveIdenticallyToTracked(t *testing.T) {
 	}
 	defer cleanup()
 	preparedBuildDir := filepath.Join(prepared, Name, buildDirName)
+	updatesigPkg := filepath.Join(prepared, updatesigPackageDir)
 
 	compared := 0
 	for _, rel := range mods {
-		want, wantErr := listModules(t, filepath.Join(srcBuildDir, rel), modcache)
+		baselineDir := baselineModuleDir(t, filepath.Join(srcBuildDir, rel), updatesigPkg)
+		want, wantErr := listModules(t, baselineDir, modcache)
 		if wantErr != nil {
 			// The tracked module itself cannot resolve offline, so there is no
 			// baseline to compare against. Logging is honest here; failing would
@@ -279,6 +281,47 @@ func TestPreparedModulesResolveIdenticallyToTracked(t *testing.T) {
 		t.Fatal("no module could be compared, so this test proved nothing; populate gokrazy/modcache with ./le setup install")
 	}
 	t.Logf("compared resolved module graphs for %d/%d builddir modules", compared, len(mods))
+}
+
+// baselineModuleDir returns the directory used to compute the tracked baseline
+// module graph for srcDir. Modules that do not reference github.com/gokrazy/gokrazy
+// resolve directly from srcDir. Because the patched gokrazy runtime requires the
+// local ze.invalid/updatesig bridge, a gokrazy-referencing module resolves from a
+// temporary copy of its tracked go.mod and go.sum carrying ONLY the local
+// ze.invalid/updatesig replace so every upstream pin is still compared intact.
+func baselineModuleDir(t *testing.T, srcDir, updatesigPkg string) string {
+	t.Helper()
+	modPath := filepath.Join(srcDir, GoModName)
+	data, err := os.ReadFile(modPath) //nolint:gosec // test-controlled repo path
+	if err != nil {
+		t.Fatalf("read tracked %s: %v", modPath, err)
+	}
+	f, err := modfile.Parse(modPath, data, nil)
+	if err != nil {
+		t.Fatalf("parse tracked %s: %v", modPath, err)
+	}
+	if !referencesGokrazyRuntime(f) {
+		return srcDir
+	}
+	if err := f.AddReplace(UpdatesigModule, "", updatesigPkg, ""); err != nil {
+		t.Fatalf("add baseline %s replace: %v", UpdatesigModule, err)
+	}
+	f.Cleanup()
+	out, err := f.Format()
+	if err != nil {
+		t.Fatalf("format baseline %s: %v", modPath, err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, GoModName), out, 0o600); err != nil {
+		t.Fatalf("write baseline go.mod: %v", err)
+	}
+	sumPath := filepath.Join(srcDir, "go.sum")
+	if sumData, readErr := os.ReadFile(sumPath); readErr == nil { //nolint:gosec // test-controlled repo path
+		if err := os.WriteFile(filepath.Join(dir, "go.sum"), sumData, 0o600); err != nil {
+			t.Fatalf("write baseline go.sum: %v", err)
+		}
+	}
+	return dir
 }
 
 // TestPrepareRealInstanceLeavesTrackedTreeClean verifies preparing the real

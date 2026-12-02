@@ -12,8 +12,11 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-const gokrazyRuntimeRebootPatch = "gokrazy/patches/reboot-ack.patch"
-const gokrazyRuntimeModule = "github.com/gokrazy/gokrazy"
+const (
+	gokrazyRuntimeRebootPatch       = "gokrazy/patches/reboot-ack.patch"
+	gokrazyRuntimeSignedUpdatePatch = "gokrazy/patches/signed-update.patch"
+	gokrazyRuntimeModule            = "github.com/gokrazy/gokrazy"
+)
 
 func TestRuntimeSourceComparisonChecksTheWholeFileSet(t *testing.T) {
 	for _, tc := range []struct {
@@ -73,22 +76,41 @@ func TestGokrazyRuntimeRebootPatchApplied(t *testing.T) {
 	assertVendorPatchApplied(t, gokrazyRuntimeRebootPatch, "reapply gokrazy/patches/reboot-ack.patch to the pinned tracked runtime")
 }
 
+// VALIDATES: gokrazy/patches/signed-update.patch is applied to the pinned
+// tracked gokrazy runtime source.
+// PREVENTS: building appliance images without device-side signature
+// verification and /divert refusal.
+func TestSignedUpdatePatchApplies(t *testing.T) {
+	assertVendorPatchApplied(t, gokrazyRuntimeSignedUpdatePatch, "reapply gokrazy/patches/signed-update.patch to the pinned tracked runtime")
+}
+
 // TestPinnedGokrazyRuntimeMatchesUpstream extends the existing normalization
 // proof to the pinned runtime source tracked outside root vendor/. It reverses
-// its one canonical diff and compares the maintained runtime source and assets
-// with upstream, excluding only the untracked top-level documentation trees.
+// its canonical patch series (signed-update.patch, then reboot-ack.patch) and
+// compares the maintained runtime source and assets with upstream, excluding
+// only the untracked top-level documentation trees.
 func TestPinnedGokrazyRuntimeMatchesUpstream(t *testing.T) {
 	root := repoRoot(t)
-	body, err := os.ReadFile(filepath.Join(root, gokrazyRuntimeRebootPatch))
-	if err != nil {
-		t.Fatal(err)
-	}
-	module, version, err := Stamp(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if module != gokrazyRuntimeModule {
-		t.Fatalf("runtime patch module = %q, want %s", module, gokrazyRuntimeModule)
+	runtimePatches := []string{gokrazyRuntimeRebootPatch, gokrazyRuntimeSignedUpdatePatch}
+	var version string
+	for _, patchPath := range runtimePatches {
+		body, err := os.ReadFile(filepath.Join(root, patchPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		module, patchVersion, err := Stamp(body)
+		if err != nil {
+			t.Fatalf("%s: %v", patchPath, err)
+		}
+		if module != gokrazyRuntimeModule {
+			t.Fatalf("%s module = %q, want %s", patchPath, module, gokrazyRuntimeModule)
+		}
+		if version == "" {
+			version = patchVersion
+		}
+		if patchVersion != version {
+			t.Fatalf("%s was reviewed against %s, but %s was reviewed against %s", patchPath, patchVersion, runtimePatches[0], version)
+		}
 	}
 	manifests, err := filepath.Glob(filepath.Join(root, "gokrazy", "*", "builddir", "github.com", "gokrazy", "gokrazy", "go.mod"))
 	if err != nil {
@@ -108,7 +130,7 @@ func TestPinnedGokrazyRuntimeMatchesUpstream(t *testing.T) {
 		}
 		found := false
 		for _, requirement := range manifest.Require {
-			if requirement.Mod.Path == module {
+			if requirement.Mod.Path == gokrazyRuntimeModule {
 				found = true
 				if requirement.Mod.Version != version {
 					t.Fatalf("%s pins %s, but runtime patch was reviewed against %s", path, requirement.Mod.Version, version)
@@ -119,39 +141,47 @@ func TestPinnedGokrazyRuntimeMatchesUpstream(t *testing.T) {
 			t.Fatalf("%s has no runtime module requirement", path)
 		}
 	}
-	relative := "gokrazy/modcache/" + module + "@" + version
-	targets := patchTargets(string(body))
-	if len(targets) == 0 {
-		t.Fatal("runtime patch has no source target")
-	}
-	for _, target := range targets {
-		if !strings.HasPrefix(target, relative+"/") {
-			t.Fatalf("runtime patch changes %s outside the selected pin %s", target, relative)
+	relative := "gokrazy/modcache/" + gokrazyRuntimeModule + "@" + version
+	for _, patchPath := range runtimePatches {
+		body, err := os.ReadFile(filepath.Join(root, patchPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets := patchTargets(string(body))
+		if len(targets) == 0 {
+			t.Fatalf("runtime patch %s has no source target", patchPath)
+		}
+		for _, target := range targets {
+			if !strings.HasPrefix(target, relative+"/") {
+				t.Fatalf("runtime patch %s changes %s outside the selected pin %s", patchPath, target, relative)
+			}
 		}
 	}
-	upstream := upstreamDir(t, root, module, version)
+	upstream := upstreamDir(t, root, gokrazyRuntimeModule, version)
 	work := t.TempDir()
-	copied := copyModuleTree(t, filepath.Join(root, filepath.FromSlash(relative)), filepath.Join(work, filepath.FromSlash(relative)), module, nil)
+	copied := copyModuleTree(t, filepath.Join(root, filepath.FromSlash(relative)), filepath.Join(work, filepath.FromSlash(relative)), gokrazyRuntimeModule, nil)
+	// Reverse in inverse application order: signed-update.patch first, then reboot-ack.patch.
+	gitApplyReverse(t, work, filepath.Join(root, gokrazyRuntimeSignedUpdatePatch), gokrazyRuntimeSignedUpdatePatch)
 	gitApplyReverse(t, work, filepath.Join(root, gokrazyRuntimeRebootPatch), gokrazyRuntimeRebootPatch)
 	for _, path := range copied {
 		_, err := os.Stat(filepath.Join(work, filepath.FromSlash(relative), path))
 		if os.IsNotExist(err) {
 			switch path {
-			case "reboot_ack_test.go", "testboot_cmdline_test.go":
+			case "reboot_ack_test.go", "testboot_cmdline_test.go", "signed_update.go", "signed_update_test.go":
 			default:
-				t.Fatalf("reversing the runtime patch removed unexpected source %s", path)
+				t.Fatalf("reversing the runtime patches removed unexpected source %s", path)
 			}
 			if _, err := os.Stat(filepath.Join(upstream, path)); !os.IsNotExist(err) {
-				t.Fatalf("removed runtime test %s is not a patch-only addition: %v", path, err)
+				t.Fatalf("removed runtime file %s is not a patch-only addition: %v", path, err)
 			}
-			continue // Only the canonical patch's two new regressions disappear.
+			continue // Only the canonical patches' added files disappear.
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := compareRuntimeSources(filepath.Join(work, filepath.FromSlash(relative)), upstream); err != nil {
-		t.Fatalf("runtime differs from %s@%s plus its canonical patch: %v", module, version, err)
+		t.Fatalf("runtime differs from %s@%s plus its canonical patches: %v", gokrazyRuntimeModule, version, err)
 	}
 }
 

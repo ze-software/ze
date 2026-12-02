@@ -104,18 +104,33 @@ counts needed their own map. 64 pages would otherwise report as 65536.
 
 ## Why a module cache is checked in
 
-The pinned runtime source also carries `gokrazy/patches/reboot-ack.patch`.
-Its synchronous reboot handler acknowledges the request before stopping services
-that can remove management connectivity, and still completes shutdown before
-the power operation. The canonical diff includes HTTP and retained-extent tests.
-The patch guard checks both instance pins and compares the complete maintained
-runtime source and assets with upstream after reversing that diff. It excludes
-only the upstream top-level `docs/` and `website/` directories, which
+The pinned runtime source carries two reviewed patches under `gokrazy/patches/`:
+
+- `gokrazy/patches/reboot-ack.patch`: its synchronous reboot handler
+  acknowledges the request before stopping services that can remove management
+  connectivity, and still completes shutdown before the power operation. The
+  canonical diff includes HTTP and retained-extent tests.
+- `gokrazy/patches/signed-update.patch`: advertises `ze-signed` on
+  `/update/features`, adds `PUT /update/ze-statement` to verify OpenSSH SSHSIG
+  image statements against `/etc/ze/image-signing.pub` and the monotonic floor
+  at `/perm/ze/image-statement.json`, hashes `/update/root` while streaming,
+  buffers and verifies `/update/boot`, `/update/bootonly`, and `/update/mbr`
+  before disk write, refuses `/update/switch` and `/update/testboot` until every
+  listed payload has matched (atomically persisting `/perm/ze/image-statement.json`
+  on commit), and disables `/divert` and `/uploadtemp/` with HTTP 403. It
+  imports stdlib-only `pkg/updatesig` through the reserved `ze.invalid/updatesig`
+  bridge module assembled during instance preparation.
+
+The patch guard checks both instance pins, verifies each patch's review stamp
+and target scope, reverses `signed-update.patch` then `reboot-ack.patch`, and
+compares the complete maintained runtime source and assets with upstream. It
+excludes only the upstream top-level `docs/` and `website/` directories, which
 `gokrazy/modcache/.gitignore` intentionally leaves out of the tracked runtime.
 Embedded assets and nested directories named `docs` remain checked. A pin change
 requires a patch review against the new source.
-<!-- source: gokrazy/patches/reboot-ack.patch -- pinned runtime change -->
-<!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestPinnedGokrazyRuntimeMatchesUpstream -->
+<!-- source: gokrazy/patches/reboot-ack.patch -- pinned runtime reboot and testboot change -->
+<!-- source: gokrazy/patches/signed-update.patch -- device-side signed OTA verification and /divert refusal -->
+<!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestGokrazyRuntimeRebootPatchApplied, TestSignedUpdatePatchApplies, TestPinnedGokrazyRuntimeMatchesUpstream -->
 
 Go subprocesses use `GODEBUG=goindex=0` while building from this tracked module
 cache. These sources can change after a reviewed patch, so Go must scan them
@@ -242,8 +257,23 @@ cache entry and adds `replace ze.invalid/kernel => <prepared>/kernel` to its
 private copy, and refuses to prepare an instance without a resolved kernel.
 `./le setup install` skips it, because there is nothing to download.
 
+The same `.invalid` bridge pattern connects the patched gokrazy runtime to
+stdlib-only `pkg/updatesig`. Preparation assembles `<prepared>/updatesig` with
+`module ze.invalid/updatesig` (zero external requires), hardlinks every regular
+non-test `.go` file from `pkg/updatesig/`, and injects
+`replace ze.invalid/updatesig => <prepared>/updatesig` into every prepared
+builddir module that references `github.com/gokrazy/gokrazy`. Because
+`github.com/gokrazy/gokrazy` never replaces `github.com/ze-software/ze`,
+`bindVendoredModules` stays scoped strictly to `github.com/ze-software/ze`, all
+seven other builddir modules keep their upstream system and kernel pins
+unchanged, and `TestPreparedModulesResolveIdenticallyToTracked` still compares
+their full upstream dependency graphs (binding only the local
+`ze.invalid/updatesig` bridge on a temporary copy of the tracked baseline).
+
 <!-- source: internal/appliance/instance/kernelpkg.go -- KernelModule, assembleKernelPackage -->
+<!-- source: internal/appliance/instance/updatesigpkg.go -- UpdatesigModule, assembleUpdatesigPackage, replaceUpdatesig -->
 <!-- source: internal/appliance/instance/prepare.go -- Prepare, replaceKernel -->
+<!-- source: internal/appliance/instance/prepare_test.go -- TestPrepareAssemblesUpdatesigBridge -->
 <!-- source: internal/le/setup/install.go -- downloadApplianceDeps -->
 
 The eighth, `github.com/ze-software/ze`, has a tracked `replace ze => <repo root>`.

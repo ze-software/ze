@@ -1351,15 +1351,25 @@ Neither run proves routing or VPN traffic.
 images for the host's architecture, boots the first disk, and publishes a host
 name through Ze's authenticated HTTPS configuration upload API. The upload
 validates and commits the complete configuration; its port 8080 forward is
-bound to host loopback, alongside the SSH and updater forwards. It then uploads
-the second image through the real `ze appliance push --testboot` command and
+bound to host loopback, alongside the SSH and updater forwards. Before pushing
+the second image, the `ota-signed` steps verify device-side signed-update
+enforcement on the live guest: `/update/features` must advertise `ze-signed`;
+`/divert` and `/uploadtemp/` must return HTTP 403 both directly on the updater
+port and through Ze's `/gokrazy/` web proxy; and unsigned `/update/root`,
+`/update/boot`, `/update/switch`, and proxied `/gokrazy/update/root` requests
+without an accepted signed statement must return HTTP 403. It then uploads the
+second image through the real `ze appliance push --testboot` command and
 requires the authenticated gokrazy status to name a different runtime build.
 The persistent partition UUID, Ze login and committed host name must survive.
-Finally it reboots without switching slots and checks the original runtime and
-the same persistent configuration again. Testboot retains the original root as
-the next boot selection; calling the updater's switch endpoint would instead
-promote the tested root.
-<!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, otaGuest.await, otaGuest.assertHost -->
+After the updated runtime boots healthy, the proof replays the pushed image's
+signed statement (equal `issued` timestamp) and the first image's older signed
+statement to `PUT /update/ze-statement` and requires HTTP 403 naming the
+persisted `/perm/ze/image-statement.json` downgrade floor. Finally it reboots
+without switching slots and checks the original runtime and the same persistent
+configuration again. Testboot retains the original root as the next boot
+selection; calling the updater's switch endpoint would instead promote the
+tested root.
+<!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, otaGuest.assertSignedFeatures, otaGuest.assertDivertRefused, otaGuest.assertUnsignedRefused, otaGuest.assertReplayRefused, otaGuest.await, otaGuest.assertHost -->
 
 After update and recovery, the proof queries the authenticated daemon with
 `show health | json`. It requires the live plugin and interface probes and

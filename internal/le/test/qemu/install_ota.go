@@ -5,9 +5,11 @@
 package testqemu
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -150,6 +153,18 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	if err := configureOTATarget(filepath.Join(image.AppDir, "appliance.json"), guest.updatePort); err != nil {
 		return report, err
 	}
+	if err := guest.assertSignedFeatures(ctx); err != nil {
+		return report, err
+	}
+	report.passed("ota-signed-features", "device advertises ze-signed")
+	if err := guest.assertDivertRefused(ctx); err != nil {
+		return report, err
+	}
+	report.passed("ota-signed-divert-refused", "/divert and /uploadtemp refused directly and via /gokrazy/ proxy")
+	if err := guest.assertUnsignedRefused(ctx); err != nil {
+		return report, err
+	}
+	report.passed("ota-signed-unsigned-refused", "unsigned /update/root, /update/boot, /update/switch, and /gokrazy/update/root refused")
 	result, err = installer.run(ctx, commandSpec{Name: image.Ze, Args: []string{zeApplianceArea, "push", "--testboot", "--image", filepath.Base(updateImage), InstallApplianceName}, Dir: installer.Tree, Env: image.Env})
 	if err != nil {
 		return report, fmt.Errorf("appliance update command failed after %s: %w", otaPushProgress(result.Stderr), err)
@@ -170,6 +185,10 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	if err := guest.assertHealth(ctx, seedTree); err != nil {
 		return report, err
 	}
+	if err := guest.assertReplayRefused(ctx, updateImage, image.Image); err != nil {
+		return report, err
+	}
+	report.passed("ota-signed-floor", "persisted /perm/ze/image-statement.json refused equal and older statement replay")
 	report.passed("updated-runtime", before.BuildTimestamp+" -> "+after.BuildTimestamp)
 	report.passed("updated-health", "live daemon health checks passed after update")
 	report.passed("persistent-config", "host and login survived update; persistent UUID unchanged")
@@ -206,7 +225,7 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 func otaPushProgress(stderr string) string {
 	last := "starting the updater"
 	for line := range strings.SplitSeq(stderr, "\n") {
-		for _, phase := range []string{"streaming root image...", "streaming boot image...", "streaming boot code...", "marking testboot...", "switching active partition...", "rebooting..."} {
+		for _, phase := range []string{"sending signed image statement...", "streaming root image...", "streaming boot image...", "streaming boot code...", "marking testboot...", "switching active partition...", "rebooting..."} {
 			if strings.TrimSpace(line) == phase {
 				last = phase
 			}
@@ -391,6 +410,215 @@ func (guest *otaGuest) await(ctx context.Context, previous string) (otaStatus, e
 	return otaStatus{}, errors.Join(deadline.Err(), last)
 }
 
+func (guest *otaGuest) assertSignedFeatures(ctx context.Context) error {
+	status, body, err := guest.doDirectUpdate(ctx, http.MethodGet, "/update/features", nil, "application/json")
+	if err != nil {
+		return fmt.Errorf("ota-signed features probe failed: %w", err)
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("ota-signed /update/features returned HTTP %d: %s", status, strings.TrimSpace(body))
+	}
+	var resp struct {
+		Features string `json:"features"`
+	}
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		return fmt.Errorf("ota-signed decode /update/features: %w", err)
+	}
+	features := strings.Split(strings.TrimSpace(resp.Features), ",")
+	if !slices.Contains(features, "ze-signed") {
+		return fmt.Errorf("ota-signed /update/features %q does not advertise ze-signed", resp.Features)
+	}
+	return nil
+}
+
+func (guest *otaGuest) assertDivertRefused(ctx context.Context) error {
+	directChecks := []struct {
+		method string
+		path   string
+		body   []byte
+	}{
+		{http.MethodPost, "/divert", []byte(`{"Path":"/user/ze","Diversion":"probe"}`)},
+		{http.MethodPut, "/uploadtemp/probe", []byte("unsigned")},
+	}
+	for _, tc := range directChecks {
+		status, body, err := guest.doDirectUpdate(ctx, tc.method, tc.path, tc.body, "")
+		if err != nil {
+			return fmt.Errorf("ota-signed direct %s %s failed: %w", tc.method, tc.path, err)
+		}
+		if status != http.StatusForbidden {
+			return fmt.Errorf("ota-signed direct %s %s returned HTTP %d, want 403: %s", tc.method, tc.path, status, strings.TrimSpace(body))
+		}
+		if !strings.Contains(body, "disabled on Ze images") {
+			return fmt.Errorf("ota-signed direct %s %s refusal body %q lacks disabled message", tc.method, tc.path, strings.TrimSpace(body))
+		}
+	}
+
+	proxyChecks := []struct {
+		method string
+		path   string
+		body   []byte
+	}{
+		{http.MethodPost, "/gokrazy/divert", []byte(`{"Path":"/user/ze","Diversion":"probe"}`)},
+		{http.MethodPut, "/gokrazy/uploadtemp/probe", []byte("unsigned")},
+	}
+	for _, tc := range proxyChecks {
+		status, body, err := guest.doProxiedGokrazy(ctx, tc.method, tc.path, tc.body)
+		if err != nil {
+			return fmt.Errorf("ota-signed proxied %s %s failed: %w", tc.method, tc.path, err)
+		}
+		if status != http.StatusForbidden {
+			return fmt.Errorf("ota-signed proxied %s %s returned HTTP %d, want 403: %s", tc.method, tc.path, status, strings.TrimSpace(body))
+		}
+	}
+	return nil
+}
+
+func (guest *otaGuest) assertUnsignedRefused(ctx context.Context) error {
+	directChecks := []struct {
+		method string
+		path   string
+		body   []byte
+	}{
+		{http.MethodPut, "/update/root", []byte("unsigned-root")},
+		{http.MethodPut, "/update/boot", []byte("unsigned-boot")},
+		{http.MethodPost, "/update/switch", nil},
+	}
+	for _, tc := range directChecks {
+		status, body, err := guest.doDirectUpdate(ctx, tc.method, tc.path, tc.body, "")
+		if err != nil {
+			return fmt.Errorf("ota-signed direct %s %s failed: %w", tc.method, tc.path, err)
+		}
+		if status != http.StatusForbidden {
+			return fmt.Errorf("ota-signed direct unsigned %s %s returned HTTP %d, want 403: %s", tc.method, tc.path, status, strings.TrimSpace(body))
+		}
+		if !strings.Contains(body, "signed image statement") {
+			return fmt.Errorf("ota-signed direct unsigned %s %s refusal body %q lacks statement reason", tc.method, tc.path, strings.TrimSpace(body))
+		}
+	}
+
+	// Story 4: an authenticated web admin reaching /gokrazy/update/root through
+	// Ze's proxy must still be refused by the patched device handler.
+	status, body, err := guest.doProxiedGokrazy(ctx, http.MethodPut, "/gokrazy/update/root", []byte("unsigned-proxied-root"))
+	if err != nil {
+		return fmt.Errorf("ota-signed proxied PUT /gokrazy/update/root failed: %w", err)
+	}
+	if status != http.StatusForbidden {
+		return fmt.Errorf("ota-signed proxied unsigned PUT /gokrazy/update/root returned HTTP %d, want 403: %s", status, strings.TrimSpace(body))
+	}
+	if !strings.Contains(body, "signed image statement") {
+		return fmt.Errorf("ota-signed proxied unsigned PUT /gokrazy/update/root refusal body %q lacks device statement reason", strings.TrimSpace(body))
+	}
+	return nil
+}
+
+func (guest *otaGuest) assertReplayRefused(ctx context.Context, currentImage, olderImage string) error {
+	envelope, err := readStatementEnvelope(currentImage)
+	if err != nil {
+		return fmt.Errorf("ota-signed read pushed statement: %w", err)
+	}
+	status, body, err := guest.doDirectUpdate(ctx, http.MethodPut, "/update/ze-statement", envelope, "")
+	if err != nil {
+		return fmt.Errorf("ota-signed replay current statement failed: %w", err)
+	}
+	if status != http.StatusForbidden {
+		return fmt.Errorf("ota-signed equal-issued statement replay returned HTTP %d, want 403: %s", status, strings.TrimSpace(body))
+	}
+	if !strings.Contains(body, "not newer") {
+		return fmt.Errorf("ota-signed equal-issued replay refusal %q does not name floor violation", strings.TrimSpace(body))
+	}
+
+	if olderImage == "" {
+		return nil
+	}
+	if olderImage == currentImage {
+		return nil
+	}
+	olderEnv, err := readStatementEnvelope(olderImage)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("ota-signed read older statement: %w", err)
+	}
+	status, body, err = guest.doDirectUpdate(ctx, http.MethodPut, "/update/ze-statement", olderEnv, "")
+	if err != nil {
+		return fmt.Errorf("ota-signed replay older statement failed: %w", err)
+	}
+	if status != http.StatusForbidden {
+		return fmt.Errorf("ota-signed older-issued statement replay returned HTTP %d, want 403: %s", status, strings.TrimSpace(body))
+	}
+	if !strings.Contains(body, "not newer") {
+		return fmt.Errorf("ota-signed older-issued replay refusal %q does not name floor violation", strings.TrimSpace(body))
+	}
+	return nil
+}
+
+func readStatementEnvelope(imagePath string) ([]byte, error) {
+	rawStmt, err := os.ReadFile(imagePath + ".statement") //nolint:gosec // Proof-owned built image sidecar.
+	if err != nil {
+		return nil, err
+	}
+	rawSig, err := os.ReadFile(imagePath + ".statement.sig") //nolint:gosec // Proof-owned built image sidecar.
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		Statement string `json:"statement"`
+		Signature string `json:"signature"`
+	}{
+		Statement: base64.StdEncoding.EncodeToString(rawStmt),
+		Signature: string(rawSig),
+	})
+}
+
+func (guest *otaGuest) doDirectUpdate(ctx context.Context, method, path string, payload []byte, accept string) (int, string, error) {
+	var bodyReader io.Reader = http.NoBody
+	if len(payload) > 0 {
+		bodyReader = bytes.NewReader(payload)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, guest.endpoint+path, bodyReader)
+	if err != nil {
+		return 0, "", err
+	}
+	if accept != "" {
+		request.Header.Set("Accept", accept)
+	}
+	request.SetBasicAuth("gokrazy", guest.token)
+	response, err := guest.client.Do(request)
+	if err != nil {
+		return 0, "", err
+	}
+	defer response.Body.Close() //nolint:errcheck // Status and bounded body carry the probe result.
+	body, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	if err != nil {
+		return response.StatusCode, "", err
+	}
+	return response.StatusCode, string(body), nil
+}
+
+func (guest *otaGuest) doProxiedGokrazy(ctx context.Context, method, path string, payload []byte) (int, string, error) {
+	var bodyReader io.Reader = http.NoBody
+	if len(payload) > 0 {
+		bodyReader = bytes.NewReader(payload)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, guest.webEndpoint+path, bodyReader)
+	if err != nil {
+		return 0, "", err
+	}
+	request.SetBasicAuth(guest.installer.Options.SSHUser, guest.installer.Options.SSHPassword)
+	request.Header.Set("Origin", guest.webEndpoint)
+	response, err := guest.client.Do(request)
+	if err != nil {
+		return 0, "", err
+	}
+	defer response.Body.Close() //nolint:errcheck // Status and bounded body carry the probe result.
+	body, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	if err != nil {
+		return response.StatusCode, "", err
+	}
+	return response.StatusCode, string(body), nil
+}
+
 func (guest *otaGuest) post(ctx context.Context, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, otaRebootTimeout)
 	defer cancel()
@@ -500,10 +728,10 @@ func (guest *otaGuest) assertHealth(ctx context.Context, seed *config.Tree) erro
 			last = err
 			break
 		}
-		last = validateOTAHealth(output, seed)
-		if last == nil {
+		if err = validateOTAHealth(output, seed); err == nil {
 			return nil
 		}
+		last = err
 		if !errors.Is(last, errOTAHealthNotReady) {
 			break
 		}

@@ -111,8 +111,8 @@ require github.com/ze-software/ze v0.0.0
 replace github.com/ze-software/ze => ../../../../../../
 `
 
-// gokrazyMod is a builddir module with no filesystem-path replace; it must be
-// copied through byte-for-byte.
+// gokrazyMod is the runtime builddir module: it pins github.com/gokrazy/gokrazy
+// and receives only the prepared ze.invalid/updatesig bridge replace.
 const gokrazyMod = `module gokrazy/build/ze
 
 go 1.26.2
@@ -120,17 +120,29 @@ go 1.26.2
 require github.com/gokrazy/gokrazy v0.0.0-20260703061218-a4a45a20149d // indirect
 `
 
+// pinnedMod is a builddir module with no filesystem-path replace and no
+// gokrazy runtime reference; it must be copied through byte-for-byte.
+const pinnedMod = `module gokrazy/build/ze
+
+go 1.26.2
+
+require example.com/standalone v1.0.0 // indirect
+`
+
 // writePreparedParentFixture lays out a gokrazy parent dir shaped like the
-// checked-in one: <root>/gokrazy/ze/{config.json,ze.conf,builddir/...}. It
-// returns the repo root and the parent dir.
+// checked-in one: <root>/gokrazy/ze/{config.json,ze.conf,builddir/...} plus
+// <root>/pkg/updatesig for the ze.invalid/updatesig bridge. It returns the
+// repo root and the parent dir.
 func writePreparedParentFixture(t *testing.T, origConfig []byte) (root, srcParent string) {
 	t.Helper()
 	root = t.TempDir()
 	srcParent = filepath.Join(root, "gokrazy")
 	zeMod := filepath.Join(srcParent, "ze", "builddir", "github.com", "ze-software", "ze")
 	gokMod := filepath.Join(srcParent, "ze", "builddir", "github.com", "gokrazy", "gokrazy")
+	standaloneMod := filepath.Join(srcParent, "ze", "builddir", "example.com", "standalone")
 	vendored := filepath.Join(root, "vendor", "example.com", "patched")
-	for _, d := range []string{zeMod, gokMod, vendored} {
+	updatesigDir := filepath.Join(root, "pkg", "updatesig")
+	for _, d := range []string{zeMod, gokMod, standaloneMod, vendored, updatesigDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -143,6 +155,7 @@ func writePreparedParentFixture(t *testing.T, origConfig []byte) (root, srcParen
 	write(filepath.Join(zeMod, "go.mod"), []byte(zeModRelative))
 	write(filepath.Join(zeMod, "go.sum"), []byte("codeberg.org/example v0.0.0 h1:deadbeef=\n"))
 	write(filepath.Join(gokMod, "go.mod"), []byte(gokrazyMod))
+	write(filepath.Join(standaloneMod, "go.mod"), []byte(pinnedMod))
 	kernelMod := filepath.Join(srcParent, "ze", "builddir", filepath.FromSlash(KernelModule))
 	if err := os.MkdirAll(kernelMod, 0o755); err != nil {
 		t.Fatal(err)
@@ -152,6 +165,9 @@ func writePreparedParentFixture(t *testing.T, origConfig []byte) (root, srcParen
 	write(filepath.Join(srcParent, "ze", "ze.conf"), []byte("seed"))
 	write(filepath.Join(root, "vendor", "modules.txt"), []byte("# example.com/patched v1.2.3\n## explicit; go 1.26\nexample.com/patched\n"))
 	write(filepath.Join(vendored, "patched.go"), []byte("package patched\nconst Patched = true\n"))
+	write(filepath.Join(updatesigDir, "statement.go"), []byte("package updatesig\n"))
+	write(filepath.Join(updatesigDir, "verify.go"), []byte("package updatesig\n"))
+	write(filepath.Join(updatesigDir, "verify_test.go"), []byte("package updatesig\n"))
 	return root, srcParent
 }
 
@@ -246,13 +262,32 @@ func TestPrepare(t *testing.T) {
 		t.Errorf("prepared ze go.mod lost its require:\n%s", preparedData)
 	}
 
-	// A module with no filesystem-path replace is copied byte-for-byte.
+	// A module with no filesystem-path replace and no gokrazy runtime reference
+	// is copied byte-for-byte.
+	preparedStandaloneMod := filepath.Join(parent, "ze", "builddir", "example.com", "standalone", "go.mod")
+	standaloneData, err := os.ReadFile(preparedStandaloneMod)
+	if err != nil {
+		t.Fatalf("read prepared standalone go.mod: %v", err)
+	}
+	if string(standaloneData) != pinnedMod {
+		t.Errorf("standalone go.mod was rewritten:\n%s", standaloneData)
+	}
+
+	// The gokrazy runtime module retains its tracked upstream require and gains
+	// only the ze.invalid/updatesig bridge replace.
 	gokData, err := os.ReadFile(preparedGokMod)
 	if err != nil {
 		t.Fatalf("read prepared gokrazy go.mod: %v", err)
 	}
-	if string(gokData) != gokrazyMod {
-		t.Errorf("gokrazy go.mod was rewritten:\n%s", gokData)
+	gokFile, err := modfile.Parse(preparedGokMod, gokData, nil)
+	if err != nil {
+		t.Fatalf("parse prepared gokrazy go.mod: %v", err)
+	}
+	if len(gokFile.Require) != 1 || gokFile.Require[0].Mod.Path != gokrazyRuntimeModule {
+		t.Errorf("gokrazy go.mod requires changed:\n%s", gokData)
+	}
+	if len(gokFile.Replace) != 1 || gokFile.Replace[0].Old.Path != UpdatesigModule {
+		t.Errorf("gokrazy go.mod replaces unexpected:\n%s", gokData)
 	}
 
 	// Source config.json and source go.mod untouched.
@@ -592,5 +627,133 @@ func TestPrepareTakesTheInstanceName(t *testing.T) {
 		if err == nil {
 			t.Errorf("Prepare accepted instance %q", name)
 		}
+	}
+}
+
+// TestPrepareAssemblesUpdatesigBridge verifies Prepare assembles the stdlib-only
+// ze.invalid/updatesig bridge module from pkg/updatesig (hardlinking non-test
+// Go files only) and injects replace ze.invalid/updatesig into every builddir
+// module referencing github.com/gokrazy/gokrazy without triggering
+// bindVendoredModules or modifying tracked files.
+//
+// VALIDATES: A-2 -- the patched gokrazy runtime resolves pkg/updatesig offline
+// through ze.invalid/updatesig without changing upstream pins.
+// PREVENTS: gok trying to fetch ze.invalid/updatesig over the network, or
+// bindVendoredModules rewriting github.com/gokrazy/gokrazy's upstream pins.
+func TestPrepareAssemblesUpdatesigBridge(t *testing.T) {
+	root, srcParent := writePreparedParentFixture(t, []byte(`{"Hostname":"ze"}`))
+
+	// Add a companion gokrazy command module and a version-replace module
+	// (matching cmd/randomd and serial-busybox in the real builddir).
+	randomdDir := filepath.Join(srcParent, "ze", "builddir", "github.com", "gokrazy", "gokrazy", "cmd", "randomd")
+	busyboxDir := filepath.Join(srcParent, "ze", "builddir", "github.com", "gokrazy", "serial-busybox")
+	for _, dir := range []string{randomdDir, busyboxDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(randomdDir, GoModName), []byte(gokrazyMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const busyboxMod = "module gokrazy/build/ze\n\ngo 1.26.2\n\nrequire github.com/gokrazy/serial-busybox v0.0.0-20250119153030-ac58ba7574e7 // indirect\n\nreplace github.com/gokrazy/gokrazy v0.0.0-20200501080617-f3445e01a904 => github.com/gokrazy/gokrazy v0.0.0-20260703061218-a4a45a20149d\n"
+	if err := os.WriteFile(filepath.Join(busyboxDir, GoModName), []byte(busyboxMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prepared, cleanup, err := Prepare(srcParent, testOptions(t))
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer cleanup()
+
+	bridgeDir := filepath.Join(prepared, updatesigPackageDir)
+	bridgeModData, err := os.ReadFile(filepath.Join(bridgeDir, GoModName))
+	if err != nil {
+		t.Fatalf("read bridge go.mod: %v", err)
+	}
+	bridgeMod, err := modfile.Parse(GoModName, bridgeModData, nil)
+	if err != nil {
+		t.Fatalf("parse bridge go.mod: %v", err)
+	}
+	if bridgeMod.Module.Mod.Path != UpdatesigModule {
+		t.Errorf("bridge module = %q, want %q", bridgeMod.Module.Mod.Path, UpdatesigModule)
+	}
+	if len(bridgeMod.Require) != 0 {
+		t.Errorf("bridge go.mod must have zero requires, got %d:\n%s", len(bridgeMod.Require), bridgeModData)
+	}
+
+	for _, name := range []string{"statement.go", "verify.go"} {
+		srcInfo, err := os.Stat(filepath.Join(root, "pkg", "updatesig", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dstInfo, err := os.Lstat(filepath.Join(bridgeDir, name))
+		if err != nil {
+			t.Fatalf("bridge missing %s: %v", name, err)
+		}
+		if !dstInfo.Mode().IsRegular() {
+			t.Errorf("bridge %s is not a regular file", name)
+		}
+		if !os.SameFile(srcInfo, dstInfo) {
+			t.Errorf("bridge %s is not hard-linked to pkg/updatesig/%s", name, name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(bridgeDir, "verify_test.go")); !os.IsNotExist(err) {
+		t.Errorf("bridge included test file verify_test.go: %v", err)
+	}
+
+	for _, rel := range []string{
+		"github.com/gokrazy/gokrazy",
+		"github.com/gokrazy/gokrazy/cmd/randomd",
+		"github.com/gokrazy/serial-busybox",
+	} {
+		modPath := filepath.Join(prepared, Name, buildDirName, filepath.FromSlash(rel), GoModName)
+		data, err := os.ReadFile(modPath)
+		if err != nil {
+			t.Fatalf("read prepared %s/go.mod: %v", rel, err)
+		}
+		f, err := modfile.Parse(modPath, data, nil)
+		if err != nil {
+			t.Fatalf("parse prepared %s/go.mod: %v", rel, err)
+		}
+		var updatesigTarget string
+		for _, r := range f.Replace {
+			if r.Old.Path == UpdatesigModule {
+				updatesigTarget = r.New.Path
+			}
+			if r.Old.Path == "example.com/patched" {
+				t.Errorf("%s unexpectedly received vendor binding for %s", rel, r.Old.Path)
+			}
+		}
+		if updatesigTarget != bridgeDir {
+			t.Errorf("%s replace %s = %q, want %q", rel, UpdatesigModule, updatesigTarget, bridgeDir)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(modPath), "vendor-modules")); !os.IsNotExist(err) {
+			t.Errorf("%s unexpectedly created vendor-modules: %v", rel, err)
+		}
+	}
+
+	// Tracked gokrazy/gokrazy go.mod remains untouched.
+	trackedGok, err := os.ReadFile(filepath.Join(srcParent, Name, buildDirName, "github.com", "gokrazy", "gokrazy", GoModName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(trackedGok) != gokrazyMod {
+		t.Errorf("tracked gokrazy go.mod was modified:\n%s", trackedGok)
+	}
+
+	// Fail closed when pkg/updatesig is absent.
+	if err := os.RemoveAll(filepath.Join(root, "pkg", "updatesig")); err != nil {
+		t.Fatal(err)
+	}
+	_, badCleanup, err := Prepare(srcParent, testOptions(t))
+	if badCleanup != nil {
+		badCleanup()
+	}
+	if err == nil {
+		t.Fatal("Prepare succeeded without pkg/updatesig")
+	}
+	if !strings.Contains(err.Error(), UpdatesigModule) {
+		t.Errorf("missing pkg/updatesig refusal does not name %s: %v", UpdatesigModule, err)
 	}
 }

@@ -112,8 +112,11 @@ func deriveConfigJSON(src []byte, extraArgs []string) ([]byte, error) {
 // its filesystem-path replace directives rewritten to absolute paths so they
 // still resolve from the new depth. The kernel package is assembled from
 // opts.KernelTree into the prepared parent, and the builddir module requiring
-// KernelModule is replaced to point at it. Returns the prepared parent dir and a
-// cleanup func; the checked-in source dir is never modified.
+// KernelModule is replaced to point at it. The stdlib-only pkg/updatesig bridge
+// module is assembled as UpdatesigModule into the prepared parent, and every
+// builddir module referencing github.com/gokrazy/gokrazy receives a replace
+// pointing at it. Returns the prepared parent dir and a cleanup func; the
+// checked-in source dir is never modified.
 //
 // The caller MUST call cleanup when the build is done. cleanup is nil only when
 // Prepare returns an error.
@@ -229,9 +232,32 @@ func Prepare(srcParent string, opts Options) (string, func(), error) {
 		cleanup()
 		return "", nil, err
 	}
-	if err := replaceKernel(filepath.Join(tmpInstance, buildDirName), kernelPkg); err != nil {
+	preparedBuildDir := filepath.Join(tmpInstance, buildDirName)
+	if err := replaceKernel(preparedBuildDir, kernelPkg); err != nil {
 		cleanup()
 		return "", nil, err
+	}
+
+	needsUpdatesig, err := builddirNeedsUpdatesig(preparedBuildDir)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	if needsUpdatesig {
+		updatesigSrc, srcErr := resolveUpdatesigSource(srcParent, srcInstance)
+		if srcErr != nil {
+			cleanup()
+			return "", nil, srcErr
+		}
+		updatesigPkg := filepath.Join(tmpParent, updatesigPackageDir)
+		if err := assembleUpdatesigPackage(updatesigSrc, updatesigPkg); err != nil {
+			cleanup()
+			return "", nil, err
+		}
+		if err := replaceUpdatesig(preparedBuildDir, updatesigPkg); err != nil {
+			cleanup()
+			return "", nil, err
+		}
 	}
 	return tmpParent, cleanup, nil
 }

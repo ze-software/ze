@@ -42,25 +42,103 @@ func TestApplianceOTATestbootRecoveryDoesNotSwitch(t *testing.T) {
 	fixture.run(t)
 }
 
+// VALIDATES: AC-17..AC-20 -- executeApplianceOTA exercises every ota-signed
+// step (ze-signed feature probe, direct and proxied /divert and /uploadtemp
+// refusal, direct and proxied unsigned update refusal, and post-reboot
+// statement replay refusal) and fails closed if any check passes unsigned.
+// PREVENTS: an OTA proof that silently skips device-side signature checks.
+func TestApplianceOTASignedVerificationSteps(t *testing.T) {
+	fixture := newOTAProtocolFixture(t, false)
+	fixture.run(t)
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	for _, probe := range []string{
+		"GET /update/features",
+		"POST /divert",
+		"PUT /uploadtemp/probe",
+		"POST /gokrazy/divert",
+		"PUT /gokrazy/uploadtemp/probe",
+		"PUT /update/root",
+		"PUT /update/boot",
+		"POST /update/switch",
+		"PUT /gokrazy/update/root",
+		"PUT /update/ze-statement",
+	} {
+		if fixture.signedProbesSeen[probe] == 0 {
+			t.Errorf("executeApplianceOTA did not run ota-signed probe %q", probe)
+		}
+	}
+	if fixture.signedProbesSeen["PUT /update/ze-statement"] < 2 {
+		t.Errorf("replay probe ran %d times, want at least 2 (equal and older statements)", fixture.signedProbesSeen["PUT /update/ze-statement"])
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*otaProtocolFixture)
+		want   string
+	}{
+		{
+			name:   "missing ze-signed feature",
+			mutate: func(f *otaProtocolFixture) { f.features = "partuuid,updatehash,gpt," },
+			want:   "ze-signed",
+		},
+		{
+			name:   "divert allowed",
+			mutate: func(f *otaProtocolFixture) { f.allowDivert = true },
+			want:   "/divert",
+		},
+		{
+			name:   "proxied unsigned root allowed",
+			mutate: func(f *otaProtocolFixture) { f.allowProxyRoot = true },
+			want:   "/gokrazy/update/root",
+		},
+		{
+			name:   "statement replay allowed",
+			mutate: func(f *otaProtocolFixture) { f.allowReplay = true },
+			want:   "replay",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			broken := newOTAProtocolFixture(t, false)
+			tc.mutate(broken)
+			report, err := broken.installer.executeApplianceOTA(t.Context())
+			if err == nil {
+				t.Fatalf("executeApplianceOTA succeeded despite %s: report=%+v", tc.name, report)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("failure %q does not name %q", err.Error(), tc.want)
+			}
+			if report.Verdict != InstallVerdictFail {
+				t.Errorf("verdict = %q, want %q", report.Verdict, InstallVerdictFail)
+			}
+		})
+	}
+}
+
 type otaProtocolFixture struct {
-	mu              sync.Mutex
-	installer       *Installer
-	legacyConfig    bool
-	runtime         string
-	host            string
-	switched        bool
-	uploads         int
-	sshLogins       int
-	hostnameQueries map[string]int
-	forward         string
-	webPort         int
-	sshPort         int
-	stallExec       chan struct{}
-	sshStderr       string
-	healthOutput    map[string]string
-	healthError     map[string]bool
-	healthBoots     []string
-	closeSSH        func()
+	mu               sync.Mutex
+	installer        *Installer
+	legacyConfig     bool
+	runtime          string
+	host             string
+	switched         bool
+	uploads          int
+	sshLogins        int
+	hostnameQueries  map[string]int
+	forward          string
+	webPort          int
+	sshPort          int
+	stallExec        chan struct{}
+	sshStderr        string
+	healthOutput     map[string]string
+	healthError      map[string]bool
+	healthBoots      []string
+	features         string
+	allowDivert      bool
+	allowProxyRoot   bool
+	allowReplay      bool
+	signedProbesSeen map[string]int
+	closeSSH         func()
 }
 
 func (fixture *otaProtocolFixture) run(t *testing.T) {
@@ -93,7 +171,13 @@ func (fixture *otaProtocolFixture) run(t *testing.T) {
 func newOTAProtocolFixture(t *testing.T, legacy bool) *otaProtocolFixture {
 	t.Helper()
 	registerOTAHealthSchema(t)
-	fixture := &otaProtocolFixture{legacyConfig: legacy, runtime: "original", hostnameQueries: make(map[string]int)}
+	fixture := &otaProtocolFixture{
+		legacyConfig:     legacy,
+		runtime:          "original",
+		hostnameQueries:  make(map[string]int),
+		features:         "partuuid,updatehash,gpt,ze-signed,",
+		signedProbesSeen: make(map[string]int),
+	}
 	installer := installTestInstaller(t, InstallKindISO)
 	fixture.installer = installer
 	installer.Tree = t.TempDir()
@@ -166,7 +250,15 @@ func newOTAProtocolFixture(t *testing.T, legacy bool) *otaProtocolFixture {
 			}
 		case "build":
 			builds++
-			if err := os.WriteFile(filepath.Join(appDir, fmt.Sprintf("ze-%d.img", builds)), []byte("fixture-disk"), 0o600); err != nil {
+			imgPath := filepath.Join(appDir, fmt.Sprintf("ze-%d.img", builds))
+			if err := os.WriteFile(imgPath, []byte("fixture-disk"), 0o600); err != nil {
+				return commandResult{}, err
+			}
+			stmt := fmt.Sprintf(`{"format":"ze-image-statement-1","issued":"2026-12-02T18:0%d:00Z"}`, builds)
+			if err := os.WriteFile(imgPath+".statement", []byte(stmt), 0o600); err != nil {
+				return commandResult{}, err
+			}
+			if err := os.WriteFile(imgPath+".statement.sig", []byte("-----BEGIN SSH SIGNATURE-----\nfixture\n-----END SSH SIGNATURE-----\n"), 0o600); err != nil {
 				return commandResult{}, err
 			}
 		case "push":
@@ -198,8 +290,35 @@ func (fixture *otaProtocolFixture) update(w http.ResponseWriter, r *http.Request
 		if err := json.NewEncoder(w).Encode(otaStatus{BuildTimestamp: fixture.runtime, PermUUID: "persistent-original"}); err != nil {
 			return
 		}
+	case "GET /update/features":
+		fixture.signedProbesSeen["GET /update/features"]++
+		_ = json.NewEncoder(w).Encode(struct {
+			Features string `json:"features"`
+		}{Features: fixture.features})
+	case "POST /divert", "PUT /uploadtemp/probe":
+		fixture.signedProbesSeen[r.Method+" "+r.URL.Path]++
+		if fixture.allowDivert {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, "gokrazy run and divert are disabled on Ze images\nThey run code no signature covers\nze appliance build <name> and ze appliance push <name>", http.StatusForbidden)
+	case "PUT /update/root", "PUT /update/boot":
+		fixture.signedProbesSeen[r.Method+" "+r.URL.Path]++
+		http.Error(w, "The device refused payload: no accepted signed image statement", http.StatusForbidden)
 	case "POST /update/switch":
+		fixture.signedProbesSeen["POST /update/switch"]++
+		if fixture.runtime == "original" {
+			http.Error(w, "The device refused switch: no accepted signed image statement", http.StatusForbidden)
+			return
+		}
 		fixture.switched = true
+	case "PUT /update/ze-statement":
+		fixture.signedProbesSeen["PUT /update/ze-statement"]++
+		if fixture.allowReplay {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, "The device refused the image statement: issued time is not newer than the persisted floor", http.StatusForbidden)
 	case "POST /reboot":
 		if !fixture.switched {
 			fixture.runtime = "original"
@@ -215,7 +334,35 @@ func (fixture *otaProtocolFixture) upload(w http.ResponseWriter, r *http.Request
 		http.Error(w, "wrong Ze identity", http.StatusUnauthorized)
 		return
 	}
-	if r.Method != http.MethodPost || r.URL.Path != webUploadPath || r.Header.Get("Content-Type") != "text/plain" || r.Header.Get("Origin") != "https://"+r.Host {
+	if r.Header.Get("Origin") != "https://"+r.Host {
+		http.Error(w, "wrong upload origin", http.StatusBadRequest)
+		return
+	}
+	switch r.Method + " " + r.URL.Path {
+	case "POST /gokrazy/divert", "PUT /gokrazy/uploadtemp/probe":
+		fixture.mu.Lock()
+		fixture.signedProbesSeen[r.Method+" "+r.URL.Path]++
+		allow := fixture.allowDivert
+		fixture.mu.Unlock()
+		if allow {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, "forbidden: Ze never forwards "+r.URL.Path, http.StatusForbidden)
+		return
+	case "PUT /gokrazy/update/root":
+		fixture.mu.Lock()
+		fixture.signedProbesSeen["PUT /gokrazy/update/root"]++
+		allow := fixture.allowProxyRoot
+		fixture.mu.Unlock()
+		if allow {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, "The device refused root: no accepted signed image statement", http.StatusForbidden)
+		return
+	}
+	if r.Method != http.MethodPost || r.URL.Path != webUploadPath || r.Header.Get("Content-Type") != "text/plain" {
 		http.Error(w, "wrong upload protocol", http.StatusBadRequest)
 		return
 	}

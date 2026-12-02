@@ -14,6 +14,7 @@ require (
 	github.com/rtr7/dhcp4 v0.0.0-20220302171438-18c84d089b46
 	github.com/vishvananda/netlink v1.3.1
 	golang.org/x/sys v0.46.0
+	ze.invalid/updatesig v0.0.0
 )
 
 require (
