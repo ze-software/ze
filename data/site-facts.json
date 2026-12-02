@@ -268,13 +268,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "55875",
+        "denominator": "55876",
         "numerator": "109",
         "percent": "0.2"
       },
       "value": {
         "1": "109",
-        "2": "55875",
+        "2": "55876",
         "3": "108"
       }
     },
@@ -296,7 +296,7 @@
         "5": "212"
       },
       "value": {
-        "1": "55921"
+        "1": "55922"
       }
     },
     "known-failures": {
@@ -517,7 +517,7 @@
     "targets": 13
   },
   "plugin_registrations": 98,
-  "published_at": "2026-12-02T15:17:24Z",
+  "published_at": "2026-12-02T15:43:11Z",
   "release": null,
   "repo": {
     "design_comments": 14722,
@@ -606,7 +606,7 @@
     "editor_display": "210+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 55921,
+    "unit": 55922,
     "unit_display": "55,900+"
   }
 }
