@@ -324,6 +324,11 @@ or videos.
   file was saved. The file lives in a git-ignored folder of the website, so
   it is never pushed.
 - CI does not generate the website. The site is always generated on request.
+- The browser router lab (`assets/router-lab/`, including `unkernel.wasm`) is
+  regenerated only on explicit demand, never because the website updates. When a
+  replacement lab artifact is published, it must replace the previous built
+  artifact rather than accumulating large binary history in the git repository:
+  built artifact history is not kept, while repository size matters.
 - Website screenshots use WebP, alongside lightweight terminal-event playback
   for application demonstrations. Encoded video assets are not published on the
   website or stored in the repository, and CI/CD does not generate videos.
