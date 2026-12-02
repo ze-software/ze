@@ -25,6 +25,22 @@ const codeConntrackProcfs = "doctor-conntrack-procfs"
 // history ring to the daemon's zefs store under meta/config/update-history.
 const codeUpdateHistoryPersistFailed = "doctor-update-history-persist-failed"
 
+// codeUpdateNoTrustedKey names an update-check configuration with no trusted
+// Ed25519 public keys available (neither configured nor compiled-in).
+const codeUpdateNoTrustedKey = "doctor-update-no-trusted-key"
+
+// codeUpdateSignatureInvalid names a remote update manifest that failed SSHSIG
+// signature verification or lacked a signature.
+const codeUpdateSignatureInvalid = "doctor-update-signature-invalid"
+
+// codeImageVerificationInactive names a gokrazy appliance image whose
+// /update/features endpoint does not advertise ze-signed.
+const codeImageVerificationInactive = "doctor-image-verification-inactive"
+
+// selfUpdateCode names self-update lifecycle notices raised on the report bus
+// (available updates, server pause, minimum-version gate, staging, restart).
+const selfUpdateCode = "self-update"
+
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
@@ -69,6 +85,36 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The self-updater could not write the update event history to the daemon store under meta/config/update-history, so recent update events stay in memory and will not survive a daemon restart. Check store health and disk space with ze show data check.",
 		Examples:    []string{exampleShowDoctor, "ze show data check", "ze show diagnostic doctor-update-history-persist-failed"},
 	},
+	{
+		Code:        codeUpdateNoTrustedKey,
+		Title:       "No trusted update signing key configured",
+		Description: "system update-check has a URL configured, but neither trusted-key entries nor compiled-in Ze release keys are present. Ze refuses all updates until at least one ssh-ed25519 public key is trusted.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-update-no-trusted-key"},
+	},
+	{
+		Code:        codeUpdateSignatureInvalid,
+		Title:       "Update manifest signature verification failed",
+		Description: "The remote update manifest was missing a signature, signed by an untrusted key, or failed OpenSSH SSHSIG verification. Ze refused the manifest and did not download or advertise the update.",
+		Examples:    []string{exampleShowDoctor, "ze show diagnostic doctor-update-signature-invalid"},
+	},
+	{
+		Code:        codeImageVerificationInactive,
+		Title:       "Appliance image signature verification is inactive",
+		Description: "This gokrazy appliance image does not advertise the ze-signed feature on /update/features, so the device accepts unsigned OTA pushes until upgraded to a signed Ze image.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-image-verification-inactive"},
+	},
+	{
+		Code:        selfUpdateCode,
+		Title:       "Self-update lifecycle status",
+		Description: "The self-updater raised a status notice on the report bus: a signed update is available, paused by the server, blocked by a minimum-version prerequisite, waiting for spread or maintenance window, staged, or restarting.",
+		Examples:    []string{"ze show system update", exampleShowDoctor},
+	},
+}
+
+var doctorEventCodes = []diagnostic.EventCode{
+	{Code: codeUpdateHistoryPersistFailed},
+	{Code: codeUpdateSignatureInvalid},
+	{Code: selfUpdateCode},
 }
 
 func init() {
@@ -77,7 +123,9 @@ func init() {
 			panic("BUG: system: doctor code registration refused: " + err.Error())
 		}
 	}
-	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeUpdateHistoryPersistFailed}); err != nil {
-		panic("BUG: system: doctor event code registration refused: " + err.Error())
+	for _, event := range doctorEventCodes {
+		if err := diagnostic.RegisterEventCode(event); err != nil {
+			panic("BUG: system: doctor event code registration refused: " + err.Error())
+		}
 	}
 }

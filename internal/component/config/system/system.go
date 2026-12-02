@@ -422,6 +422,10 @@ func extractTuning(sys *config.Tree) TuningSystemConfig {
 func extractSelfUpdateConfig(uc *config.Tree) SelfUpdateConfig {
 	var cfg SelfUpdateConfig
 
+	if keys := uc.GetSlice("trusted-key"); len(keys) > 0 {
+		cfg.TrustedKeys = keys
+	}
+
 	if v, ok := uc.Get("auto-apply"); ok && v == "true" {
 		cfg.AutoApply = true
 	}

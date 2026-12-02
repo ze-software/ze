@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,22 +17,17 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/statestore"
+	"github.com/ze-software/ze/pkg/updatesig"
 	"github.com/ze-software/ze/pkg/zefs"
-)
-
-const (
-	testKeyVer    = "version"
-	testKeySHA    = "sha256"
-	testKeyPaused = "paused"
-	testKeyMinVer = "minimum-version"
-	testKeySize   = "size"
 )
 
 func computeSHA256(data []byte) string {
@@ -49,7 +45,7 @@ func newTestBinary(t *testing.T) string {
 	return target
 }
 
-func newTestServer(t *testing.T, manifest map[string]any, binaryContent []byte) *httptest.Server {
+func newSignedTestServer(t *testing.T, manifest updatesig.BinaryManifest, binaryContent []byte) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "version.json") {
@@ -67,10 +63,27 @@ func newTestServer(t *testing.T, manifest map[string]any, binaryContent []byte) 
 	return ts
 }
 
+func newRawTestServer(t *testing.T, rawManifest, binaryContent []byte) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	binaryHits := &atomic.Int32{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "version.json") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(rawManifest)
+			return
+		}
+		binaryHits.Add(1)
+		_, _ = w.Write(binaryContent)
+	}))
+	t.Cleanup(ts.Close)
+	return ts, binaryHits
+}
+
 func newTestUpdater(t *testing.T, serverURL, target string, cfg SelfUpdateConfig) *selfUpdater {
 	t.Helper()
 	su := newSelfUpdater(serverURL+"/version.json", 86400, cfg, nil)
 	su.running = "26.01.01"
+	su.flavor = updatesig.FlavorDistro
 	su.targetPath = target
 	su.restartFunc = func(string) error { return nil }
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
@@ -80,26 +93,34 @@ func newTestUpdater(t *testing.T, serverURL, target string, cfg SelfUpdateConfig
 }
 
 func TestSelfUpdateFullCycle(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
 	newBinary := []byte("new binary content v2")
 	newHash := computeSHA256(newBinary)
 
-	manifest := map[string]any{
-		testKeyVer:  "26.05.20",
-		testKeySHA:  newHash,
-		testKeySize: len(newBinary),
-	}
-	ts := newTestServer(t, manifest, newBinary)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  newHash,
+		Size:    int64(len(newBinary)),
+	}, false)
+	ts := newSignedTestServer(t, manifest, newBinary)
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{AutoApply: true, Spread: 0})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:   true,
+		Spread:      0,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 	su.check(context.Background())
 
 	st := su.extendedStatus()
 	if st.DownloadStatus != "staged" {
-		t.Errorf("expected status staged, got %q", st.DownloadStatus)
+		t.Errorf("expected status staged, got %q (last error %q)", st.DownloadStatus, st.LastError)
 	}
 	if st.StagedVersion != "26.05.20" {
 		t.Errorf("expected staged version 26.05.20, got %q", st.StagedVersion)
+	}
+	if st.SigningKeyFingerprint != pub.Fingerprint() {
+		t.Errorf("SigningKeyFingerprint = %q, want %q", st.SigningKeyFingerprint, pub.Fingerprint())
 	}
 
 	prevPath := target + ".prev"
@@ -122,17 +143,22 @@ func TestSelfUpdateFullCycle(t *testing.T) {
 }
 
 func TestSelfUpdateChecksumMismatch(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
 	newBinary := []byte("new binary content")
 
-	manifest := map[string]any{
-		testKeyVer:  "26.05.20",
-		testKeySHA:  "0000000000000000000000000000000000000000000000000000000000000000",
-		testKeySize: len(newBinary),
-	}
-	ts := newTestServer(t, manifest, newBinary)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  strings.Repeat("0", 64),
+		Size:    int64(len(newBinary)),
+	}, false)
+	ts := newSignedTestServer(t, manifest, newBinary)
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{AutoApply: true, Spread: 0})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:   true,
+		Spread:      0,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 	su.check(context.Background())
 
 	st := su.extendedStatus()
@@ -156,20 +182,23 @@ func TestSelfUpdateChecksumMismatch(t *testing.T) {
 }
 
 func TestSelfUpdateServerPaused(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
-	manifest := map[string]any{
-		testKeyVer:    "26.05.20",
-		testKeySHA:    "abc123",
-		testKeyPaused: true,
-	}
-	ts := newTestServer(t, manifest, nil)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+	}, true)
+	ts := newSignedTestServer(t, manifest, nil)
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{AutoApply: true, Spread: 0})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:   true,
+		Spread:      0,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 	su.check(context.Background())
 
 	st := su.extendedStatus()
 	if st.DownloadStatus != "paused by server" {
-		t.Errorf("expected paused by server, got %q", st.DownloadStatus)
+		t.Errorf("expected paused by server, got %q (last error %q)", st.DownloadStatus, st.LastError)
 	}
 	if !st.ServerPaused {
 		t.Error("expected ServerPaused=true")
@@ -202,15 +231,17 @@ func TestSelfUpdateSpreadDeterministic(t *testing.T) {
 }
 
 func TestSelfUpdateMaintenanceWindow(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
 	newBinary := []byte("new binary v2")
 	newHash := computeSHA256(newBinary)
 
-	manifest := map[string]any{
-		testKeyVer: "26.05.20",
-		testKeySHA: newHash,
-	}
-	ts := newTestServer(t, manifest, newBinary)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  newHash,
+		Size:    int64(len(newBinary)),
+	}, false)
+	ts := newSignedTestServer(t, manifest, newBinary)
 
 	// Outside window: 12:00, window is 02:00-06:00
 	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
@@ -218,6 +249,7 @@ func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 		Spread:           0,
 		MaintenanceStart: "02:00",
 		MaintenanceEnd:   "06:00",
+		TrustedKeys:      []string{pub.AuthorizedKey()},
 	})
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 
@@ -225,7 +257,7 @@ func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 
 	st := su.extendedStatus()
 	if st.DownloadStatus != "waiting for maintenance window" {
-		t.Errorf("expected waiting for maintenance window, got %q", st.DownloadStatus)
+		t.Errorf("expected waiting for maintenance window, got %q (last error %q)", st.DownloadStatus, st.LastError)
 	}
 
 	// Inside window: 03:00
@@ -235,6 +267,7 @@ func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 		Spread:           0,
 		MaintenanceStart: "02:00",
 		MaintenanceEnd:   "06:00",
+		TrustedKeys:      []string{pub.AuthorizedKey()},
 	})
 	su2.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 3, 0, 0, 0, time.UTC) }
 
@@ -242,7 +275,7 @@ func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 
 	st2 := su2.extendedStatus()
 	if st2.DownloadStatus != "staged" {
-		t.Errorf("expected staged (inside window), got %q", st2.DownloadStatus)
+		t.Errorf("expected staged (inside window), got %q (last error %q)", st2.DownloadStatus, st2.LastError)
 	}
 }
 
@@ -284,20 +317,24 @@ func TestSelfUpdateMaintenanceWindowMidnight(t *testing.T) {
 }
 
 func TestSelfUpdateMinimumVersion(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
-	manifest := map[string]any{
-		testKeyVer:    "26.05.20",
-		testKeySHA:    "abc123",
-		testKeyMinVer: "26.03.01",
-	}
-	ts := newTestServer(t, manifest, nil)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version:        "26.05.20",
+		MinimumVersion: "26.03.01",
+	}, false)
+	ts := newSignedTestServer(t, manifest, nil)
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{AutoApply: true, Spread: 0})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:   true,
+		Spread:      0,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 	su.check(context.Background())
 
 	st := su.extendedStatus()
 	if !strings.Contains(st.DownloadStatus, "upgrade requires intermediate") {
-		t.Errorf("expected minimum version error, got %q", st.DownloadStatus)
+		t.Errorf("expected minimum version error, got %q (last error %q)", st.DownloadStatus, st.LastError)
 	}
 
 	events := su.History()
@@ -432,65 +469,90 @@ func TestSelfUpdateHistory(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-3 -- an unsigned manifest lacking statement/signature/sha256 is
+// refused in auto-apply mode with failed-signature recorded in history.
+// PREVENTS: auto-apply downloading or installing an unsigned manifest.
 func TestSelfUpdateNoSha256AutoApply(t *testing.T) {
+	pub, _ := testSigningKeyPair(t)
 	target := newTestBinary(t)
-	manifest := map[string]any{
-		testKeyVer: "26.05.20",
-		// no sha256
-	}
-	ts := newTestServer(t, manifest, nil)
+	ts, hits := newRawTestServer(t, []byte(`{"version":"26.05.20"}`), []byte("unsigned binary"))
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{AutoApply: true, Spread: 0})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:   true,
+		Spread:      0,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 	su.check(context.Background())
 
+	if hits.Load() != 0 {
+		t.Fatalf("binary endpoint hit %d times on unsigned manifest, want 0", hits.Load())
+	}
 	st := su.extendedStatus()
-	if !strings.Contains(st.DownloadStatus, "auto-apply requires server to provide sha256") {
-		t.Errorf("expected sha256 required error, got %q", st.DownloadStatus)
+	if !strings.Contains(st.LastError, "sent no signature") {
+		t.Errorf("expected unsigned manifest error, got %q", st.LastError)
+	}
+	events := su.History()
+	if len(events) != 1 || events[0].Result != updateResultFail {
+		t.Errorf("expected failed-signature event, got %v", events)
 	}
 }
 
+// VALIDATES: AC-3 -- manual download refuses an unsigned manifest lacking
+// statement/signature/sha256; the legacy unverified fallback is deleted.
+// PREVENTS: manual commands bypassing signature and digest verification.
 func TestSelfUpdateManualNoSha256(t *testing.T) {
+	pub, _ := testSigningKeyPair(t)
 	target := newTestBinary(t)
-	newBinary := []byte("new binary no hash")
-	manifest := map[string]any{
-		testKeyVer: "26.05.20",
-	}
-	ts := newTestServer(t, manifest, newBinary)
+	ts, hits := newRawTestServer(t, []byte(`{"version":"26.05.20"}`), []byte("new binary no hash"))
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 
-	ver, err := su.manualDownload(context.Background())
-	if err != nil {
-		t.Fatalf("ManualDownload without sha256 failed: %v", err)
+	_, err := su.manualDownload(context.Background())
+	if err == nil {
+		t.Fatal("manualDownload accepted unsigned manifest without signature/sha256")
 	}
-	if ver != "26.05.20" {
-		t.Errorf("expected version 26.05.20, got %q", ver)
+	if hits.Load() != 0 {
+		t.Fatalf("binary endpoint hit %d times on unsigned manifest, want 0", hits.Load())
 	}
-	st := su.extendedStatus()
-	if st.DownloadStatus != "complete" {
-		t.Errorf("expected download complete, got %q", st.DownloadStatus)
+	var opErr *opererr.Error
+	if !errors.As(err, &opErr) {
+		t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+	}
+	if !strings.Contains(opErr.Problem(), "sent no signature") {
+		t.Errorf("problem = %q, want unsigned refusal", opErr.Problem())
+	}
+	if !strings.Contains(opErr.Fix(), "ze appliance sign binary") {
+		t.Errorf("fix = %q, want signing command", opErr.Fix())
 	}
 }
 
 func TestSelfUpdateManualBypassesPause(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
 	newBinary := []byte("new binary paused server")
 	newHash := computeSHA256(newBinary)
-	manifest := map[string]any{
-		testKeyVer:    "26.05.20",
-		testKeySHA:    newHash,
-		testKeyPaused: true,
-	}
-	ts := newTestServer(t, manifest, newBinary)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  newHash,
+		Size:    int64(len(newBinary)),
+	}, true)
+	ts := newSignedTestServer(t, manifest, newBinary)
 
-	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{})
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 
 	ver, err := su.manualDownload(context.Background())
 	if err != nil {
-		t.Fatalf("ManualDownload with pause failed: %v", err)
+		t.Fatalf("manualDownload with pause failed: %v", err)
 	}
 	if ver != "26.05.20" {
 		t.Errorf("expected version 26.05.20, got %q", ver)
+	}
+	if got := su.extendedStatus().SigningKeyFingerprint; got != pub.Fingerprint() {
+		t.Errorf("SigningKeyFingerprint = %q, want %q", got, pub.Fingerprint())
 	}
 }
 
@@ -498,19 +560,19 @@ func TestSelfUpdateDownloadURLValidation(t *testing.T) {
 	su := newSelfUpdater("https://update.example.com/version.json", 86400, SelfUpdateConfig{}, nil)
 
 	// HTTPS download URL should be accepted
-	_, err := su.resolveDownloadURL(extendedManifest{DownloadURL: "https://cdn.example.com/ze"})
+	_, err := su.resolveDownloadURL("https://cdn.example.com/ze")
 	if err != nil {
 		t.Errorf("HTTPS should be accepted: %v", err)
 	}
 
 	// HTTP non-localhost should be rejected
-	_, err = su.resolveDownloadURL(extendedManifest{DownloadURL: "http://evil.com/ze"})
+	_, err = su.resolveDownloadURL("http://evil.com/ze")
 	if err == nil {
 		t.Error("HTTP non-localhost should be rejected")
 	}
 
 	// HTTP localhost should be accepted
-	_, err = su.resolveDownloadURL(extendedManifest{DownloadURL: "http://127.0.0.1:8080/ze"})
+	_, err = su.resolveDownloadURL("http://127.0.0.1:8080/ze")
 	if err != nil {
 		t.Errorf("HTTP localhost should be accepted: %v", err)
 	}
@@ -523,13 +585,13 @@ func TestSelfUpdateDownloadURLValidation(t *testing.T) {
 		"http://127.0.0.1.example.com/ze",
 		"http://localhost.example.com/ze",
 	} {
-		if _, err := su.resolveDownloadURL(extendedManifest{DownloadURL: lookalike}); err == nil {
+		if _, err := su.resolveDownloadURL(lookalike); err == nil {
 			t.Errorf("%q was accepted as loopback", lookalike)
 		}
 	}
 
 	// Empty URL should derive from config
-	url, err := su.resolveDownloadURL(extendedManifest{})
+	url, err := su.resolveDownloadURL("")
 	if err != nil {
 		t.Errorf("empty URL derivation failed: %v", err)
 	}
@@ -539,15 +601,21 @@ func TestSelfUpdateDownloadURLValidation(t *testing.T) {
 }
 
 func TestSelfUpdateHeldTempSkipsRedownload(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
 	newBinary := []byte("new binary held")
 	newHash := computeSHA256(newBinary)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  newHash,
+		Size:    int64(len(newBinary)),
+	}, false)
 
 	downloadCount := 0
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "version.json") {
-			m := map[string]any{testKeyVer: "26.05.20", testKeySHA: newHash}
-			if err := json.NewEncoder(w).Encode(m); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			if err := json.NewEncoder(w).Encode(manifest); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 			return
@@ -564,13 +632,14 @@ func TestSelfUpdateHeldTempSkipsRedownload(t *testing.T) {
 		Spread:           0,
 		MaintenanceStart: "02:00",
 		MaintenanceEnd:   "06:00",
+		TrustedKeys:      []string{pub.AuthorizedKey()},
 	})
 	// Time outside window: download but don't stage
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 
 	su.check(context.Background())
 	if downloadCount != 1 {
-		t.Fatalf("expected 1 download, got %d", downloadCount)
+		t.Fatalf("expected 1 download, got %d (last error %q)", downloadCount, su.Status().LastError)
 	}
 
 	// Second check with same version: should not re-download
@@ -586,27 +655,27 @@ func TestSelfUpdateHeldTempSkipsRedownload(t *testing.T) {
 }
 
 func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "ze-test")
 	if err := os.WriteFile(target, []byte("original"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	currentVer := "26.05.20"
 	newBinary := []byte("binary v20")
-	newHash := computeSHA256(newBinary)
+	manifest1 := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  computeSHA256(newBinary),
+		Size:    int64(len(newBinary)),
+	}, false)
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "version.json") {
-			m := map[string]any{testKeyVer: currentVer, testKeySHA: newHash}
-			if err := json.NewEncoder(w).Encode(m); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(manifest1)
 			return
 		}
-		if _, err := w.Write(newBinary); err != nil {
-			return
-		}
+		_, _ = w.Write(newBinary)
 	}))
 	t.Cleanup(ts.Close)
 
@@ -615,6 +684,7 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 		Spread:           0,
 		MaintenanceStart: "02:00",
 		MaintenanceEnd:   "06:00",
+		TrustedKeys:      []string{pub.AuthorizedKey()},
 	})
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 
@@ -625,7 +695,7 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 	heldTemp := su.verifiedTempPath
 	su.mu.RUnlock()
 	if heldTemp == "" {
-		t.Fatal("expected held temp path")
+		t.Fatalf("expected held temp path (last error %q)", su.Status().LastError)
 	}
 	if !fileExists(heldTemp) {
 		t.Fatal("held temp file should exist")
@@ -633,19 +703,18 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 
 	// Server publishes v21
 	newBinary2 := []byte("binary v21")
-	newHash2 := computeSHA256(newBinary2)
-	currentVer = "26.05.21"
+	manifest2 := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.21",
+		SHA256:  computeSHA256(newBinary2),
+		Size:    int64(len(newBinary2)),
+	}, false)
 	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "version.json") {
-			m := map[string]any{testKeyVer: currentVer, testKeySHA: newHash2}
-			if err := json.NewEncoder(w).Encode(m); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(manifest2)
 			return
 		}
-		if _, err := w.Write(newBinary2); err != nil {
-			return
-		}
+		_, _ = w.Write(newBinary2)
 	})
 
 	su.check(context.Background())
@@ -653,6 +722,498 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 	// Old temp should be gone
 	if fileExists(heldTemp) {
 		t.Error("old temp file should have been deleted")
+	}
+}
+
+// VALIDATES: AC-3 -- auto-apply check refuses an unsigned manifest before any
+// binary request is sent, leaves the running binary untouched, records
+// failed-signature in history, and raises doctor-update-signature-invalid.
+// PREVENTS: automatic self-update accepting unsigned server responses.
+func TestCheckRefusesUnsignedManifest(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	pub, _ := testSigningKeyPair(t)
+	target := newTestBinary(t)
+	origBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts, hits := newRawTestServer(t, []byte(`{"version":"26.05.20","sha256":"`+strings.Repeat("a", 64)+`","size":100}`), []byte("evil binary"))
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:   true,
+		Spread:      0,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
+	su.check(context.Background())
+
+	if hits.Load() != 0 {
+		t.Fatalf("binary download attempted %d times on unsigned manifest, want 0", hits.Load())
+	}
+	gotBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(origBytes, gotBytes) {
+		t.Fatal("running binary was modified despite unsigned manifest")
+	}
+	st := su.extendedStatus()
+	if !strings.Contains(st.LastError, ts.URL) || !strings.Contains(st.LastError, "ze appliance sign binary") {
+		t.Errorf("LastError = %q, want server URL and signing command", st.LastError)
+	}
+	events := su.History()
+	if len(events) != 1 || events[0].Result != updateResultFail {
+		t.Fatalf("History = %+v, want 1 failed-signature event", events)
+	}
+	var raised bool
+	for _, w := range report.Warnings() {
+		if w.Code == codeUpdateSignatureInvalid {
+			raised = true
+		}
+	}
+	if !raised {
+		t.Fatalf("expected %s warning on report bus", codeUpdateSignatureInvalid)
+	}
+}
+
+// VALIDATES: AC-3, AC-4, AC-5, AC-6, AC-9, AC-11 -- manualDownload and
+// manualApply share one verification path and refuse unsigned manifests,
+// unknown keys (naming fingerprint), tampered statements, wrong namespaces,
+// wrong arch/flavor, and empty trusted key sets before downloading any binary.
+// PREVENTS: manual update commands diverging from automatic verification.
+func TestManualPathsShareVerification(t *testing.T) {
+	trustedPub, trustedPriv := testSigningKeyPair(t)
+	untrustedPub, untrustedPriv := testSigningKeyPair(t)
+	payload := []byte("signed binary payload")
+	baseStmt := updatesig.BinaryStatement{
+		Format:  updatesig.FormatBinary,
+		Version: "26.05.20",
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
+		Flavor:  updatesig.FlavorDistro,
+		SHA256:  computeSHA256(payload),
+		Size:    int64(len(payload)),
+		Issued:  time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
+	}
+
+	mustRawManifest := func(t *testing.T, m updatesig.BinaryManifest) []byte {
+		t.Helper()
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	// Tamper one byte in statement after signing (AC-5).
+	rawStmt, err := json.Marshal(baseStmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validSig, err := updatesig.Sign(rawStmt, updatesig.NamespaceBinary, trustedPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tamperedStmt := append([]byte(nil), rawStmt...)
+	tamperedStmt[len(tamperedStmt)-2] ^= 0x01
+
+	// Sign under image namespace instead of binary namespace (AC-6).
+	imageNSSig, err := updatesig.Sign(rawStmt, updatesig.NamespaceImage, trustedPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wrongArchStmt := baseStmt
+	if runtime.GOARCH == "amd64" {
+		wrongArchStmt.Arch = "arm64"
+	} else {
+		wrongArchStmt.Arch = "amd64"
+	}
+
+	wrongFlavorStmt := baseStmt
+	wrongFlavorStmt.Flavor = updatesig.FlavorAppliance
+
+	cases := []struct {
+		name             string
+		rawManifest      []byte
+		trustedKeys      []string
+		wantProblemSub   string
+		wantFixSub       string
+		wantHistoryEvent string
+	}{
+		{
+			name:             "unsigned manifest (AC-3)",
+			rawManifest:      []byte(`{"version":"26.05.20"}`),
+			trustedKeys:      []string{trustedPub.AuthorizedKey()},
+			wantProblemSub:   "sent no signature",
+			wantFixSub:       "ze appliance sign binary",
+			wantHistoryEvent: updateResultFail,
+		},
+		{
+			name:             "unknown signing key (AC-4)",
+			rawManifest:      mustRawManifest(t, makeSignedManifest(t, untrustedPriv, baseStmt, false)),
+			trustedKeys:      []string{trustedPub.AuthorizedKey()},
+			wantProblemSub:   untrustedPub.Fingerprint(),
+			wantFixSub:       "set system update-check trusted-key",
+			wantHistoryEvent: updateResultFail,
+		},
+		{
+			name: "tampered statement byte (AC-5)",
+			rawManifest: mustRawManifest(t, updatesig.BinaryManifest{
+				Statement: base64.StdEncoding.EncodeToString(tamperedStmt),
+				Signature: string(validSig),
+			}),
+			trustedKeys:      []string{trustedPub.AuthorizedKey()},
+			wantProblemSub:   "signature verification failed",
+			wantFixSub:       "ze appliance sign binary",
+			wantHistoryEvent: updateResultFail,
+		},
+		{
+			name: "image namespace signature (AC-6)",
+			rawManifest: mustRawManifest(t, updatesig.BinaryManifest{
+				Statement: base64.StdEncoding.EncodeToString(rawStmt),
+				Signature: string(imageNSSig),
+			}),
+			trustedKeys:      []string{trustedPub.AuthorizedKey()},
+			wantProblemSub:   updatesig.NamespaceImage,
+			wantFixSub:       "ze appliance sign binary",
+			wantHistoryEvent: updateResultFail,
+		},
+		{
+			name:           "wrong arch (AC-9)",
+			rawManifest:    mustRawManifest(t, makeSignedManifest(t, trustedPriv, wrongArchStmt, false)),
+			trustedKeys:    []string{trustedPub.AuthorizedKey()},
+			wantProblemSub: wrongArchStmt.Arch,
+			wantFixSub:     runtime.GOARCH,
+		},
+		{
+			name:           "wrong flavor (AC-9)",
+			rawManifest:    mustRawManifest(t, makeSignedManifest(t, trustedPriv, wrongFlavorStmt, false)),
+			trustedKeys:    []string{trustedPub.AuthorizedKey()},
+			wantProblemSub: updatesig.FlavorAppliance,
+			wantFixSub:     updatesig.FlavorDistro,
+		},
+		{
+			name:             "no trusted keys (AC-11)",
+			rawManifest:      mustRawManifest(t, makeSignedManifest(t, trustedPriv, baseStmt, false)),
+			trustedKeys:      nil,
+			wantProblemSub:   "no update key is trusted",
+			wantFixSub:       "set system update-check trusted-key",
+			wantHistoryEvent: updateResultFail,
+		},
+	}
+
+	prevRelease := releaseUpdateKeys
+	releaseUpdateKeys = func() []updatesig.PublicKey { return nil }
+	t.Cleanup(func() { releaseUpdateKeys = prevRelease })
+
+	for _, tc := range cases {
+		for _, mode := range []string{"manualDownload", "manualApply"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				target := newTestBinary(t)
+				origBytes, readErr := os.ReadFile(target)
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				ts, hits := newRawTestServer(t, tc.rawManifest, payload)
+				su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+					TrustedKeys: tc.trustedKeys,
+				})
+
+				var callErr error
+				if mode == "manualDownload" {
+					_, callErr = su.manualDownload(context.Background())
+				} else {
+					_, callErr = su.manualApply(context.Background())
+				}
+				if callErr == nil {
+					t.Fatalf("%s accepted %s", mode, tc.name)
+				}
+				if hits.Load() != 0 {
+					t.Fatalf("%s requested binary %d times before verification failed, want 0", mode, hits.Load())
+				}
+				var opErr *opererr.Error
+				if !errors.As(callErr, &opErr) {
+					t.Fatalf("%s error is not *opererr.Error: %T %v", mode, callErr, callErr)
+				}
+				if !strings.Contains(opErr.Problem(), tc.wantProblemSub) {
+					t.Errorf("problem = %q, want substring %q", opErr.Problem(), tc.wantProblemSub)
+				}
+				if !strings.Contains(opErr.Fix(), tc.wantFixSub) {
+					t.Errorf("fix = %q, want substring %q", opErr.Fix(), tc.wantFixSub)
+				}
+				afterBytes, readErr := os.ReadFile(target)
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				if !bytes.Equal(origBytes, afterBytes) {
+					t.Fatal("running binary was modified on refusal")
+				}
+				if tc.wantHistoryEvent != "" {
+					events := su.History()
+					if len(events) != 1 || events[0].Result != tc.wantHistoryEvent {
+						t.Errorf("History = %+v, want [%s]", events, tc.wantHistoryEvent)
+					}
+				}
+			})
+		}
+	}
+}
+
+// VALIDATES: AC-7 and download-body boundary tests -- downloadBinary stops at
+// signed size+1 and refuses an oversized body, while a truncated (size-1) body
+// fails checksum verification and removes its temp file.
+// PREVENTS: an update server streaming an oversized payload past the signed size.
+func TestDownloadStopsAtSignedSize(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
+	exactPayload := []byte("exactly-twenty-bytes")
+	stmt := updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  computeSHA256(exactPayload),
+		Size:    int64(len(exactPayload)),
+	}
+	manifest := makeSignedManifest(t, priv, stmt, false)
+
+	t.Run("size plus one refused", func(t *testing.T) {
+		target := newTestBinary(t)
+		oversized := append(append([]byte(nil), exactPayload...), 'X')
+		ts := newSignedTestServer(t, manifest, oversized)
+		su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+			TrustedKeys: []string{pub.AuthorizedKey()},
+		})
+		_, err := su.manualDownload(context.Background())
+		if err == nil {
+			t.Fatal("manualDownload accepted body longer than signed size")
+		}
+		if !strings.Contains(err.Error(), "exceeds signed size") {
+			t.Errorf("error = %v, want exceeds signed size", err)
+		}
+		entries, _ := os.ReadDir(filepath.Dir(target))
+		for _, e := range entries {
+			if strings.Contains(e.Name(), ".update.") {
+				t.Errorf("temp file left behind after size overflow: %s", e.Name())
+			}
+		}
+	})
+
+	t.Run("size minus one fails checksum", func(t *testing.T) {
+		target := newTestBinary(t)
+		truncated := exactPayload[:len(exactPayload)-1]
+		ts := newSignedTestServer(t, manifest, truncated)
+		su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+			TrustedKeys: []string{pub.AuthorizedKey()},
+		})
+		_, err := su.manualDownload(context.Background())
+		if err == nil {
+			t.Fatal("manualDownload accepted truncated body")
+		}
+		if !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Errorf("error = %v, want checksum mismatch", err)
+		}
+		entries, _ := os.ReadDir(filepath.Dir(target))
+		for _, e := range entries {
+			if strings.Contains(e.Name(), ".update.") {
+				t.Errorf("temp file left behind after truncated download: %s", e.Name())
+			}
+		}
+	})
+}
+
+// VALIDATES: AC-12 -- attemptStage re-hashes the held file before staging; if
+// modified on disk during the maintenance-window wait, staging is refused with
+// checksum mismatch, the tampered file is removed, failed-checksum is recorded,
+// and both the running binary and .prev stay untouched.
+// PREVENTS: a held binary replaced on disk before the maintenance window opens
+// from being renamed onto the running binary.
+func TestStageRehashesHeldFile(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
+	target := newTestBinary(t)
+	origBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newBinary := []byte("legitimate signed binary v20")
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  computeSHA256(newBinary),
+		Size:    int64(len(newBinary)),
+	}, false)
+	ts := newSignedTestServer(t, manifest, newBinary)
+
+	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+		AutoApply:        true,
+		Spread:           0,
+		MaintenanceStart: "02:00",
+		MaintenanceEnd:   "06:00",
+		TrustedKeys:      []string{pub.AuthorizedKey()},
+	})
+	// Download outside window so the binary is held on disk.
+	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
+	su.check(context.Background())
+
+	su.mu.RLock()
+	heldTemp := su.verifiedTempPath
+	su.mu.RUnlock()
+	if heldTemp == "" {
+		t.Fatalf("expected held temp file (status %q, last error %q)", su.extendedStatus().DownloadStatus, su.Status().LastError)
+	}
+
+	// Tamper with the held file before the maintenance window opens.
+	if err := os.WriteFile(heldTemp, []byte("tampered binary during wait"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open the maintenance window and trigger check again.
+	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 3, 0, 0, 0, time.UTC) }
+	su.check(context.Background())
+
+	st := su.extendedStatus()
+	if !strings.Contains(st.DownloadStatus, "checksum mismatch") {
+		t.Errorf("DownloadStatus = %q, want checksum mismatch", st.DownloadStatus)
+	}
+	if fileExists(heldTemp) {
+		t.Errorf("tampered held file %s was not removed", heldTemp)
+	}
+	if fileExists(target + ".prev") {
+		t.Error(".prev should not be created when re-hash refuses staging")
+	}
+	afterBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(origBytes, afterBytes) {
+		t.Fatal("running binary was modified despite tampered held file")
+	}
+	events := su.History()
+	if len(events) != 1 || events[0].Result != updateResultFailedChecksum {
+		t.Fatalf("History = %+v, want 1 failed-checksum event", events)
+	}
+}
+
+// VALIDATES: AC-8 -- manualDownload and manualApply refuse equal or older
+// signed releases (including YY.MM.DD.N day-counter ordering) with an operator
+// error reporting "not newer" and the rollback fix, while accepting a strictly
+// newer day-counter release.
+// PREVENTS: replay of a validly signed older release downgrading the router.
+func TestDowngradeRefusedByCompareReleases(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
+	payload := []byte("signed release payload")
+
+	refusedCases := []struct {
+		name    string
+		running string
+		remote  string
+	}{
+		{"equal release", "26.05.17", "26.05.17"},
+		{"older calendar release", "26.05.17", "26.04.01"},
+		{"older day counter", "26.05.17.10", "26.05.17.2"},
+		{"dev running build", "dev", "26.05.20"},
+	}
+	for _, tc := range refusedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			target := newTestBinary(t)
+			manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+				Version: tc.remote,
+				SHA256:  computeSHA256(payload),
+				Size:    int64(len(payload)),
+			}, false)
+			ts := newSignedTestServer(t, manifest, payload)
+			su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+				TrustedKeys: []string{pub.AuthorizedKey()},
+			})
+			su.running = tc.running
+
+			_, err := su.manualDownload(context.Background())
+			if err == nil {
+				t.Fatalf("manualDownload accepted non-newer version %q over running %q", tc.remote, tc.running)
+			}
+			var opErr *opererr.Error
+			if !errors.As(err, &opErr) {
+				t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+			}
+			if !strings.Contains(opErr.Problem(), "not newer") {
+				t.Errorf("problem = %q, want 'not newer'", opErr.Problem())
+			}
+			if opErr.Fix() != fixRollback {
+				t.Errorf("fix = %q, want %q", opErr.Fix(), fixRollback)
+			}
+		})
+	}
+
+	// Positive polarity: numerical day counter 26.05.17.10 > 26.05.17.2 succeeds.
+	t.Run("newer day counter accepted", func(t *testing.T) {
+		target := newTestBinary(t)
+		manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+			Version: "26.05.17.10",
+			SHA256:  computeSHA256(payload),
+			Size:    int64(len(payload)),
+		}, false)
+		ts := newSignedTestServer(t, manifest, payload)
+		su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
+			TrustedKeys: []string{pub.AuthorizedKey()},
+		})
+		su.running = "26.05.17.2"
+
+		ver, err := su.manualDownload(context.Background())
+		if err != nil {
+			t.Fatalf("manualDownload refused newer day-counter release: %v", err)
+		}
+		if ver != "26.05.17.10" {
+			t.Errorf("ver = %q, want 26.05.17.10", ver)
+		}
+	})
+}
+
+// VALIDATES: D-2 -- configuring trusted-key replaces compiled-in release keys
+// rather than adding to them: a release-key signature verifies when trusted-key
+// is empty, is refused with UnknownKeyError once an operator trusted-key is
+// configured, and the operator-signed manifest verifies under that key.
+// PREVENTS: additive trust letting a release key remain trusted after an
+// operator pins their own feed or revokes a compromised release key.
+func TestConfiguredKeyReplacesReleaseKeys(t *testing.T) {
+	releasePub, releasePriv := testSigningKeyPair(t)
+	operatorPub, operatorPriv := testSigningKeyPair(t)
+
+	prevRelease := releaseUpdateKeys
+	releaseUpdateKeys = func() []updatesig.PublicKey { return []updatesig.PublicKey{releasePub} }
+	t.Cleanup(func() { releaseUpdateKeys = prevRelease })
+
+	payload := []byte("signed binary payload")
+	stmt := updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  computeSHA256(payload),
+		Size:    int64(len(payload)),
+	}
+	releaseManifest := makeSignedManifest(t, releasePriv, stmt, false)
+	operatorManifest := makeSignedManifest(t, operatorPriv, stmt, false)
+
+	// With no trusted-key configured, compiled-in release key is accepted.
+	tsRel := newSignedTestServer(t, releaseManifest, payload)
+	suDefault := newTestUpdater(t, tsRel.URL, newTestBinary(t), SelfUpdateConfig{})
+	if ver, err := suDefault.manualDownload(context.Background()); err != nil || ver != "26.05.20" {
+		t.Fatalf("release-signed manifest failed with default release keys: ver=%q err=%v", ver, err)
+	}
+
+	// Once an operator trusted-key is configured, the release key is refused.
+	suPinned := newTestUpdater(t, tsRel.URL, newTestBinary(t), SelfUpdateConfig{
+		TrustedKeys: []string{operatorPub.AuthorizedKey()},
+	})
+	_, err := suPinned.manualDownload(context.Background())
+	if err == nil {
+		t.Fatal("release-signed manifest was accepted even though operator trusted-key was configured")
+	}
+	if !strings.Contains(err.Error(), releasePub.Fingerprint()) {
+		t.Errorf("refusal did not name release key fingerprint %s: %v", releasePub.Fingerprint(), err)
+	}
+
+	// Operator-signed manifest is accepted under the configured operator key.
+	tsOp := newSignedTestServer(t, operatorManifest, payload)
+	suOp := newTestUpdater(t, tsOp.URL, newTestBinary(t), SelfUpdateConfig{
+		TrustedKeys: []string{operatorPub.AuthorizedKey()},
+	})
+	if ver, err := suOp.manualDownload(context.Background()); err != nil || ver != "26.05.20" {
+		t.Fatalf("operator-signed manifest failed under configured trusted-key: ver=%q err=%v", ver, err)
 	}
 }
 
@@ -832,7 +1393,7 @@ func TestParseHHMM(t *testing.T) {
 
 // updateFiles answers as an update server does: /version.json with manifest,
 // any other path with binary.
-func updateFiles(manifest map[string]any, binary []byte) http.HandlerFunc {
+func updateFiles(manifest updatesig.BinaryManifest, binary []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version.json" {
 			w.Header().Set("Content-Type", "application/json")
@@ -848,7 +1409,7 @@ func updateFiles(manifest map[string]any, binary []byte) http.HandlerFunc {
 // redirectingUpdateServer starts the configured TLS update server. It answers
 // as updateFiles does, except for path, which it redirects to the same path
 // on redirectTo.
-func redirectingUpdateServer(t *testing.T, manifest map[string]any, binary []byte, path, redirectTo string) *httptest.Server {
+func redirectingUpdateServer(t *testing.T, manifest updatesig.BinaryManifest, binary []byte, path, redirectTo string) *httptest.Server {
 	t.Helper()
 	files := updateFiles(manifest, binary)
 	origin, _ := newCountingServer(t, true, func(w http.ResponseWriter, r *http.Request) {
@@ -875,8 +1436,13 @@ func redirectingUpdateServer(t *testing.T, manifest map[string]any, binary []byt
 // refusal. The updater's client keeps its redirect policy and only takes the
 // transport that trusts the test certificate.
 func TestRedirectLeavingOriginRefused(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	binary := []byte("new binary from the configured server")
-	manifest := map[string]any{testKeyVer: "26.05.20", testKeySHA: computeSHA256(binary)}
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  computeSHA256(binary),
+		Size:    int64(len(binary)),
+	}, false)
 	binaryPath := "/" + runtime.GOOS + "/" + runtime.GOARCH
 
 	tests := []struct {
@@ -927,7 +1493,10 @@ func TestRedirectLeavingOriginRefused(t *testing.T) {
 			origin := redirectingUpdateServer(t, manifest, binary, tt.path, target.URL)
 			fix := tt.fix(origin, target)
 
-			su := newTestUpdater(t, origin.URL, newTestBinary(t), SelfUpdateConfig{AutoApply: true})
+			su := newTestUpdater(t, origin.URL, newTestBinary(t), SelfUpdateConfig{
+				AutoApply:   true,
+				TrustedKeys: []string{pub.AuthorizedKey()},
+			})
 			su.client.Transport = origin.Client().Transport
 
 			// The automatic check reports a manifest failure as the last
@@ -962,8 +1531,13 @@ func TestRedirectLeavingOriginRefused(t *testing.T) {
 // PREVENTS: a redirect policy that refuses every redirect, which would break
 // an update server that moves its files on the same host.
 func TestRedirectWithinOriginFollowed(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	binary := []byte("new binary behind a same-origin redirect")
-	manifest := map[string]any{testKeyVer: "26.05.20", testKeySHA: computeSHA256(binary)}
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: "26.05.20",
+		SHA256:  computeSHA256(binary),
+		Size:    int64(len(binary)),
+	}, false)
 	// The configured url is under /old, so the binary path derived from it
 	// is too, and the server moved both.
 	oldBinaryPath := "/old/" + runtime.GOOS + "/" + runtime.GOARCH
@@ -980,7 +1554,10 @@ func TestRedirectWithinOriginFollowed(t *testing.T) {
 	})
 
 	target := newTestBinary(t)
-	su := newTestUpdater(t, origin.URL+"/old", target, SelfUpdateConfig{AutoApply: true})
+	su := newTestUpdater(t, origin.URL+"/old", target, SelfUpdateConfig{
+		AutoApply:   true,
+		TrustedKeys: []string{pub.AuthorizedKey()},
+	})
 	su.client.Transport = origin.Client().Transport
 	su.check(context.Background())
 

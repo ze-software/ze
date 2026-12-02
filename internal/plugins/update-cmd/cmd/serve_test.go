@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +26,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 func testGet(t *testing.T, url string) *http.Response {
@@ -32,6 +37,47 @@ func testGet(t *testing.T, url string) *http.Response {
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	return resp
+}
+
+const testServeVersion = "26.05.20"
+
+// setupSignedServeBinary creates a temporary binary together with valid
+// .statement and .statement.sig sidecars and points resolveUpdateServeBinary
+// at it for the duration of t.
+func setupSignedServeBinary(t *testing.T) (binPath string, pub updatesig.PublicKey) {
+	t.Helper()
+	dir := t.TempDir()
+	binPath = filepath.Join(dir, "ze-test")
+	payload := []byte("signed ze binary content for update serve tests " + testServeVersion)
+	require.NoError(t, os.WriteFile(binPath, payload, 0o755))
+
+	sum := sha256.Sum256(payload)
+	var priv []byte
+	var err error
+	pub, priv, err = updatesig.GenerateKey()
+	require.NoError(t, err)
+
+	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
+		Format:  updatesig.FormatBinary,
+		Version: testServeVersion,
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
+		Flavor:  updatesig.FlavorDistro,
+		SHA256:  hex.EncodeToString(sum[:]),
+		Size:    int64(len(payload)),
+		Issued:  time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	sigBytes, err := updatesig.Sign(stmtBytes, updatesig.NamespaceBinary, priv)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(binPath+".statement", stmtBytes, 0o644))
+	require.NoError(t, os.WriteFile(binPath+".statement.sig", sigBytes, 0o644))
+
+	prev := resolveUpdateServeBinary
+	resolveUpdateServeBinary = func() (string, error) { return binPath, nil }
+	t.Cleanup(func() { resolveUpdateServeBinary = prev })
+	return binPath, pub
 }
 
 func TestComputeBinaryHash(t *testing.T) {
@@ -53,96 +99,58 @@ func TestComputeBinaryHashMissing(t *testing.T) {
 }
 
 func TestUpdateServeEnhancedManifest(t *testing.T) {
-	dir := t.TempDir()
-	binPath := filepath.Join(dir, "ze-test")
-	content := []byte("fake ze binary for manifest test")
-	require.NoError(t, os.WriteFile(binPath, content, 0o755))
-
-	expectedHash, err := computeBinaryHash(binPath)
+	binPath, pub := setupSignedServeBinary(t)
+	content, err := newUpdateServeContentForPath(binPath)
 	require.NoError(t, err)
 
-	info, err := os.Stat(binPath)
-	require.NoError(t, err)
-
-	selfArch := runtime.GOOS + "/" + runtime.GOARCH
-
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reqArch := r.Header.Get("X-Ze-Arch")
-		if reqArch != "" && reqArch != selfArch {
-			http.Error(w, "arch mismatch", http.StatusNotFound)
-			return
-		}
-		m := serveManifest{
-			Version: "26.05.20",
-			SHA256:  expectedHash,
-			Size:    info.Size(),
-			Paused:  false,
-		}
-		w.Header().Set("Content-Type", "application/json")
-		data, _ := json.Marshal(m)
-		data = append(data, '\n')
-		w.Write(data) //nolint:errcheck // test handler
-	})
-
-	ts := httptest.NewServer(handler)
+	ts := httptest.NewServer(content.handler(func() bool { return false }))
 	defer ts.Close()
 
-	resp := testGet(t, ts.URL)
+	resp := testGet(t, ts.URL+"/version.json")
 	defer resp.Body.Close() //nolint:errcheck // test cleanup
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
 
-	var m serveManifest
+	var m updatesig.BinaryManifest
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&m))
-	assert.Equal(t, "26.05.20", m.Version)
-	assert.Equal(t, expectedHash, m.SHA256)
-	assert.Equal(t, info.Size(), m.Size)
 	assert.False(t, m.Paused)
+
+	stmtBytes, err := base64.StdEncoding.DecodeString(m.Statement)
+	require.NoError(t, err)
+	verified, err := updatesig.VerifyBinary(stmtBytes, []byte(m.Signature), []updatesig.PublicKey{pub})
+	require.NoError(t, err)
+	assert.Equal(t, testServeVersion, verified.Statement.Version)
+	assert.Equal(t, content.binaryHash, verified.Statement.SHA256)
 }
 
 func TestUpdateServePauseFile(t *testing.T) {
-	dir := t.TempDir()
+	binPath, _ := setupSignedServeBinary(t)
+	content, err := newUpdateServeContentForPath(binPath)
+	require.NoError(t, err)
 
 	var (
 		pauseMu      sync.RWMutex
 		signalPaused bool
 	)
-
-	isPaused := func() bool {
-		_, statErr := os.Stat(filepath.Join(dir, "update-paused"))
-		filePaused := statErr == nil
+	ts := httptest.NewServer(content.handler(func() bool {
 		pauseMu.RLock()
-		sigPaused := signalPaused
-		pauseMu.RUnlock()
-		return filePaused || sigPaused
-	}
-
-	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		m := serveManifest{
-			Version: "26.05.20",
-			SHA256:  "abc123",
-			Size:    100,
-			Paused:  isPaused(),
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(m) //nolint:errcheck // test handler
-	})
-
-	ts := httptest.NewServer(handler)
+		defer pauseMu.RUnlock()
+		return signalPaused
+	}))
 	defer ts.Close()
 
 	fetchPaused := func() bool {
-		resp := testGet(t, ts.URL)
+		resp := testGet(t, ts.URL+"/version.json")
 		defer resp.Body.Close() //nolint:errcheck // test cleanup
-		var m serveManifest
+		var m updatesig.BinaryManifest
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&m))
 		return m.Paused
 	}
 
 	assert.False(t, fetchPaused(), "should not be paused initially")
 
-	pauseFile := filepath.Join(dir, "update-paused")
+	pauseFile := filepath.Join(filepath.Dir(binPath), "update-paused")
 	require.NoError(t, os.WriteFile(pauseFile, nil, 0o644))
 	assert.True(t, fetchPaused(), "should be paused with pause file")
 
@@ -156,38 +164,28 @@ func TestUpdateServePauseFile(t *testing.T) {
 }
 
 func TestUpdateServeChecksumEndpoint(t *testing.T) {
-	dir := t.TempDir()
-	binPath := filepath.Join(dir, "ze-test")
-	content := []byte("binary content for checksum endpoint")
-	require.NoError(t, os.WriteFile(binPath, content, 0o755))
-
-	expectedHash, err := computeBinaryHash(binPath)
+	binPath, _ := setupSignedServeBinary(t)
+	content, err := newUpdateServeContentForPath(binPath)
 	require.NoError(t, err)
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		w.Write([]byte(expectedHash + "\n")) //nolint:errcheck // test handler
-	})
-
-	ts := httptest.NewServer(handler)
+	ts := httptest.NewServer(content.handler(func() bool { return false }))
 	defer ts.Close()
 
-	resp := testGet(t, ts.URL)
+	resp := testGet(t, ts.URL+content.archPath+"/sha256")
 	defer resp.Body.Close() //nolint:errcheck // test cleanup
 
 	assert.Equal(t, "text/plain", resp.Header.Get("Content-Type"))
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	assert.Contains(t, string(body), expectedHash)
+	assert.Contains(t, string(body), content.binaryHash)
 }
 
 func TestUpdateServeBackwardCompat(t *testing.T) {
-	m := serveManifest{
-		Version: "26.05.20",
-		SHA256:  "abcdef1234567890",
-		Size:    42000,
-		Paused:  false,
+	m := updatesig.BinaryManifest{
+		Statement: "c3RhdGVtZW50",
+		Signature: "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----\n",
+		Paused:    false,
 	}
 
 	data, err := json.Marshal(m)
@@ -196,22 +194,19 @@ func TestUpdateServeBackwardCompat(t *testing.T) {
 	var raw map[string]any
 	require.NoError(t, json.Unmarshal(data, &raw))
 
-	ver, ok := raw["version"]
-	assert.True(t, ok, "manifest must contain 'version' field for backward compatibility")
-	assert.Equal(t, "26.05.20", ver)
-
-	_, hasSHA := raw["sha256"]
-	assert.True(t, hasSHA)
-	_, hasSize := raw["size"]
-	assert.True(t, hasSize)
+	_, hasStmt := raw["statement"]
+	assert.True(t, hasStmt, "manifest must contain 'statement' field")
+	_, hasSig := raw["signature"]
+	assert.True(t, hasSig, "manifest must contain 'signature' field")
+	_, hasLegacyVer := raw["version"]
+	assert.False(t, hasLegacyVer, "signed manifest must not emit legacy unsigned top-level 'version'")
 }
 
 func TestServeManifestPausedOmittedWhenFalse(t *testing.T) {
-	m := serveManifest{
-		Version: "26.05.20",
-		SHA256:  "abc",
-		Size:    100,
-		Paused:  false,
+	m := updatesig.BinaryManifest{
+		Statement: "c3RhdGVtZW50",
+		Signature: "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----\n",
+		Paused:    false,
 	}
 
 	data, err := json.Marshal(m)
@@ -221,6 +216,67 @@ func TestServeManifestPausedOmittedWhenFalse(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &raw))
 	_, hasPaused := raw["paused"]
 	assert.False(t, hasPaused, "paused should be omitted when false (omitempty)")
+}
+
+// VALIDATES: AC-14 -- update serve refuses to start when .statement,
+// .statement.sig, or both are missing beside the served binary, returning an
+// operator error naming the missing file(s) and `ze appliance sign binary`
+// without opening an HTTP listener or registering an OnStop hook.
+// PREVENTS: update serve synthesizing an unsigned manifest or leaking a
+// listener when sidecar signature files are absent.
+func TestServeRefusesWithoutStatement(t *testing.T) {
+	cases := []struct {
+		name        string
+		removeStmt  bool
+		removeSig   bool
+		wantMissing []string
+	}{
+		{
+			name:        "both sidecars missing",
+			removeStmt:  true,
+			removeSig:   true,
+			wantMissing: []string{".statement", ".statement.sig"},
+		},
+		{
+			name:        "only statement missing",
+			removeStmt:  true,
+			wantMissing: []string{".statement"},
+		},
+		{
+			name:        "only signature missing",
+			removeSig:   true,
+			wantMissing: []string{".statement.sig"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			binPath, _ := setupSignedServeBinary(t)
+			if tc.removeStmt {
+				require.NoError(t, os.Remove(binPath+".statement"))
+			}
+			if tc.removeSig {
+				require.NoError(t, os.Remove(binPath+".statement.sig"))
+			}
+
+			var onStopCalled atomic.Bool
+			var owner updateServeOwner
+			_, err := owner.start(t.Context(), "127.0.0.1:0", func(func() error) (func(), error) {
+				onStopCalled.Store(true)
+				return func() {}, nil
+			})
+			require.Error(t, err, "update serve must refuse to start without signed sidecars")
+			assert.False(t, onStopCalled.Load(), "OnStop must not be called when sidecars are missing")
+			assert.Nil(t, owner.running, "no listener may be opened when sidecars are missing")
+
+			var opErr *opererr.Error
+			require.True(t, errors.As(err, &opErr), "refusal must be *opererr.Error, got %T: %v", err, err)
+			for _, sub := range tc.wantMissing {
+				assert.Contains(t, opErr.Problem(), sub)
+			}
+			assert.Contains(t, opErr.Fix(), "ze appliance sign binary")
+		})
+	}
 }
 
 // updateServeFrame is the frame of the one goroutine an update server under
@@ -248,6 +304,7 @@ func updateServeGoroutines() int {
 // with an HTTP client; read the goroutine's end from its done channel at the
 // moment stop returns, and count its frame in a full stack dump.
 func TestUpdateServeLifecycle(t *testing.T) {
+	_, pub := setupSignedServeBinary(t)
 	var owner updateServeOwner
 	daemon := testDaemon(t)
 	before := updateServeGoroutines()
@@ -257,18 +314,23 @@ func TestUpdateServeLifecycle(t *testing.T) {
 	require.NotEqual(t, "127.0.0.1:0", started.Listen, "start must answer the bound address")
 	assert.False(t, started.Paused)
 
-	fetch := func() serveManifest {
+	fetch := func() updatesig.BinaryManifest {
 		resp := testGet(t, "http://"+started.Listen+"/version.json")
 		defer resp.Body.Close() //nolint:errcheck // test cleanup
 		require.Equal(t, http.StatusOK, resp.StatusCode)
-		var m serveManifest
+		var m updatesig.BinaryManifest
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&m))
 		return m
 	}
 	m := fetch()
-	assert.NotEmpty(t, m.Version)
-	assert.Len(t, m.SHA256, 64)
+	assert.NotEmpty(t, m.Statement)
+	assert.NotEmpty(t, m.Signature)
 	assert.False(t, m.Paused)
+	stmtBytes, err := base64.StdEncoding.DecodeString(m.Statement)
+	require.NoError(t, err)
+	verified, err := updatesig.VerifyBinary(stmtBytes, []byte(m.Signature), []updatesig.PublicKey{pub})
+	require.NoError(t, err)
+	assert.Equal(t, testServeVersion, verified.Statement.Version)
 
 	_, err = owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
 	require.Error(t, err, "a second start must be refused")
@@ -353,6 +415,7 @@ func assertUpdateServeGone(t *testing.T, addr string, before int) {
 // daemon's shutdown call), then read the done channel at the moment Stop
 // returns, count the goroutine's frame, and dial the address.
 func TestUpdateServeEndsWithDaemonStop(t *testing.T) {
+	setupSignedServeBinary(t)
 	before := updateServeGoroutines()
 
 	t.Run("daemon stop ends a running server", func(t *testing.T) {
@@ -422,6 +485,7 @@ func TestUpdateServeStartNeedsADaemon(t *testing.T) {
 // around the owner's own start, pause and stop on the daemon's one server,
 // and read the Data each answer carries.
 func TestUpdateServeStatus(t *testing.T) {
+	setupSignedServeBinary(t)
 	status := func() updateServeStatus {
 		t.Helper()
 		resp, err := handleUpdateServe(nil, commandtest.Args())

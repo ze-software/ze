@@ -42,4 +42,5 @@ func RegisterValidators(reg *yang.ValidatorRegistry) {
 	// stops the config from promising isolation ze never applies.
 	reg.Register("unimplemented-vrf", unimplementedVRFValidator())
 	reg.Register("crash-memory-image", crashMemoryImageValidator())
+	reg.Register("update-trusted-key", UpdateTrustedKeyValidator())
 }

@@ -34,4 +34,10 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(dnsSourceDoctorCheck); err != nil {
 		panic("BUG: dns-source doctor check registration refused: " + err.Error())
 	}
+	// system/update-check is an additional service, so an invalid trusted-key
+	// or update-check block is isolated at ze start under doctor-service-not-started
+	// while ze config validate, commit, and reload still refuse it.
+	if err := config.RegisterServiceBlock("system/update-check", "system update-check"); err != nil {
+		panic("BUG: system update-check service block registration refused: " + err.Error())
+	}
 }

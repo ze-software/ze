@@ -1,11 +1,13 @@
 # Self-update: the device pulls its own binary
 
-`selfUpdater` downloads a new `ze` binary, verifies its SHA-256, replaces the
-running binary atomically, and optionally restarts. It targets standalone Linux
-deployments. A gokrazy appliance has its own update mechanism.
+`selfUpdater` verifies a signed update statement, downloads the `ze` binary
+bounded to its signed length, verifies its SHA-256, replaces the running binary
+atomically, and optionally restarts. It targets standalone Linux deployments. A
+gokrazy appliance has its own update mechanism.
 
 <!-- source: internal/component/config/system/selfupdate.go -- selfUpdater, download, verify, stage, restart -->
-<!-- source: internal/plugins/update-cmd/cmd/serve.go -- the standalone update server that publishes the manifest; it answers each path itself and sends no redirect to another origin -->
+<!-- source: internal/component/config/system/update_verify.go -- fetchAndVerifyManifest, verifyManifestResponse, resolveTrustedKeys -->
+<!-- source: internal/plugins/update-cmd/cmd/serve.go -- the standalone update server that publishes the signed manifest; it answers each path itself and sends no redirect to another origin -->
 <!-- source: internal/plugins/update-cmd/cmd/firmware.go -- update system firmware CLI handlers -->
 <!-- source: internal/plugins/update-cmd/cmd/show.go -- update status CLI handler -->
 
@@ -22,7 +24,9 @@ deployments. A gokrazy appliance has its own update mechanism.
   identity comes from `/etc/machine-id`, then the hostname, then crypto-random.
 - **The maintenance window gates the binary replacement only.** Download and
   verification run at any time, so the binary is ready the moment the window
-  opens.
+  opens. `attemptStage` re-hashes the held file immediately before renaming it
+  onto the running binary, refusing with `failed-checksum` and removing the
+  held file if it changed on disk during the wait.
 - **Replacement is a hard link then a rename.** The current binary is hard-linked
   to a `.prev` backup, then the temporary file is renamed over the target. The
   target path is never absent during the operation. A cross-filesystem rename
@@ -30,10 +34,28 @@ deployments. A gokrazy appliance has its own update mechanism.
   directory is on the wrong filesystem.
 - History is a circular buffer of 20 events, published through the daemon's
   owning store under `meta/config/update-history`. Startup reads the same key
-  from the selected tree. A missing or malformed value starts empty.
-- Manual apply and manual download bypass server-side pause, spread, and the
-  maintenance window. Auto-apply requires a SHA-256 in the manifest; a manual
-  command warns and proceeds without one.
+  from the selected tree. A missing or malformed value starts empty. Signature
+  refusals are recorded as `failed-signature` and raised on the report bus under
+  `doctor-update-signature-invalid`.
+- **Every update path verifies an OpenSSH `ssh-ed25519` SSHSIG signature over
+  exact statement bytes before downloading or advertising a release.**
+  `check`, `manualDownload`, `manualApply`, and `UpdateChecker` share one
+  verification helper (`verifyManifestResponse` calling `updatesig.VerifyBinary`
+  with namespace `ze-update@ze-software.net`). Manual apply and manual download
+  still bypass server-side pause, spread, and the maintenance window; they never
+  bypass signature, target (OS/arch/flavor), version-ordering, size, or SHA-256
+  verification, and no unverified fallback path exists.
+- **Configured `system update-check trusted-key` entries replace compiled-in Ze
+  release keys rather than adding to them.** When no `trusted-key` is
+  configured, Ze falls back to `pkg/updatesig/releasekeys.Keys()`, failing
+  closed if that set is empty. The manifest wire envelope keeps only `paused`
+  and `download-url` outside the signed statement (`statement` base64 bytes +
+  `signature` armored SSHSIG); downloads are bounded to `size + 1` bytes and
+  refused if oversized.
+- **`ze update serve` serves pre-signed `.statement` and `.statement.sig`
+  sidecars beside the binary.** It validates both files and the binary's SHA-256
+  before opening any listener and refuses to start without them, naming
+  `ze appliance sign binary <path> version <v>`.
 - **Every update request follows a redirect only within the scheme and host it
   started at.** The manifest and binary requests share `newUpdateClient` with
   the version checker, whose `CheckRedirect` is `fetch.SameOrigin`, the policy
@@ -55,11 +77,13 @@ deployments. A gokrazy appliance has its own update mechanism.
 <!-- source: internal/component/config/system/selfupdate.go -- fetchManifest, downloadBinary, binaryFetchError, binaryRedirectFix -->
 <!-- source: internal/core/fetch/fetch.go -- SameOrigin, RedirectRefused -->
 
-The restart fixture serves a local manifest whose minimum-version constraint
-the running daemon cannot meet. The auto-updater records its refusal before
-any binary download. After stopping both the daemon and manifest server, the
-fixture starts a fresh daemon and compares the event returned by
-`show system update history`, including its original timestamp.
+The restart fixture generates an ephemeral Ed25519 key pair, configures it via
+`trusted-key`, and serves a signed local manifest whose `minimum-version`
+constraint the running daemon cannot meet (`99.12.31` requiring `99.12.30`). The
+auto-updater records its refusal before any binary download. After stopping both
+the daemon and manifest server, the fixture starts a fresh daemon and compares
+the event returned by `show system update history`, including its original
+timestamp.
 The explicit native action is
 `le test fixture storage/consumer-restart history`, from a scratch directory
 with the selected `ze` on `PATH`. The updater refuses every upgrade comparison
@@ -72,11 +96,11 @@ Its suite carrier is `test/plugin/storage-history-restart.ci`.
 
 ## Trap
 
-The manifest's Go field is named `Ver` while its JSON tag stays `"version"`. The
-native write hook rejects the `"version":` pattern in config-package files,
-because a version number in a config struct is nearly always a mistake. This
-manifest is a wire-protocol response, not config, so the tag is correct and the
-field name carries the workaround.
+Wire manifest and statement types (`updatesig.BinaryManifest`,
+`updatesig.BinaryStatement`) live in `pkg/updatesig` rather than inside
+`internal/component/config/`, avoiding the native write hook that rejects
+`"version":` struct tags in config-package files (where a version number in a
+config struct is nearly always a mistake).
 <!-- source: internal/le/hookruntime/writeedit.go -- writeFilePatterns -->
 
 ## Related

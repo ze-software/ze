@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func activeBackend() (system.UpdateBackend, *plugin.Response) {
@@ -49,6 +50,9 @@ func handleFirmwareCheck(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 	}
 	if st.RemoteVersion != "" {
 		data["remote-version"] = st.RemoteVersion
+	}
+	if st.SigningKeyFingerprint != "" {
+		data["signing-key-fingerprint"] = st.SigningKeyFingerprint
 	}
 	if !st.LastCheck.IsZero() {
 		data["last-check"] = st.LastCheck.Format("2006-01-02T15:04:05Z07:00")
@@ -151,6 +155,9 @@ func errorResponse(backend system.UpdateBackend, res system.FirmwareResult, err 
 			res = system.UnsupportedResult(backend.Name())
 		}
 		return &plugin.Response{Status: plugin.StatusError, Error: res.Status + ": " + res.Message}
+	}
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		return plugin.OperatorErrorResponse(opErr)
 	}
 	return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}
 }

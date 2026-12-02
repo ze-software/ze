@@ -128,6 +128,49 @@ func TestGokrazyProbeReachable(t *testing.T) {
 	}
 }
 
+// VALIDATES: real gokrazy /update/features JSON carrying a comma-separated
+// "features" string (including ze-signed) is split into individual feature names.
+// PREVENTS: featureNames flattening {"features":"partuuid,ze-signed,"} to ["features"]
+// and hiding ze-signed from doctor and status.
+func TestGokrazyProbeCSVFeatures(t *testing.T) {
+	socketPath := filepath.Join(probeSocketDir(t), "gokrazy-csv.sock")
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", socketPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/update/features" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"features": "partuuid,updatehash,gpt,ze-signed,",
+				"EEPROM":   nil,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = srv.Shutdown(context.Background())
+		_ = ln.Close()
+		_ = os.Remove(socketPath)
+	})
+
+	backend, err := NewBackend(host.PlatformGokrazy, UpdateCheckConfig{}, BackendOptions{GokrazySocketPath: socketPath})
+	if err != nil {
+		t.Fatalf("NewBackend() error = %v", err)
+	}
+	st := backend.Status()
+	if !st.GokrazyReachable {
+		t.Fatal("expected gokrazy reachable")
+	}
+	for _, want := range []string{"gpt", "partuuid", "updatehash", GokrazyFeatureSigned} {
+		if !hasFeature(st.GokrazyFeatures, want) {
+			t.Fatalf("features = %v, missing %q", st.GokrazyFeatures, want)
+		}
+	}
+}
+
 func TestGokrazyProbeUnreachable(t *testing.T) {
 	// VALIDATES: AC-6 unreachable gokrazy management endpoint reports unreachable without leaking socket paths.
 	// PREVENTS: operator output exposing local runtime paths from probe errors.

@@ -67,11 +67,12 @@ const (
 	updateCheckProbeTimeout = 5 * time.Second
 )
 
-// The two probes the checks below run. Each is a variable so a test can stand
-// in an unreachable server; nothing else assigns them.
+// The probes the checks below run. Each is a variable so a test can stand
+// in an unreachable server or custom gokrazy socket; nothing else assigns them.
 var (
-	dnsResolverResponds = dnsServerResponds
-	updateCheckHTTPHead = diagnostic.DoctorHTTPReachable
+	dnsResolverResponds  = dnsServerResponds
+	updateCheckHTTPHead  = diagnostic.DoctorHTTPReachable
+	gokrazyFeaturesProbe = probeGokrazyFeatures
 )
 
 // systemDoctorChecks are the readiness checks this package owns, in the order
@@ -100,6 +101,15 @@ var systemDoctorChecks = []diagnostic.DoctorCheck{{
 	Codes:        []string{codeUpdateCheckUnreachable},
 	Check:        checkUpdateCheckURL,
 }, {
+	Name:         "update-trusted-keys",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2235,
+	Component:    doctorComponentSystem,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeUpdateNoTrustedKey},
+	Check:        checkUpdateTrustedKeys,
+}, {
 	Name:         "update-backend-config",
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        2240,
@@ -108,6 +118,15 @@ var systemDoctorChecks = []diagnostic.DoctorCheck{{
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codeConfigPlatformMismatch},
 	Check:        checkUpdateBackendConfig,
+}, {
+	Name:         "image-verification",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2245,
+	Component:    doctorComponentSystem,
+	Dependencies: []string{"gokrazy-management"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeImageVerificationInactive},
+	Check:        checkImageVerification,
 }, {
 	// Ran after the BGP capture directory check (2280,
 	// bgp/config/doctor_checks.go).
@@ -230,6 +249,75 @@ func checkUpdateCheckURL(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 		}}
 	}
 	return nil
+}
+
+// checkUpdateTrustedKeys warns when system update-check configures a URL on a
+// non-gokrazy platform but neither trusted-key entries nor compiled-in release
+// keys are present, so every update check and download fails closed.
+func checkUpdateTrustedKeys(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	tree := doctorTree(ctx)
+	if tree == nil {
+		return nil
+	}
+	if ctx.Platform != nil {
+		if ctx.Platform.Type == host.PlatformGokrazy {
+			return nil
+		}
+	}
+	uc := updateCheckBlock(tree)
+	if uc == nil {
+		return nil
+	}
+	url, ok := uc.Get("url")
+	// refuse-by-default: guards systemDoctorChecks -- an update-check block with no url performs no remote fetch, so trusted-key is not required
+	if !ok {
+		return nil
+	}
+	if url == "" {
+		return nil
+	}
+	if len(uc.GetSlice("trusted-key")) > 0 {
+		return nil
+	}
+	if len(releaseUpdateKeys()) > 0 {
+		return nil
+	}
+	return []diagnostic.Diagnostic{{
+		Code:     codeUpdateNoTrustedKey,
+		Severity: diagnostic.SeverityWarning,
+		Message:  "no update signing key is trusted; Ze refuses all firmware updates until a trusted-key is configured",
+		Path:     "system/update-check/trusted-key",
+		Fix:      fixTrustedKey,
+	}}
+}
+
+// checkImageVerification warns on a gokrazy appliance when /update/features
+// does not advertise ze-signed, meaning the running image predates signed OTA
+// verification.
+func checkImageVerification(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	if ctx.Platform == nil {
+		return nil
+	}
+	if ctx.Platform.Type != host.PlatformGokrazy {
+		return nil
+	}
+	probeCtx, cancel := context.WithTimeout(context.Background(), diagnostic.DoctorProbeTimeout(probeTimeout))
+	defer cancel()
+	features, err := gokrazyFeaturesProbe(probeCtx)
+	// refuse-by-default: guards systemDoctorChecks -- an unreachable gokrazy socket cannot prove ze-signed is absent, so emit no false inactive finding
+	if err != nil {
+		return nil
+	}
+	if slices.Contains(features, GokrazyFeatureSigned) {
+		return nil
+	}
+	return []diagnostic.Diagnostic{{
+		Code:     codeImageVerificationInactive,
+		Severity: diagnostic.SeverityWarning,
+		Message:  "gokrazy /update/features does not advertise ze-signed; this appliance image accepts unsigned OTA pushes",
+		Path:     "/update/features",
+		Fix:      "ze appliance build <name> && ze appliance push <name>",
+	}}
 }
 
 // checkUpdateBackendConfig warns when a gokrazy appliance carries an

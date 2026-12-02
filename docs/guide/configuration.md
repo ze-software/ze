@@ -559,6 +559,21 @@ RIB; `always true` advertises it unconditionally. The `redistribute` source list
 accepts `connected`, `static`, `kernel`, `bgp`, and `isis`; the
 `default-information` and per-source `metric` are bound to `0..16777215`.
 
+`ospf { drain-on-shutdown <seconds>; }` (default `0`, replacing the removed
+`max-metric router-lsa on-shutdown` leaf) enables OSPF's pre-stop drain across
+both OSPFv2 and OSPFv3. Before daemon teardown, OSPF re-originates its
+Router-LSAs with RFC 6987 `MaxLinkMetric` (`0xffff`), raises OSPFv2 stub links
+and OSPFv3 Router-referencing Intra-Area-Prefix-LSA prefixes to `0xffff`, and
+raises Ze-injected external LSAs (Type 5 and Type 7, defaults included) to
+`0xfffffe` for type 2 and `0x7fffff` for type 1, then waits up to the configured
+seconds (bounded by the 60 s daemon drain ceiling; larger values are refused at
+commit). A non-zero value also raises the RFC 7770 stub-router capability bit
+and is reported as `drain-on-shutdown-seconds` in `show ospf`. On `restart` or
+`reboot`, OSPF with the graceful-restart restarter role instead originates
+RFC 3623/5187 Grace-LSAs and waits for neighbour acknowledgements.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
+
 Each `import` is scoped to the `destination` protocol that encloses it: an
 `import connected` under `destination bgp` feeds only BGP, and does NOT also leak
 into OSPF or IS-IS. To feed the same source into two protocols, list it under both
@@ -719,6 +734,22 @@ it was holding for Ze, which is the outcome the hold exists to avoid.
 <!-- source: internal/component/bgp/config/update_delay.go -- ParseUpdateDelay -->
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container update-delay -->
+
+## Stop Drain (`bgp drain-on-shutdown`)
+
+`bgp { drain-on-shutdown <seconds>; }` (default `0`, `uint32` seconds) enables
+RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`) re-advertisement before daemon stop.
+When non-zero, before tearing down sessions and sending Cease 6/2, Ze tags
+covered eBGP, originated, and eBGP-to-iBGP paths with `65535:0` (and sets
+`LOCAL_PREF 0` on tagged iBGP copies), replays `bgp-rib`'s Adj-RIB-Out, and
+waits up to the configured seconds (bounded by the 60 s daemon drain ceiling;
+values above the BGP drain budget are refused at commit). Reflected paths
+(RFC 4456 Section 10) and learned paths sent to route-server clients (RFC 7947
+Section 2.2.4) stay untagged, and per-peer `send-community` suppression is
+honoured. On `request restart`, `request reboot`, or SSH `restart`/`reboot`,
+BGP stays silent to preserve RFC 4724 graceful restart.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
 
 ## AS Number Notation
 
@@ -2566,7 +2597,16 @@ See [`docs/guide/isis.md`](isis.md) for the full authentication behaviour.
 Adjacency, LSDB, SPF, and route install are delivered by the runtime IS-IS
 feature set; this release wires the component, config, and circuits.
 
-<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root -->
+`isis { drain-on-shutdown <seconds>; }` (default `0`, `uint32` seconds) enables
+IS-IS pre-stop drain on both `stop` and `restart`. Before teardown, IS-IS sets
+the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics in
+originated LSPs (`0x7f000000` for wide TLV 135/236 and `63` for narrow TLV
+128/130 so prefixes stay routable while preferring alternates), floods the
+updated LSPs, and waits up to the configured seconds (bounded by the 60 s daemon
+drain ceiling; values above the IS-IS drain budget are refused at commit).
+
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root, leaf drain-on-shutdown -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
 
 ## PKI Certificate Store
 
@@ -4491,7 +4531,8 @@ Check every 5 minutes, no spread, no maintenance window, restart as soon as stag
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `url` | string | (none) | HTTPS URL serving version manifest JSON. HTTP allowed only for localhost. |
+| `url` | string | (none) | HTTPS URL serving a signed binary update manifest JSON envelope. HTTP allowed only for localhost. |
+| `trusted-key` | leaf-list string | (none) | Up to 16 plain OpenSSH `ssh-ed25519` public key lines used to verify update statements. When configured, replaces compiled-in Ze release keys. |
 | `interval` | uint32 | `86400` | Check interval in seconds. Range: 60-604800. |
 | `auto-apply` | boolean | `false` | When true, automatically download, verify, and stage updates. When false, only check and report. |
 | `spread` | uint32 | `3600` | Maximum random delay in seconds before downloading after a new version is detected. Prevents thundering herd. 0 disables. Range: 0-86400. |
@@ -4500,9 +4541,9 @@ Check every 5 minutes, no spread, no maintenance window, restart as soon as stag
 | `restart immediate` | empty | (none) | Restart automatically after staging (5s drain delay). Mutually exclusive with `restart time`. |
 | `restart time` | string | (none) | Daily restart time HH:MM in local time. Mutually exclusive with `restart immediate`. |
 
-When `auto-apply` is false (default), ze only checks for new versions and reports via `show system update` and `show warnings`. No binary is downloaded.
+When `auto-apply` is false (default), ze only verifies signed manifests for new versions and reports via `show system update` (including `signing-key-fingerprint`) and `show warnings`. No binary is downloaded.
 
-When `auto-apply` is true, the server manifest must include a `sha256` field. Ze refuses to auto-download binaries without a checksum. Manual commands (`update system firmware apply`) warn but proceed without verification.
+Every update path — passive checks, `auto-apply`, and manual `update system firmware download` / `apply` — verifies an OpenSSH `ssh-ed25519` SSHSIG signature over the signed statement before accepting or downloading a binary. Unsigned or untrusted manifests are refused and reported under `doctor-update-signature-invalid`.
 
 See the [Self-Update Guide](self-update.md) for server setup and fleet deployment details.
 

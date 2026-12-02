@@ -4,17 +4,15 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"runtime"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/fetch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -38,20 +36,23 @@ const (
 
 // UpdateStatus holds the last update check result.
 type UpdateStatus struct {
-	LastCheck       time.Time
-	RunningVersion  string
-	RemoteVersion   string
-	UpdateAvailable bool
-	LastError       string
+	LastCheck             time.Time
+	RunningVersion        string
+	RemoteVersion         string
+	UpdateAvailable       bool
+	LastError             string
+	SigningKeyFingerprint string
 }
 
-// UpdateChecker periodically fetches a remote version manifest and
+// UpdateChecker periodically fetches a remote signed version manifest and
 // reports when a newer version is available via the report bus.
 type UpdateChecker struct {
-	url      string
-	interval time.Duration
-	client   *http.Client
-	running  string // override for testing; empty means use version.Release()
+	url         string
+	interval    time.Duration
+	client      *http.Client
+	trustedKeys []string
+	running     string // override for testing; empty means use version.Release()
+	flavor      string // override for testing; empty means use version.Flavor()
 
 	mu     sync.RWMutex
 	status UpdateStatus
@@ -62,12 +63,13 @@ type UpdateChecker struct {
 
 // newUpdateChecker creates a checker. Call Start to begin periodic checks.
 // URL must use HTTPS; HTTP is accepted only for localhost (testing).
-func newUpdateChecker(url string, intervalSecs uint32) *UpdateChecker {
+func newUpdateChecker(url string, intervalSecs uint32, trustedKeys []string) *UpdateChecker {
 	return &UpdateChecker{
-		url:      url,
-		interval: time.Duration(intervalSecs) * time.Second,
-		client:   newUpdateClient(),
-		done:     make(chan struct{}),
+		url:         url,
+		interval:    time.Duration(intervalSecs) * time.Second,
+		client:      newUpdateClient(),
+		trustedKeys: slices.Clone(trustedKeys),
+		done:        make(chan struct{}),
 	}
 }
 
@@ -165,6 +167,7 @@ func (uc *UpdateChecker) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			report.ClearWarning(updateSource, updateCode, updateSubject)
+			report.ClearWarning(updateSource, codeUpdateSignatureInvalid, updateSubject)
 			return
 		case <-ticker.C:
 			uc.check(ctx)
@@ -179,13 +182,28 @@ func (uc *UpdateChecker) runningVersion() string {
 	return version.Release()
 }
 
+func (uc *UpdateChecker) runningFlavor() string {
+	if uc.flavor != "" {
+		return uc.flavor
+	}
+	return version.Flavor()
+}
+
 func (uc *UpdateChecker) check(ctx context.Context) {
 	logger := slogutil.Logger("update-check")
 	running := uc.runningVersion()
 
-	remoteVer, err := uc.fetchVersion(ctx)
+	verified, errKind, err := uc.fetchVerifiedManifest(ctx)
 	if err != nil {
-		logger.Warn("fetch failed", "url", redact.URL(uc.url), "error", err)
+		if errKind == manifestErrSignature {
+			logger.Warn("manifest signature verification failed",
+				"code", codeUpdateSignatureInvalid, "url", redact.URL(uc.url), "error", err)
+			report.ClearWarning(updateSource, updateCode, updateSubject)
+			raiseSignatureInvalidWarning(err)
+		} else {
+			logger.Warn("fetch failed",
+				"code", codeUpdateCheckUnreachable, "url", redact.URL(uc.url), "error", err)
+		}
 		uc.mu.Lock()
 		uc.status = UpdateStatus{
 			LastCheck:      time.Now(),
@@ -196,14 +214,17 @@ func (uc *UpdateChecker) check(ctx context.Context) {
 		return
 	}
 
-	available := remoteVer != "" && remoteVer != running && isNewer(remoteVer, running)
+	report.ClearWarning(updateSource, codeUpdateSignatureInvalid, updateSubject)
+	remoteVer := verified.statement.Version
+	available := isNewerRelease(remoteVer, running)
 
 	uc.mu.Lock()
 	uc.status = UpdateStatus{
-		LastCheck:       time.Now(),
-		RunningVersion:  running,
-		RemoteVersion:   remoteVer,
-		UpdateAvailable: available,
+		LastCheck:             time.Now(),
+		RunningVersion:        running,
+		RemoteVersion:         remoteVer,
+		UpdateAvailable:       available,
+		SigningKeyFingerprint: verified.signer.Fingerprint(),
 	}
 	uc.mu.Unlock()
 
@@ -218,9 +239,10 @@ func (uc *UpdateChecker) check(ctx context.Context) {
 
 // UpdateCheckConfig holds the extracted update-check config from a map tree.
 type UpdateCheckConfig struct {
-	URL        string
-	Interval   uint32
-	SelfUpdate SelfUpdateConfig
+	URL         string
+	Interval    uint32
+	TrustedKeys []string
+	SelfUpdate  SelfUpdateConfig
 }
 
 // ExtractUpdateCheckFromMap extracts update-check config from a map tree
@@ -244,7 +266,10 @@ func ExtractUpdateCheckFromMap(tree map[string]any) UpdateCheckConfig {
 			cfg.Interval = uint32(n) //nolint:gosec // Bounded by range check above
 		}
 	}
+	trustedKeys := configvalue.LeafList(uc["trusted-key"])
+	cfg.TrustedKeys = trustedKeys
 	cfg.SelfUpdate = extractSelfUpdateFromMap(uc)
+	cfg.SelfUpdate.TrustedKeys = slices.Clone(trustedKeys)
 	return cfg
 }
 
@@ -284,55 +309,14 @@ func extractSelfUpdateFromMap(uc map[string]any) SelfUpdateConfig {
 	return cfg
 }
 
-// versionManifest is the expected JSON structure at the version URL.
-type versionManifest struct {
-	Version string `json:"version"`
+func (uc *UpdateChecker) fetchVerifiedManifest(ctx context.Context) (verifiedManifest, manifestErrorKind, error) {
+	return fetchAndVerifyManifest(ctx, uc.client, uc.url, uc.trustedKeys, uc.runningFlavor())
 }
 
 func (uc *UpdateChecker) fetchVersion(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uc.url, http.NoBody)
-	if err != nil {
-		return "", redact.URLError(err)
-	}
-	req.Header.Set("User-Agent", version.HTTPHeader())
-	req.Header.Set("X-Ze-Arch", runtime.GOOS+"/"+runtime.GOARCH)
-
-	// The URL is operator-supplied and may carry userinfo, and every error on
-	// this path reaches the operator's terminal through UpdateStatus.LastError
-	// as well as the log, so each one names the URL through redact.
-	resp, err := uc.client.Do(req)
-	if err != nil {
-		return "", manifestFetchError(err, uc.url)
-	}
-	defer resp.Body.Close() //nolint:errcheck // best-effort close on read path
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, redact.URL(uc.url))
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, updateMaxBody))
+	verified, _, err := uc.fetchVerifiedManifest(ctx)
 	if err != nil {
 		return "", err
 	}
-
-	var manifest versionManifest
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		return "", err
-	}
-
-	return strings.TrimSpace(manifest.Version), nil
-}
-
-// isNewer returns true if remote is lexicographically greater than running.
-// Ze uses date-based versioning (e.g. "26.05.17") where lexicographic
-// comparison is correct. Non-numeric prefixes ("dev", "unknown") on either
-// side mean the comparison is not meaningful, so returns false.
-func isNewer(remote, running string) bool {
-	if running == "" || running[0] < '0' || running[0] > '9' {
-		return false
-	}
-	if remote == "" || remote[0] < '0' || remote[0] > '9' {
-		return false
-	}
-	return remote > running
+	return verified.statement.Version, nil
 }

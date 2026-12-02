@@ -37,6 +37,10 @@ func handleShowSystemUpdate(_ *pluginserver.CommandContext, _ command.ValidatedA
 		data["remote-version"] = st.RemoteVersion
 	}
 
+	if st.SigningKeyFingerprint != "" {
+		data["signing-key-fingerprint"] = st.SigningKeyFingerprint
+	}
+
 	if st.LastError != "" {
 		data["last-error"] = st.LastError
 	}

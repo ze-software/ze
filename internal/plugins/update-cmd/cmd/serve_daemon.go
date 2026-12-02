@@ -252,6 +252,9 @@ func handleUpdateServePause(_ *pluginserver.CommandContext, _ command.ValidatedA
 // updateServeResponse answers a lifecycle command's state, or its refusal.
 func updateServeResponse(state updateServeState, err error) (*plugin.Response, error) {
 	if err != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+			return plugin.OperatorErrorResponse(opErr), nil
+		}
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // the refusal travels in the Response, the dispatch succeeded
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: state}, nil

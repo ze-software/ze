@@ -7,6 +7,7 @@
 package system
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 func testPlatform(platformType host.PlatformType) *host.PlatformInfo {
@@ -170,6 +172,97 @@ func TestDoctorUpdateBackendConfig_SilentOffGokrazy(t *testing.T) {
 	assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{Tree: tree, Platform: testPlatform(host.PlatformSystemd)}))
 	assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{Tree: tree}), "nil platform")
 	assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformGokrazy)}), "no block")
+}
+
+// VALIDATES: AC-11 -- ze doctor reports doctor-update-no-trusted-key with the
+// trusted-key fix when update-check url is configured and no trusted key exists.
+// PREVENTS: operators deploying update-check without any trusted key and only
+// discovering fail-closed refusal at update time.
+func TestDoctorUpdateNoTrustedKey(t *testing.T) {
+	prevRelease := releaseUpdateKeys
+	releaseUpdateKeys = func() []updatesig.PublicKey { return nil }
+	t.Cleanup(func() { releaseUpdateKeys = prevRelease })
+
+	tree := updateCheckTree("https://update.example.com/version.json")
+	diags := checkUpdateTrustedKeys(diagnostic.DoctorCheckContext{
+		Tree:     tree,
+		Platform: testPlatform(host.PlatformPlainLinux),
+	})
+	require.Len(t, diags, 1)
+	assert.Equal(t, codeUpdateNoTrustedKey, diags[0].Code)
+	assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+	assert.Contains(t, diags[0].Fix, "set system update-check trusted-key")
+
+	// Silent once a trusted-key is configured.
+	pub, _, err := updatesig.GenerateKey()
+	require.NoError(t, err)
+	treeWithKey := updateCheckTree("https://update.example.com/version.json")
+	treeWithKey.GetContainer("system").GetContainer("update-check").SetSlice("trusted-key", []string{pub.AuthorizedKey()})
+	assert.Empty(t, checkUpdateTrustedKeys(diagnostic.DoctorCheckContext{
+		Tree:     treeWithKey,
+		Platform: testPlatform(host.PlatformPlainLinux),
+	}))
+
+	// Silent when compiled-in release keys are non-empty.
+	releaseUpdateKeys = func() []updatesig.PublicKey { return []updatesig.PublicKey{pub} }
+	assert.Empty(t, checkUpdateTrustedKeys(diagnostic.DoctorCheckContext{
+		Tree:     tree,
+		Platform: testPlatform(host.PlatformPlainLinux),
+	}))
+
+	// Silent on gokrazy and when no URL is configured.
+	releaseUpdateKeys = func() []updatesig.PublicKey { return nil }
+	assert.Empty(t, checkUpdateTrustedKeys(diagnostic.DoctorCheckContext{
+		Tree:     tree,
+		Platform: testPlatform(host.PlatformGokrazy),
+	}))
+	assert.Empty(t, checkUpdateTrustedKeys(diagnostic.DoctorCheckContext{
+		Tree:     config.NewTree(),
+		Platform: testPlatform(host.PlatformPlainLinux),
+	}))
+}
+
+// VALIDATES: AC-23 -- ze doctor on gokrazy reports doctor-image-verification-inactive
+// with the build/push fix when /update/features lacks ze-signed, and stays silent
+// when ze-signed is advertised or off gokrazy.
+// PREVENTS: appliances silently running pre-spec unsigned OTA images without warning.
+func TestDoctorImageVerificationInactive(t *testing.T) {
+	prevProbe := gokrazyFeaturesProbe
+	t.Cleanup(func() { gokrazyFeaturesProbe = prevProbe })
+
+	gokrazyFeaturesProbe = func(context.Context) ([]string, error) {
+		return []string{"gpt", "partuuid", "updatehash"}, nil
+	}
+	diags := checkImageVerification(diagnostic.DoctorCheckContext{
+		Platform: testPlatform(host.PlatformGokrazy),
+	})
+	require.Len(t, diags, 1)
+	assert.Equal(t, codeImageVerificationInactive, diags[0].Code)
+	assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+	assert.Contains(t, diags[0].Fix, "ze appliance build")
+	assert.Contains(t, diags[0].Fix, "ze appliance push")
+
+	// Silent once ze-signed is advertised.
+	gokrazyFeaturesProbe = func(context.Context) ([]string, error) {
+		return []string{"gpt", "partuuid", "updatehash", GokrazyFeatureSigned}, nil
+	}
+	assert.Empty(t, checkImageVerification(diagnostic.DoctorCheckContext{
+		Platform: testPlatform(host.PlatformGokrazy),
+	}))
+
+	// Silent when probe fails or off gokrazy.
+	gokrazyFeaturesProbe = func(context.Context) ([]string, error) {
+		return nil, errors.New("socket unavailable")
+	}
+	assert.Empty(t, checkImageVerification(diagnostic.DoctorCheckContext{
+		Platform: testPlatform(host.PlatformGokrazy),
+	}))
+	gokrazyFeaturesProbe = func(context.Context) ([]string, error) {
+		return []string{"gpt"}, nil
+	}
+	assert.Empty(t, checkImageVerification(diagnostic.DoctorCheckContext{
+		Platform: testPlatform(host.PlatformSystemd),
+	}))
 }
 
 // --- resolv.conf path tests ---

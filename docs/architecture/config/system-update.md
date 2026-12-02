@@ -42,27 +42,48 @@ not change at runtime.
 
 **Doctor checks are platform-aware.** The writable-binary warning is skipped on
 gokrazy, and an update-check config present on gokrazy raises a warning, because
-gokrazy ignores it.
+gokrazy ignores it. On non-gokrazy hosts with `system update-check url`,
+`doctor-update-no-trusted-key` warns when neither `trusted-key` entries nor
+compiled-in release keys are present. On gokrazy, `checkImageVerification`
+probes `/update/features` (parsing both gokrazy's comma-separated `"features"`
+string and legacy feature maps) and emits `doctor-image-verification-inactive`
+whenever `ze-signed` is absent.
 
 ## The version check
 
 **It is a system config extension, a YANG container beside host, dns and
 tuning. It is not a component.** One goroutine and an HTTP fetch do not earn
-one.
+one. `system/update-check` is registered via `config.RegisterServiceBlock` so a
+malformed `trusted-key` block is isolated at `ze start` under
+`doctor-service-not-started` while `ze config validate`, commit, and reload
+refuse it.
 
-**It reports through the report bus**, using `report.RaiseWarning` and
-`report.ClearWarning`, not a custom event type. `show warnings` and `show system
-update` both surface it with no extra wiring.
+**It verifies signed manifests through the same verifier as `selfUpdater`.**
+`UpdateChecker` calls `fetchAndVerifyManifest` (`update_verify.go`) using
+`updatesig.VerifyBinary` over `ssh-ed25519` OpenSSH SSHSIG signatures under
+namespace `ze-update@ze-software.net`. Configured `trusted-key` entries (read
+via `configvalue.LeafList` on reload and `GetSlice` on startup) replace the
+compiled-in release keys. On a missing or invalid signature, `UpdateChecker`
+clears any active `update-available` warning, records the error in
+`UpdateStatus.LastError`, and raises `doctor-update-signature-invalid` on the
+report bus with its fix.
 
-**Version comparison is lexicographic, not semver.** Ze versions are `YY.MM.DD`,
-where lexicographic order is correct. A non-numeric first character on either
-side, such as the `dev` of a test build, short-circuits to "not newer". Without
-that guard every comparison in a test build fails.
+**It reports through the report bus**, using `report.RaiseWarning`,
+`report.RaiseWarningFix`, and `report.ClearWarning`, not a custom event type.
+`show warnings`, `show doctor`, and `show system update` (which also reports
+`signing-key-fingerprint`) all surface it with no extra wiring.
+
+**Version comparison uses `version.IsValidRelease` and `version.CompareReleases`.**
+Ze releases are `YY.MM.DD` or `YY.MM.DD.N` (numeric day counter). Unparseable
+versions on either side, such as the `dev` or `unknown` of a test build,
+short-circuit to "not newer" via `version.IsValidRelease`. Without that guard
+every comparison in a test build would fail.
 
 **Each request carries an `X-Ze-Arch` header**, so the server answers 404 for a
-mismatched architecture. `ze update-serve` is the build-infrastructure side: it
-serves `/version.json` with arch validation and `/<goos>/<goarch>` for the
-binary.
+mismatched architecture. `ze update serve` is the build-infrastructure side: it
+reads `.statement` and `.statement.sig` beside its binary, refuses to start
+without them, and serves `/version.json` with arch validation and
+`/<goos>/<goarch>` for the binary.
 
 **The router's web UI does not expose its version.** This is deliberate
 hardening against fingerprinting.

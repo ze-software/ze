@@ -32,11 +32,17 @@ func newZeBackend(cfg UpdateCheckConfig, opts BackendOptions) (UpdateBackend, er
 	}
 	warnConfigConflicts(cfg.SelfUpdate)
 
+	trustedKeys := cfg.TrustedKeys
+	if len(trustedKeys) == 0 {
+		trustedKeys = cfg.SelfUpdate.TrustedKeys
+	}
+	cfg.SelfUpdate.TrustedKeys = trustedKeys
+
 	if cfg.SelfUpdate.AutoApply || cfg.SelfUpdate.RestartImmediate || cfg.SelfUpdate.RestartTime != "" {
 		backend.updater = newSelfUpdater(cfg.URL, cfg.Interval, cfg.SelfUpdate, opts.IdentityStore)
 		return backend, nil
 	}
-	backend.checker = newUpdateChecker(cfg.URL, cfg.Interval)
+	backend.checker = newUpdateChecker(cfg.URL, cfg.Interval, trustedKeys)
 	return backend, nil
 }
 

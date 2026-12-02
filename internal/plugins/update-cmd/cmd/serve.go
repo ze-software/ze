@@ -4,76 +4,224 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	zeversion "github.com/ze-software/ze/internal/core/version"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 // updateServeListenDefault is the address both forms listen on when the
 // operator names none.
-const updateServeListenDefault = ":8080"
+const (
+	updateServeListenDefault = ":8080"
+	sshSignaturePEMType      = "SSH SIGNATURE"
+)
 
-type serveManifest struct {
-	Version string `json:"version"`
-	SHA256  string `json:"sha256,omitempty"`
-	Size    int64  `json:"size,omitempty"`
-	Paused  bool   `json:"paused,omitempty"`
-}
+// resolveUpdateServeBinary locates the binary update serve publishes.
+// Overridden only by unit tests so tests can supply a temporary binary with or
+// without signed sidecars.
+var resolveUpdateServeBinary = os.Executable
 
-// updateServeContent is what an update server answers, computed once when it
-// starts: the running binary, its digest and size, and the paths it serves.
+// updateServeContent is what an update server answers, loaded and validated
+// once when it starts: the binary, its signed statement and SSHSIG sidecars,
+// its digest, and the paths it serves.
 type updateServeContent struct {
-	execPath   string
-	binaryDir  string
-	selfArch   string
-	archPath   string
-	binaryHash string
-	binarySize int64
+	execPath     string
+	binaryDir    string
+	selfArch     string
+	archPath     string
+	binaryHash   string
+	statementB64 string
+	signature    string
+	stmtVersion  string
 }
 
-// newUpdateServeContent reads the running binary. Its errors read as the
-// command always printed them, after "error: ".
+// newUpdateServeContent reads the running binary and its required .statement
+// and .statement.sig sidecars, refusing to start when either sidecar is
+// missing or invalid.
 func newUpdateServeContent() (*updateServeContent, error) {
-	execPath, err := os.Executable()
+	execPath, err := resolveUpdateServeBinary()
 	if err != nil {
 		return nil, fmt.Errorf("cannot determine executable path: %w", err)
 	}
-	var tb textbuf.Buffer
-	selfArch := tb.Str(runtime.GOOS).Byte('/').Str(runtime.GOARCH).String()
-	content := &updateServeContent{
-		execPath:  execPath,
-		binaryDir: filepath.Dir(execPath),
-		selfArch:  selfArch,
-		archPath:  tb.Reset().Byte('/').Str(selfArch).String(),
+	return newUpdateServeContentForPath(execPath)
+}
+
+func newUpdateServeContentForPath(execPath string) (*updateServeContent, error) {
+	stmtPath := execPath + ".statement"
+	sigPath := execPath + ".statement.sig"
+	signFix := "ze appliance sign binary " + execPath + " version <v>"
+
+	stmtPresent, err := sidecarPresent(stmtPath)
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"update serve cannot start: unreadable statement file "+stmtPath,
+			"update serve must inspect both .statement and .statement.sig beside the binary",
+			signFix,
+		)
+	}
+	sigPresent, err := sidecarPresent(sigPath)
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"update serve cannot start: unreadable signature file "+sigPath,
+			"update serve must inspect both .statement and .statement.sig beside the binary",
+			signFix,
+		)
+	}
+	if !stmtPresent && !sigPresent {
+		return nil, opererr.New(
+			"update serve cannot start: missing signed statement files "+stmtPath+" and "+sigPath,
+			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the binary",
+			signFix,
+		)
+	}
+	if !stmtPresent {
+		return nil, opererr.New(
+			"update serve cannot start: missing signed statement file "+stmtPath,
+			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the binary",
+			signFix,
+		)
+	}
+	if !sigPresent {
+		return nil, opererr.New(
+			"update serve cannot start: missing signature file "+sigPath,
+			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the binary",
+			signFix,
+		)
 	}
 
-	// Compute SHA-256 and size at startup
-	content.binaryHash, err = computeBinaryHash(execPath)
+	stmtBytes, err := readBoundedSidecar(stmtPath, updatesig.MaxStatementBytes)
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"update serve cannot start: unreadable statement file "+stmtPath,
+			"update serve must read the exact signed statement bytes before serving",
+			signFix,
+		)
+	}
+	stmt, err := updatesig.ParseBinaryStatement(stmtBytes)
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"update serve cannot start: invalid statement file "+stmtPath,
+			"the statement file failed strict binary statement validation",
+			signFix,
+		)
+	}
+
+	sigBytes, err := readBoundedSidecar(sigPath, updatesig.MaxSignatureBytes)
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"update serve cannot start: unreadable signature file "+sigPath,
+			"update serve must read the armored SSHSIG signature before serving",
+			"ze appliance sign binary "+execPath+" version "+stmt.Version,
+		)
+	}
+	if err := validateSignatureArmor(sigBytes); err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"update serve cannot start: invalid signature file "+sigPath,
+			"the signature file must contain an armored OpenSSH SSHSIG block",
+			"ze appliance sign binary "+execPath+" version "+stmt.Version,
+		)
+	}
+
+	binaryHash, err := computeBinaryHash(execPath)
 	if err != nil {
 		return nil, fmt.Errorf("cannot compute binary hash: %w", err)
 	}
-	info, err := os.Stat(execPath)
-	if err != nil {
-		return nil, fmt.Errorf("cannot stat binary: %w", err)
+	if !strings.EqualFold(binaryHash, stmt.SHA256) {
+		return nil, opererr.New(
+			"update serve cannot start: binary "+execPath+" digest does not match "+stmtPath,
+			"the binary on disk changed after it was signed, so clients would reject the download",
+			"ze appliance sign binary "+execPath+" version "+stmt.Version,
+		)
 	}
-	content.binarySize = info.Size()
-	return content, nil
+
+	var tb textbuf.Buffer
+	selfArch := tb.Str(stmt.OS).Byte('/').Str(stmt.Arch).String()
+	return &updateServeContent{
+		execPath:     execPath,
+		binaryDir:    filepath.Dir(execPath),
+		selfArch:     selfArch,
+		archPath:     tb.Reset().Byte('/').Str(selfArch).String(),
+		binaryHash:   binaryHash,
+		statementB64: base64.StdEncoding.EncodeToString(stmtBytes),
+		signature:    string(sigBytes),
+		stmtVersion:  stmt.Version,
+	}, nil
+}
+
+func sidecarPresent(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if info.IsDir() {
+		return false, errors.New("path is a directory")
+	}
+	return true, nil
+}
+
+func readBoundedSidecar(path string, maxBytes int) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // sidecar path is derived from the served binary path
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck // best-effort close on read-only sidecar
+
+	data, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, errors.New("file is empty")
+	}
+	if len(data) > maxBytes {
+		return nil, fmt.Errorf("file exceeds maximum size of %d bytes", maxBytes)
+	}
+	return data, nil
+}
+
+func validateSignatureArmor(sigBytes []byte) error {
+	block, rest := pem.Decode(sigBytes)
+	if block == nil {
+		return errors.New("missing SSH SIGNATURE PEM armor")
+	}
+	if block.Type != sshSignaturePEMType {
+		return fmt.Errorf("unexpected PEM block type %q", block.Type)
+	}
+	if len(bytes.TrimSpace(rest)) != 0 {
+		return errors.New("unexpected trailing data after PEM armor")
+	}
+	return nil
 }
 
 // filePaused reports the file pause: `update-paused` beside the binary.
@@ -99,11 +247,10 @@ func (c *updateServeContent) handler(heldPaused func() bool) http.Handler {
 			return
 		}
 
-		m := serveManifest{
-			Version: zeversion.Release(),
-			SHA256:  c.binaryHash,
-			Size:    c.binarySize,
-			Paused:  isPaused(),
+		m := updatesig.BinaryManifest{
+			Statement: c.statementB64,
+			Signature: c.signature,
+			Paused:    isPaused(),
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -121,7 +268,7 @@ func (c *updateServeContent) handler(heldPaused func() bool) http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		io.WriteString(w, "ze update server\n\n"+ //nolint:errcheck // best-effort write to HTTP response
-			"version: "+zeversion.Release()+"\n"+
+			"version: "+c.stmtVersion+"\n"+
 			"arch:    "+c.selfArch+"\n"+
 			"sha256:  "+c.binaryHash+"\n\n"+
 			"endpoints:\n"+
@@ -145,7 +292,7 @@ func (c *updateServeContent) handler(heldPaused func() bool) http.Handler {
 
 // runUpdateServe is `ze update serve`: a minimal HTTP server in this process,
 // in the foreground until SIGINT or SIGTERM. It serves:
-//   - GET /version.json           — enhanced version manifest for update checks
+//   - GET /version.json           — signed update manifest envelope
 //   - GET /<goos>/<goarch>        — the running binary for download
 //   - GET /<goos>/<goarch>/sha256 — hex SHA-256 digest of the binary
 //
@@ -163,6 +310,11 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 		if args[i] == "--listen" {
 			listen = args[i+1]
 		}
+	}
+
+	if err := validateUpdateServeListen(listen); err != nil {
+		writeUpdateServeError(err)
+		return 1
 	}
 
 	content, err := newUpdateServeContent()
@@ -186,7 +338,7 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 	go watchUpdateServeSignals(sigCh, srv, &signalPaused)
 
 	var tb textbuf.Buffer
-	tb.Str("serving update on ").Str(listen).Str(" (version ").Str(zeversion.Release()).
+	tb.Str("serving update on ").Str(listen).Str(" (version ").Str(content.stmtVersion).
 		Str(", binary at ").Str(content.archPath).Str(", sha256 ").Str(content.binaryHash[:12]).Str("...)\n")
 	os.Stderr.WriteString(tb.String()) //nolint:errcheck // best-effort operator notice
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -194,6 +346,46 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 		return 1
 	}
 	return 0
+}
+
+// validateUpdateServeListen rejects a malformed host:port or out-of-range TCP
+// port before inspecting sidecars or opening a socket.
+func validateUpdateServeListen(listen string) error {
+	_, portStr, err := net.SplitHostPort(listen)
+	if err != nil {
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str("invalid update serve listen address ").Str(listen).String(),
+			"the --listen value must be a valid host:port TCP address",
+			"ze update serve --listen 127.0.0.1:8080",
+		)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str("invalid TCP port ").Str(portStr).Str(" in listen address ").Str(listen).String(),
+			"the port must be a decimal TCP port between 0 and 65535",
+			"ze update serve --listen 127.0.0.1:8080",
+		)
+	}
+	if port < 0 {
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str("invalid TCP port ").Str(portStr).Str(" in listen address ").Str(listen).String(),
+			"the port must be between 0 and 65535",
+			"ze update serve --listen 127.0.0.1:8080",
+		)
+	}
+	if port > 65535 {
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str("invalid TCP port ").Str(portStr).Str(" in listen address ").Str(listen).String(),
+			"the port must be between 0 and 65535",
+			"ze update serve --listen 127.0.0.1:8080",
+		)
+	}
+	return nil
 }
 
 // writeUpdateServeError prints err as the foreground command always did.

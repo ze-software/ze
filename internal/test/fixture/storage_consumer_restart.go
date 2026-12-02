@@ -4,6 +4,7 @@ package fixture
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -12,10 +13,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/updatesig"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -191,17 +196,52 @@ const (
 )
 
 func storageHistoryRestart(ctx context.Context, dir string) error {
+	pub, priv, err := updatesig.GenerateKey()
+	if err != nil {
+		return fmt.Errorf("generate update fixture key: %w", err)
+	}
+	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
+		Format:         updatesig.FormatBinary,
+		Version:        "99.12.31",
+		OS:             runtime.GOOS,
+		Arch:           runtime.GOARCH,
+		Flavor:         updatesig.FlavorDistro,
+		SHA256:         strings.Repeat("0", 64),
+		Size:           1024,
+		MinimumVersion: "99.12.30",
+		Issued:         time.Now().UTC(),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal update fixture statement: %w", err)
+	}
+	sigBytes, err := updatesig.Sign(stmtBytes, updatesig.NamespaceBinary, priv)
+	if err != nil {
+		return fmt.Errorf("sign update fixture statement: %w", err)
+	}
+	manifestBytes, err := json.Marshal(updatesig.BinaryManifest{
+		Statement: base64.StdEncoding.EncodeToString(stmtBytes),
+		Signature: string(sigBytes),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal update fixture manifest: %w", err)
+	}
+
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		// The real auto-updater records this refusal BEFORE downloading or staging.
-		_, _ = w.Write([]byte(`{"version":"9999.12.31","minimum-version":"9999.12.30","sha256":"` + strings.Repeat("0", 64) + `"}`))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(manifestBytes)
 	})}
 	go serveDelegationFiles(server, listener)
 	defer server.Close() //nolint:errcheck // fixture server
-	config := strings.Replace(resolveRIRConfig(""), "system {", fmt.Sprintf("system { update-check { url %q; auto-apply true; spread 0; interval 86400; }", "http://"+listener.Addr().String()), 1)
+	var updateBlock textbuf.Buffer
+	updateBlock.Str("system { update-check { url ").Str(strconv.Quote("http://" + listener.Addr().String())).
+		Str("; trusted-key ").Str(strconv.Quote(pub.AuthorizedKey())).
+		Str("; auto-apply true; spread 0; interval 86400; }")
+	config := strings.Replace(resolveRIRConfig(""), "system {", updateBlock.String(), 1)
 	// The suite's daemon is an unstamped development build, which the updater
 	// excludes from every upgrade comparison. The test override names a release
 	// the manifest's minimum-version exceeds, so the refusal is recorded.
@@ -239,8 +279,11 @@ func storageHistoryRestart(ctx context.Context, dir string) error {
 		return fmt.Errorf("updater did not record minimum-version refusal: %+v: %w", history, queryErr)
 	}
 	want := history.History[0]
-	if want.To != "9999.12.31" || want.Timestamp == "" {
-		return fmt.Errorf("unexpected updater event: %+v", want)
+	if want.To != "99.12.31" {
+		return fmt.Errorf("unexpected updater event version: %+v", want)
+	}
+	if want.Timestamp == "" {
+		return fmt.Errorf("unexpected updater event missing timestamp: %+v", want)
 	}
 	first.stop()
 	if _, err := storageConsumerKey(dir, zefs.KeyConfigUpdateHistory.Pattern); err != nil {

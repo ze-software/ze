@@ -44,11 +44,11 @@ const (
 
 const (
 	selfUpdateSource  = "system"
-	selfUpdateCode    = "self-update"
 	selfUpdateSubject = "firmware"
 
 	updateHistoryPersistFix    = "ze show data check"
 	updateHistoryPersistWindow = time.Minute
+	fixRollback                = "update system firmware rollback"
 
 	downloadMaxBytes = 500 << 20 // 500 MB hard cap
 	historyMaxEvents = 20
@@ -57,24 +57,23 @@ const (
 	statusStaged             = "staged"
 	statusComplete           = "complete"
 	statusWaitingMaintenance = "waiting for maintenance window"
+	statusChecksumMismatch   = "error: checksum mismatch"
+
+	updateResultSuccess           = "success"
+	updateResultFail              = "failed-signature"
+	updateResultFailedDownload    = "failed-download"
+	updateResultFailedChecksum    = "failed-checksum"
+	updateResultFailedStage       = "failed-stage"
+	updateResultBlockedMinVersion = "blocked-minimum-version"
 )
 
-// extendedManifest is the enhanced server manifest (wire format, not config).
-type extendedManifest struct {
-	Ver            string `json:"version"`
-	SHA256         string `json:"sha256,omitempty"`
-	Size           int64  `json:"size,omitempty"`
-	Paused         bool   `json:"paused,omitempty"`
-	MinimumVersion string `json:"minimum-version,omitempty"`
-	DownloadURL    string `json:"download-url,omitempty"`
-}
-
-// selfUpdater extends UpdateChecker with download/verify/stage/restart logic.
+// selfUpdater extends UpdateChecker with signed download/verify/stage/restart logic.
 type selfUpdater struct {
 	url      string
 	interval time.Duration
 	client   *http.Client
 	running  string
+	flavor   string
 
 	cfg SelfUpdateConfig
 
@@ -200,6 +199,7 @@ func (su *selfUpdater) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			report.ClearWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject)
+			report.ClearWarning(selfUpdateSource, codeUpdateSignatureInvalid, selfUpdateSubject)
 			return
 		case <-ticker.C:
 			su.check(ctx)
@@ -210,8 +210,9 @@ func (su *selfUpdater) run(ctx context.Context) {
 // envRunningVersion lets a functional test drive the updater on an unstamped
 // daemon. The suite's DUT build carries no version ldflags on purpose (`ze
 // show version` prints "ze dev", internal/le/test/functional/binaries.go), and
-// isNewer refuses every comparison against "dev", so without this override
-// no event is ever recorded and the history consumer cannot be observed.
+// isNewerRelease refuses every comparison against "dev", so without this
+// override no event is ever recorded and the history consumer cannot be
+// observed.
 const envRunningVersion = "ze.test.update.running.version"
 
 var _ = env.MustRegister(env.EnvEntry{Key: envRunningVersion, Type: "string", Description: "Override the running release the self-updater compares against (tests)"})
@@ -226,13 +227,29 @@ func (su *selfUpdater) runningVersion() string {
 	return version.Release()
 }
 
+func (su *selfUpdater) runningFlavor() string {
+	if su.flavor != "" {
+		return su.flavor
+	}
+	return version.Flavor()
+}
+
 func (su *selfUpdater) check(ctx context.Context) {
 	logger := slogutil.Logger("self-update")
 	running := su.runningVersion()
 
-	manifest, err := su.fetchManifest(ctx)
+	verified, errKind, err := su.fetchManifest(ctx)
 	if err != nil {
-		logger.Warn("fetch failed", "url", redact.URL(su.url), "error", err)
+		if errKind == manifestErrSignature {
+			logger.Warn("manifest signature verification failed",
+				"code", codeUpdateSignatureInvalid, "url", redact.URL(su.url), "error", err)
+			su.recordEvent(running, "", updateResultFail)
+			report.ClearWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject)
+			raiseSignatureInvalidWarning(err)
+		} else {
+			logger.Warn("fetch failed",
+				"code", codeUpdateCheckUnreachable, "url", redact.URL(su.url), "error", err)
+		}
 		su.mu.Lock()
 		su.status = UpdateStatus{
 			LastCheck:      su.nowFunc(),
@@ -244,16 +261,19 @@ func (su *selfUpdater) check(ctx context.Context) {
 		return
 	}
 
-	available := manifest.Ver != "" && manifest.Ver != running && isNewer(manifest.Ver, running)
+	report.ClearWarning(selfUpdateSource, codeUpdateSignatureInvalid, selfUpdateSubject)
+	stmt := verified.statement
+	available := isNewerRelease(stmt.Version, running)
 
 	su.mu.Lock()
 	su.status = UpdateStatus{
-		LastCheck:       su.nowFunc(),
-		RunningVersion:  running,
-		RemoteVersion:   manifest.Ver,
-		UpdateAvailable: available,
+		LastCheck:             su.nowFunc(),
+		RunningVersion:        running,
+		RemoteVersion:         stmt.Version,
+		UpdateAvailable:       available,
+		SigningKeyFingerprint: verified.signer.Fingerprint(),
 	}
-	su.serverPaused = manifest.Paused
+	su.serverPaused = verified.paused
 	su.mu.Unlock()
 
 	if !available {
@@ -264,42 +284,32 @@ func (su *selfUpdater) check(ctx context.Context) {
 		return
 	}
 
-	if manifest.Paused {
+	if verified.paused {
 		su.mu.Lock()
 		su.downloadStatus = "paused by server"
 		su.mu.Unlock()
 		report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-			"update available ("+manifest.Ver+"), paused by server",
-			map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running, "paused": true})
+			"update available ("+stmt.Version+"), paused by server",
+			map[string]any{reportFieldRemoteVersion: stmt.Version, reportFieldRunningVersion: running, "paused": true})
 		return
 	}
 
 	if !su.cfg.AutoApply {
 		report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-			"newer firmware available: "+manifest.Ver+" (running "+running+")",
-			map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running})
+			"newer firmware available: "+stmt.Version+" (running "+running+")",
+			map[string]any{reportFieldRemoteVersion: stmt.Version, reportFieldRunningVersion: running})
 		return
 	}
 
-	if manifest.SHA256 == "" {
-		su.mu.Lock()
-		su.downloadStatus = "error: auto-apply requires server to provide sha256"
-		su.mu.Unlock()
-		report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-			"auto-apply requires server to provide sha256",
-			map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running})
-		return
-	}
-
-	if manifest.MinimumVersion != "" && isNewer(manifest.MinimumVersion, running) {
+	if stmt.MinimumVersion != "" && isNewerRelease(stmt.MinimumVersion, running) {
 		su.mu.Lock()
 		var tb textbuf.Buffer
-		su.downloadStatus = tb.Str("error: upgrade requires intermediate version ").Str(manifest.MinimumVersion).String()
+		su.downloadStatus = tb.Str("error: upgrade requires intermediate version ").Str(stmt.MinimumVersion).String()
 		su.mu.Unlock()
-		su.recordEvent(running, manifest.Ver, "blocked-minimum-version")
+		su.recordEvent(running, stmt.Version, updateResultBlockedMinVersion)
 		report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-			"upgrade to "+manifest.Ver+" requires intermediate version "+manifest.MinimumVersion+" first",
-			map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running, "minimum": manifest.MinimumVersion})
+			"upgrade to "+stmt.Version+" requires intermediate version "+stmt.MinimumVersion+" first",
+			map[string]any{reportFieldRemoteVersion: stmt.Version, reportFieldRunningVersion: running, "minimum": stmt.MinimumVersion})
 		return
 	}
 
@@ -308,9 +318,9 @@ func (su *selfUpdater) check(ctx context.Context) {
 	heldTemp := su.verifiedTempPath
 	su.mu.RUnlock()
 
-	if heldVer == manifest.Ver && heldTemp != "" {
+	if heldVer == stmt.Version && heldTemp != "" {
 		if fileExists(heldTemp) {
-			su.attemptStage(ctx, manifest, running)
+			su.attemptStage(ctx, verified, running)
 			return
 		}
 		su.mu.Lock()
@@ -319,7 +329,7 @@ func (su *selfUpdater) check(ctx context.Context) {
 		su.mu.Unlock()
 	}
 
-	if heldVer != "" && heldVer != manifest.Ver && heldTemp != "" {
+	if heldVer != "" && heldVer != stmt.Version && heldTemp != "" {
 		os.Remove(heldTemp) //nolint:errcheck // best-effort cleanup of superseded temp
 		su.mu.Lock()
 		su.heldVersion = ""
@@ -329,63 +339,62 @@ func (su *selfUpdater) check(ctx context.Context) {
 	}
 
 	if su.cfg.Spread > 0 {
-		delay := su.computeSpreadDelay(manifest.Ver)
-		firstSeen := su.getFirstSeen(manifest.Ver)
+		delay := su.computeSpreadDelay(stmt.Version)
+		firstSeen := su.getFirstSeen(stmt.Version)
 		elapsed := su.nowFunc().Sub(firstSeen)
 		if elapsed < delay {
 			su.mu.Lock()
 			su.downloadStatus = "waiting for spread"
 			su.mu.Unlock()
 			report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-				"update available ("+manifest.Ver+"), waiting for spread delay",
-				map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running})
+				"update available ("+stmt.Version+"), waiting for spread delay",
+				map[string]any{reportFieldRemoteVersion: stmt.Version, reportFieldRunningVersion: running})
 			return
 		}
 	}
 
-	su.download(ctx, manifest, running)
+	su.download(ctx, verified, running)
 }
 
-func (su *selfUpdater) download(ctx context.Context, manifest extendedManifest, running string) {
+func (su *selfUpdater) download(ctx context.Context, verified verifiedManifest, running string) {
 	logger := slogutil.Logger("self-update")
+	stmt := verified.statement
 
 	su.mu.Lock()
 	su.downloadStatus = "downloading"
 	su.mu.Unlock()
 
-	downloadURL, err := su.resolveDownloadURL(manifest)
+	downloadURL, err := su.resolveDownloadURL(verified.downloadURL)
 	if err != nil {
-		logger.Warn("download URL error", "error", err)
+		logger.Warn("download URL error", "code", codeUpdateCheckUnreachable, "error", err)
 		su.mu.Lock()
 		var tb textbuf.Buffer
 		su.downloadStatus = tb.Str("error: ").Err(err).String()
 		su.mu.Unlock()
-		su.recordEvent(running, manifest.Ver, "failed-download")
+		su.recordEvent(running, stmt.Version, updateResultFailedDownload)
 		return
 	}
 
-	if manifest.Size > 0 {
-		if err := su.checkDiskSpace(manifest.Size); err != nil {
-			logger.Warn("disk space check failed", "error", err)
-			su.mu.Lock()
-			var tb textbuf.Buffer
-			su.downloadStatus = tb.Str("error: ").Err(err).String()
-			su.mu.Unlock()
-			su.recordEvent(running, manifest.Ver, "failed-download")
-			return
-		}
+	if err := su.checkDiskSpace(stmt.Size); err != nil {
+		logger.Warn("disk space check failed", "code", codeUpdateCheckUnreachable, "error", err)
+		su.mu.Lock()
+		var tb textbuf.Buffer
+		su.downloadStatus = tb.Str("error: ").Err(err).String()
+		su.mu.Unlock()
+		su.recordEvent(running, stmt.Version, updateResultFailedDownload)
+		return
 	}
 
-	tempPath, err := su.downloadBinary(ctx, downloadURL)
+	tempPath, err := su.downloadBinary(ctx, downloadURL, stmt.Size)
 	if err != nil {
-		logger.Warn("download failed", "url", redact.URL(downloadURL), "error", err)
+		logger.Warn("download failed", "code", codeUpdateCheckUnreachable, "url", redact.URL(downloadURL), "error", err)
 		su.mu.Lock()
 		// The status names the reason, a refused redirect included: an
 		// operator reading `show system update` sees no log line.
 		var tb textbuf.Buffer
 		su.downloadStatus = tb.Str("error: download failed: ").Err(err).String()
 		su.mu.Unlock()
-		su.recordEvent(running, manifest.Ver, "failed-download")
+		su.recordEvent(running, stmt.Version, updateResultFailedDownload)
 		return
 	}
 
@@ -396,35 +405,36 @@ func (su *selfUpdater) download(ctx context.Context, manifest extendedManifest, 
 	actualHash, err := hashFile(tempPath)
 	if err != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on hash failure
-		logger.Warn("hash computation failed", "error", err)
+		logger.Warn("hash computation failed", "code", codeUpdateSignatureInvalid, "error", err)
 		su.mu.Lock()
 		su.downloadStatus = "error: hash computation failed"
 		su.mu.Unlock()
-		su.recordEvent(running, manifest.Ver, "failed-checksum")
+		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
 		return
 	}
 
-	if !strings.EqualFold(actualHash, manifest.SHA256) {
+	if !strings.EqualFold(actualHash, stmt.SHA256) {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on mismatch
-		logger.Warn("checksum mismatch", "expected", manifest.SHA256, "actual", actualHash)
+		logger.Warn("checksum mismatch", "code", codeUpdateSignatureInvalid, "expected", stmt.SHA256, "actual", actualHash)
 		su.mu.Lock()
-		su.downloadStatus = "error: checksum mismatch"
+		su.downloadStatus = statusChecksumMismatch
 		su.mu.Unlock()
-		su.recordEvent(running, manifest.Ver, "failed-checksum")
+		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
 		return
 	}
 
 	su.mu.Lock()
-	su.heldVersion = manifest.Ver
+	su.heldVersion = stmt.Version
 	su.verifiedTempPath = tempPath
 	su.downloadStatus = statusComplete
 	su.downloadSHA256 = actualHash
 	su.mu.Unlock()
 
-	su.attemptStage(ctx, manifest, running)
+	su.attemptStage(ctx, verified, running)
 }
 
-func (su *selfUpdater) attemptStage(ctx context.Context, manifest extendedManifest, running string) {
+func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManifest, running string) {
+	stmt := verified.statement
 	if su.cfg.MaintenanceStart != "" && su.cfg.MaintenanceEnd != "" {
 		if !su.inMaintenanceWindow() {
 			su.mu.Lock()
@@ -432,7 +442,7 @@ func (su *selfUpdater) attemptStage(ctx context.Context, manifest extendedManife
 			su.mu.Unlock()
 			report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
 				"update downloaded, waiting for maintenance window",
-				map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running})
+				map[string]any{reportFieldRemoteVersion: stmt.Version, reportFieldRunningVersion: running})
 			return
 		}
 	}
@@ -445,30 +455,58 @@ func (su *selfUpdater) attemptStage(ctx context.Context, manifest extendedManife
 		return
 	}
 
+	// Re-hash the held binary immediately before rename so a file modified on
+	// disk during the maintenance-window wait is never staged (AC-12).
+	actualHash, hashErr := hashFile(tempPath)
+	if hashErr != nil {
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of unreadable held file
+		slogutil.Logger("self-update").Warn("held binary re-hash failed before staging",
+			"code", codeUpdateSignatureInvalid, "error", hashErr)
+		su.mu.Lock()
+		su.downloadStatus = statusChecksumMismatch
+		su.heldVersion = ""
+		su.verifiedTempPath = ""
+		su.mu.Unlock()
+		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
+		return
+	}
+	if !strings.EqualFold(actualHash, stmt.SHA256) {
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of tampered held file
+		slogutil.Logger("self-update").Warn("held binary checksum mismatch before staging",
+			"code", codeUpdateSignatureInvalid, "expected", stmt.SHA256, "actual", actualHash)
+		su.mu.Lock()
+		su.downloadStatus = statusChecksumMismatch
+		su.heldVersion = ""
+		su.verifiedTempPath = ""
+		su.mu.Unlock()
+		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
+		return
+	}
+
 	if err := su.stageBinary(tempPath); err != nil {
-		slogutil.Logger("self-update").Warn("stage failed", "error", err)
+		slogutil.Logger("self-update").Warn("stage failed", "code", codeUpdateSignatureInvalid, "error", err)
 		su.mu.Lock()
 		su.downloadStatus = "error: stage failed"
 		su.mu.Unlock()
-		su.recordEvent(running, manifest.Ver, "failed-stage")
+		su.recordEvent(running, stmt.Version, updateResultFailedStage)
 		return
 	}
 
 	su.mu.Lock()
-	su.stagedVersion = manifest.Ver
+	su.stagedVersion = stmt.Version
 	su.stagedPath = su.targetPath
 	su.downloadStatus = statusStaged
 	su.heldVersion = ""
 	su.verifiedTempPath = ""
 	su.mu.Unlock()
 
-	su.recordEvent(running, manifest.Ver, "success")
+	su.recordEvent(running, stmt.Version, updateResultSuccess)
 
 	report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-		"update staged: "+manifest.Ver+" (restart to activate)",
-		map[string]any{reportFieldRemoteVersion: manifest.Ver, reportFieldRunningVersion: running, "staged": true})
+		"update staged: "+stmt.Version+" (restart to activate)",
+		map[string]any{reportFieldRemoteVersion: stmt.Version, reportFieldRunningVersion: running, "staged": true})
 
-	su.handleRestart(ctx, manifest.Ver)
+	su.handleRestart(ctx, stmt.Version)
 }
 
 func (su *selfUpdater) handleRestart(ctx context.Context, newVer string) {
@@ -537,133 +575,127 @@ func (su *selfUpdater) manualCheck(ctx context.Context) {
 	su.check(ctx)
 }
 
-// manualDownload triggers an immediate download bypassing spread and maintenance window.
-func (su *selfUpdater) manualDownload(ctx context.Context) (string, error) {
-	logger := slogutil.Logger("self-update")
-	running := su.runningVersion()
-	manifest, err := su.fetchManifest(ctx)
+// downloadAndVerifyManual runs the shared signed-manifest verification,
+// release ordering check, bounded download, and SHA-256 verification for both
+// manualDownload and manualApply. No unverified fallback path exists.
+func (su *selfUpdater) downloadAndVerifyManual(ctx context.Context, running string) (verifiedManifest, string, error) {
+	verified, errKind, err := su.fetchManifest(ctx)
 	if err != nil {
-		return "", fmt.Errorf("fetch manifest: %w", err)
-	}
-
-	if !isNewer(manifest.Ver, running) {
-		return "", errors.New("no newer version available")
-	}
-
-	if manifest.MinimumVersion != "" && isNewer(manifest.MinimumVersion, running) {
-		return "", fmt.Errorf("upgrade to %s requires intermediate version %s first", manifest.Ver, manifest.MinimumVersion)
-	}
-
-	downloadURL, err := su.resolveDownloadURL(manifest)
-	if err != nil {
-		return "", err
-	}
-
-	tempPath, err := su.downloadBinary(ctx, downloadURL)
-	if err != nil {
-		return "", fmt.Errorf("download: %w", err)
-	}
-
-	if manifest.SHA256 == "" {
-		logger.Warn("no checksum available, binary will not be verified")
-	} else {
-		actualHash, hashErr := hashFile(tempPath)
-		if hashErr != nil {
-			os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on hash failure
-			return "", fmt.Errorf("hash: %w", hashErr)
+		if errKind == manifestErrSignature {
+			su.recordEvent(running, "", updateResultFail)
+			raiseSignatureInvalidWarning(err)
 		}
-		if !strings.EqualFold(actualHash, manifest.SHA256) {
-			os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on mismatch
-			return "", errors.New("checksum mismatch")
-		}
-		su.mu.Lock()
-		su.downloadSHA256 = actualHash
-		su.mu.Unlock()
+		return verifiedManifest{}, "", err
+	}
+
+	report.ClearWarning(selfUpdateSource, codeUpdateSignatureInvalid, selfUpdateSubject)
+	stmt := verified.statement
+
+	if !isNewerRelease(stmt.Version, running) {
+		return verifiedManifest{}, "", notNewerReleaseError(stmt.Version, running)
+	}
+
+	if stmt.MinimumVersion != "" && isNewerRelease(stmt.MinimumVersion, running) {
+		su.recordEvent(running, stmt.Version, updateResultBlockedMinVersion)
+		return verifiedManifest{}, "", opererr.New(
+			"upgrade to "+stmt.Version+" requires intermediate version "+stmt.MinimumVersion+" first",
+			"the signed statement requires an intermediate release before upgrading directly",
+			"upgrade to "+stmt.MinimumVersion+" first, then run update system firmware apply",
+		)
+	}
+
+	downloadURL, err := su.resolveDownloadURL(verified.downloadURL)
+	if err != nil {
+		return verifiedManifest{}, "", err
+	}
+
+	tempPath, err := su.downloadBinary(ctx, downloadURL, stmt.Size)
+	if err != nil {
+		return verifiedManifest{}, "", err
+	}
+
+	actualHash, hashErr := hashFile(tempPath)
+	if hashErr != nil {
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on hash failure
+		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
+		return verifiedManifest{}, "", fmt.Errorf("hash: %w", hashErr)
+	}
+	if !strings.EqualFold(actualHash, stmt.SHA256) {
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on mismatch
+		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
+		return verifiedManifest{}, "", opererr.New(
+			"downloaded binary checksum mismatch for version "+stmt.Version,
+			"the downloaded bytes do not match the signed SHA-256 digest",
+			fixSignBinary,
+		)
 	}
 
 	su.mu.Lock()
-	su.heldVersion = manifest.Ver
+	su.status.RunningVersion = running
+	su.status.RemoteVersion = stmt.Version
+	su.status.SigningKeyFingerprint = verified.signer.Fingerprint()
+	su.status.LastError = ""
+	su.downloadSHA256 = actualHash
+	su.heldVersion = stmt.Version
 	su.verifiedTempPath = tempPath
 	su.downloadStatus = statusComplete
 	su.mu.Unlock()
 
-	return manifest.Ver, nil
+	return verified, tempPath, nil
 }
 
-// manualApply triggers the full update cycle bypassing all scheduling.
-func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
-	logger := slogutil.Logger("self-update")
+// manualDownload triggers an immediate signed download bypassing pause, spread,
+// and maintenance window.
+func (su *selfUpdater) manualDownload(ctx context.Context) (string, error) {
 	running := su.runningVersion()
-	manifest, err := su.fetchManifest(ctx)
-	if err != nil {
-		return "", fmt.Errorf("fetch manifest: %w", err)
-	}
-
-	if !isNewer(manifest.Ver, running) {
-		return "", errors.New("no newer version available")
-	}
-
-	if manifest.MinimumVersion != "" && isNewer(manifest.MinimumVersion, running) {
-		return "", fmt.Errorf("upgrade to %s requires intermediate version %s first", manifest.Ver, manifest.MinimumVersion)
-	}
-
-	downloadURL, err := su.resolveDownloadURL(manifest)
+	verified, _, err := su.downloadAndVerifyManual(ctx, running)
 	if err != nil {
 		return "", err
 	}
+	return verified.statement.Version, nil
+}
 
-	tempPath, err := su.downloadBinary(ctx, downloadURL)
+// manualApply triggers the full signed update cycle bypassing all scheduling.
+func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
+	logger := slogutil.Logger("self-update")
+	running := su.runningVersion()
+	verified, tempPath, err := su.downloadAndVerifyManual(ctx, running)
 	if err != nil {
-		return "", fmt.Errorf("download: %w", err)
+		return "", err
 	}
-
-	if manifest.SHA256 == "" {
-		logger.Warn("no checksum available, binary will not be verified")
-	} else {
-		actualHash, hashErr := hashFile(tempPath)
-		if hashErr != nil {
-			os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on hash failure
-			return "", fmt.Errorf("hash: %w", hashErr)
-		}
-		if !strings.EqualFold(actualHash, manifest.SHA256) {
-			os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on mismatch
-			su.recordEvent(running, manifest.Ver, "failed-checksum")
-			return "", errors.New("checksum mismatch")
-		}
-		su.mu.Lock()
-		su.downloadSHA256 = actualHash
-		su.mu.Unlock()
-	}
+	stmt := verified.statement
 
 	if err := su.stageBinary(tempPath); err != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on stage failure
-		su.recordEvent(running, manifest.Ver, "failed-stage")
+		su.recordEvent(running, stmt.Version, updateResultFailedStage)
 		return "", fmt.Errorf("stage: %w", err)
 	}
 
 	su.mu.Lock()
-	su.stagedVersion = manifest.Ver
+	su.stagedVersion = stmt.Version
 	su.stagedPath = su.targetPath
 	su.downloadStatus = statusStaged
+	su.heldVersion = ""
+	su.verifiedTempPath = ""
 	su.mu.Unlock()
 
-	su.recordEvent(running, manifest.Ver, "success")
+	su.recordEvent(running, stmt.Version, updateResultSuccess)
 
-	logger.Info("manual apply: restarting", reportFieldNewVersion, manifest.Ver)
+	logger.Info("manual apply: restarting", reportFieldNewVersion, stmt.Version)
 	report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
-		"restarting into "+manifest.Ver,
-		map[string]any{reportFieldNewVersion: manifest.Ver, reportFieldAction: "manual-apply"})
+		"restarting into "+stmt.Version,
+		map[string]any{reportFieldNewVersion: stmt.Version, reportFieldAction: "manual-apply"})
 
 	select {
 	case <-time.After(drainDelay):
 	case <-ctx.Done():
-		return manifest.Ver, ctx.Err()
+		return stmt.Version, ctx.Err()
 	}
 
 	if err := su.restartFunc(su.targetPath); err != nil {
-		return manifest.Ver, fmt.Errorf("exec: %w", err)
+		return stmt.Version, fmt.Errorf("exec: %w", err)
 	}
-	return manifest.Ver, nil
+	return stmt.Version, nil
 }
 
 // manualRestart restarts into a staged version.
@@ -698,48 +730,18 @@ func (su *selfUpdater) Rollback() error {
 
 // --- manifest fetch ---
 
-func (su *selfUpdater) fetchManifest(ctx context.Context) (extendedManifest, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, su.url, http.NoBody)
-	if err != nil {
-		return extendedManifest{}, redact.URLError(err)
-	}
-	req.Header.Set("User-Agent", version.HTTPHeader())
-	req.Header.Set("X-Ze-Arch", runtime.GOOS+"/"+runtime.GOARCH)
-
-	// The URL is operator-supplied and may carry userinfo, and every error on
-	// this path reaches the operator's terminal through UpdateStatus.LastError
-	// as well as the log, so each one names the URL through redact.
-	resp, err := su.client.Do(req)
-	if err != nil {
-		return extendedManifest{}, manifestFetchError(err, su.url)
-	}
-	defer resp.Body.Close() //nolint:errcheck // best-effort close on read path
-
-	if resp.StatusCode != http.StatusOK {
-		return extendedManifest{}, fmt.Errorf("HTTP %d from %s", resp.StatusCode, redact.URL(su.url))
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, updateMaxBody))
-	if err != nil {
-		return extendedManifest{}, err
-	}
-
-	var m extendedManifest
-	if err := json.Unmarshal(body, &m); err != nil {
-		return extendedManifest{}, err
-	}
-	m.Ver = strings.TrimSpace(m.Ver)
-	return m, nil
+func (su *selfUpdater) fetchManifest(ctx context.Context) (verifiedManifest, manifestErrorKind, error) {
+	return fetchAndVerifyManifest(ctx, su.client, su.url, su.cfg.TrustedKeys, su.runningFlavor())
 }
 
 // --- download URL ---
 
-func (su *selfUpdater) resolveDownloadURL(manifest extendedManifest) (string, error) {
-	if manifest.DownloadURL != "" {
-		if err := ValidateUpdateCheckURL(manifest.DownloadURL); err != nil {
+func (su *selfUpdater) resolveDownloadURL(manifestDownloadURL string) (string, error) {
+	if manifestDownloadURL != "" {
+		if err := ValidateUpdateCheckURL(manifestDownloadURL); err != nil {
 			return "", fmt.Errorf("download-url validation: %w", err)
 		}
-		return manifest.DownloadURL, nil
+		return manifestDownloadURL, nil
 	}
 
 	idx := strings.LastIndex(su.url, "/")
@@ -752,7 +754,24 @@ func (su *selfUpdater) resolveDownloadURL(manifest extendedManifest) (string, er
 
 // --- binary download ---
 
-func (su *selfUpdater) downloadBinary(ctx context.Context, downloadURL string) (string, error) {
+func (su *selfUpdater) downloadBinary(ctx context.Context, downloadURL string, expectedSize int64) (string, error) {
+	if expectedSize < 1 {
+		var tb textbuf.Buffer
+		return "", opererr.New(
+			tb.Str("signed update statement has invalid binary size ").Int(expectedSize).String(),
+			"binary downloads require a positive signed byte length",
+			fixSignBinary,
+		)
+	}
+	if expectedSize > downloadMaxBytes {
+		var tb textbuf.Buffer
+		return "", opererr.New(
+			tb.Str("signed update statement size ").Int(expectedSize).Str(" exceeds 500 MB limit").String(),
+			"Ze refuses binary downloads larger than 500 MB",
+			fixSignBinary,
+		)
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, http.NoBody)
 	if err != nil {
 		return "", redact.URLError(err)
@@ -786,15 +805,21 @@ func (su *selfUpdater) downloadBinary(ctx context.Context, downloadURL string) (
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of temp file
 	}
 
-	limited := io.LimitReader(resp.Body, downloadMaxBytes+1)
+	limited := io.LimitReader(resp.Body, expectedSize+1)
 	n, err := io.Copy(tmpFile, limited)
 	if err != nil {
 		cleanup()
 		return "", fmt.Errorf("download write: %w", err)
 	}
-	if n > downloadMaxBytes {
+	if n > expectedSize {
 		cleanup()
-		return "", errors.New("download exceeds 500 MB limit")
+		var tb textbuf.Buffer
+		return "", opererr.New(
+			tb.Str("downloaded binary from ").Str(redact.URL(downloadURL)).
+				Str(" exceeds signed size of ").Int(expectedSize).Str(" bytes").String(),
+			"Ze stops reading past the signed statement size to reject oversized or modified payloads",
+			fixSignBinary,
+		)
 	}
 
 	if err = tmpFile.Close(); err != nil {
@@ -1076,6 +1101,14 @@ func (su *selfUpdater) saveHistory() {
 }
 
 // --- helpers ---
+
+func notNewerReleaseError(remote, running string) *opererr.Error {
+	return opererr.New(
+		"the signed update offers "+remote+", which is not newer than the running "+running,
+		"a signed old release could otherwise downgrade the router",
+		fixRollback,
+	)
+}
 
 func fileExists(path string) bool {
 	_, err := os.Stat(path)

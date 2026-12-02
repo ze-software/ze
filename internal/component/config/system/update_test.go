@@ -4,20 +4,85 @@ package system
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	_ "github.com/ze-software/ze/internal/component/config/system/yang" // registers ze-system-conf.yang for LoadConfig tests
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
+
+func testSigningKeyPair(t *testing.T) (updatesig.PublicKey, ed25519.PrivateKey) {
+	t.Helper()
+	pub, priv, err := updatesig.GenerateKey()
+	if err != nil {
+		t.Fatalf("updatesig.GenerateKey: %v", err)
+	}
+	return pub, priv
+}
+
+func makeSignedManifest(
+	t *testing.T,
+	priv ed25519.PrivateKey,
+	stmt updatesig.BinaryStatement,
+	paused bool,
+) updatesig.BinaryManifest {
+	t.Helper()
+	if stmt.Format == "" {
+		stmt.Format = updatesig.FormatBinary
+	}
+	if stmt.OS == "" {
+		stmt.OS = runtime.GOOS
+	}
+	if stmt.Arch == "" {
+		stmt.Arch = runtime.GOARCH
+	}
+	if stmt.Flavor == "" {
+		stmt.Flavor = updatesig.FlavorDistro
+	}
+	if stmt.SHA256 == "" {
+		stmt.SHA256 = strings.Repeat("a", 64)
+	}
+	if stmt.Size == 0 {
+		stmt.Size = 1024
+	}
+	if stmt.Issued.IsZero() {
+		stmt.Issued = time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC)
+	}
+	rawStmt, err := json.Marshal(stmt)
+	if err != nil {
+		t.Fatalf("marshal BinaryStatement: %v", err)
+	}
+	sig, err := updatesig.Sign(rawStmt, updatesig.NamespaceBinary, priv)
+	if err != nil {
+		t.Fatalf("updatesig.Sign: %v", err)
+	}
+	return updatesig.BinaryManifest{
+		Statement: base64.StdEncoding.EncodeToString(rawStmt),
+		Signature: string(sig),
+		Paused:    paused,
+	}
+}
+
+func writeSignedVersionJSON(t *testing.T, w http.ResponseWriter, ver string, priv ed25519.PrivateKey) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	m := makeSignedManifest(t, priv, updatesig.BinaryStatement{Version: ver}, false)
+	_ = json.NewEncoder(w).Encode(m)
+}
 
 func TestUpdateCheckConfigParse(t *testing.T) {
 	t.Run("url and default interval", func(t *testing.T) {
@@ -51,6 +116,26 @@ func TestUpdateCheckConfigParse(t *testing.T) {
 		}
 	})
 
+	t.Run("trusted-key leaf-list", func(t *testing.T) {
+		pub1, _ := testSigningKeyPair(t)
+		pub2, _ := testSigningKeyPair(t)
+		tree := config.NewTree()
+		uc := tree.GetOrCreateContainer("system").GetOrCreateContainer("update-check")
+		uc.Set("url", "https://example.com/v.json")
+		uc.SetSlice("trusted-key", []string{pub1.AuthorizedKey(), pub2.AuthorizedKey()})
+
+		sc := ExtractSystemConfig(tree)
+		if len(sc.UpdateSelfUpdate.TrustedKeys) != 2 {
+			t.Fatalf("TrustedKeys len = %d, want 2", len(sc.UpdateSelfUpdate.TrustedKeys))
+		}
+		if sc.UpdateSelfUpdate.TrustedKeys[0] != pub1.AuthorizedKey() {
+			t.Errorf("TrustedKeys[0] = %q, want %q", sc.UpdateSelfUpdate.TrustedKeys[0], pub1.AuthorizedKey())
+		}
+		if sc.UpdateSelfUpdate.TrustedKeys[1] != pub2.AuthorizedKey() {
+			t.Errorf("TrustedKeys[1] = %q, want %q", sc.UpdateSelfUpdate.TrustedKeys[1], pub2.AuthorizedKey())
+		}
+	})
+
 	t.Run("no update-check block", func(t *testing.T) {
 		tree := config.NewTree()
 		sys := tree.GetOrCreateContainer("system")
@@ -66,18 +151,15 @@ func TestUpdateCheckConfigParse(t *testing.T) {
 	})
 }
 
-func writeVersionJSON(w http.ResponseWriter, ver string) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(versionManifest{Version: ver})
-}
-
 func TestUpdateCheckFetch(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeVersionJSON(w, "26.06.01")
+		writeSignedVersionJSON(t, w, "26.06.01", priv)
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400)
+	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
+	uc.flavor = updatesig.FlavorDistro
 	ver, err := uc.fetchVersion(context.Background())
 	if err != nil {
 		t.Fatalf("fetchVersion() error = %v", err)
@@ -96,7 +178,7 @@ func TestUpdateCheckFetchError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400)
+	uc := newUpdateChecker(srv.URL, 86400, nil)
 	_, err := uc.fetchVersion(context.Background())
 	if err == nil {
 		t.Fatal("fetchVersion() expected error for 500 response with invalid JSON")
@@ -111,7 +193,7 @@ func TestUpdateCheckFetchInvalidJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400)
+	uc := newUpdateChecker(srv.URL, 86400, nil)
 	_, err := uc.fetchVersion(context.Background())
 	if err == nil {
 		t.Fatal("fetchVersion() expected error for invalid JSON")
@@ -120,14 +202,16 @@ func TestUpdateCheckFetchInvalidJSON(t *testing.T) {
 
 func TestUpdateCheckEvent(t *testing.T) {
 	report.ResetForTest()
+	pub, priv := testSigningKeyPair(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeVersionJSON(w, "99.99.99")
+		writeSignedVersionJSON(t, w, "99.99.99", priv)
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400)
+	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
 	uc.running = "26.05.17"
+	uc.flavor = updatesig.FlavorDistro
 	uc.check(context.Background())
 
 	st := uc.Status()
@@ -136,6 +220,9 @@ func TestUpdateCheckEvent(t *testing.T) {
 	}
 	if st.RemoteVersion != "99.99.99" {
 		t.Errorf("RemoteVersion = %q, want %q", st.RemoteVersion, "99.99.99")
+	}
+	if st.SigningKeyFingerprint != pub.Fingerprint() {
+		t.Errorf("SigningKeyFingerprint = %q, want %q", st.SigningKeyFingerprint, pub.Fingerprint())
 	}
 
 	warnings := report.Warnings()
@@ -153,14 +240,16 @@ func TestUpdateCheckEvent(t *testing.T) {
 
 func TestUpdateCheckNoEvent(t *testing.T) {
 	report.ResetForTest()
+	pub, priv := testSigningKeyPair(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeVersionJSON(w, "00.00.01")
+		writeSignedVersionJSON(t, w, "00.00.01", priv)
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400)
+	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
 	uc.running = "26.05.17"
+	uc.flavor = updatesig.FlavorDistro
 	uc.check(context.Background())
 
 	st := uc.Status()
@@ -177,13 +266,14 @@ func TestUpdateCheckNoEvent(t *testing.T) {
 }
 
 func TestUpdateCheckStartStop(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		writeVersionJSON(w, "99.99.99")
+		writeSignedVersionJSON(t, w, "99.99.99", priv)
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 1)
+	uc := newUpdateChecker(srv.URL, 1, []string{pub.AuthorizedKey()})
+	uc.flavor = updatesig.FlavorDistro
 	ctx, cancel := context.WithCancel(context.Background())
 	uc.Start(ctx)
 
@@ -209,13 +299,253 @@ func TestIsNewer(t *testing.T) {
 		{"dev", "26.05.17", false},
 		{"99.99.99", "dev", false},
 		{"27.01.01", "26.12.31", true},
+		{"26.05.17.1", "26.05.17", true},
+		{"26.05.17.2", "26.05.17.1", true},
+		{"26.05.17.10", "26.05.17.2", true},
+		{"26.05.17.2", "26.05.17.10", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.remote+"_vs_"+tt.running, func(t *testing.T) {
-			if got := isNewer(tt.remote, tt.running); got != tt.want {
-				t.Errorf("isNewer(%q, %q) = %v, want %v", tt.remote, tt.running, got, tt.want)
+			if got := isNewerRelease(tt.remote, tt.running); got != tt.want {
+				t.Errorf("isNewerRelease(%q, %q) = %v, want %v", tt.remote, tt.running, got, tt.want)
 			}
 		})
+	}
+}
+
+// VALIDATES: AC-13 -- in check-only mode, an unsigned newer manifest records the
+// signature failure in UpdateStatus.LastError, suppresses/clears any active
+// update-available warning, and raises doctor-update-signature-invalid with its
+// fix on the report bus so show doctor reports it.
+// PREVENTS: a compromised update server raising false firmware-available alerts
+// or leaving a stale update-available warning active after signature failure.
+func TestCheckerIgnoresUnsignedNewerVersion(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	pub, priv := testSigningKeyPair(t)
+	var serveUnsigned atomic.Bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if serveUnsigned.Load() {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"version":"99.12.31"}`))
+			return
+		}
+		writeSignedVersionJSON(t, w, "26.06.01", priv)
+	}))
+	defer srv.Close()
+
+	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
+	uc.running = "26.05.17"
+	uc.flavor = updatesig.FlavorDistro
+
+	// First check raises a valid update-available warning.
+	uc.check(context.Background())
+	if !uc.Status().UpdateAvailable {
+		t.Fatal("expected initial signed manifest to mark UpdateAvailable=true")
+	}
+
+	// Second check serves an unsigned newer manifest: must clear update-available
+	// and raise doctor-update-signature-invalid with a fix.
+	serveUnsigned.Store(true)
+	uc.check(context.Background())
+
+	st := uc.Status()
+	if st.UpdateAvailable {
+		t.Error("expected UpdateAvailable=false on unsigned manifest")
+	}
+	if !strings.Contains(st.LastError, "sent no signature") {
+		t.Errorf("LastError = %q, want unsigned manifest refusal", st.LastError)
+	}
+	if !strings.Contains(st.LastError, "ze appliance sign binary") {
+		t.Errorf("LastError = %q, want signing command fix", st.LastError)
+	}
+
+	var foundSigWarn bool
+	for _, w := range report.Warnings() {
+		if w.Code == updateCode {
+			t.Errorf("stale update-available warning was not cleared: %+v", w)
+		}
+		if w.Code == codeUpdateSignatureInvalid {
+			foundSigWarn = true
+			if !strings.Contains(w.Fix, "ze appliance sign binary") {
+				t.Errorf("doctor-update-signature-invalid Fix = %q, want signing command", w.Fix)
+			}
+		}
+	}
+	if !foundSigWarn {
+		t.Fatalf("expected %s warning on report bus, got %+v", codeUpdateSignatureInvalid, report.Warnings())
+	}
+}
+
+// VALIDATES: ExtractUpdateCheckFromMap reads 0, 1 (bare string), 1 ([]string),
+// and 2+ ([]string and JSON-decoded []any) trusted-key entries via
+// configvalue.LeafList, mirroring both UpdateCheckConfig.TrustedKeys and
+// SelfUpdateConfig.TrustedKeys.
+// PREVENTS: a single configured trusted-key being silently dropped on reload
+// when Tree.ToMap delivers a bare string instead of a slice.
+func TestExtractUpdateCheckTrustedKeySingleAndMultiple(t *testing.T) {
+	pub1, _ := testSigningKeyPair(t)
+	pub2, _ := testSigningKeyPair(t)
+	k1 := pub1.AuthorizedKey()
+	k2 := pub2.AuthorizedKey()
+
+	cases := []struct {
+		name string
+		raw  any
+		want []string
+	}{
+		{name: "absent", raw: nil, want: nil},
+		{name: "single bare string", raw: k1, want: []string{k1}},
+		{name: "single string slice", raw: []string{k1}, want: []string{k1}},
+		{name: "multiple string slice", raw: []string{k1, k2}, want: []string{k1, k2}},
+		{name: "multiple json any slice", raw: []any{k1, k2}, want: []string{k1, k2}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ucMap := map[string]any{
+				"url": "https://updates.example.com/version.json",
+			}
+			if tc.raw != nil {
+				ucMap["trusted-key"] = tc.raw
+			}
+			cfg := ExtractUpdateCheckFromMap(map[string]any{
+				"system": map[string]any{
+					"update-check": ucMap,
+				},
+			})
+			if len(cfg.TrustedKeys) != len(tc.want) {
+				t.Fatalf("TrustedKeys len = %d, want %d (%v)", len(cfg.TrustedKeys), len(tc.want), cfg.TrustedKeys)
+			}
+			if len(cfg.SelfUpdate.TrustedKeys) != len(tc.want) {
+				t.Fatalf("SelfUpdate.TrustedKeys len = %d, want %d", len(cfg.SelfUpdate.TrustedKeys), len(tc.want))
+			}
+			for i := range tc.want {
+				if cfg.TrustedKeys[i] != tc.want[i] {
+					t.Errorf("TrustedKeys[%d] = %q, want %q", i, cfg.TrustedKeys[i], tc.want[i])
+				}
+				if cfg.SelfUpdate.TrustedKeys[i] != tc.want[i] {
+					t.Errorf("SelfUpdate.TrustedKeys[%d] = %q, want %q", i, cfg.SelfUpdate.TrustedKeys[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+// VALIDATES: AC-25 and YANG trusted-key bounds -- valid ssh-ed25519 keys (up to
+// 16) pass LoadConfig while non-Ed25519 key types (RSA, ECDSA, sk-ssh-ed25519),
+// authorized_keys options, malformed lines, and 17 entries are refused.
+// PREVENTS: malformed or non-Ed25519 keys entering running configuration.
+func TestTrustedKeyLeafValidated(t *testing.T) {
+	pub, _ := testSigningKeyPair(t)
+	cfgPath := filepath.Join(t.TempDir(), "trusted-key.conf")
+
+	validCfg := fmt.Sprintf("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n\t\ttrusted-key %q;\n\t}\n}\n", pub.AuthorizedKey())
+	if _, err := config.LoadConfig(validCfg, cfgPath, nil); err != nil {
+		t.Fatalf("LoadConfig refused valid ssh-ed25519 trusted-key: %v", err)
+	}
+
+	// Boundary test: 16 entries accepted, 17 entries refused (max-elements 16).
+	var b16 strings.Builder
+	b16.WriteString("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n")
+	for range 16 {
+		k, _ := testSigningKeyPair(t)
+		fmt.Fprintf(&b16, "\t\ttrusted-key %q;\n", k.AuthorizedKey())
+	}
+	b16.WriteString("\t}\n}\n")
+	if _, err := config.LoadConfig(b16.String(), cfgPath, nil); err != nil {
+		t.Fatalf("LoadConfig refused 16 valid trusted-key entries (last valid bound): %v", err)
+	}
+
+	var b17 strings.Builder
+	b17.WriteString("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n")
+	for range 17 {
+		k, _ := testSigningKeyPair(t)
+		fmt.Fprintf(&b17, "\t\ttrusted-key %q;\n", k.AuthorizedKey())
+	}
+	b17.WriteString("\t}\n}\n")
+	if _, err := config.LoadConfig(b17.String(), cfgPath, nil); err == nil {
+		t.Fatal("LoadConfig accepted 17 trusted-key entries, expected max-elements 16 refusal")
+	}
+
+	// Direct validator checks for non-Ed25519 types, options, and multi-line lines.
+	v := config.UpdateTrustedKeyValidator()
+	rejected := []struct {
+		name    string
+		keyLine string
+		wantSub string
+	}{
+		{"rsa", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ test", "ssh-rsa"},
+		{"ecdsa", "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= test", "ecdsa-sha2-nistp256"},
+		{"sk-ed25519", "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t test", "sk-ssh-ed25519@openssh.com"},
+		{"authorized_keys option", `from="10.0.0.1" ` + pub.AuthorizedKey(), "ssh-ed25519"},
+		{"multiline", pub.AuthorizedKey() + "\n" + pub.AuthorizedKey(), "ssh-ed25519"},
+		{"malformed", "not-a-valid-key", "ssh-ed25519"},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			err := v.ValidateFn("system/update-check/trusted-key", tc.keyLine)
+			if err == nil {
+				t.Fatalf("validator accepted %s key line %q", tc.name, tc.keyLine)
+			}
+			if !strings.Contains(err.Error(), tc.wantSub) {
+				t.Errorf("validator error = %q, want substring %q", err.Error(), tc.wantSub)
+			}
+		})
+	}
+}
+
+// VALIDATES: config.RegisterServiceBlock("system/update-check", "system update-check")
+// isolates an invalid trusted-key block during LoadConfigForStart so ze start
+// stays up with sibling config intact, while strict LoadConfig refuses it.
+// PREVENTS: a bad trusted-key entry in stored config blocking daemon boot.
+func TestInvalidTrustedKeyExcludedAtStartRefusedAtValidate(t *testing.T) {
+	const cfg = `system {
+	host router1;
+	update-check {
+		url "https://updates.example.com/version.json";
+		trusted-key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ bad-rsa-key";
+	}
+}
+`
+	cfgPath := filepath.Join(t.TempDir(), "bad-trusted-key.conf")
+
+	res, err := config.LoadConfigForStart(cfg, cfgPath, nil)
+	if err != nil {
+		t.Fatalf("LoadConfigForStart refused config with invalid system/update-check block: %v", err)
+	}
+	if res.Tree.GetContainerPath("system/update-check") != nil {
+		t.Fatal("failing system/update-check block was not removed by LoadConfigForStart")
+	}
+	sys := res.Tree.GetContainer("system")
+	if sys == nil {
+		t.Fatal("system container was dropped alongside update-check")
+	}
+	hostVal, ok := sys.Get("host")
+	if !ok || hostVal != "router1" {
+		t.Fatalf("system/host = %q (ok=%v), want router1", hostVal, ok)
+	}
+	if len(res.ExcludedBlocks) != 1 {
+		t.Fatalf("ExcludedBlocks len = %d, want 1 (%+v)", len(res.ExcludedBlocks), res.ExcludedBlocks)
+	}
+	if res.ExcludedBlocks[0].Path != "system/update-check" {
+		t.Errorf("ExcludedBlocks[0].Path = %q, want system/update-check", res.ExcludedBlocks[0].Path)
+	}
+	if res.ExcludedBlocks[0].Service != "system update-check" {
+		t.Errorf("ExcludedBlocks[0].Service = %q, want system update-check", res.ExcludedBlocks[0].Service)
+	}
+	if res.ExcludedBlocks[0].Cause == nil || !strings.Contains(res.ExcludedBlocks[0].Cause.Error(), "ssh-rsa") {
+		t.Errorf("ExcludedBlocks[0].Cause = %v, want ssh-rsa refusal", res.ExcludedBlocks[0].Cause)
+	}
+
+	// Strict LoadConfig (validate / commit / reload) must still refuse.
+	_, loadErr := config.LoadConfig(cfg, cfgPath, nil)
+	if loadErr == nil {
+		t.Fatal("LoadConfig accepted invalid trusted-key, expected refusal")
+	}
+	if !errors.Is(loadErr, config.ErrCustomValidation) {
+		t.Errorf("LoadConfig error = %v, want ErrCustomValidation", loadErr)
 	}
 }
 
@@ -273,6 +603,7 @@ func requireUpdateRedirectRefusal(t *testing.T, err error, target, left, fix str
 // redirect is a count above zero. The checker's client keeps its redirect
 // policy and only takes the transport that trusts the test certificate.
 func TestUpdateCheckRedirectLeavingOriginRefused(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	tests := []struct {
 		name      string
 		targetTLS bool
@@ -298,13 +629,14 @@ func TestUpdateCheckRedirectLeavingOriginRefused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			target, targetHits := newCountingServer(t, tt.targetTLS, func(w http.ResponseWriter, _ *http.Request) {
-				writeVersionJSON(w, "26.06.01")
+				writeSignedVersionJSON(t, w, "26.06.01", priv)
 			})
 			origin, _ := newCountingServer(t, true, func(w http.ResponseWriter, r *http.Request) {
 				http.Redirect(w, r, target.URL+"/version.json", http.StatusFound)
 			})
 
-			uc := newUpdateChecker(origin.URL+"/version.json", 86400)
+			uc := newUpdateChecker(origin.URL+"/version.json", 86400, []string{pub.AuthorizedKey()})
+			uc.flavor = updatesig.FlavorDistro
 			uc.client.Transport = origin.Client().Transport
 			_, err := uc.fetchVersion(context.Background())
 			if err == nil {
@@ -328,14 +660,16 @@ func TestUpdateCheckRedirectLeavingOriginRefused(t *testing.T) {
 // PREVENTS: a redirect policy that refuses every redirect, which would break
 // an update server that moves its manifest on the same host.
 func TestUpdateCheckRedirectWithinOriginFollowed(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
 	origin, _ := newCountingServer(t, true, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version.json" {
 			http.Redirect(w, r, "/current/version.json", http.StatusFound)
 			return
 		}
-		writeVersionJSON(w, "26.06.01")
+		writeSignedVersionJSON(t, w, "26.06.01", priv)
 	})
-	uc := newUpdateChecker(origin.URL+"/version.json", 86400)
+	uc := newUpdateChecker(origin.URL+"/version.json", 86400, []string{pub.AuthorizedKey()})
+	uc.flavor = updatesig.FlavorDistro
 	uc.client.Transport = origin.Client().Transport
 	ver, err := uc.fetchVersion(context.Background())
 	if err != nil {

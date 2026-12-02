@@ -12,6 +12,7 @@ type SelfUpdateConfig struct {
 	MaintenanceEnd   string // HH:MM
 	RestartImmediate bool
 	RestartTime      string // HH:MM
+	TrustedKeys      []string
 }
 
 // UpdateEvent records one update attempt for history.

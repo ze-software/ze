@@ -10,12 +10,18 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/gokrazyutil"
 )
 
 const (
+	// GokrazyFeatureSigned is the /update/features token advertised by a Ze
+	// appliance image built with signed-update.patch.
+	GokrazyFeatureSigned = "ze-signed"
+
 	managedStatus  = "managed by gokrazy"
 	managedMessage = "system image updates are managed by gokrazy; use the gokrazy management interface"
 	probeTimeout   = 2 * time.Second
@@ -40,6 +46,10 @@ func newGokrazyBackend(_ UpdateCheckConfig, opts BackendOptions) (UpdateBackend,
 	if socketPath == "" {
 		socketPath = gokrazyutil.DefaultSocketPath
 	}
+	return newGokrazyClient(socketPath), nil
+}
+
+func newGokrazyClient(socketPath string) *gokrazyBackend {
 	backend := &gokrazyBackend{}
 	backend.client = &http.Client{
 		Timeout: probeTimeout,
@@ -49,7 +59,28 @@ func newGokrazyBackend(_ UpdateCheckConfig, opts BackendOptions) (UpdateBackend,
 			},
 		},
 	}
-	return backend, nil
+	return backend
+}
+
+// probeGokrazyFeatures queries /update/features over the active gokrazy
+// management socket and returns the sorted list of advertised feature names.
+func probeGokrazyFeatures(ctx context.Context) ([]string, error) {
+	if b, ok := ActiveBackend().(*gokrazyBackend); ok {
+		raw, err := b.getJSON(ctx, "/update/features")
+		if err != nil {
+			return nil, err
+		}
+		return featureNames(raw), nil
+	}
+	socketPath := env.Get("ze.gokrazy.socket")
+	if socketPath == "" {
+		socketPath = gokrazyutil.DefaultSocketPath
+	}
+	raw, err := newGokrazyClient(socketPath).getJSON(ctx, "/update/features")
+	if err != nil {
+		return nil, err
+	}
+	return featureNames(raw), nil
 }
 
 func (b *gokrazyBackend) Name() BackendName { return BackendGokrazyAB }
@@ -161,6 +192,16 @@ func featureNames(raw any) []string {
 			}
 		}
 	case map[string]any:
+		if csv, ok := v["features"].(string); ok {
+			for token := range strings.SplitSeq(csv, ",") {
+				trimmed := strings.TrimSpace(token)
+				if trimmed != "" {
+					features = append(features, trimmed)
+				}
+			}
+			slices.Sort(features)
+			return features
+		}
 		for name, value := range v {
 			if name != "" && featureEnabled(value) {
 				features = append(features, name)
