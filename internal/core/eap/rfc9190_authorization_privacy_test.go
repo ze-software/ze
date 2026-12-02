@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's EAP-TLS method
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's Identity Response
-// RFC: rfc/short/rfc9190.md -- EAP-TLS authorization and privacy (Sections 5.6, 5.8)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS authorization and privacy (Sections 5.6, 5.8)
 // RFC naming: untagged -- RFC9190-5.6-1, 5.6-2 and 5.8-1..3 are {feature-declined}: ze always requires a client certificate and always sends an anonymous NAI, so these tests are kept as evidence of what ze does instead
 //
 // VALIDATES: ze's authenticator grants nothing to a peer it did not authenticate

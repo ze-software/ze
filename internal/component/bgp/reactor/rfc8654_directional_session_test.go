@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/extended-message.md -- directional message limits.
-// RFC: rfc/short/rfc8654.md -- Sections 4, 5 and 6.
+// RFC: standards/rfc/short/rfc8654.md -- Sections 4, 5 and 6.
 package reactor
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- Section 5.2: the Notification Type
+// RFC: standards/rfc/short/rfc3748.md -- Section 5.2: the Notification Type
 //
 // One duty, read three ways. RFC 3748 Section 5.2 obliges the peer to ANSWER a
 // Type-2 Request, obliges it to answer with a Notification Response and never a

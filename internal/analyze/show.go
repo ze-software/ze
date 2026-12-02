@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- human-readable MRT dump (like bgpdump)
-// RFC: rfc/short/rfc6396.md -- per-record-type AS width, RIB-entry MP_REACH truncation
+// RFC: standards/rfc/short/rfc6396.md -- per-record-type AS width, RIB-entry MP_REACH truncation
 // Related: routes.go -- prefix table extraction from the same records
 
 package analyze

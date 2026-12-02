@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- DHCPv6-PD codec for BNG PPP sessions
-// RFC: rfc/short/rfc3633.md -- DHCPv6 Prefix Delegation (IA_PD / IA_Prefix)
+// RFC: standards/rfc/short/rfc3633.md -- DHCPv6 Prefix Delegation (IA_PD / IA_Prefix)
 //
 // VALIDATES: the DHCPv6 reply builders are capacity-checked -- a reply that would
 // overflow the caller's fixed 512-byte buffer is dropped (error, not truncated,

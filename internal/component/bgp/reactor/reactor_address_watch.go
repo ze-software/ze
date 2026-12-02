@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/interface-event-reactions.md -- BGP reactions to interface address changes
-// RFC: rfc/short/rfc2545.md — the Section 3 connected subnets follow the address table
+// RFC: standards/rfc/short/rfc2545.md — the Section 3 connected subnets follow the address table
 // Overview: reactor.go — Reactor struct and lifecycle
 // Related: reactor_iface.go — handleAddressAdded, handleAddressRemoved and refreshPeerLinkScopes, what a change runs
 // Related: reactor_table_watch.go — superviseTableWatch, which keeps the watch open

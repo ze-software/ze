@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- stored-route relay (egress-rail)
-// RFC: rfc/short/rfc7911.md -- Section 3, the Path Identifier prepended to an ADD-PATH NLRI
+// RFC: standards/rfc/short/rfc7911.md -- Section 3, the Path Identifier prepended to an ADD-PATH NLRI
 // Related: reactor_api_forward.go -- forwardUpdateCore, the single egress transform this reuses
 // Related: reactor_api_forward_batch.go -- ForwardUpdatesDirect, the batch shape this mirrors
 //

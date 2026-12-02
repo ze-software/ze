@@ -1,7 +1,7 @@
 // Design: docs/architecture/isis/isis-10-auth.md -- IS-IS authentication backend (sign + verify).
 //
-// RFC: rfc/short/rfc5304.md -- IS-IS Cryptographic Authentication (HMAC-MD5, type 54)
-// RFC: rfc/short/rfc5310.md -- IS-IS Generic Cryptographic Authentication (HMAC-SHA, type 3)
+// RFC: standards/rfc/short/rfc5304.md -- IS-IS Cryptographic Authentication (HMAC-MD5, type 54)
+// RFC: standards/rfc/short/rfc5310.md -- IS-IS Generic Cryptographic Authentication (HMAC-SHA, type 3)
 //
 // The TLV 10 (Authentication) STRUCTURAL codec lives in tlv_auth.go (isis-2):
 // it round-trips the auth-type octet plus an opaque value. The auth crypto

@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: rfc/short/rfc5082.md -- the packets a GTSM proof has to build by hand
+// Design: standards/rfc/short/rfc5082.md -- the packets a GTSM proof has to build by hand
 // Overview: netns_linux_test.go -- the namespace these frames are injected into
 //
 // The proofs inject packets the socket API cannot express: an ICMP error whose

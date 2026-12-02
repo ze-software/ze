@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS NAS identity
-// RFC: rfc/short/rfc2866.md -- NAS-IP-Address or NAS-Identifier (Section 4.1)
-// RFC: rfc/short/rfc2865.md -- NAS-IP-Address or NAS-Identifier (Section 4.1)
+// RFC: standards/rfc/short/rfc2866.md -- NAS-IP-Address or NAS-Identifier (Section 4.1)
+// RFC: standards/rfc/short/rfc2865.md -- NAS-IP-Address or NAS-Identifier (Section 4.1)
 // Related: acct.go -- the Accounting-Request attribute set
 // Related: handler.go -- the Access-Request attribute set
 

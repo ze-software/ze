@@ -1,6 +1,6 @@
 // Design: docs/features/interfaces.md — Bus Topics: why BGP hears address changes from a watch, not a bus topic
 // Overview: connected.go — InterfacePrefixes, the read a watch signal says to repeat
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 //
 // The address watch is how BGP learns that the host's interface addresses
 // moved without importing the interface component and without waiting for its

@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- the Extended Prefix/Link scenario.
 // Related: register_ospf_ext_prefix_link.go -- its registration.
-// RFC: rfc/short/rfc7684.md Sections 2 and 3.
+// RFC: standards/rfc/short/rfc7684.md Sections 2 and 3.
 // FRR: https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_opaque.c
 // ospf_opaque_lsa_originate_schedule decides when FRR's Extended LSAs exist.
 package bgp

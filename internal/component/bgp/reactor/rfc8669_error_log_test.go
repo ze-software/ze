@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md -- RFC 7606 error log at the default level.
-// RFC: rfc/short/rfc8669.md -- Sections 4, 4.1 and 6 error logging on discard.
+// RFC: standards/rfc/short/rfc8669.md -- Sections 4, 4.1 and 6 error logging on discard.
 // Related: rfc7606_session_diagnostics_test.go -- synchronized session log capture.
 // Related: rfc8669_duplicate_tlv_test.go -- labeled-unicast IBGP receive fixture.
 

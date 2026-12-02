@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md — the AS-path family as generate slots
-// RFC: rfc/short/rfc4271.md — Section 4.3 (a withdraw-only UPDATE carries no path attributes), Section 5.1.2 (prepend when ADVERTISING to an external peer)
-// RFC: rfc/short/rfc4760.md — Section 3, an advertisement can ride in MP_REACH_NLRI
+// RFC: standards/rfc/short/rfc4271.md — Section 4.3 (a withdraw-only UPDATE carries no path attributes), Section 5.1.2 (prepend when ADVERTISING to an external peer)
+// RFC: standards/rfc/short/rfc4760.md — Section 3, an advertisement can ride in MP_REACH_NLRI
 
 package wireu
 

@@ -1,6 +1,6 @@
 // Design: docs/guide/route-policy.md -- the community members an operator names in a peer's filter chain
-// RFC: rfc/short/rfc7999.md -- Section 3.1, the BLACKHOLE agreement this plugin inserts on export
-// RFC: rfc/short/rfc8195.md -- Section 3.2, the relation tag
+// RFC: standards/rfc/short/rfc7999.md -- Section 3.1, the BLACKHOLE agreement this plugin inserts on export
+// RFC: standards/rfc/short/rfc8195.md -- Section 3.2, the relation tag
 // Overview: filter_community.go -- the plugin's config and its per-peer config lookup
 // Related: filter.go -- applyIngressFilter and applyRelationTag, the decisions the import members answer
 // Related: egress.go -- applyEgressFilter, the decision the export member answers

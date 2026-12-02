@@ -10,10 +10,10 @@
 // width, which is the defect class these attributes have already produced
 // (attribute.OriginatorID once wrote sixteen octets into a four-octet field).
 //
-// RFC: rfc/short/rfc4271.md — ATOMIC_AGGREGATE (Section 4.3 f), AGGREGATOR (4.3 g)
-// RFC: rfc/short/rfc4456.md — ORIGINATOR_ID and CLUSTER_LIST (Sections 7, 8)
-// RFC: rfc/short/rfc7607.md — AS 0 is not originated in the AGGREGATOR
-// RFC: rfc/short/rfc7311.md — the AIGP metric TLV
+// RFC: standards/rfc/short/rfc4271.md — ATOMIC_AGGREGATE (Section 4.3 f), AGGREGATOR (4.3 g)
+// RFC: standards/rfc/short/rfc4456.md — ORIGINATOR_ID and CLUSTER_LIST (Sections 7, 8)
+// RFC: standards/rfc/short/rfc7607.md — AS 0 is not originated in the AGGREGATOR
+// RFC: standards/rfc/short/rfc7311.md — the AIGP metric TLV
 
 package update
 

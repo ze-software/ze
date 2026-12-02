@@ -6,7 +6,7 @@
 
 // Implements PPP MS-CHAPv2 (Microsoft CHAP Extensions, Version 2).
 // Reference: RFC 2759 -- Microsoft PPP CHAP Extensions, Version 2
-// Spec: rfc/short/rfc2759.md
+// Spec: standards/rfc/short/rfc2759.md
 
 package ppp
 

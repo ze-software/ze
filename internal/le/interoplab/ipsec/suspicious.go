@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- RFC 7296 Section 2.21.4 notice over an existing IKE SA, against strongSwan.
 // Related: checkers.go -- the scenario table that names checkOutOfSARequestNotifiedOverSA.
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.21.4-8, the notice over the existing IKE SA.
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.21.4-8, the notice over the existing IKE SA.
 package ipsec
 
 import (

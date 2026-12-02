@@ -4,7 +4,7 @@
 // Related: register_dns_source_router_merge_linux.go -- the registration of the driver below
 // Related: dns_source_router_follows_ra_rdnss_linux.go -- the RA sender this generalizes to two links
 // Related: dns_source_router_merge_linux.go -- the resolv.conf reader reused here
-// RFC 8106 Section 5.1 -- see rfc/short/rfc8106.md.
+// RFC 8106 Section 5.1 -- see standards/rfc/short/rfc8106.md.
 
 package fixture
 

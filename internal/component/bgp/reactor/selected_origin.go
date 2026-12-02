@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- selected local output from issued data.
 // Related: origin_build.go -- immutable original input; origin_write.go -- final-use admission.
-// RFC 4271 Section 9.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.1.3 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

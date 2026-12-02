@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Keyed / Meticulous Keyed SHA1 (Section 6.7.4)
+// Design: standards/rfc/short/rfc5880.md -- Keyed / Meticulous Keyed SHA1 (Section 6.7.4)
 //
 // Keyed SHA1 and Meticulous Keyed SHA1 signer + verifier, plus the
 // generic digestSigner / digestVerifier helpers both this file and

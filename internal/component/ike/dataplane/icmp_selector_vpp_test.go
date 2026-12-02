@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: vpp_policy.go -- vppICMPSelectorError; icmp_selector_test.go -- MaskedBlocks
-// RFC: rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
+// RFC: standards/rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
 
 //go:build ze_vpp
 

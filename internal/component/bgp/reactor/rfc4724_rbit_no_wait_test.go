@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- initial route sending on BGP session establishment
-// RFC: rfc/short/rfc4724.md -- Section 3, peer with Restart State bit set must not wait for End-of-RIB
+// RFC: standards/rfc/short/rfc4724.md -- Section 3, peer with Restart State bit set must not wait for End-of-RIB
 // Related: peer_initial_sync.go -- Peer.sendInitialRoutes
 
 package reactor

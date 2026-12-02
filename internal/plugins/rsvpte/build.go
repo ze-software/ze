@@ -1,7 +1,7 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- RSVP-TE full-message encoders
-// RFC: rfc/short/rfc2205.md
-// RFC: rfc/short/rfc3209.md
-// RFC: rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc4090.md
 // Related: wire.go -- per-object Encode*/Decode* primitives this composes
 // Related: frr.go -- FAST_REROUTE/SESSION_ATTRIBUTE added to PATH (RFC 4090)
 // Related: fsm.go -- PathStateBlock / ResvStateBlock provide the object values

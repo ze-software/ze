@@ -2,7 +2,7 @@
 // Related: dump.go -- writePeerIndexTable, writeGeoPeerTable
 // Related: register.go -- ParseConfig, parseGeoConfig
 // Related: internal/mrt/geo.go -- ValidateGeoCoordPair, WriteGeoPeerTable, BuildGeoPeerTableForIndex, ValidateGeoPeerTableAgainstIndex
-// RFC 6397 Sections 4.1 and 6 -- see rfc/short/rfc6397.md
+// RFC 6397 Sections 4.1 and 6 -- see standards/rfc/short/rfc6397.md
 
 package mrt
 

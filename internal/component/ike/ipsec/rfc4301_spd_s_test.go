@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: config.go -- parseSiteToSitePeer and parseESPGroup, the producers; ze-ipsec-conf.yang -- the esp-group leafref
-// RFC: rfc/short/rfc4301.md -- SPD management (Section 4.4.1), the SPD-S entry
+// RFC: standards/rfc/short/rfc4301.md -- SPD management (Section 4.4.1), the SPD-S entry
 package ipsec
 
 import (

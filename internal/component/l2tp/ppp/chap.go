@@ -6,7 +6,7 @@
 
 // Implements PPP CHAP (Challenge Handshake Authentication Protocol) with MD5.
 // Reference: RFC 1994 -- PPP Challenge Handshake Authentication Protocol (CHAP)
-// Spec: rfc/short/rfc1994.md
+// Spec: standards/rfc/short/rfc1994.md
 
 package ppp
 

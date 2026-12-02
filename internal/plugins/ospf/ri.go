@@ -1,8 +1,8 @@
 // Design: docs/architecture/ospf/ospf-ext-3-router-information.md -- the RFC 7770 Router Information LSA.
-// RFC: rfc/short/rfc7770.md -- sec 2.1 (OSPFv2 RI = Opaque type 4), sec 2.3 (TLV stream),
+// RFC: standards/rfc/short/rfc7770.md -- sec 2.1 (OSPFv2 RI = Opaque type 4), sec 2.3 (TLV stream),
 // sec 2.4 (Informational Capabilities TLV first), sec 2.5 (capability bits), sec 2.6
 // (Functional Capabilities TLV), sec 2.7 (per-scope flooding), sec 3 (multi-instance).
-// RFC: rfc/short/rfc5250.md sec 3/5 -- the OSPFv2 opaque carrier RI rides on (ext-1).
+// RFC: standards/rfc/short/rfc5250.md sec 3/5 -- the OSPFv2 opaque carrier RI rides on (ext-1).
 //
 // This is the address-family-neutral RI consumer. It derives the Informational Capability
 // bits from live engine state (RFC 7770 sec 2.4 MUST: accurate in the advertised scope),

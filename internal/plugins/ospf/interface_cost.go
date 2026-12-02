@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-4-component-config.md -- OSPF interface output cost.
 // Related: interface_addr.go -- the other live OS properties the engine reads per interface.
-// RFC: rfc/short/rfc2328.md (Appendix C.3 interface output cost)
+// RFC: standards/rfc/short/rfc2328.md (Appendix C.3 interface output cost)
 //
 // One rule, in one place, for the cost an interface advertises. An explicit `cost` leaf is
 // the cost. An interface that configures none takes the auto-cost convention: the

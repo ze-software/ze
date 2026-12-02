@@ -2,7 +2,7 @@
 // Related: check_special.go -- specialCheckers names this checker.
 // Related: check_vpn_withdraw.go -- the FRR VPN table shape this file decodes.
 // Related: check_labeled_withdraw.go -- frrRemoteLabel reads the label FRR holds.
-// RFC: rfc/short/rfc7911.md
+// RFC: standards/rfc/short/rfc7911.md
 package bgp
 
 import (

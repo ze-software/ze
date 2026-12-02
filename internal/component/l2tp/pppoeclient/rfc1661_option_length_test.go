@@ -8,7 +8,7 @@
 // Section 6 and makes the client a reflector for a packet an off-path sender can
 // forge.
 //
-// RFC: rfc/short/rfc1661.md
+// RFC: standards/rfc/short/rfc1661.md
 package pppoeclient
 
 import (

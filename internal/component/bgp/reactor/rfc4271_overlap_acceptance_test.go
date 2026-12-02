@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- the ingress filter pass before RIB dispatch
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Related: reactor_notify.go -- notifyMessageReceiver, the ingress loop and the dispatch
 // Related: filter_ordered.go -- runIngressPolicyChain, the configured acceptance policy
 // Overview: ../plugins/rib/rfc4271_receive_decision_test.go -- the RIB half: both accepted routes installed

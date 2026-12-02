@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — router-ID conflict detection
 // Overview: peer.go — Peer struct and FSM state machine
 // Related: session_open_validation.go — the OPEN rails that run this check
-// RFC: rfc/short/rfc6286.md — AS-wide unique BGP Identifier
+// RFC: standards/rfc/short/rfc6286.md — AS-wide unique BGP Identifier
 
 package reactor
 

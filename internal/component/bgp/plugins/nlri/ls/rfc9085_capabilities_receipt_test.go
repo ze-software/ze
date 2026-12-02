@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- BGP-LS SR attribute decode.
-// RFC: rfc/short/rfc9085.md
+// RFC: standards/rfc/short/rfc9085.md
 // Related: attr_node.go -- decodeSRLocalBlock; register_attr.go -- the TLV 1034 adapter over bgpls.DecodeSRCapabilities
 //
 // VALIDATES: a received SR Capabilities TLV 1034 or SR Local Block TLV 1036

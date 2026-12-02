@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: ts_narrow.go -- programmableSelector and portMatchesEveryFragment, the refusal
 // Related: child.go -- childPolicyPair, the second check before a policy is built
-// RFC: rfc/short/rfc4301.md -- fragments on an SA with non-trivial selectors (Section 7.3)
+// RFC: standards/rfc/short/rfc4301.md -- fragments on an SA with non-trivial selectors (Section 7.3)
 package engine
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- RIB snapshot bridge for MRT TABLE_DUMP_V2 with ADD-PATH
-// RFC: rfc/short/rfc8050.md -- Section 4.1, RIB Entries store the Path Identifier
+// RFC: standards/rfc/short/rfc8050.md -- Section 4.1, RIB Entries store the Path Identifier
 // Related: rib_mrt.go -- dumpRIBForMRT
 
 package rib

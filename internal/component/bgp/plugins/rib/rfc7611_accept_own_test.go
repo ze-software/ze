@@ -2,7 +2,7 @@
 // Related: rib_accept_own_config.go -- extractAcceptOwnConfig, entryHasAcceptOwn, isVPNIPFamily, compareAcceptOwn
 // Related: bestpath.go -- compareBeforeMED, comparePairWithReason, multipathEqual
 // Related: config_tx.go -- bgp/accept-own config transaction installation
-// RFC 7611 Section 2.3 and Section 3 -- see rfc/short/rfc7611.md
+// RFC 7611 Section 2.3 and Section 3 -- see standards/rfc/short/rfc7611.md
 
 package rib
 

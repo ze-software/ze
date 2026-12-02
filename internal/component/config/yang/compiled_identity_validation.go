@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- identityref validation.
-// RFC: rfc/short/rfc7950.md -- Sections 9.10.2 and 9.10.3.
+// RFC: standards/rfc/short/rfc7950.md -- Sections 9.10.2 and 9.10.3.
 
 package yang
 

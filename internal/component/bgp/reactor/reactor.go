@@ -1962,7 +1962,7 @@ func (r *Reactor) Stop() {
 // Finite State Machine", is why. That section REPLACES the FSM text of RFC 4271
 // Section 8.2.2, and in the replacement a received NOTIFICATION (Event 24 or
 // Event 25) still has the peer "delete all routes associated with this
-// connection" (rfc/full/rfc4724.txt, lines 569-585). Nothing qualifies that
+// connection" (standards/rfc/full/rfc4724.txt, lines 569-585). Nothing qualifies that
 // clause: a NOTIFICATION deletes the routes whatever was negotiated.
 //
 // The retain branch is the conditional one. It needs a TcpConnectionFails

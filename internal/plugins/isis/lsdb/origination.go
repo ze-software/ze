@@ -5,11 +5,11 @@
 // style picks wide metrics (RFC 5305), narrow metrics (ISO/IEC 10589, RFC 1195)
 // or both (RFC 3787 section 5).
 //
-// RFC: rfc/short/rfc1195.md -- TLV 129 (Protocols Supported), TLV 132 (IP Interface Address)
-// RFC: rfc/short/rfc5305.md -- TLV 22 (Extended IS Reach, 24-bit metric), TLV 135 (Extended IP Reach, 32-bit metric)
-// RFC: rfc/short/rfc5301.md -- TLV 137 (Dynamic Hostname)
-// RFC: rfc/short/rfc3787.md -- overload bit in the non-pseudonode LSP fragment 0 only; narrow metrics (sec 5)
-// RFC: rfc/short/rfc3786.md -- the 256-fragment model (LSP number 0..255; fragment 0 special)
+// RFC: standards/rfc/short/rfc1195.md -- TLV 129 (Protocols Supported), TLV 132 (IP Interface Address)
+// RFC: standards/rfc/short/rfc5305.md -- TLV 22 (Extended IS Reach, 24-bit metric), TLV 135 (Extended IP Reach, 32-bit metric)
+// RFC: standards/rfc/short/rfc5301.md -- TLV 137 (Dynamic Hostname)
+// RFC: standards/rfc/short/rfc3787.md -- overload bit in the non-pseudonode LSP fragment 0 only; narrow metrics (sec 5)
+// RFC: standards/rfc/short/rfc3786.md -- the 256-fragment model (LSP number 0..255; fragment 0 special)
 //
 // Origination builds the node's own L1 and/or L2 LSP set by full regeneration
 // (not incremental, matching bio-rd): TLV 1/129/132/137 + the overload bit in

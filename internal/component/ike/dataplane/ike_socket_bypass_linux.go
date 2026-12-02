@@ -4,7 +4,7 @@
 // Overview: ../transport/udp.go -- newTransport, which sets it on every IKE socket before the first datagram
 // Related: ike_socket_bypass_other.go -- the platforms with no XFRM
 // Related: override_guard.go -- PriorityIKESocket, the mark the policy carries
-// RFC: rfc/short/rfc4301.md -- RFC4301-5.2-4, the explicit BYPASS entry IKE traffic needs
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-5.2-4, the explicit BYPASS entry IKE traffic needs
 
 package dataplane
 

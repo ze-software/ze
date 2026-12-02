@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- ESP proposal negotiation
 // Related: initiator.go -- wireESPOffer, the SAi2 producer
 // Related: child.go -- installChildSA, the SAParams the dataplane receives
-// RFC: rfc/short/rfc4303.md -- integrity-only ESP negotiable (Section 1)
+// RFC: standards/rfc/short/rfc4303.md -- integrity-only ESP negotiable (Section 1)
 package engine
 
 import (

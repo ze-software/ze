@@ -3,11 +3,11 @@
 // over the link-state database: vertices are nodes (System IDs and LAN
 // pseudo-nodes, isis-8), edges are the adjacencies each node advertises.
 //
-// RFC: rfc/short/rfc5305.md -- Extended IS Reachability (TLV 22) carries the
+// RFC: standards/rfc/short/rfc5305.md -- Extended IS Reachability (TLV 22) carries the
 //   24-bit wide edge metric; Extended IP Reachability (TLV 135) carries the
 //   32-bit prefix metric and the up/down bit in the control octet (NOT the
 //   metric). Read in full; the prefix metric is a separate, wider field.
-// RFC: rfc/short/rfc3787.md -- a node advertising the LSP-database-overload (OL)
+// RFC: standards/rfc/short/rfc3787.md -- a node advertising the LSP-database-overload (OL)
 //   bit is reachable as a destination but MUST NOT be used as a transit node.
 //
 // The graph is a parsed snapshot of one level. SPF (spf.go) consumes it; the

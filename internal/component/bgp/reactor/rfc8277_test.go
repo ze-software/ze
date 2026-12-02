@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- labeled unicast propagation
-// RFC: rfc/short/rfc8277.md -- label handling when a route is propagated
+// RFC: standards/rfc/short/rfc8277.md -- label handling when a route is propagated
 // Related: filter_delta_handlers.go -- mpReachNextHopHandler; peer_forward_facts.go -- applyFactsNextHop
 
 package reactor

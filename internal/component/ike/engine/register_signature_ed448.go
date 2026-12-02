@@ -2,8 +2,8 @@
 // Overview: auth_signature_scheme.go -- the Digital Signature algorithm table this family joins
 // Related: register_signature_eddsa.go -- Ed25519, the other RFC 8420 curve
 // Related: ../../../core/ed448/ed448.go -- the Ed448 arithmetic and key encodings, Ze's only circl importer
-// RFC: rfc/short/rfc7427.md -- Digital Signature AUTH method 14
-// RFC: rfc/full/rfc8420.txt -- EdDSA in IKEv2 (no summary: no release profile lists RFC 8420)
+// RFC: standards/rfc/short/rfc7427.md -- Digital Signature AUTH method 14
+// RFC: standards/rfc/full/rfc8420.txt -- EdDSA in IKEv2 (no summary: no release profile lists RFC 8420)
 package engine
 
 import (

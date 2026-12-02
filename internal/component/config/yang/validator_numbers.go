@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- YANG type validation.
-// RFC: rfc/short/rfc7950.md -- Section 9.3, decimal64.
+// RFC: standards/rfc/short/rfc7950.md -- Section 9.3, decimal64.
 
 package yang
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md -- RSVP-TE Fast Reroute
-// RFC: rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc4090.md
 // Related: wire.go -- base object codecs and the protection-flag constants
 // Related: build.go -- composes FAST_REROUTE/SESSION_ATTRIBUTE into PATH
 // Related: engine.go -- PLR arming, local repair, head-end re-optimization

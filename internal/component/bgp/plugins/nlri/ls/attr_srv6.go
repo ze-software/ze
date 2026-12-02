@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — BGP-LS SRv6 attribute TLVs
-// RFC: rfc/short/rfc9514.md — BGP-LS Extensions for SRv6
+// RFC: standards/rfc/short/rfc9514.md — BGP-LS Extensions for SRv6
 // Overview: attr.go — TLV interface, registration, and iterator
 // Related: attr_link.go — link attribute TLV types (SRv6 End.X SID)
 package ls

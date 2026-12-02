@@ -1,8 +1,8 @@
 // Design: docs/architecture/core-design.md -- the in-process BGP chain
 // Related: sets.go -- Sets, which carries the intents beside the set fields
-// RFC: rfc/short/rfc4271.md -- AS_PATH prepend (Section 5.1.2)
-// RFC: rfc/short/rfc6996.md -- private-use ASN removal (Section 4)
-// RFC: rfc/short/rfc4760.md -- MP_REACH_NLRI and MP_UNREACH_NLRI (Section 2)
+// RFC: standards/rfc/short/rfc4271.md -- AS_PATH prepend (Section 5.1.2)
+// RFC: standards/rfc/short/rfc6996.md -- private-use ASN removal (Section 4)
+// RFC: standards/rfc/short/rfc4760.md -- MP_REACH_NLRI and MP_UNREACH_NLRI (Section 2)
 //
 // The named intents of D-5 are the changes a member asks that need state only
 // the reactor holds: the local AS for a prepend, the peer AS and the AS

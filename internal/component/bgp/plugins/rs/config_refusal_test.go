@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/transaction-protocol.md -- route server import as-path-prepend refusal
-// RFC: rfc/short/rfc7947.md -- Section 2.2.2.1 prohibits route-server AS_PATH modification
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.2.2.1 prohibits route-server AS_PATH modification
 
 package rs
 

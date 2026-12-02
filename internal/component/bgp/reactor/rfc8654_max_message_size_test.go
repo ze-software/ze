@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8654.md
+// RFC: standards/rfc/short/rfc8654.md
 // Overview: peer_send.go — the send choke point these tests drive
 
 package reactor

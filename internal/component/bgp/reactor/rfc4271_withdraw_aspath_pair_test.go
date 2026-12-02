@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/egress-attribute-rules.md -- no prepend on a withdrawal.
 // Related: rfc4456_forward_build_withdraw_shape_test.go -- owned full-dispatch fixture.
-// RFC 4271 Section 5.1.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

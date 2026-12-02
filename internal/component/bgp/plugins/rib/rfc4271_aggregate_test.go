@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 4271 Section 5.1.7, Section 9.2.2.2, and RFC 9774 Section 5.2 route aggregation tests
 // Related: aggregate.go -- parseAggregateConfig, synthesizeAggregate, aggregateCheckMED, aggregateOrigin, aggregateNextHop, aggregateBriefASPath, aggregateAtomic, aggregateOwnAggregator, aggregateAggregatorAttributes, formatAggregateAnnounceCommand, formatAggregateWithdrawCommand
 // Related: internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go -- end-to-end wire BGP UPDATE encoding for iBGP, eBGP, 2-byte/4-byte AGGREGATOR, and IPv6 MP_REACH_NLRI
-// RFC 4271 Sections 5.1.7 and 9.2.2.2; RFC 9774 Section 5.2 -- see rfc/short/rfc4271.md and rfc/short/rfc9774.md
+// RFC 4271 Sections 5.1.7 and 9.2.2.2; RFC 9774 Section 5.2 -- see standards/rfc/short/rfc4271.md and standards/rfc/short/rfc9774.md
 
 package rib
 

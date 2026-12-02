@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc6793.md — four-octet AS number space (codec obligations)
+// RFC: standards/rfc/short/rfc6793.md — four-octet AS number space (codec obligations)
 //
 // Requirement-bound tests for RFC 6793. Each test carries an
 // "RFC requirement: RFC6793-<sec>-<n> <polarity>" tag consumed by

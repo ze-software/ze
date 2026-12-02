@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — VPLS NLRI plugin
-// RFC: rfc/short/rfc4761.md
+// RFC: standards/rfc/short/rfc4761.md
 // Related: config.go — VPLS config route parser (uses EncodeNLRIHex)
 
 package vpls

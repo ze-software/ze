@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- AUTH payload computation
 // Related: auth.go -- verifyRemoteAuth dispatches AUTH methods 9, 10 and 11 here
 // Related: auth_legacy.go -- computeLegacySignatureAuth signs with them when no SIGNATURE_HASH_ALGORITHMS notify arrived
-// RFC: rfc/short/rfc4754.md -- ECDSA-256, ECDSA-384 and ECDSA-521 (AUTH methods 9, 10 and 11)
+// RFC: standards/rfc/short/rfc4754.md -- ECDSA-256, ECDSA-384 and ECDSA-521 (AUTH methods 9, 10 and 11)
 package engine
 
 import (

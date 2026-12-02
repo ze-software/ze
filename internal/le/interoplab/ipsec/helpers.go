@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- fail-closed strongSwan and Ze queries with bounded observations.
 // Related: ipsec.go -- topology and rendered configuration.
 // Related: checkers.go -- protocol assertions built from these typed operations.
-// RFC: rfc/short/rfc7296.md -- transport mode NAT traversal (Section 2.23.1)
+// RFC: standards/rfc/short/rfc7296.md -- transport mode NAT traversal (Section 2.23.1)
 package ipsec
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- the Section 2.2 and Section 4.1 rows
+// RFC: standards/rfc/short/rfc3748.md -- the Section 2.2 and Section 4.1 rows
 //
 // RFC 3748 calls EAP a "'lock step' protocol". Five obligations state what that
 // means on the wire, and this file proves the four of them that live inside the

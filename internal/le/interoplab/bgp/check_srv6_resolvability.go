@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- RFC 9252 Section 5 SRv6 Service SID resolvability proof against FRR.
 // Related: check_special.go -- specialCheckers entry for bgp-srv6-resolvability-frr.
 // Related: check_srv6_resolvability_test.go -- pure JSON predicate unit tests.
-// RFC: rfc/short/rfc9252.md -- Section 5 SRv6 Service SID resolvability before BGP best-path computation.
+// RFC: standards/rfc/short/rfc9252.md -- Section 5 SRv6 Service SID resolvability before BGP best-path computation.
 package bgp
 
 import (

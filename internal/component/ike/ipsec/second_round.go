@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model types
-// RFC: rfc/short/rfc4739.md -- multiple authentication exchanges in IKEv2
+// RFC: standards/rfc/short/rfc4739.md -- multiple authentication exchanges in IKEv2
 // Related: config.go -- parseAuthConfig, which calls parseSecondRound
 // Related: validate.go -- validateIdentityLeaves, the identity rules both rounds share
 

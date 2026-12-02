@@ -1,7 +1,7 @@
 // Design: docs/architecture/update-building.md — the kernel neighbor table, read and watched through a registered table
 // Design: docs/features/interfaces.md — Bus Topics: why neighbor changes come from a watch, not a bus topic
 // Overview: connected.go — locally connected subnets, the other half of RFC 2545 Section 3's host facts
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 //
 // The neighbor table is how BGP learns the Link-Local of another router on a
 // shared subnet without importing the interface component. The component

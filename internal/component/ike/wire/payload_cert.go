@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Certificate payloads (Sections 3.6, 3.7)
+// RFC: standards/rfc/short/rfc7296.md — Certificate payloads (Sections 3.6, 3.7)
 package wire
 
 // Certificate encoding types (RFC 7296 Section 3.6).

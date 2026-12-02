@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 4724 Section 4.1 per-family route selection deferral
-// RFC: rfc/short/rfc4724.md -- Restarting Speaker selection deferral and Selection_Deferral_Timer
+// RFC: standards/rfc/short/rfc4724.md -- Restarting Speaker selection deferral and Selection_Deferral_Timer
 // Related: config_tx.go -- parses bgp update-delay max-delay and configured static peers
 // Related: rib_structured.go -- defers Phase 3 best-path selection for held families
 // Related: rib_validation.go -- routes negotiated and eor JSON events and defers text-path selection

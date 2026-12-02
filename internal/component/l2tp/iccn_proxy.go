@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/followup-l2tp-call.md -- realm relay, proxy LCP and authentication AVPs
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (Proxy LCP and Authentication AVPs), Section 4.3 (hiding)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (Proxy LCP and Authentication AVPs), Section 4.3 (hiding)
 // Related: session_initiator.go -- writeICCNBody calls writeICCNProxyAVPs
 // Related: hidden.go -- HiddenEncrypt, the Section 4.3 cipher AVP 33 uses for PAP
 

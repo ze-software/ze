@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- the raw 8-octet extended community spelling
-// RFC: rfc/short/rfc4360.md -- an extended community is 8 octets (Section 2)
+// RFC: standards/rfc/short/rfc4360.md -- an extended community is 8 octets (Section 2)
 // Related: community.go -- ExtendedCommunity, the 8-octet value this produces
 // Related: flowspec_action.go -- the other spelling that carries no colon
 

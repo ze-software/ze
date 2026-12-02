@@ -2,7 +2,7 @@
 // Related: network_phase.go -- keepaliveLoop feeds IPv6CP frames and restart ticks here
 // Related: connected_session.go -- publishes the link-local address with the session result
 //
-// RFC: rfc/short/rfc5072.md
+// RFC: standards/rfc/short/rfc5072.md
 
 package pppoeclient
 

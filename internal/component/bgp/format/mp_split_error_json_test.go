@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/json-format.md -- the error convention of a family operation
-// RFC: rfc/short/rfc4760.md -- MP_REACH_NLRI and MP_UNREACH_NLRI
+// RFC: standards/rfc/short/rfc4760.md -- MP_REACH_NLRI and MP_UNREACH_NLRI
 
 package format
 

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9568.md -- VRRPv3 virtual router identity (Sections 1.2, 7.3)
+// RFC: standards/rfc/short/rfc9568.md -- VRRPv3 virtual router identity (Sections 1.2, 7.3)
 //
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- instance manager: config diff + lifecycle
 //

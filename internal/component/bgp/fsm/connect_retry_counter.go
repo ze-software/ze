@@ -1,5 +1,5 @@
 // Design: docs/architecture/behavior/fsm.md — BGP finite state machine
-// RFC: rfc/short/rfc4271.md — mandatory session attributes (Section 8.1.1)
+// RFC: standards/rfc/short/rfc4271.md — mandatory session attributes (Section 8.1.1)
 // Related: fsm.go — the handlers that increment and reset this counter
 
 package fsm

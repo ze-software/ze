@@ -3,7 +3,7 @@
 // Related: ipv6cp_client.go -- the IPv6CP automaton keepaliveLoop feeds
 // Related: ipcp_independent.go -- connected IPCP, which closes and reopens on its own
 //
-// RFC: rfc/short/rfc1994.md
+// RFC: standards/rfc/short/rfc1994.md
 
 package pppoeclient
 

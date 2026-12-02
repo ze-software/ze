@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- egress suppression on the forward rails
-// RFC: rfc/short/rfc1997.md -- well-known communities MUST NOT leave their scope
+// RFC: standards/rfc/short/rfc1997.md -- well-known communities MUST NOT leave their scope
 // Related: forward_local_pref.go -- the sibling unconditional RFC egress prohibition
 // Related: reactor_api_forward.go -- forwardUpdateCore, the general forward rail
 // Related: forward_rs.go -- reactorForwardRS, the route-server forward rail

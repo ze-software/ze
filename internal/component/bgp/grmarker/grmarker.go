@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- GR restart marker for Restarting Speaker detection
-// RFC: rfc/short/rfc4724.md
+// RFC: standards/rfc/short/rfc4724.md
 //
 // Package grmarker translates the locally authorized RFC 4724 restart window
 // into the capabilities carried in OPEN.

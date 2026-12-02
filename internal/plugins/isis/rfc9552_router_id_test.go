@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native IS-IS router identifiers.
-// RFC: rfc/short/rfc9552.md
+// RFC: standards/rfc/short/rfc9552.md
 
 package isis
 

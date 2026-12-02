@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — semantic UPDATE receive validation
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md — neighbor-AS match
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md — neighbor-AS match
 // Related: session_validation.go — firstASMismatch
 // Related: session_read.go — processMessage withdrawal synthesis
 

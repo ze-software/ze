@@ -1,5 +1,5 @@
 // Design: docs/guide/l2tp.md -- CoA/DM listener
-// RFC: rfc/short/rfc5176.md -- Section 2.3 unsupported Attribute values and atomic CoA
+// RFC: standards/rfc/short/rfc5176.md -- Section 2.3 unsupported Attribute values and atomic CoA
 // Related: coa.go -- coaChange, unsupportedAttrValue, applySubscriberCoA
 // Related: rfc5176_walk_test.go -- coaTestListener, recordingBus, wantNAK
 

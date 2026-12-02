@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec component combinations
-// RFC: rfc/short/rfc8955.md
+// RFC: standards/rfc/short/rfc8955.md
 // Overview: unmatchable.go — CheckMatchable, the one statement of the rule
 // Related: types.go — the component types and operator bits
 

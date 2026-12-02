@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
 // Overview: session_validation.go — enforceRFC7606, the §3 call site
 //
 // RFC 7606 requirements that can only be pinned where the UPDATE meets a real session:
@@ -19,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -28,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 

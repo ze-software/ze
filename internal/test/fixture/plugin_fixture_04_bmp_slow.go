@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- A Slow Collector Cannot Stall BGP
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 // Related: internal/component/bgp/plugins/bmp/sender_drain.go -- enqueueLocked, the
 // overflow reset this fixture drives
 // Related: plugin_fixture_04_bmp.go -- the other BMP collector fixtures

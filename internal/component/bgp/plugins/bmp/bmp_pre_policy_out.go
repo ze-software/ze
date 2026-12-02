@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- RFC 8671 Section 5.2 pre-policy Adj-RIB-Out normalization
-// RFC: rfc/short/rfc8671.md -- Section 5.2 (Pre-policy Adj-RIB-Out mandatory attributes & L=0)
+// RFC: standards/rfc/short/rfc8671.md -- Section 5.2 (Pre-policy Adj-RIB-Out mandatory attributes & L=0)
 // Related: bmp_events.go -- handleSenderPrePolicyOut, peerHeaderFromEvent
 
 package bmp

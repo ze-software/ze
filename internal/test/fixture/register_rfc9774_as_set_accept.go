@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- AS_PATH, RFC 9774 receive and session as-set accept
 // Related: plugin_fixture_13.go -- runPlugin13 and replayIdleTimeout13, the harness this driver uses
-// RFC: rfc/short/rfc9774.md
+// RFC: standards/rfc/short/rfc9774.md
 
 package fixture
 

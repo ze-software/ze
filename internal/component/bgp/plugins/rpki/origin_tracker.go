@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 6811 Section 4 origin re-validation
 // Overview: rpki.go -- plugin tracking routes for origin re-validation on ROA/VRP cache change
 // Related: roa_cache.go -- the ROA cache whose VRP changes trigger re-validation
-// RFC: rfc/short/rfc6811.md -- Section 4: when a mapping is added or deleted the implementation
+// RFC: standards/rfc/short/rfc6811.md -- Section 4: when a mapping is added or deleted the implementation
 // MUST re-validate any affected prefixes and run the decision process.
 package rpki
 

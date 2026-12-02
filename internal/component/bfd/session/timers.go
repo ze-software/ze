@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Detection time and TX timer (Section 6.8.4, 6.8.7)
+// Design: standards/rfc/short/rfc5880.md -- Detection time and TX timer (Section 6.8.4, 6.8.7)
 // Related: session.go -- Machine state and identity
 // Related: fsm.go -- reception procedure that drives the timers
 //

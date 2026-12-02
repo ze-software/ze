@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- egress route decisions on the forward rails
-// RFC: rfc/short/rfc4271.md -- a route is not advertised to a peer using that peer's own address as NEXT_HOP (Section 5.1.3)
+// RFC: standards/rfc/short/rfc4271.md -- a route is not advertised to a peer using that peer's own address as NEXT_HOP (Section 5.1.3)
 // Related: forward_med.go -- the Section 5.1.4 sibling, which shares this once-per-UPDATE / once-per-destination shape
 // Related: peer_forward_facts.go -- applyFactsNextHop, which records ze's own next-hop rewrite
 // Related: reactor_api_forward.go -- forwardUpdateCore, the general forward rail

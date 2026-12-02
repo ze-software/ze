@@ -1,8 +1,8 @@
 // Conformance tests for draft-ietf-idr-linklocal-capability, the Link-Local Next
 // Hop Capability (code 77), over the next-hop forms ze actually produces.
 //
-// The draft text is rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
-// extracted checklist is rfc/short/draft-ietf-idr-linklocal-capability.md.
+// The draft text is standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
+// extracted checklist is standards/rfc/short/draft-ietf-idr-linklocal-capability.md.
 //
 // Section 2 scopes every procedure in Sections 3 to 6 to a session on which the
 // capability was negotiated. Each rule proven here is enforced by ze on EVERY

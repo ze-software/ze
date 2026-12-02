@@ -1,6 +1,6 @@
 //go:build linux
 
-// RFC: rfc/short/rfc792.md -- the ICMP errors the kernel queues for a DF probe
+// RFC: standards/rfc/short/rfc792.md -- the ICMP errors the kernel queues for a DF probe
 // Design: docs/architecture/diagnostics/active-probes.md -- the error queue and the kernel estimate
 // Related: errqueue.go -- the outcome types this file fills
 // Related: errqueue_other.go -- the non-Linux stubs with the same signatures

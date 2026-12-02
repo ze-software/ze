@@ -1,9 +1,9 @@
-// Design: rfc/full/rfc4861.txt -- Sections 6.2.4 and 6.2.6 decide when the subscriber's Router Advertisements leave.
+// Design: standards/rfc/full/rfc4861.txt -- Sections 6.2.4 and 6.2.6 decide when the subscriber's Router Advertisements leave.
 // Related: ra_send.go -- the loop that asks this schedule how long to wait.
 //
 // The arithmetic this file schedules with lives in internal/core/ndp, shared
 // with the LAN Router Advertisement sender, so one reading of the RFC governs
-// both. Summary: rfc/short/rfc4861.md.
+// both. Summary: standards/rfc/short/rfc4861.md.
 
 package ppp
 

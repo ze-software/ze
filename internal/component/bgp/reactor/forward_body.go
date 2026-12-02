@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- shared body-building for forwarding
-// RFC: rfc/short/rfc7911.md — Section 2, a re-advertised route carries the speaker's own Path Identifier
-// RFC: rfc/short/rfc7606.md — Section 5.1, one NLRI-bearing field per emitted UPDATE
+// RFC: standards/rfc/short/rfc7911.md — Section 2, a re-advertised route carries the speaker's own Path Identifier
+// RFC: standards/rfc/short/rfc7606.md — Section 5.1, one NLRI-bearing field per emitted UPDATE
 // Related: forward_path_id.go -- the Path Identifier generator both branches read
 // Related: reactor_api_forward.go -- ForwardUpdate (caller)
 // Related: forward_rs.go -- reactorForwardRS (caller)

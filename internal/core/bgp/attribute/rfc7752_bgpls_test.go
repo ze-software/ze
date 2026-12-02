@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7752.md — BGP-LS next-hop encoding (§3.4)
+// RFC: standards/rfc/short/rfc7752.md — BGP-LS next-hop encoding (§3.4)
 //
 // RFC 7752 Section 3.4 defers the next-hop entirely to RFC 4760: a BGP-LS
 // MP_REACH_NLRI carries AFI 16388, SAFI 71, the next-hop length, the next-hop

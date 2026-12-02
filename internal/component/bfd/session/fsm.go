@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Reception procedure (Section 6.8.6)
+// Design: standards/rfc/short/rfc5880.md -- Reception procedure (Section 6.8.6)
 // Related: session.go -- Machine state and identity
 //
 // Reception, transition, and outgoing-packet construction logic.

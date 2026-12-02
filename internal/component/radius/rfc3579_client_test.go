@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc3579.md -- RFC3579-3.1-6, an EAP answer without a Message-Authenticator
+// RFC: standards/rfc/short/rfc3579.md -- RFC3579-3.1-6, an EAP answer without a Message-Authenticator
 // Related: client.go -- dispatchResponse, packet.go -- verifyResponseMessageAuthenticator
 // Related: rfc2869_message_authenticator_test.go -- the test server
 

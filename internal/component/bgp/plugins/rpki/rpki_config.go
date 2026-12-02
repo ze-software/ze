@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RPKI config parsing
-// RFC: rfc/short/rfc6811.md -- Section 3, the per-state actions parsed here
-// RFC: rfc/short/rfc7999.md -- Section 3.3, the per-session blackhole agreement
+// RFC: standards/rfc/short/rfc6811.md -- Section 3, the per-state actions parsed here
+// RFC: standards/rfc/short/rfc7999.md -- Section 3.3, the per-session blackhole agreement
 // Overview: rpki.go -- plugin entry point using parsed config
 package rpki
 

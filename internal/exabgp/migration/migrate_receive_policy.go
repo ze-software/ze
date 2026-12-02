@@ -1,7 +1,7 @@
 // Design: docs/exabgp/exabgp-migration.md -- ExaBGP 6.0 receive policy
 // Related: migrate.go -- migrateSingleNeighbor calls applyReceivePolicy
-// RFC: rfc/short/rfc9774.md
-// RFC: rfc/short/rfc9012.md
+// RFC: standards/rfc/short/rfc9774.md
+// RFC: standards/rfc/short/rfc9012.md
 
 package migration
 
@@ -93,7 +93,7 @@ func peerSession(peer *config.Tree) *config.Tree {
 // received Tunnel Encapsulation attribute on every session, which is what
 // `accept` asks for, and what `auto` asks for inside the AS. On an external
 // neighbor ExaBGP's `auto` drops it; ze does not yet, with the leaf or
-// without it, which is ze's RFC 9012 Section 11 gap (rfc/short/rfc9012.md,
+// without it, which is ze's RFC 9012 Section 11 gap (standards/rfc/short/rfc9012.md,
 // RFC9012-11-5), not a property of the migrated line.
 //
 // `filter` drops the attribute from that neighbor on every session type, and

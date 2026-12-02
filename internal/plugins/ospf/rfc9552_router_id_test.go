@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native OSPF router-ID export.
 // Related: rfc9552_bgpls_export_test.go -- native LSDB and snapshot fixtures.
-// RFC: rfc/short/rfc9552.md -- Sections 5.2.1 and 5.3.2.1.
+// RFC: standards/rfc/short/rfc9552.md -- Sections 5.2.1 and 5.3.2.1.
 
 package ospf
 

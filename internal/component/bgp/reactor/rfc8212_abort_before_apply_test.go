@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- in-place import invalidation
 // RFC naming: untagged -- tests machinery RFC 8212 default reject relies on, not the Section 3 verdict itself, which rfc8212_default_reject_test.go and the test/plugin/rfc8212-* carriers prove.
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 
 package reactor
 

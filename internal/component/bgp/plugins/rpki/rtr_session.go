@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc8210.md — Section 10, the router polls its caches in preference order
-// RFC: rfc/short/rfc8210.md — Section 6, the Refresh, Retry and Expire Intervals time the poll
+// RFC: standards/rfc/short/rfc8210.md — Section 10, the router polls its caches in preference order
+// RFC: standards/rfc/short/rfc8210.md — Section 6, the Refresh, Retry and Expire Intervals time the poll
 // Design: docs/architecture/plugin/rib-storage-design.md — RTR session lifecycle
 // Overview: rpki.go — plugin entry point managing sessions
 // Related: rtr_pdu.go — PDU wire format used by session

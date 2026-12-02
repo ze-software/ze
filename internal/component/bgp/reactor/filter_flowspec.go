@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- prefix policy on FlowSpec NLRIs
-// RFC: rfc/short/rfc8955.md -- Sections 4 and 4.2.1
-// RFC: rfc/short/rfc8956.md -- Section 3.1
+// RFC: standards/rfc/short/rfc8955.md -- Sections 4 and 4.2.1
+// RFC: standards/rfc/short/rfc8956.md -- Section 3.1
 package reactor
 
 import (

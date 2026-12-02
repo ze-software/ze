@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5176.md -- the CoA-Request and NAK branches the Disconnect tests leave open
+// RFC: standards/rfc/short/rfc5176.md -- the CoA-Request and NAK branches the Disconnect tests leave open
 // Related: coa.go -- handleCoA, handleDisconnect, oneSession, sendResponse
 // Related: rfc5176_walk_test.go -- coaTestListener, recordingBus, wantNAK
 

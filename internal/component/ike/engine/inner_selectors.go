@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- the inner-selector registry
-// RFC: rfc/short/rfc3948.md -- no two peers' tunnels for one inner packet (Section 5.1)
+// RFC: standards/rfc/short/rfc3948.md -- no two peers' tunnels for one inner packet (Section 5.1)
 // Related: ts_narrow.go -- narrowChildSelectorsIn drops the pairs this registry refuses
 // Related: child.go -- installChildSA claims a Child SA, removeChildSAExcept releases or strands it
 // Related: table.go -- the SATable carries this registry to every peer session

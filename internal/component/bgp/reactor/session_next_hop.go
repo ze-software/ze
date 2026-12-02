@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- received NEXT_HOP validation
-// RFC: rfc/short/rfc4271.md -- Section 6.3 next-hop semantic checks
+// RFC: standards/rfc/short/rfc4271.md -- Section 6.3 next-hop semantic checks
 package reactor
 
 import (

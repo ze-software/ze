@@ -3,7 +3,7 @@
 // RFC 6549 Section 2 / 3.1: OSPFv2 Multi-Instance splits the former 16-bit
 // Authentication Type field into an 8-bit Instance ID (the high octet, offset 14) and
 // an 8-bit AuType (the low octet, offset 15); the header total size is unchanged.
-// RFC: rfc/short/rfc2328.md, rfc/short/rfc6549.md
+// RFC: standards/rfc/short/rfc2328.md, standards/rfc/short/rfc6549.md
 
 package packet
 

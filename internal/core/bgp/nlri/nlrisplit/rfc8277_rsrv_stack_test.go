@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/qualifiers.md -- label stack entries
-// RFC: rfc/short/rfc8277.md -- RFC8277-2.2-3, Rsrv ignored on reception
+// RFC: standards/rfc/short/rfc8277.md -- RFC8277-2.2-3, Rsrv ignored on reception
 // Related: rfc8277_test.go -- the same rule for a one-label NLRI
 
 package nlrisplit

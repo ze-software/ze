@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — MVPN NLRI plugin
-// RFC: rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), Section 4 framing
+// RFC: standards/rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), Section 4 framing
 // Related: json.go -- AppendJSON, the in-process writer of the same members
 //
 // Package bgp_mvpn implements a Multicast VPN family plugin for ze.

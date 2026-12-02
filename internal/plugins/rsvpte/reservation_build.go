@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- reservation control messages.
-// RFC: rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc2205.md
 package rsvpte
 
 import "net/netip"

@@ -1,7 +1,7 @@
 // Design: docs/exabgp/exabgp-migration.md -- Extended next hop for an IPv4 route
 // Related: migrate.go -- migrateCapability writes the declared nexthop entries
 // Related: migrate_routes.go -- convertRouteToUpdate writes the update entries read here
-// RFC: rfc/short/rfc8950.md
+// RFC: standards/rfc/short/rfc8950.md
 
 package migration
 

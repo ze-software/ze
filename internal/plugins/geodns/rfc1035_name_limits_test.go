@@ -2,7 +2,7 @@
 // name at parse time, and synthesizes the nameserver glue names that no operator
 // ever types. This file drives both through parseConfig and then reads the
 // resulting name off the packed answer.
-// RFC: rfc/short/rfc1035.md -- name and label encoding, and its two size limits
+// RFC: standards/rfc/short/rfc1035.md -- name and label encoding, and its two size limits
 
 package geodns
 

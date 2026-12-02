@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/geodns.md -- the SRV target check at config parse
-// RFC: rfc/short/rfc2782.md -- SRV records
+// RFC: standards/rfc/short/rfc2782.md -- SRV records
 
 package geodns
 

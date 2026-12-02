@@ -2,7 +2,7 @@
 // Detail: ts_narrow.go -- the two entry points that call these producers
 // Related: sa.go -- NATDetected, BehindNAT and PeerBehindNAT, the verdict these read
 // Related: transport_mode.go -- the proposal builder, which pins to the same address pair
-// RFC: rfc/short/rfc7296.md -- transport mode NAT traversal (Section 2.23.1)
+// RFC: standards/rfc/short/rfc7296.md -- transport mode NAT traversal (Section 2.23.1)
 
 package engine
 

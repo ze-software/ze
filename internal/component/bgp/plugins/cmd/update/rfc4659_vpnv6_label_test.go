@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/update-syntax.md -- the update text entry point for VPN routes
-// RFC: rfc/short/rfc4659.md -- RFC4659-3.2-1, an advertised IPv6 VPN route carries its label
+// RFC: standards/rfc/short/rfc4659.md -- RFC4659-3.2-1, an advertised IPv6 VPN route carries its label
 // Related: update_text_nlri.go -- parseVPNNLRI, the label check under test
 
 package update

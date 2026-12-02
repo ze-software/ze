@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc7011.md -- IPFIX Template Set encoding
+// Design: standards/rfc/short/rfc7011.md -- IPFIX Template Set encoding
 // Related: ie.go -- Information Element ID constants
 
 package ipfix

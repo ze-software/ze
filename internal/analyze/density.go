@@ -1,5 +1,5 @@
 // Design: (none -- research/analysis tool)
-// RFC: rfc/short/rfc6396.md -- MRT BGP4MP records; RFC 4271 Section 4.3 UPDATE layout via internal/mrt
+// RFC: standards/rfc/short/rfc6396.md -- MRT BGP4MP records; RFC 4271 Section 4.3 UPDATE layout via internal/mrt
 //
 // Analyzes MRT BGP4MP dumps to measure UPDATE message density:
 // how many NLRIs per UPDATE, and how many UPDATEs per second.

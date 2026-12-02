@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Long-Lived Graceful Restart (RFC 9494)
-// RFC: rfc/short/rfc9494.md -- Section 5, affirmative configuration per AFI/SAFI
+// RFC: standards/rfc/short/rfc9494.md -- Section 5, affirmative configuration per AFI/SAFI
 // Overview: gr_llgr.go -- parseLLGRCapValue, extractLLGRCapabilities
 // Related: gr_capability.go -- parseGRCapValue, refuseUncarriedGRFamilies
 // Related: rfc4724_gr_capability_test.go -- deliverBGPSection, grConfig

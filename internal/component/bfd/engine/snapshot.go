@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- operator observability into live sessions
+// Design: standards/rfc/short/rfc5880.md -- operator observability into live sessions
 // Overview: engine.go -- Loop struct and session registry
 // Related: loop.go -- express-loop that mutates the state Snapshot reads
 //

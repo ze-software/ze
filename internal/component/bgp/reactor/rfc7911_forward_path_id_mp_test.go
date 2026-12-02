@@ -1,7 +1,7 @@
 // Design: docs/architecture/edge-cases/addpath.md -- locally significant Path Identifiers.
 // Related: forward_path_id.go -- fwdRegenerateRawPathIDs.
 // Related: forward_body.go -- fwdReencodeMPAttributes.
-// RFC 7911 Sections 2 and 5 -- see rfc/short/rfc7911.md.
+// RFC 7911 Sections 2 and 5 -- see standards/rfc/short/rfc7911.md.
 package reactor
 
 import (

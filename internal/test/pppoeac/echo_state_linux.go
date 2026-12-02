@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- observed AC negotiation.
 // Related: script_linux.go -- records actual successful sends and received packets.
-// RFC 1661 Sections 5.2 and 6.4 -- see rfc/short/rfc1661.md.
+// RFC 1661 Sections 5.2 and 6.4 -- see standards/rfc/short/rfc1661.md.
 
 package pppoeac
 

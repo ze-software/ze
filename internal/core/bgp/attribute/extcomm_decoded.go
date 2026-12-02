@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/attributes.md -- path attribute encoding
-// RFC: rfc/short/rfc4360.md -- Route Target and Route Origin extended communities
-// RFC: rfc/short/rfc8955.md -- FlowSpec traffic filtering actions (Section 7)
-// RFC: rfc/short/rfc8956.md -- IPv6 route-target redirect (Section 6.1)
+// RFC: standards/rfc/short/rfc4360.md -- Route Target and Route Origin extended communities
+// RFC: standards/rfc/short/rfc8955.md -- FlowSpec traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8956.md -- IPv6 route-target redirect (Section 6.1)
 // Related: flowspec_action.go -- the encode table for colon-less FlowSpec keywords
 // Related: text_append.go -- AppendText, the raw 8-octet hex filter-text form
 //

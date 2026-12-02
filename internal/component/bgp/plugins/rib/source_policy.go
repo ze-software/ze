@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owner
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 // Related: storage/peerrib.go -- the in-place denial bound selection reads
 // Related: rib_sent_lifecycle.go -- the sent inventory a denial withdraws
 // Related: rib.go -- peer down drops the transaction

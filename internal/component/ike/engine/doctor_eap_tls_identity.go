@@ -1,5 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- post-config readiness checks
-// RFC: rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
 // Related: register.go -- DoctorChecks registration; register_doctor_codes.go -- diagnostic code
 
 package engine

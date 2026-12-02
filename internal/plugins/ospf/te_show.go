@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-2-traffic-engineering.md -- `show ospf te-database` render +
 // the opaque-area TE decode hook.
-// RFC: rfc/short/rfc3630.md (Router-Address + Link TLV), rfc/short/rfc5392.md (inter-AS).
+// RFC: standards/rfc/short/rfc3630.md (Router-Address + Link TLV), standards/rfc/short/rfc5392.md (inter-AS).
 //
 // `show ospf te-database` renders the TED (the received TE topology). The opaque-area TE
 // decode hook decodes a stored TE opaque LSA body inline (Router-Address or Link TLV with

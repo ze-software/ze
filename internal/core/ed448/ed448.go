@@ -1,8 +1,8 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- AUTH payload computation, the Ed448 signature family
 // Related: ../../component/ike/engine/register_signature_ed448.go -- the IKE signature family this package serves
-// RFC: rfc/full/rfc8032.txt -- Section 5.2, Ed448
-// RFC: rfc/full/rfc8410.txt -- Sections 3, 4 and 7, the id-Ed448 key encodings
-// RFC: rfc/full/rfc8420.txt -- EdDSA in IKEv2 (no summary: no release profile lists RFC 8420)
+// RFC: standards/rfc/full/rfc8032.txt -- Section 5.2, Ed448
+// RFC: standards/rfc/full/rfc8410.txt -- Sections 3, 4 and 7, the id-Ed448 key encodings
+// RFC: standards/rfc/full/rfc8420.txt -- EdDSA in IKEv2 (no summary: no release profile lists RFC 8420)
 
 // Package ed448 is Ze's only importer of github.com/cloudflare/circl, which Thomas
 // approved for Ed448 in IKE and for nothing else. Every call into circl is in this

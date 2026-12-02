@@ -1,6 +1,6 @@
 // Design: docs/guide/graceful-restart.md -- consecutive restarts during the LLGR period
-// RFC: rfc/short/rfc4724.md -- Section 4.2, Procedures for the Receiving Speaker
-// RFC: rfc/short/rfc9494.md -- Section 4.2, Session Resets
+// RFC: standards/rfc/short/rfc4724.md -- Section 4.2, Procedures for the Receiving Speaker
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, Session Resets
 // Overview: gr.go -- session-down dispatch and the LLGR callbacks that call into this file
 // Related: gr_state.go -- onSessionDownPlan keeps running LLST timers across a restart
 //

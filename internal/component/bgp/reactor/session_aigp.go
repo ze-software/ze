@@ -2,8 +2,8 @@
 // Related: docs/architecture/api/update-syntax.md -- recognized raw UPDATE admission
 // Related: docs/architecture/buffer-architecture.md -- retained mixed origination input
 // Related: register_originated_next_hop.go -- originated peer-own refusal diagnostic
-// RFC: rfc/short/rfc7311.md, Sections 3.3 and 3.4.1.
-// RFC 4271 Section 5.1.3 -- see rfc/short/rfc4271.md.
+// RFC: standards/rfc/short/rfc7311.md, Sections 3.3 and 3.4.1.
+// RFC 4271 Section 5.1.3 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

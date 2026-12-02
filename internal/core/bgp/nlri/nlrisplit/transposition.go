@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- per-family NLRI split
-// RFC: rfc/short/rfc9252.md -- Section 4 transposition scheme; Sections 5.1 and 5.2, the VPN label field
+// RFC: standards/rfc/short/rfc9252.md -- Section 4 transposition scheme; Sections 5.1 and 5.2, the VPN label field
 // Related: cidr.go -- splitVPN, which frames the NLRI this reads from
 // Related: labeled.go -- ExtractLabels, the RFC 8277 read this deliberately does not reuse
 

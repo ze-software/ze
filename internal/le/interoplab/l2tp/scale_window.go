@@ -1,6 +1,6 @@
 // Design: docs/labs/l2tp-interop.md -- independent scale control evidence.
 // Related: scale.go -- collection of live session and reliable state.
-// RFC 2661 Sections 3.1, 4.4.1, 5.3 and 5.8 -- see rfc/short/rfc2661.md.
+// RFC 2661 Sections 3.1, 4.4.1, 5.3 and 5.8 -- see standards/rfc/short/rfc2661.md.
 package l2tp
 
 import (
@@ -396,7 +396,7 @@ func requireScalePeerCDN(log string, target scaleSession) error {
 
 // The capture is bounded below half the sequence space. Equality and the
 // ambiguous half-range are not forward progress, including at uint16 wrap.
-// RFC 2661 Section 5.8 -- see rfc/short/rfc2661.md.
+// RFC 2661 Section 5.8 -- see standards/rfc/short/rfc2661.md.
 func scaleSequenceBefore(left, right uint16) bool {
 	distance := right - left
 	if distance == 0 {
@@ -527,7 +527,7 @@ func readScaleWire(log string) ([]scaleWireEvent, error) {
 
 // readScaleWireControl validates all headers and AVP lengths independently of
 // the relay decoder. Only identity/window AVPs are projected into scalar fields.
-// RFC 2661 Sections 3.1 and 4.4.1 -- see rfc/short/rfc2661.md.
+// RFC 2661 Sections 3.1 and 4.4.1 -- see standards/rfc/short/rfc2661.md.
 func readScaleWireControl(packet []byte) (scaleWireControl, error) {
 	if len(packet) < 12 {
 		return scaleWireControl{}, errors.New("scale control header is truncated")

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- BGP-LS export, withdrawal of a changed NLRI
-// RFC: rfc/short/rfc9552.md -- Section 5.2, the old NLRI is withdrawn in MP_UNREACH_NLRI
+// RFC: standards/rfc/short/rfc9552.md -- Section 5.2, the old NLRI is withdrawn in MP_UNREACH_NLRI
 // Overview: reactor_api_batch.go -- buildBatchWithdrawUpdate, where a withdrawal becomes wire
 // Related: ../plugins/ls_export/export_rfc9552_polarity_test.go -- the producer sends the withdrawal
 

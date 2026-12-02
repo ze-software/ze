@@ -1,6 +1,6 @@
 // Design: docs/labs/pppoe-interop.md -- pppoe-empty-service-name: PADO/PADS carry
 // exactly one Service-Name tag when no service-name is configured.
-// RFC: rfc/short/rfc2516.md -- Sections 5.1, 5.2, 5.4: an empty Service-Name is
+// RFC: standards/rfc/short/rfc2516.md -- Sections 5.1, 5.2, 5.4: an empty Service-Name is
 // "any service", and the AC's PADO/PADS each carry exactly one Service-Name tag.
 // Related: check_ac.go -- the general Ze access-concentrator checker this one
 // specializes, sharing its dial, session-wait and LCP/auth/IPCP helpers.

@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: rfc/short/rfc5082.md -- GTSM, the listen-port floor before the handshake
+// Design: standards/rfc/short/rfc5082.md -- GTSM, the listen-port floor before the handshake
 // Overview: gtsm.go -- listenPortTerm, the rule these proofs drive
 // Related: netns_linux_test.go, packet_linux_test.go -- the namespace and the frames
 //

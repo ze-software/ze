@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- what a new BMP session carries before incremental monitoring.
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 
 package bmp
 

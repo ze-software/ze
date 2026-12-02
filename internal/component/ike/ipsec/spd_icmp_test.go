@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: spd_policy.go -- parseICMPSelector and validateICMP, the producers
-// RFC: rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
+// RFC: standards/rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
 package ipsec
 
 import (

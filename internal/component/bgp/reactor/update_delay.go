@@ -2,7 +2,7 @@
 // Detail: peer_initial_sync.go — sendInitialRoutes, the initial routing update this hold owns
 // Related: peer_run.go — startInitialRoutes and updateDelayPeerDown, the two sites that drive it
 // Related: reactor_notify.go — the inbound End-of-RIB site that settles an expected peer
-// RFC: rfc/short/rfc4724.md — deferred route selection, its exclusions and its upper-bound timer
+// RFC: standards/rfc/short/rfc4724.md — deferred route selection, its exclusions and its upper-bound timer
 
 package reactor
 

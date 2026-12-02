@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owner
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 // Related: server_handlers.go -- peer down drops the transaction; enqueueDeparture is drained at prepare
 // Related: server_withdrawal.go -- processForward runs the settle marker
 // Related: server_validation.go -- the receive store's eligibility relays the settle covers

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Vendor ID payload (Section 3.12)
+// RFC: standards/rfc/short/rfc7296.md — Vendor ID payload (Section 3.12)
 package wire
 
 // PayloadVendorID is the Vendor ID payload (type 43).

@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: loader_structure.go — extensionSubstatementError asks whether a statement has a block
-// RFC: rfc/short/rfc7950.md -- Section 14, the block a statement rule requires
+// RFC: standards/rfc/short/rfc7950.md -- Section 14, the block a statement rule requires
 package compiler
 
 import (

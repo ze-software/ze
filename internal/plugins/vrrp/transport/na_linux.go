@@ -1,6 +1,6 @@
 //go:build linux
 
-// RFC: rfc/short/rfc9568.md -- Section 6.4.1/6.4.2 / 8.2.2 (unsolicited NA)
+// RFC: standards/rfc/short/rfc9568.md -- Section 6.4.1/6.4.2 / 8.2.2 (unsolicited NA)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- raw ICMPv6 unsolicited-NA sender on the macvlan
 // Related: backend_linux.go -- socket-set lifecycle; owns the linuxInstance this extends
 //

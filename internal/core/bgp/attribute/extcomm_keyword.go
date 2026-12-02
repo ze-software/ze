@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- path attribute encoding
-// RFC: rfc/drafts/draft-ietf-idr-flowspec-interfaceset.txt -- interface-set extended community (Section 5)
-// RFC: rfc/short/rfc4761.md -- Layer2 Info extended community (Section 3.2.4)
+// RFC: standards/rfc/drafts/draft-ietf-idr-flowspec-interfaceset.txt -- interface-set extended community (Section 5)
+// RFC: standards/rfc/short/rfc4761.md -- Layer2 Info extended community (Section 3.2.4)
 // Related: extcomm_decoded.go -- the decode half, which renders the names this file reads
 // Related: flowspec_action.go -- the colon-less FlowSpec keywords, the other shared table
 // Related: builder_parse.go -- ParseSingleExtCommunity, one of the three parsers that consult this table

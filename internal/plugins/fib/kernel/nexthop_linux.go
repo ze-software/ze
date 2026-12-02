@@ -353,7 +353,7 @@ func buildGateway(prefix netip.Prefix, addr netip.Addr) (net.IP, netlink.Destina
 }
 
 // buildRouteEncap gives the Service SID precedence over NLRI label fields,
-// which can hold SID transposition bits (RFC 9252 Section 5; rfc/short/rfc9252.md).
+// which can hold SID transposition bits (RFC 9252 Section 5; standards/rfc/short/rfc9252.md).
 func buildRouteEncap(labels []uint32, sid netip.Addr) netlink.Encap {
 	if sid.Is6() {
 		return buildSEG6Encap(sid)

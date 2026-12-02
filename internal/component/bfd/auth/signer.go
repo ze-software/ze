@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- BFD authentication (Section 6.7)
+// Design: standards/rfc/short/rfc5880.md -- BFD authentication (Section 6.7)
 //
 // Signer and Verifier interfaces for the BFD authentication section.
 // A Signer attaches the auth payload to an outgoing packet; a Verifier

@@ -278,7 +278,7 @@ func (s *Sender) buildEVPNRoute(route scenario.EVPNRoute) []byte {
 	}
 
 	evpnNLRI := evpn.NewEVPNType2(rd, [10]byte{}, route.EthernetTag, route.MAC, route.IP, route.Labels)
-	// RFC 7432 Section 9.2.1 -- see rfc/short/rfc7432.md.
+	// RFC 7432 Section 9.2.1 -- see standards/rfc/short/rfc7432.md.
 	// A generated MAC route needs an import target too. Use the scenario's
 	// RD administrator and assigned value as its deterministic target.
 	target := route.RDBytes

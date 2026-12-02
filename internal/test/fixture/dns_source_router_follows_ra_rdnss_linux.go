@@ -3,7 +3,7 @@
 // Design: docs/features/dns-resolver.md -- where the router's servers come from
 // Related: register_dns_source_router_follows_ra_rdnss_linux.go -- the registration of the driver below
 // Related: dns_source_router_follows_lease_linux.go -- the IPCP sibling: the lookup and answer reused here
-// RFC 8106 Sections 5.1 and 6.2 -- see rfc/short/rfc8106.md.
+// RFC 8106 Sections 5.1 and 6.2 -- see standards/rfc/short/rfc8106.md.
 
 package fixture
 

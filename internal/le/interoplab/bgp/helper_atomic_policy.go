@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/testing/interop.md -- deliberately unsafe SDK policy answers.
 // Related: check_atomic_policy.go -- the independent FRR delivery oracle.
-// RFC 4271 Sections 4.3 and 5.1.6 -- see rfc/short/rfc4271.md.
+// RFC 4271 Sections 4.3 and 5.1.6 -- see standards/rfc/short/rfc4271.md.
 package bgp
 
 import (

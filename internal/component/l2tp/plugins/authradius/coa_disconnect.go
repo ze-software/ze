@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- CoA/DM listener: the Disconnect-Request
-// RFC: rfc/short/rfc5176.md -- Section 2.3 Disconnect-NAK, Section 3 attributes, Section 3.5 Error-Cause
+// RFC: standards/rfc/short/rfc5176.md -- Section 2.3 Disconnect-NAK, Section 3 attributes, Section 3.5 Error-Cause
 // Related: coa.go -- the listener that admits a Disconnect-Request and answers it
 // Related: coa_health.go -- recordDisconnectFailure raises the finding a failed Disconnect leaves
 

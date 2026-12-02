@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's ticket key
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's ticket cache
-// RFC: rfc/short/rfc3748.md -- the Section 7.10 key-state row
+// RFC: standards/rfc/short/rfc3748.md -- the Section 7.10 key-state row
 //
 // EAP negotiates no key lifetime, so one party can hold key state the other has
 // thrown away. The state at stake here is the EAP-TLS resumption state: the peer

@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/followup-l2tp-call.md -- realm relay handoff (LAC role)
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (proxy LCP and authentication)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (proxy LCP and authentication)
 // Related: frame_channel.go -- borrowed reader interruption for a relay
 // Related: proxy_capture.go -- the LCP exchange the relay forwards
 

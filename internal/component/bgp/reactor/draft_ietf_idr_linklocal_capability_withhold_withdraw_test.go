@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- withheld routes are withdrawn
-// RFC: rfc/short/draft-ietf-idr-linklocal-capability.md
+// RFC: standards/rfc/short/draft-ietf-idr-linklocal-capability.md
 // Related: forward_next_hop.go -- egressNextHopWithheld, egressNextHopLinkLocalOnlyOffLink
 // Related: forward_build.go -- buildWithdrawalPayload
 //

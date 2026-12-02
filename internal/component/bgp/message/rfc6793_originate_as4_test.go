@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc6793.md -- AS4_PATH and AS4_AGGREGATOR on the ORIGINATING rail
+// RFC: standards/rfc/short/rfc6793.md -- AS4_PATH and AS4_AGGREGATOR on the ORIGINATING rail
 //
 // Goal: prove that every UpdateBuilder entry point that writes an AS_PATH for a
 // route ze originates also writes the AS4_PATH RFC 6793 Section 4.2.2 obliges

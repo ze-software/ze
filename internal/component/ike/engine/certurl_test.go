@@ -62,7 +62,7 @@ func curlReset() {
 
 // VALIDATES: the http scheme is supported for hash-and-URL lookup, and the fetched bytes
 // are verified against the hash the peer sent -- RFC 7296 Section 3.6
-// (rfc/full/rfc7296.txt:5279-5282). Section 1.7 at :1226-1229 records it as an addition
+// (standards/rfc/full/rfc7296.txt:5279-5282). Section 1.7 at :1226-1229 records it as an addition
 // over RFC 5996. This is the LOOKUP half of the obligation, and only a real fetch proves
 // it.
 // PREVENTS: a send-only implementation being mistaken for a conforming one.

@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md -- local FlowSpec origination rails.
-// RFC 8955 Section 4 -- see rfc/short/rfc8955.md.
+// RFC 8955 Section 4 -- see standards/rfc/short/rfc8955.md.
 package reactor
 
 import (

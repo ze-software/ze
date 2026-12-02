@@ -1,7 +1,7 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- RSVP-TE wire codec
-// RFC: rfc/short/rfc2205.md
-// RFC: rfc/short/rfc3209.md
-// RFC: rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc4090.md
 // Related: build.go -- composes these object encoders into whole messages
 // Related: frr.go -- FAST_REROUTE/DETOUR/SESSION_ATTRIBUTE codecs (RFC 4090)
 // Related: transport.go -- carries encoded messages over raw IP

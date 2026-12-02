@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc4760.md — multiprotocol extensions, Section 7 error handling
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling, Section 3 clause (j)
+// RFC: standards/rfc/short/rfc4760.md — multiprotocol extensions, Section 7 error handling
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling, Section 3 clause (j)
 // Overview: session_validation.go — enforceRFC7606 and rfc7606ResetNotification
 // Related: rfc7606_session_structural_test.go — the same harness for the §3 rules
 //

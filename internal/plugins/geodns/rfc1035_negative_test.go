@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/geodns.md -- the answer policy's three response
 // codes, and which of them a query draws
-// RFC: rfc/short/rfc1035.md -- RCODE 3 (Name Error), RCODE 5 (Refused), the AA
+// RFC: standards/rfc/short/rfc1035.md -- RCODE 3 (Name Error), RCODE 5 (Refused), the AA
 // bit. RFC 2308 Section 3 is cited in prose: it is not enrolled and has no
 // summary, so it carries no requirement id to tag.
 

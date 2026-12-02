@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9568.md -- Section 8.1.2 (gratuitous ARP on Master transition)
+// RFC: standards/rfc/short/rfc9568.md -- Section 8.1.2 (gratuitous ARP on Master transition)
 // RFC: errata 7947/7949 -- gratuitous ARP target link-layer = Virtual Router MAC
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- pure GARP frame builder (testable on darwin)
 //

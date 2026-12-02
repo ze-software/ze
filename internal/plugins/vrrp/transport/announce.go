@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9568.md -- Section 8.1.2 / 8.2.2 (announce on Master transition)
+// RFC: standards/rfc/short/rfc9568.md -- Section 8.1.2 / 8.2.2 (announce on Master transition)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- per-instance announcer worker
 //
 // announce.go runs one long-lived worker goroutine per instance

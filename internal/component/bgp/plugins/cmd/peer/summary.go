@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md — BGP summary and capability handlers
-// RFC: rfc/short/rfc4271.md — NOTIFICATION code/subcode rendered as last-error (Section 4.5)
+// RFC: standards/rfc/short/rfc4271.md — NOTIFICATION code/subcode rendered as last-error (Section 4.5)
 // Overview: peer.go — BGP peer lifecycle and introspection handlers
 
 package peer

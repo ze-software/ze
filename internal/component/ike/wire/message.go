@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — IKEv2 message structure (Section 3)
+// RFC: standards/rfc/short/rfc7296.md — IKEv2 message structure (Section 3)
 package wire
 
 import (

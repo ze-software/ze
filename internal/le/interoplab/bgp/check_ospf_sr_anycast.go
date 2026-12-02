@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the SR anycast next-hop scenario.
 // Related: register_ospf_sr_anycast.go -- its registration.
 // Related: prepare_ze_sysctls.go -- the MPLS label space the readback needs.
-// RFC: rfc/short/rfc8665.md Section 5.
+// RFC: standards/rfc/short/rfc8665.md Section 5.
 // FRR: https://github.com/FRRouting/frr/blob/frr-10.3.1/ospfd/ospf_sr.c
 // update_ext_prefix_sid and "segment-routing prefix" decide what the two FRRs send.
 package bgp

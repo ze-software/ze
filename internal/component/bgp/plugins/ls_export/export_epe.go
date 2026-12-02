@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- EPE originator invariants
-// RFC: rfc/short/rfc9086.md -- mandatory PeerNode SID and advertised SRGB
+// RFC: standards/rfc/short/rfc9086.md -- mandatory PeerNode SID and advertised SRGB
 
 package ls_export
 

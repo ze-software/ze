@@ -1,5 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- post-config readiness checks
-// RFC: rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
 //
 // VALIDATES: checkIPsecEAPTLSIdentity reports doctor-ipsec-eap-tls-identity
 // with a concrete set fix for unconstrained site-to-site eap-tls peers and

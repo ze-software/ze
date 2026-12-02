@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/replay-cursor.md -- the export input a replay request hands the engine
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: rib_sent_input.go -- the stored input (ribOutEntry.prePolicyAttributes)
 // Related: rib_replay.go -- grouped replay, keyed by the input as well as the sent view
 package rib

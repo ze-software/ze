@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc7313.md — the scope of the ROUTE-REFRESH Message Error
-// RFC: rfc/short/rfc4271.md — Message Header Error, Bad Message Length
+// RFC: standards/rfc/short/rfc7313.md — the scope of the ROUTE-REFRESH Message Error
+// RFC: standards/rfc/short/rfc4271.md — Message Header Error, Bad Message Length
 // Overview: session_handlers.go — validateRouteRefreshLength, the decision under test
 // Related: rfc2918_reserved_field_test.go — the fixture whose peer never sent capability 70
 //

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's EAP-TLS method
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's EAP-TLS method
-// RFC: rfc/short/rfc9190.md -- parameter negotiation (Section 2.4)
+// RFC: standards/rfc/short/rfc9190.md -- parameter negotiation (Section 2.4)
 //
 // VALIDATES: every cipher suite ze's peer offers encrypts, and ze's authenticator
 // refuses a client that offers only suites without confidentiality.

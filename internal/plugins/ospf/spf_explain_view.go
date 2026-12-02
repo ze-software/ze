@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- the AF-tagged SPF-explain view.
-// RFC: rfc/short/rfc2328.md (Section 16.4 path preference), rfc/short/rfc5838.md (Section 2:
+// RFC: standards/rfc/short/rfc2328.md (Section 16.4 path preference), standards/rfc/short/rfc5838.md (Section 2:
 // AF identity of the OSPFv3 result).
 //
 // `show ospf spf detail` / `show ospf ipv6 spf detail` wrap the shared, AF-agnostic SPF

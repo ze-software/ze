@@ -10,7 +10,7 @@
 // acknowledged, nothing was logged, and the peer received a different route
 // from the one the operator wrote (ai/rules/principles.md).
 
-// RFC: rfc/short/rfc7911.md
+// RFC: standards/rfc/short/rfc7911.md
 package bridge
 
 import (

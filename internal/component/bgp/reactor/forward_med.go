@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/egress-attribute-rules.md -- egress attribute modification on the forward rails
-// RFC: rfc/short/rfc4271.md -- a received MULTI_EXIT_DISC is not relayed to another neighboring AS (Section 5.1.4)
-// RFC: rfc/short/rfc7947.md -- a route server preserves MULTI_EXIT_DISC across the fabric (Section 2.2.3)
+// RFC: standards/rfc/short/rfc4271.md -- a received MULTI_EXIT_DISC is not relayed to another neighboring AS (Section 5.1.4)
+// RFC: standards/rfc/short/rfc7947.md -- a route server preserves MULTI_EXIT_DISC across the fabric (Section 2.2.3)
 // Related: forward_local_pref.go -- the Section 5.1.5 sibling, which shares this mechanism and reverses its precedence
 // Related: reactor_api_forward.go -- forwardUpdateCore, the general forward rail
 // Related: forward_rs.go -- reactorForwardRS, the route-server forward rail

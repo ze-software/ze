@@ -5,7 +5,7 @@
 // runtime config and LSA origination. They live apart from instance.go to keep that
 // file within the size budget.
 //
-// RFC: rfc/short/rfc5340.md (App A.4.7 / A.4.8 forwarding-address eligibility, sec 3.4.3
+// RFC: standards/rfc/short/rfc5340.md (App A.4.7 / A.4.8 forwarding-address eligibility, sec 3.4.3
 // Interface ID = MIB-II ifIndex)
 
 package ospf

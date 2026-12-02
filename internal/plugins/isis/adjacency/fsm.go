@@ -2,8 +2,8 @@
 // ISO/IEC 10589 section 8.2 (Down/Initializing/Up), section 8.2.2 (L1 area
 // match), section 8.2.3 (hold-timer timeout).
 //
-// RFC: rfc/short/rfc5303.md -- P2P three-way handshake (TLV 240) + legacy fall-back
-// RFC: rfc/short/rfc1195.md -- TLV 1/129/132 carried in an IIH
+// RFC: standards/rfc/short/rfc5303.md -- P2P three-way handshake (TLV 240) + legacy fall-back
+// RFC: standards/rfc/short/rfc1195.md -- TLV 1/129/132 carried in an IIH
 //
 // The FSM is pure: it takes a parsed HelloInput plus the local identity and the
 // current time, mutates an Adjacency in place, and returns whether a session
@@ -348,7 +348,7 @@ func applyThreeWayAction(adj *Adjacency, action threeWayAction, now time.Time) {
 		// "Initializing"."
 		// On the Up row classify still reports SessionDown. That is not an
 		// adjacencyStateChange event: it is Ze's internal notice that the
-		// adjacency left Up, which the LSP owner needs. rfc/full/iso-iec-10589.txt
+		// adjacency left Up, which the LSP owner needs. standards/rfc/full/iso-iec-10589.txt
 		// Section 9.4 lists among the events that "require regeneration": "an
 		// adjacency or circuit enters or leaves the Up state", and Section 7.5:
 		// "An Intermediate System that considers a link down MUST omit that

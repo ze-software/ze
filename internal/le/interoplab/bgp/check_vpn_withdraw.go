@@ -4,7 +4,7 @@
 // Upstream: https://github.com/FRRouting/frr/blob/frr-10.3.1/bgpd/bgp_mplsvpn.c
 // Upstream: https://github.com/FRRouting/frr/blob/frr-10.3.1/bgpd/bgp_debug.c
 // Upstream: https://github.com/FRRouting/frr/blob/frr-10.3.1/bgpd/bgp_vty.c
-// RFC 8277 Section 2.4 -- see rfc/short/rfc8277.md.
+// RFC 8277 Section 2.4 -- see standards/rfc/short/rfc8277.md.
 //
 // MUTATION: keyVPN in internal/core/bgp/nlri/nlrisplit/prefix_key.go returning
 // raw instead of key keeps label/Compatibility bytes in identity. Immediate

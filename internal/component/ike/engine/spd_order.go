@@ -3,7 +3,7 @@
 // Related: config.go -- validateIPsecSections, which runs verifySPDOrder at every commit door
 // Related: icmp_overlap.go -- the other commit refusal that pairs an operator entry with a peer
 // Related: ../dataplane/policy_owner.go -- PolicySelectorsEqual, and the install-time refusal of the same collision
-// RFC: rfc/short/rfc4301.md -- SPD ordering (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- SPD ordering (Section 4.4.1)
 
 package engine
 

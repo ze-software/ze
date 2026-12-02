@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/server-harness.md -- the recursive-answer
 // shape, the second wrapper beside Authoritative
-// RFC: rfc/short/rfc1035.md -- DNS message structure
+// RFC: standards/rfc/short/rfc1035.md -- DNS message structure
 // Related: handler.go -- Authoritative, send and the datagram bound both wrappers share
 
 package dnsserver

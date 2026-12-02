@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RTR Router Key PDU parsing and duplicate detection
-// RFC: rfc/short/rfc8210.md -- Section 5.10 (Router Key PDU and duplicate detection over {SKI, ASN, Subject Public Key})
+// RFC: standards/rfc/short/rfc8210.md -- Section 5.10 (Router Key PDU and duplicate detection over {SKI, ASN, Subject Public Key})
 // Related: rtr_pdu.go -- PDU constants and error codes
 // Related: rtr_session.go -- RTRSession.handlePDU, applyEndOfData
 // Related: rtr_response_identity.go -- rtrResponseErrorCode, revokeResponseData

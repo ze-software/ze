@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- Section 4.1: the peer's Response is never retransmitted on a timer
+// RFC: standards/rfc/short/rfc3748.md -- Section 4.1: the peer's Response is never retransmitted on a timer
 // Related: rfc3748_remaining_clause_test.go -- the "only in reply to a valid Request" clause
 //
 // VALIDATES: the EAP peer holds no timer and no send path besides Process, and

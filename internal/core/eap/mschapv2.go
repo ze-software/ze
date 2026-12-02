@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- MS-CHAPv2 crypto primitives
-// RFC: rfc/short/rfc2759.md -- NtPasswordHash, ChallengeResponse, AuthenticatorResponse, MPPE keys
+// RFC: standards/rfc/short/rfc2759.md -- NtPasswordHash, ChallengeResponse, AuthenticatorResponse, MPPE keys
 
 package eap
 

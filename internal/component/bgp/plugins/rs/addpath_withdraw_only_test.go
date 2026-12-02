@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- ADD-PATH framing of withdrawn routes
-// RFC: rfc/short/rfc7911.md -- RFC7911-3-1, the Path Identifier in withdrawn routes
+// RFC: standards/rfc/short/rfc7911.md -- RFC7911-3-1, the Path Identifier in withdrawn routes
 
 package rs
 

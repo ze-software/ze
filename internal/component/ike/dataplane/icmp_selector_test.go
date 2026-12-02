@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: icmp_selector.go -- MaskedBlocks; icmp_selector_vpp_test.go -- the VPP refusal
-// RFC: rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
+// RFC: standards/rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
 package dataplane
 
 import "testing"

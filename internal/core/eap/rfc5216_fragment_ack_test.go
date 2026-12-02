@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS fragmentation
-// RFC: rfc/short/rfc5216.md -- Section 2.1.5, the fragment ACK and its Identifier
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.1.5, the fragment ACK and its Identifier
 //
 // RFC 5216 Section 2.1.5 runs a fragmented message as a lockstep of fragment and
 // ACK in each direction:

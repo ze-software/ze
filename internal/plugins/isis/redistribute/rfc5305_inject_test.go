@@ -1,5 +1,5 @@
 // Design: docs/architecture/isis/isis-11-redistribution.md -- first injection of a prefix.
-// RFC: rfc/short/rfc5305.md -- Section 4.1 (the up/down bit at first injection).
+// RFC: standards/rfc/short/rfc5305.md -- Section 4.1 (the up/down bit at first injection).
 package isisredistribute
 
 import (

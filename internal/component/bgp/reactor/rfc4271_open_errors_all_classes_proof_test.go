@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md -- every OPEN validation error sends NOTIFICATION Error Code 2.
 // Related: rfc4271_open_framing_proof_test.go -- outer OPEN framing proof matrices.
 // Related: session_handlers.go -- admitOpen and validateOpenLocked.
-// RFC: rfc/short/rfc4271.md -- Section 6.2.
+// RFC: standards/rfc/short/rfc4271.md -- Section 6.2.
 package reactor
 
 import (

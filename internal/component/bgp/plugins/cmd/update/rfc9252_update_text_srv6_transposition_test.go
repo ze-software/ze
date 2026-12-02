@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/update-syntax.md -- SRv6 Prefix-SID origination
 // Related: update_text.go -- ParseUpdateText, where the attribute meets its family
-// RFC 9252 Section 7 -- see rfc/short/rfc9252.md.
+// RFC 9252 Section 7 -- see standards/rfc/short/rfc9252.md.
 
 package update
 

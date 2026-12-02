@@ -5,7 +5,7 @@
 //   which account the session that login opened
 // Related: rfc2866_attribute_table_test.go -- the builder-level half of the
 //   same Section 5.13 legend line
-// RFC: rfc/short/rfc2866.md -- Section 5.13
+// RFC: standards/rfc/short/rfc2866.md -- Section 5.13
 //
 // VALIDATES: RFC 2866 Section 5.13, "0 This attribute MUST NOT be present",
 // over the five attributes the Accounting-Request table marks 0: User-Password,

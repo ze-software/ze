@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9552.md — BGP-LS obligations gated by `./le rfc check`
+// RFC: standards/rfc/short/rfc9552.md — BGP-LS obligations gated by `./le rfc check`
 //
 // RFC 9552 obsoletes RFC 7752 with the same wire format and a stricter split
 // between syntactic and semantic validation: a Propagator validates syntax
@@ -18,10 +18,10 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/nlri/bgpls"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/nlri/bgpls"
 )
 
 // descendingAttr builds a BGP-LS Attribute whose TLVs run in DESCENDING type

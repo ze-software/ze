@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- AS4_PATH construction for OLD-speaker peers
-// RFC: rfc/short/rfc6793.md -- AS4_PATH (Section 3, Section 4.2.2)
+// RFC: standards/rfc/short/rfc6793.md -- AS4_PATH (Section 3, Section 4.2.2)
 // Related: aspath_slot.go (ASPathEdit, the EBGP egress rail), aspath_transcode.go
 // (the narrowing encoder), aspath_collapse.go (the ingest reconciliation)
 //

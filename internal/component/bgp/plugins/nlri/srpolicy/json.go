@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy in-process JSON writer
-// RFC: rfc/short/rfc9830.md -- SR-Policy NLRI fields
+// RFC: standards/rfc/short/rfc9830.md -- SR-Policy NLRI fields
 //
 // AppendJSON writes the SR-Policy NLRI's JSON representation directly into a
 // caller-provided []byte, bypassing the wire-encode / hex / re-parse /

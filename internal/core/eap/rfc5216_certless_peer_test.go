@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS (RFC 5216)
-// RFC: rfc/short/rfc5216.md -- Section 2.1.1: a peer that answers certificate_request without a certificate
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.1.1: a peer that answers certificate_request without a certificate
 // Related: rfc5216_flight_content_test.go -- the flight parser and the compliant peer flight
 // Related: rfc5216_peer_certificate_test.go -- ze's peer always sends its certificate
 //

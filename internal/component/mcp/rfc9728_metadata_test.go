@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9728.md -- Sections 3, 3.1, 3.2 and 3.3, the protected-resource face
+// RFC: standards/rfc/short/rfc9728.md -- Sections 3, 3.1, 3.2 and 3.3, the protected-resource face
 // Related: oauth.go -- writeResourceMetadata, the document body
 // Related: streamable_auth.go -- resourceMetadataURL, the location Ze advertises
 

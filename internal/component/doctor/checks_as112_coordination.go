@@ -3,9 +3,9 @@
 // as112-3 spec deferred them pending a doctor-check "home" decision.
 // Detail: checks_as112_coordination_test.go -- unit tests for both checks
 // Related: checks_helpers.go -- nestedValue/nestedSlice config-tree helpers
-// RFC: rfc/short/rfc7534.md -- AS112 Nameserver Operations (Section 3.2/3.3/3.4)
-// RFC: rfc/short/rfc7535.md -- AS112 Redirection Using DNAME (Section 3.1)
-// RFC: rfc/short/rfc6996.md -- Private Use ASN ranges
+// RFC: standards/rfc/short/rfc7534.md -- AS112 Nameserver Operations (Section 3.2/3.3/3.4)
+// RFC: standards/rfc/short/rfc7535.md -- AS112 Redirection Using DNAME (Section 3.1)
+// RFC: standards/rfc/short/rfc6996.md -- Private Use ASN ranges
 
 // Neither check can live in the as112 plugin nor the bgp component: the
 // as112-3 spec's own Key Design Decisions required that neither the as112

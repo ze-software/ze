@@ -3,7 +3,7 @@
 // RFC 7770 RI LSA and the RFC 7684 Extended Prefix/Link Opaque LSAs; the opaque
 // carrier frames the outer Type/Length and 4-octet padding. Bound-checked decode
 // never panics; a malformed length yields an error so the caller ignores the LSA.
-// RFC: rfc/short/rfc8665.md (§2.1 SID/Label, §3 RI TLVs, §4 Ext-Prefix-Range, §5 Prefix-SID, §6 Adj-SID)
+// RFC: standards/rfc/short/rfc8665.md (§2.1 SID/Label, §3 RI TLVs, §4 Ext-Prefix-Range, §5 Prefix-SID, §6 Adj-SID)
 
 package sr
 

@@ -1,9 +1,9 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- the rows the 2026-08-30 extraction walk added
+// RFC: standards/rfc/short/rfc3748.md -- the rows the 2026-08-30 extraction walk added
 //
-// The extraction sign-off walk over rfc/full/rfc3748.txt read all 103 normative
+// The extraction sign-off walk over standards/rfc/full/rfc3748.txt read all 103 normative
 // sentences of RFC 3748 and found ten obligations that ze already meets and that
-// rfc/short/rfc3748.md did not yet declare. rfc3748_test.go proves the rows the
+// standards/rfc/short/rfc3748.md did not yet declare. rfc3748_test.go proves the rows the
 // summary already carried. This file proves only the ten the walk added, so a
 // reader can tell what the walk changed from what preceded it.
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/server-harness.md -- the LAN resolver, the harness's recursive consumer
-// RFC: rfc/short/rfc1035.md -- DNS message structure and transport
+// RFC: standards/rfc/short/rfc1035.md -- DNS message structure and transport
 
 // Package dnsresolver is the LAN DNS resolver: `service dns-resolver`
 // answers recursive queries from the prefixes the operator allows, on the

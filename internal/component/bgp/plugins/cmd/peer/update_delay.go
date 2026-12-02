@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/commands.md — `show bgp update-delay`
 // Related: internal/component/bgp/reactor/update_delay.go — the hold this reports
-// RFC: rfc/short/rfc4724.md — the deferral this command makes visible
+// RFC: standards/rfc/short/rfc4724.md — the deferral this command makes visible
 
 package peer
 

@@ -1,5 +1,5 @@
 // RFC 5176 (Dynamic Authorization Extensions to RADIUS) Dynamic Authorization Server
-// obligations, extracted by the sign-off walk recorded in rfc/extraction/rfc5176.json.
+// obligations, extracted by the sign-off walk recorded in standards/rfc/extraction/rfc5176.json.
 //
 // VALIDATES: the CoA/Disconnect listener is the one RADIUS surface where ze runs a
 // server rather than a client, so every packet it reads is unsolicited and every guard

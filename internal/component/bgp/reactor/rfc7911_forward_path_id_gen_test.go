@@ -1,12 +1,15 @@
 // Design: docs/architecture/edge-cases/addpath.md -- locally significant Path Identifiers.
 // Related: forward_path_id.go -- local generation and withdrawal lookup.
-// RFC: rfc/short/rfc7911.md — Section 2, a re-advertised route carries the speaker's own Path Identifier
+// RFC: standards/rfc/short/rfc7911.md — Section 2, a re-advertised route carries the speaker's own Path Identifier
 package reactor
 
 import (
 	"encoding/binary"
 	"net/netip"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -15,9 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/source"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // The generator's tests. The reproduction that opened

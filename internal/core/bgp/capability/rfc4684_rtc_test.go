@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4684.md -- Route Target membership capability advertisement (Section 5)
+// RFC: standards/rfc/short/rfc4684.md -- Route Target membership capability advertisement (Section 5)
 //
 // RFC 4684 Section 5: "A BGP speaker that wishes to exchange Route Target
 // membership information must use the Multiprotocol Extensions Capability

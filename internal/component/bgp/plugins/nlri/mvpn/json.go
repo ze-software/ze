@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — MVPN in-process JSON writer
-// RFC: rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), Sections 4.5 and 4.6
+// RFC: standards/rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), Sections 4.5 and 4.6
 // Related: mvpn.go -- mvpnToJSON, the registry decoder's answer for the same NLRI
 //
 // AppendJSON writes the MVPN NLRI's JSON representation directly into a

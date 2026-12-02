@@ -3,7 +3,7 @@
 // Related: forward_next_hop.go -- applyEgressNextHopIntent, applyRawOverrideNextHopIntent, egressNextHopWithheldWithSelf
 // Related: egress_inject_filter.go -- exportFilterFromFacts, originatedIntentUsesSelf
 // Related: policy_dryrun.go -- PolicyDryRun tracing built-in next-hop steps
-// RFC: rfc/short/rfc4271.md -- Section 5.1.3, default eBGP NEXT_HOP rewrite
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.3, default eBGP NEXT_HOP rewrite
 
 package reactor
 

@@ -9,7 +9,7 @@
 // from a delegated prefix as a command of its own, and the daemon handler
 // forwards to it through the dispatcher.
 //
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 package iface
 

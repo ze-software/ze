@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native origination contract
-// RFC: rfc/short/rfc9514.md
+// RFC: standards/rfc/short/rfc9514.md
 // Related: export_rfc9514_test.go -- nativeSRv6Commands
 //
 // VALIDATES: the originate clause of the RFC 9514 sentences that state both

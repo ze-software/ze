@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-9-inter-area-abr.md -- Type 3/4 Summary-LSA origination.
-// RFC: rfc/short/rfc2328.md -- Section 16.7 (flush a summary no longer advertised) and
+// RFC: standards/rfc/short/rfc2328.md -- Section 16.7 (flush a summary no longer advertised) and
 // Section 12.4.3 (condense networks inside a configured area range).
 //
 // VALIDATES: through OriginateSummaries into a real LSDB: a summary-LSA whose routing entry

@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md -- original HoldTimer expiry.
 // Related: session_open_admission.go -- admission cannot replace an expired timer.
-// RFC 4271 Sections 8.1.3 and 8.2.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Sections 8.1.3 and 8.2.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

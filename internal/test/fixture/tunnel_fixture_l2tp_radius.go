@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator
-// RFC: rfc/short/rfc2866.md -- Section 3 Accounting-Request Authenticator
+// RFC: standards/rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator
+// RFC: standards/rfc/short/rfc2866.md -- Section 3 Accounting-Request Authenticator
 
 package fixture
 

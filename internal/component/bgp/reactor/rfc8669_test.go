@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40)
+// RFC: standards/rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40)
 // Overview: session_validation.go — enforceRFC7606 applies the §4 EBGP boundary rule
 //
 // RFC 8669 §4 makes the SR domain boundary explicit: a Prefix-SID attribute arriving from

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- path attribute encoding
-// RFC: rfc/short/rfc4271.md -- Section 5, unrecognized optional attribute handling
+// RFC: standards/rfc/short/rfc4271.md -- Section 5, unrecognized optional attribute handling
 // Related: attr_discard.go -- StripAttrRanges and RebuildUpdateBody, the rewrite this feeds
 // Related: ../../../core/bgp/attribute/partial.go -- the transitive half of the same sentence
 

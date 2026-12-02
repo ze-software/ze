@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- linked leafref checks.
-// RFC: rfc/short/rfc7950.md -- Sections 6.4.1, 9.9 and 9.9.2.
+// RFC: standards/rfc/short/rfc7950.md -- Sections 6.4.1, 9.9 and 9.9.2.
 
 package yang
 

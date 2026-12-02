@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec prefix components
-// RFC: rfc/short/rfc5575.md
+// RFC: standards/rfc/short/rfc5575.md
 // Overview: types.go — core FlowSpec types, constants, and interface
 // Related: types_numeric.go — numeric/bitmask component implementations
 // Related: types_vpn.go — FlowSpec VPN wrapper
@@ -137,7 +137,7 @@ func (c *prefixComponent) WriteTo(buf []byte, off int) int {
 }
 
 // validate checks the address layout before a configured component is attached
-// to its enclosing NLRI. RFC 8956 Section 3.1 -- see rfc/short/rfc8956.md.
+// to its enclosing NLRI. RFC 8956 Section 3.1 -- see standards/rfc/short/rfc8956.md.
 func (c *prefixComponent) validate(afi AFI) error {
 	if !c.prefix.IsValid() {
 		return fmt.Errorf("flowspec: invalid prefix")

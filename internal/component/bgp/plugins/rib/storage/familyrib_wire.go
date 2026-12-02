@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RIB storage internals
-// RFC: rfc/short/rfc8277.md -- Sections 2.2 and 2.3, the labeled NLRI a walk rebuilds
+// RFC: standards/rfc/short/rfc8277.md -- Sections 2.2 and 2.3, the labeled NLRI a walk rebuilds
 // Related: familyrib.go -- IterateEntry, the walk by stored key, and the label side-data
 // Related: familyrib_opaque.go -- iterateOpaque, which already yields each path's wire route
 

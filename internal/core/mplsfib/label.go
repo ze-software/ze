@@ -1,8 +1,8 @@
 // Design: docs/architecture/mpls/mpls-kernel.md -- the one label validation every label writer applies
 // Related: events.go -- Entry, the value this file judges
 // Related: pathmtu.go -- MaxLabelStack, the stack depth bound
-// RFC: rfc/short/rfc3031.md
-// RFC: rfc/short/rfc3032.md
+// RFC: standards/rfc/short/rfc3031.md
+// RFC: standards/rfc/short/rfc3032.md
 
 package mplsfib
 

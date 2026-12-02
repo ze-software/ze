@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — BGP message type handlers
-// RFC: rfc/short/rfc4271.md — message header errors, OPEN and UPDATE handling
-// RFC: rfc/short/rfc2918.md — the ROUTE-REFRESH message
-// RFC: rfc/short/rfc7313.md — Enhanced Route Refresh, BoRR and EoRR
+// RFC: standards/rfc/short/rfc4271.md — message header errors, OPEN and UPDATE handling
+// RFC: standards/rfc/short/rfc2918.md — the ROUTE-REFRESH message
+// RFC: standards/rfc/short/rfc7313.md — Enhanced Route Refresh, BoRR and EoRR
 // Overview: session.go — BGP session struct, constructor, accessors, run loop
 // Related: session_prefix.go — prefix limit enforcement (RFC 4486)
 

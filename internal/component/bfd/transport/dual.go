@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc5881.md -- single-hop UDP encapsulation
-// Design: rfc/short/rfc5883.md -- multi-hop UDP encapsulation
+// Design: standards/rfc/short/rfc5881.md -- single-hop UDP encapsulation
+// Design: standards/rfc/short/rfc5883.md -- multi-hop UDP encapsulation
 // Related: udp.go -- IPv4 UDP transport wrapped by Dual
 // Related: socket.go -- Transport interface contract
 //

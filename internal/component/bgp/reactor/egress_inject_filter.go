@@ -2,7 +2,7 @@
 // Related: reactor_api_forward.go -- forwardUpdateCore runs export filters for FORWARDED routes
 // Related: session_write.go -- writeUpdate / SendAnnounce call this gate for originated routes
 // Related: forward_next_hop.go -- applyEgressNextHopScope, the shared plain/RD next-hop scope decision
-// RFC: rfc/short/rfc4659.md -- the VPN-IPv6 link-local next hop on a common subnet (Section 3.2.1.1)
+// RFC: standards/rfc/short/rfc4659.md -- the VPN-IPv6 link-local next hop on a common subnet (Section 3.2.1.1)
 //
 // Forwarded (reflected) routes run their export filter chain in forwardUpdateCore
 // before the forward pool writes them via writeRawUpdateBody / writeUpdatePreFiltered.

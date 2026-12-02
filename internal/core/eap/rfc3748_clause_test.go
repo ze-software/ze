@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- Sections 2.1, 4 and 4.2: the clauses the older units left unasserted
+// RFC: standards/rfc/short/rfc3748.md -- Sections 2.1, 4 and 4.2: the clauses the older units left unasserted
 // Related: rfc3748_test.go -- the first units for the same rows
 // Related: rfc3748_discard_test.go -- the Section 4.2 discards and their helpers
 //

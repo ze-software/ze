@@ -5,7 +5,7 @@
 // the addresses the kernel autoconfigures from Router Advertisements (RFC 4862)
 // via netlink and classifies them by their IFA_F_* flags so status/CLI can
 // distinguish a SLAAC/RA-assigned address from a static one.
-// RFC: rfc/short/rfc4862.md -- IPv6 Stateless Address Autoconfiguration
+// RFC: standards/rfc/short/rfc4862.md -- IPv6 Stateless Address Autoconfiguration
 
 package ifacenetlink
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/isis/isis-11-redistribution.md -- IPv6 redistribution into TLV 236.
-// RFC: rfc/short/rfc5308.md -- Section 2 (the external bit of TLV 236).
+// RFC: standards/rfc/short/rfc5308.md -- Section 2 (the external bit of TLV 236).
 package isisredistribute
 
 import (

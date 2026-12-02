@@ -3,7 +3,7 @@
 // Related: session.go -- runIPCP, the IPCP negotiation a renegotiation reuses
 // Related: ipv6cp_client.go -- the IPv6CP automaton whose state keeps the link up
 //
-// RFC: rfc/short/rfc7084.md, rfc/short/rfc1661.md
+// RFC: standards/rfc/short/rfc7084.md, standards/rfc/short/rfc1661.md
 
 package pppoeclient
 

@@ -2,7 +2,7 @@
 // reply header shape for every Ze DNS server. This file pins the two RFC 1035
 // section 4.1.1 header fields it produces, read off the packed octets rather
 // than off the struct, because the octets are what a resolver sees.
-// RFC: rfc/short/rfc1035.md -- header fields (Z, AA)
+// RFC: standards/rfc/short/rfc1035.md -- header fields (Z, AA)
 
 package dnsserver
 

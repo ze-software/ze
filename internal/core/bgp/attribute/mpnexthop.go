@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/attributes.md -- shared MP next-hop field contract
 // Related: mpnlri.go -- typed MP_REACH codec and built-in profile declarations
-// RFC 4760 Section 3 -- see rfc/short/rfc4760.md.
-// RFC 4364 Section 4.3.4 -- see rfc/short/rfc4364.md.
+// RFC 4760 Section 3 -- see standards/rfc/short/rfc4760.md.
+// RFC 4364 Section 4.3.4 -- see standards/rfc/short/rfc4364.md.
 
 package attribute
 

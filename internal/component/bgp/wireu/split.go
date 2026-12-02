@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — wire UPDATE lazy parsing
-// RFC: rfc/short/rfc7606.md — Section 5.1 NLRI encoding restrictions on the sender
+// RFC: standards/rfc/short/rfc7606.md — Section 5.1 NLRI encoding restrictions on the sender
 // Related: docs/architecture/wire/mp-nlri-ordering.md — the deliberate MP ordering divergence
 
 package wireu

@@ -1,7 +1,7 @@
 // Design: docs/architecture/isis/isis-4-component-config.md -- IS-IS two-level SRv6 locator-originator snapshot publisher
-// RFC: rfc/full/rfc9352.txt Sections 6 and 7.1 -- SRv6 Locator TLV (type 27), A-flag, and Prefix Attribute Flags precedence
-// RFC: rfc/full/rfc7794.txt Sections 2.1 and 2.2 -- Prefix Attribute Flags (sub-TLV 4) and IPv6 Source Router ID (sub-TLV 12)
-// RFC: rfc/full/rfc5308.txt Section 2 -- TLV 236 fixed-header External bit (X)
+// RFC: standards/rfc/full/rfc9352.txt Sections 6 and 7.1 -- SRv6 Locator TLV (type 27), A-flag, and Prefix Attribute Flags precedence
+// RFC: standards/rfc/full/rfc7794.txt Sections 2.1 and 2.2 -- Prefix Attribute Flags (sub-TLV 4) and IPv6 Source Router ID (sub-TLV 12)
+// RFC: standards/rfc/full/rfc5308.txt Section 2 -- TLV 236 fixed-header External bit (X)
 // Related: bgpls_export.go -- bgplsBuilder.locators and prefixAttributes share the TLV 27 framing and TLV 236 X-bit rule
 // Related: lsdb_wiring.go -- publishLSPChange triggers locator-originator publication on every LSDB mutation
 // Related: register.go -- declares locator-origin:snapshot send and locator-origin:snapshot-request receive on both registrations

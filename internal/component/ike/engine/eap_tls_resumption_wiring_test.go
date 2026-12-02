@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's ticket key
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's ticket cache
 // Related: resumption.go -- resumptionFor and recordEAPTLSAuthentication
-// RFC: rfc/short/rfc9190.md -- Sections 2.1.2 and 2.1.3
+// RFC: standards/rfc/short/rfc9190.md -- Sections 2.1.2 and 2.1.3
 //
 // VALIDATES: the peering's EAP-TLS resumption store reaches BOTH roles, one
 // store serves every SA of one peer, an authentication edit replaces it, and a

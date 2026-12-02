@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc5880.md -- BFD configuration model
-// RFC: rfc/short/rfc5881.md -- Section 3 (a single-hop session is bound to its interface)
+// Design: standards/rfc/short/rfc5880.md -- BFD configuration model
+// RFC: standards/rfc/short/rfc5881.md -- Section 3 (a single-hop session is bound to its interface)
 // Related: bfd.go -- plugin lifecycle that consumes the parsed config
 //
 // BFD plugin config parser. Consumes the JSON-encoded `bfd` section

@@ -1,8 +1,8 @@
 // Design: docs/architecture/ospf/ospf-ext-9-graceful-restart.md -- GR restart-fact non-volatile storage.
 // Related: auth_keystore.go -- shared daemon state client.
-// RFC: rfc/short/rfc3623.md sec 2.1 (store the restart fact + grace period in NVS),
+// RFC: standards/rfc/short/rfc3623.md sec 2.1 (store the restart fact + grace period in NVS),
 //
-//	rfc/short/rfc5187.md sec 3.1 (LSA-ID->prefix preservation) / sec 3.2 (Interface-ID
+//	standards/rfc/short/rfc5187.md sec 3.1 (LSA-ID->prefix preservation) / sec 3.2 (Interface-ID
 //	preservation), persisted alongside the fact for the OSPFv3 family.
 //
 // Restart facts are sent through the daemon-owned state RPC, keyed per engine.

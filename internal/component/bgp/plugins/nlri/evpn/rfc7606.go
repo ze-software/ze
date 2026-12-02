@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc7606.md -- Section 5.4, typed NLRI
-// RFC: rfc/short/rfc7606.md -- Section 5.4; rfc/short/rfc7432.md -- Section 7.1 EVPN NLRI
+// Design: standards/rfc/short/rfc7606.md -- Section 5.4, typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4; standards/rfc/short/rfc7432.md -- Section 7.1 EVPN NLRI
 // Related: types.go -- EVPNRouteType constants and ParseEVPN, the set this reports on
 //
 // RFC 7606 Section 5.4 binds EVPN, and names it as one of its own examples of a

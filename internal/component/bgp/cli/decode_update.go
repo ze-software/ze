@@ -2,10 +2,10 @@
 // Overview: decode.go — top-level decode dispatch
 // Related: decode_mp.go — MP_REACH/MP_UNREACH parsing
 // Related: decode_extcomm.go — the four community attribute renderers
-// RFC: rfc/short/rfc4271.md — path attribute header, flags and the base attribute codes
-// RFC: rfc/short/rfc7606.md — Section 3.g keep-first for a repeated attribute code
-// RFC: rfc/short/rfc4760.md — MP_REACH_NLRI and MP_UNREACH_NLRI (codes 14, 15)
-// RFC: rfc/short/rfc7752.md — BGP-LS attribute (code 29)
+// RFC: standards/rfc/short/rfc4271.md — path attribute header, flags and the base attribute codes
+// RFC: standards/rfc/short/rfc7606.md — Section 3.g keep-first for a repeated attribute code
+// RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI and MP_UNREACH_NLRI (codes 14, 15)
+// RFC: standards/rfc/short/rfc7752.md — BGP-LS attribute (code 29)
 
 package cli
 

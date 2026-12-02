@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — RFC 9552 NLRI framing tests
-// RFC: rfc/short/rfc9552.md
+// RFC: standards/rfc/short/rfc9552.md
 // Related: types.go — parseBGPLS, the NLRI parser under test
 
 package bgpls

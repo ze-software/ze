@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — BGP-LS attribute TLV framework
-// RFC: rfc/short/rfc9552.md — Section 8.2.2 fault management for BGP-LS
+// RFC: standards/rfc/short/rfc9552.md — Section 8.2.2 fault management for BGP-LS
 // Related: rfc7606.go — the RFC 7606 engine and the attrValidators registry
 // Related: ../reactor/session_validation.go — enforceRFC7606, the receive path that acts on the verdict
 

@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS attribute encoding
-// RFC: rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
-// RFC: rfc/short/rfc2865.md -- attribute Length is one octet (Section 5)
+// RFC: standards/rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
+// RFC: standards/rfc/short/rfc2865.md -- attribute Length is one octet (Section 5)
 // Related: handler.go -- Access-Request emission
 // Related: acct.go -- Accounting-Request emission
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/lan-resolver.md -- the negative cache, and the
 // server failure that is never cached
-// RFC: rfc/short/rfc2308.md -- negative caching (Sections 5, 6, 7.1, 7.2, 8)
+// RFC: standards/rfc/short/rfc2308.md -- negative caching (Sections 5, 6, 7.1, 7.2, 8)
 // Related: cache_test.go -- negativeUpstream, scriptedUpstream, ips
 
 package dnsresolver

@@ -1,7 +1,7 @@
 // Design: docs/architecture/isis/isis-10-auth.md -- IS-IS authentication backend (sign side).
 //
-// RFC: rfc/short/rfc5304.md -- IS-IS Cryptographic Authentication (HMAC-MD5, type 54)
-// RFC: rfc/short/rfc5310.md -- IS-IS Generic Cryptographic Authentication (HMAC-SHA, type 3)
+// RFC: standards/rfc/short/rfc5304.md -- IS-IS Cryptographic Authentication (HMAC-MD5, type 54)
+// RFC: standards/rfc/short/rfc5310.md -- IS-IS Generic Cryptographic Authentication (HMAC-SHA, type 3)
 //
 // SignPDU and the encode/layout/digest/checksum machinery. The digest and layout
 // helpers here (computeDigest, the *AuthLayout locators, finalizeLSPChecksum) are

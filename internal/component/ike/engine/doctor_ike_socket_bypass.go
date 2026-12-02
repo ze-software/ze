@@ -1,7 +1,7 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- the runtime phase: checks only the daemon runs
 // Related: doctor_runtime.go -- engineDoctorChecks, where this runtime check is declared and dispatched
 // Related: ../transport/udp.go -- exemptFromIPsec and BypassError, which record the outcome this check reads
-// RFC: rfc/short/rfc4301.md -- IKE traffic needs an explicit BYPASS (Section 5.2)
+// RFC: standards/rfc/short/rfc4301.md -- IKE traffic needs an explicit BYPASS (Section 5.2)
 
 package engine
 

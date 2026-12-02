@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5882.md -- one session per remote system, shared by its clients
+// RFC: standards/rfc/short/rfc5882.md -- one session per remote system, shared by its clients
 // Design: docs/research/bfd-implementation-guide.md -- shared sessions and refcounting
 // Related: engine.go -- EnsureSession and ReleaseSession, the callers
 

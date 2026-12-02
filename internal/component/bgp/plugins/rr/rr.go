@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- route reflector plugin
 // Detail: withdrawal.go -- NLRI tracking and peer-down withdrawal
-// RFC: rfc/short/rfc7911.md -- Section 2, a departure is withdrawn under ze's own Path Identifier
+// RFC: standards/rfc/short/rfc7911.md -- Section 2, a departure is withdrawn under ze's own Path Identifier
 //
 // RFC 4456: BGP Route Reflection.
 // Subscribes to UPDATE events and forwards them to all peers via cache-forward.

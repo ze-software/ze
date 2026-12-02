@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — zero-allocation wire UPDATE builders
-// RFC: rfc/short/rfc4271.md — path attribute order and LOCAL_PREF (Sections 5, 5.1.5)
+// RFC: standards/rfc/short/rfc4271.md — path attribute order and LOCAL_PREF (Sections 5, 5.1.5)
 // Overview: reactor.go — Reactor struct, lifecycle, and connection management
 // Related: reactor_api.go — reactorAPIAdapter for plugin integration
 // Related: reactor_api_forward.go — forwarding uses wire builders

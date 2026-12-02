@@ -1,8 +1,8 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS certificate revocation
 // Detail: eap_tls.go -- the authenticator's tls.Config; peer.go -- the peer's
 // Related: ../../component/ike/engine/remote_cert_checks.go -- the IKE peer chain check that calls VerifyChainsNotRevoked
-// RFC: rfc/short/rfc9190.md -- Section 5.4; rfc/short/rfc5216.md -- Section 5.4
-// RFC: rfc/short/rfc5280.md -- Sections 5.2, 5.2.5, 5.3 and 6.1.3
+// RFC: standards/rfc/short/rfc9190.md -- Section 5.4; standards/rfc/short/rfc5216.md -- Section 5.4
+// RFC: standards/rfc/short/rfc5280.md -- Sections 5.2, 5.2.5, 5.3 and 6.1.3
 
 package eap
 

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc6793.md — the receive-side AS path reconstruction of Section 4.2.3
+// RFC: standards/rfc/short/rfc6793.md — the receive-side AS path reconstruction of Section 4.2.3
 //
 // Drives ParseAttributes (attrparse.go), the ingest path that turns a received
 // UPDATE's attribute bytes into the interned RIB entry. Every case here enters

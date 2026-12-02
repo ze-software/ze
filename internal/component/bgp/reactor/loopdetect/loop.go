@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — route loop detection ingress filter
-// RFC: rfc/short/rfc4271.md
-// RFC: rfc/short/rfc4456.md
+// RFC: standards/rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4456.md
 //
 // Package loopdetect implements the protocol-mandated loop checks of the BGP
 // reactor's ingress. It is engine code, registers nothing, and holds no plugin:

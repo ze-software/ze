@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md — ParseHeader and the per-type length checks
 // Related: rfc4271_header_error_peer_test.go — the refused lengths on the same read path
-// RFC: rfc/short/rfc4271.md — Section 6.1, Bad Message Length
+// RFC: standards/rfc/short/rfc4271.md — Section 6.1, Bad Message Length
 
 package reactor
 

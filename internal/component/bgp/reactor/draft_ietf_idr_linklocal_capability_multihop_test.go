@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- the next hop a relayed route carries
-// RFC: rfc/short/draft-ietf-idr-linklocal-capability.md
+// RFC: standards/rfc/short/draft-ietf-idr-linklocal-capability.md
 // Related: forward_next_hop.go -- the egress next-hop decisions of the forward rails
 // Related: draft_ietf_idr_linklocal_capability_reflect_test.go -- llnhForward, the forward rail harness
 // Overview: draft_ietf_idr_linklocal_capability_test.go -- the same Section 4 sentence under next hop self

@@ -1,5 +1,5 @@
 // Design: docs/guide/l2tp.md -- RADIUS authentication of L2TP subscribers
-// RFC: rfc/short/rfc2865.md -- Section 4.1 credential attributes and their extensions
+// RFC: standards/rfc/short/rfc2865.md -- Section 4.1 credential attributes and their extensions
 // Related: handler.go -- doRADIUS builds the Access-Request for each auth method
 // Related: rfc2865_nas_obligations_test.go -- setupCapturingAuth, decodeCaptured
 

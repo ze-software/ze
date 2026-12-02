@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- RSVP message grammar.
-// RFC: rfc/short/rfc2205.md, rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc2205.md, standards/rfc/short/rfc3209.md
 package rsvpte
 
 import "fmt"

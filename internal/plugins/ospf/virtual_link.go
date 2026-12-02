@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-ext-7-virtual-links.md -- the engine-side virtual-link manager.
 // Related: spf/transitarea.go -- the transit-area SPF resolution this consumes.
 // Related: lsdb/origination.go -- the backbone Router-LSA virtual record this drives.
-// RFC: rfc/short/rfc2328.md (sec 15), rfc/short/rfc5340.md (sec 4.2)
+// RFC: standards/rfc/short/rfc2328.md (sec 15), standards/rfc/short/rfc5340.md (sec 4.2)
 //
 // A virtual link is modeled as a synthetic point-to-point interface in the backbone (Area
 // 0) whose cost and next hop are computed from the transit area's intra-area SPF, not
@@ -277,7 +277,7 @@ func (e *engine) startVirtualInterface(rt *virtualLinkRuntime) {
 	}
 	// No ipsec: RFC 4552 §9 requires "a different SA than the SA of the underlying
 	// interface" for a virtual link, keyed on the global endpoint addresses, and ze
-	// configures no such SA (rfc/short/rfc4552.md, RFC4552-9-1). The interface installer
+	// configures no such SA (standards/rfc/short/rfc4552.md, RFC4552-9-1). The interface installer
 	// holds nothing under a virtual link's name, so wiring it here would protect nothing.
 	ifc.SetNeighborSink(nsmAdapter{table: e.neighbors, onChange: e.originateSelfLSAsDeferred, auth: e.auth})
 	rt.iface = ifc

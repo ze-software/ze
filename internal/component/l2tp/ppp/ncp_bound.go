@@ -2,7 +2,7 @@
 // Related: ncp.go -- runNCPPhase arms the bound and fails the phase at its expiry
 // Related: ncp_restart.go -- applyNCPTransition, the one NCP state edge
 // Related: session_run.go -- run closes LCP at the bound's expiry after session-up
-// RFC: rfc/short/rfc1661.md -- Section 3.7
+// RFC: standards/rfc/short/rfc1661.md -- Section 3.7
 
 package ppp
 

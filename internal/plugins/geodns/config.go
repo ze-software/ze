@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/geodns.md -- geodns config parse + validation
-// RFC: rfc/short/rfc2181.md -- TTL bounds (section 8); rfc/short/rfc2782.md -- SRV records
+// RFC: standards/rfc/short/rfc2181.md -- TTL bounds (section 8); standards/rfc/short/rfc2782.md -- SRV records
 
 package geodns
 

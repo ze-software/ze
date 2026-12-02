@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-1-types.md -- RouterID / AreaID / LinkStateID 4-byte identifiers.
-// RFC: rfc/short/rfc5340.md (§A.3.1 common header, §A.4.2.1 LSA header)
+// RFC: standards/rfc/short/rfc5340.md (§A.3.1 common header, §A.4.2.1 LSA header)
 //
 // RFC 5340 keeps the OSPFv2 4-octet Router ID, Area ID, and Link State ID shapes (the IDs
 // stay IPv4-shaped even though OSPFv3 runs over IPv6). Fixed arrays are comparable with ==

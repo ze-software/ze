@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/filter-irr.md -- re-admitting a route the list did not yet authorize
 // Overview: filter_irr.go -- handleFilterUpdate holds a rejected prefix, apply wakes the worker after a publish
 // Related: readmit_engine.go -- the engine commands the worker sends
-// RFC: rfc/short/rfc2918.md -- ROUTE-REFRESH as the way to re-examine a peer's prefixes
+// RFC: standards/rfc/short/rfc2918.md -- ROUTE-REFRESH as the way to re-examine a peer's prefixes
 
 package filter_irr
 

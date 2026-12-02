@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- joined selected final writes.
 // Related: selected_output.go -- only current Adj-RIB-Out slots are indexed.
-// RFC 4271 Section 9.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.1.3 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

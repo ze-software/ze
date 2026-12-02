@@ -1,7 +1,7 @@
 // Design: docs/architecture/provisioning/dhcp-server.md -- RFC 2131 conformance coverage
 //
 // These tests bind the DHCP server's behavior to the MUST-level requirements of
-// RFC 2131 (rfc/short/rfc2131.md). Each assertion that enforces a requirement
+// RFC 2131 (standards/rfc/short/rfc2131.md). Each assertion that enforces a requirement
 // carries an `RFC requirement: RFC2131-<section>-<n> <polarity>` tag, which is
 // what internal/le/rfc/actions.go reads.
 

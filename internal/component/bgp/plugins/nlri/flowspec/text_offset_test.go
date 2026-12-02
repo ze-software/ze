@@ -1,5 +1,5 @@
 // Design: plugin_encode_text.go — FlowSpec text components encoded to NLRI wire
-// RFC: rfc/short/rfc8956.md — the IPv6 prefix offset (Section 3.1)
+// RFC: standards/rfc/short/rfc8956.md — the IPv6 prefix offset (Section 3.1)
 
 package flowspec
 

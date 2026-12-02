@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- one egress transform, both rails
-// RFC: rfc/short/rfc7911.md — Section 2, a re-advertised route carries the speaker's own Path Identifier
+// RFC: standards/rfc/short/rfc7911.md — Section 2, a re-advertised route carries the speaker's own Path Identifier
 // Related: forward_path_id.go -- fwdPathIDTable and fwdReleaseWithdrawnPathIDs
 // Related: forward_rs.go -- reactorForwardRS, the relay these tests drive
 package reactor

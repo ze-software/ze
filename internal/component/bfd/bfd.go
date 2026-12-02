@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- BFD plugin entry point
+// Design: standards/rfc/short/rfc5880.md -- BFD plugin entry point
 // Design: docs/research/bfd-implementation-guide.md -- ze plugin layout
 // Detail: config.go -- parser for the YANG bfd container
 //

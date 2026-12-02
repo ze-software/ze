@@ -1,6 +1,6 @@
 // Related: ra_send.go -- the sender, the send loop, and the stop path.
 // Related: ra_schedule.go -- the schedule this loop consults.
-// RFC: rfc/full/rfc4861.txt -- Sections 6.2.4, 6.2.5, 6.2.6. RFC 4861 has no rfc/short/ summary and is not enrolled.
+// RFC: standards/rfc/full/rfc4861.txt -- Sections 6.2.4, 6.2.5, 6.2.6. RFC 4861 has no standards/rfc/short/ summary and is not enrolled.
 
 package ppp
 

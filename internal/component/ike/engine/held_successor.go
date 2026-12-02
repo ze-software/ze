@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- accept-in-parallel, and the successor held beside the owner without a Child SA
-// RFC: rfc/short/rfc7296.md -- Rekeying the IKE SA versus Reauthentication (Section 2.8.3), Section 2.25
+// RFC: standards/rfc/short/rfc7296.md -- Rekeying the IKE SA versus Reauthentication (Section 2.8.3), Section 2.25
 // Related: responder.go -- finishResponderEstablish, which holds a successor whose IKE_AUTH Child SA was refused
 // Related: reauth_receive.go -- retireHeldSuccessor, adoptPeerStartedSuccessor, the run-loop half of the held successor
 // Related: fsm.go -- handleInbound, which hands a held successor's message here

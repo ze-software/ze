@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- error notification emission
-// RFC: rfc/short/rfc7296.md -- error handling (Sections 2.21.2, 2.21.3, 2.21.4)
+// RFC: standards/rfc/short/rfc7296.md -- error handling (Sections 2.21.2, 2.21.3, 2.21.4)
 // Related: inbound.go -- the authenticated call sites that answer a refused request
 // Related: register.go -- the out-of-SA dispatch branch that answers an unknown SPI
 //
@@ -152,7 +152,7 @@ func buildErrorNotifyResponse(sa *SA, msgID uint32, exchange uint8, notifyType u
 // The three-step tail repeats at each refusal site, so it lives here once.
 //
 // INVALID_SYNTAX ALSO ENDS THIS NODE'S OWN SA, and that is the fourth step.
-// RFC 7296 Section 2.21.3 (rfc/full/rfc7296.txt:3341-3345): when a peer returns an
+// RFC 7296 Section 2.21.3 (standards/rfc/full/rfc7296.txt:3341-3345): when a peer returns an
 // INVALID_SYNTAX notification, "this error notification is considered fatal in both
 // peers, meaning that the IKE SA is deleted without needing an explicit Delete payload."
 // The peer discards the SA on receipt, so a node that sends one and keeps its own half is

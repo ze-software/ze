@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- BGP-RIB event types
-// RFC: rfc/short/rfc7999.md -- Section 2, the discard action RouteType carries
+// RFC: standards/rfc/short/rfc7999.md -- Section 2, the discard action RouteType carries
 // Related: ../../../component/bgp/plugins/rib/rib_bestchange.go -- publishes BestChange; format must stay in sync
 // Related: ../../rib/routetype/routetype.go -- the forwarding actions RouteType names
 

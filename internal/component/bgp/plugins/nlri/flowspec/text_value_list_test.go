@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/architecture.md — FlowSpec NLRI update text grammar
-// RFC: rfc/short/rfc8955.md — numeric operator (Section 4.2.1.1)
+// RFC: standards/rfc/short/rfc8955.md — numeric operator (Section 4.2.1.1)
 
 package flowspec
 

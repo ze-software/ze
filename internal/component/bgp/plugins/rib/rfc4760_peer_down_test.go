@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — the RIB plugin consumes peer state events
-// RFC: rfc/short/rfc4760.md — multiprotocol extensions, Section 7 error handling
+// RFC: standards/rfc/short/rfc4760.md — multiprotocol extensions, Section 7 error handling
 // Related: ../../reactor/rfc4760_peer_down_link_test.go — the run loop raising the event
 //
 // RFC 4760 Section 7: "the speaker MUST delete all the BGP routes received from that

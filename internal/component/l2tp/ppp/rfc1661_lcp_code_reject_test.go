@@ -2,7 +2,7 @@
 // Related: session_run.go -- lcpCodeRejectEvent, protocolRejectEvent, stopRejectedCode, the echo ticker arm of run
 // Related: ncp.go -- ncpCodeToEvent, ncpCodeRejectEvent
 // Related: lcp_lifecycle_test.go -- runLifecycleSession; ncp_restart_lifetime_test.go -- the IPCP lifecycle helpers
-// Related: rfc/short/rfc1661.md -- RFC1661-4.3-3
+// Related: standards/rfc/short/rfc1661.md -- RFC1661-4.3-3
 //
 // Goal: prove, through the session's real run loop, that a received
 // Code-Reject or Protocol-Reject raises the RXJ+ or RXJ- event RFC 1661

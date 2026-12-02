@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- interior changes repeat BGP selection
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2 cost-change reselection
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2 cost-change reselection
 // The cost-change lifecycle remains tagged.
 package rib
 

@@ -3,7 +3,7 @@
 // it resolves the SR config the same way the engine does and warns when the SRGB/SRLB
 // ranges are unsound (overlap, out of the 20-bit label space, zero Range Size, or a
 // Prefix-SID index beyond the SRGB) before those ranges reach the MPLS data plane.
-// RFC: rfc/short/rfc8665.md (§3.2/§3.3 non-overlapping ranges); rfc/short/rfc8666.md
+// RFC: standards/rfc/short/rfc8665.md (§3.2/§3.3 non-overlapping ranges); standards/rfc/short/rfc8666.md
 
 package ospf
 

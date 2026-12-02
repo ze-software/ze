@@ -1,7 +1,7 @@
 // Design: docs/architecture/route-selection.md -- ordinary selected-route dissemination.
 // Related: docs/architecture/rib/forward-handle.md -- state handles are not advertisements.
 // Related: rfc7947_rs_announcement_election_test.go -- live SDK and peer fixture.
-// RFC: rfc/short/rfc4271.md -- Section 9.1.3 forwarding eligibility and withdrawal after export exclusion.
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.3 forwarding eligibility and withdrawal after export exclusion.
 package reactor
 
 import (

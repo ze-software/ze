@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md -- RFC 8955 Section 4 default-path enforcement for 0x0800 FlowSpec routes.
-// RFC: rfc/short/rfc8955.md -- Section 4, zero-length Next-Hop Network Address on default configuration path.
+// RFC: standards/rfc/short/rfc8955.md -- Section 4, zero-length Next-Hop Network Address on default configuration path.
 // Related: flowspec_redirect_nexthop_wire_test.go -- opted-in draft-simpson next-hop tests.
 // Related: flowspec_redirect_forward_wire_test.go -- opted-in draft-simpson forwarding tests.
 package reactor

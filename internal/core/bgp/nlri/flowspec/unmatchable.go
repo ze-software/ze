@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec component combinations
-// RFC: rfc/short/rfc8955.md
+// RFC: standards/rfc/short/rfc8955.md
 // Overview: types.go — core FlowSpec types, constants, and interface
 // Related: vocabulary.go — KeywordComponentType, the keyword each type is written with
 

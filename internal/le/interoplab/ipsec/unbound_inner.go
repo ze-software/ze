@@ -1,8 +1,8 @@
 // Design: docs/architecture/testing/interop.md -- unbound-inner-address-uniqueness, two clients bound to no pool choosing one inner address.
 // Related: virtualip.go -- the pool-bound sibling scenario, its client table and the inner-route helper.
 // Related: helpers.go -- ESP direction counters, the Ze CLI query and the XFRM policy read.
-// RFC: rfc/short/rfc3948.md -- Section 5.1, two SAs that lead to one inner address.
-// RFC: rfc/short/rfc7296.md -- Sections 2.9 and 2.21.2, TS_UNACCEPTABLE keeps the IKE SA.
+// RFC: standards/rfc/short/rfc3948.md -- Section 5.1, two SAs that lead to one inner address.
+// RFC: standards/rfc/short/rfc7296.md -- Sections 2.9 and 2.21.2, TS_UNACCEPTABLE keeps the IKE SA.
 package ipsec
 
 import (

@@ -1,6 +1,6 @@
 // Design: docs/labs/l2tp-interop.md -- configured Restart timing against pppd.
 // Related: pppinject.go -- bounded L2TP header parsing and PPP frame construction.
-// RFC 1661 Sections 4.1 and 4.6 -- see rfc/short/rfc1661.md.
+// RFC 1661 Sections 4.1 and 4.6 -- see standards/rfc/short/rfc1661.md.
 package main
 
 import (

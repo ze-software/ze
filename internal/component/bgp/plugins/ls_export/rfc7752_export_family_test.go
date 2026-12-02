@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native origination contract
-// RFC: rfc/short/rfc7752.md
+// RFC: standards/rfc/short/rfc7752.md
 // Related: export_state.go -- the announce command names the family
 //
 // VALIDATES: every Node, Link and Prefix NLRI the native producer originates is

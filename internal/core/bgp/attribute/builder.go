@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — path attribute encoding
-// RFC: rfc/short/rfc4271.md — attribute header size class and ascending emission order (Sections 4.3, 5)
+// RFC: standards/rfc/short/rfc4271.md — attribute header size class and ascending emission order (Sections 4.3, 5)
 // Related: attribute.go — WriteAttrTo and AttrWireLen, the per-attribute primitives this file emits through
 
 package attribute

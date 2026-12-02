@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospfv3-6-interop-coverage.md -- OSPFv3 stub-area policy for the ABR
 // inter-area summary set (the v6 counterpart of spf.applyAreaTypePolicy).
-// RFC: rfc/short/rfc5340.md (sec 3.5 inter-area), rfc/short/rfc2328.md (sec 3.6 stub areas)
+// RFC: standards/rfc/short/rfc5340.md (sec 3.5 inter-area), standards/rfc/short/rfc2328.md (sec 3.6 stub areas)
 //
 // The shared SPF computer feeds the per-destination-area stub/NSSA policy to BOTH families
 // via SummaryInput.Policies. The OSPFv2 summary path applies it in spf.applyAreaTypePolicy;

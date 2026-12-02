@@ -3,7 +3,7 @@
 // Related: delegated_prefix.go -- deriveDelegatedAddress, the /64 each unit takes
 // Related: register.go -- subscribes the lease events and starts this worker
 //
-// RFC: rfc/short/rfc9915.md, rfc/short/rfc7084.md
+// RFC: standards/rfc/short/rfc9915.md, standards/rfc/short/rfc7084.md
 
 package iface
 

@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/nlri-evpn.md -- explicit EVPN route origination
 // Related: encode.go -- route-command keyword parser that selects the index
 // Related: plugin.go -- NLRI-only encoder that selects the index
-// RFC: rfc/short/rfc9136.md
+// RFC: standards/rfc/short/rfc9136.md
 
 package evpn
 

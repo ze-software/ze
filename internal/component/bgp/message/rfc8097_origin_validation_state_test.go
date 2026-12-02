@@ -4,7 +4,7 @@
 // Related: internal/core/bgp/attribute/extcomm_hex.go -- ParseExtendedCommunityHex
 // Related: internal/core/bgp/attribute/origin.go -- WriteAttributesOrdered
 // Related: update_build.go -- UpdateBuilder.Build
-// RFC 8097 Section 2 -- see rfc/short/rfc8097.md
+// RFC 8097 Section 2 -- see standards/rfc/short/rfc8097.md
 
 package message
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — MVPN NLRI plugin
-// RFC: rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), Sections 4, 4.5 and 4.6
+// RFC: standards/rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), Sections 4, 4.5 and 4.6
 // Related: rfc7606.go -- the RFC 7606 Section 5.4 ruling over the route types declared here
 //
 // Package bgp_mvpn implements Multicast VPN NLRI (RFC 6514, SAFI 5).

@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- receive UPDATE coalescing.
 // Related: session_validation.go -- enforcement of the shared classification.
-// RFC 7606 Sections 3, 5.3 and 6 -- see rfc/short/rfc7606.md.
+// RFC 7606 Sections 3, 5.3 and 6 -- see standards/rfc/short/rfc7606.md.
 package reactor
 
 import (

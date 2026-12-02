@@ -4,8 +4,8 @@
 // Related: responder_eap.go -- the second responder producer, which narrows identically
 // Related: responder.go -- buildAuthResponse, the responder producer that narrows
 // Related: rekey.go -- respondChildRekey, which narrows against the scope in use
-// RFC: rfc/short/rfc7296.md -- Traffic Selector negotiation (Section 2.9, Section 2.9.2)
-// RFC: rfc/short/rfc7296.md -- Traffic Selector payload encoding (Section 3.13.1)
+// RFC: standards/rfc/short/rfc7296.md -- Traffic Selector negotiation (Section 2.9, Section 2.9.2)
+// RFC: standards/rfc/short/rfc7296.md -- Traffic Selector payload encoding (Section 3.13.1)
 
 package engine
 

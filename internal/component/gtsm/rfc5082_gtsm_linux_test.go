@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
+// Design: standards/rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
 // Overview: gtsm.go, route_linux.go -- the kernel state these proofs assert
 // Related: netns_linux_test.go, packet_linux_test.go -- the namespace and the frames
 //

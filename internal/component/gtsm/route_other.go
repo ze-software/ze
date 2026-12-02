@@ -1,6 +1,6 @@
 //go:build !linux
 
-// Design: rfc/short/rfc5082.md -- the transmit half of the related-message rule
+// Design: standards/rfc/short/rfc5082.md -- the transmit half of the related-message rule
 // Overview: route_linux.go -- the implementation this stands in for
 
 package gtsm

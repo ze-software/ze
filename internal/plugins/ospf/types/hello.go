@@ -3,7 +3,7 @@
 // in the codec. OSPFv2 uses NetworkMask + IP-address DR/BDR; OSPFv3 uses InterfaceID +
 // Router-ID DR/BDR (RFC 5340 sec A.3.2). The engine's neighbor FSM reads the common fields
 // and applies AF-aware checks (the Network Mask match is OSPFv2-only).
-// RFC: rfc/short/rfc5340.md (§A.3.2 Hello), rfc/short/rfc5838.md (§2.4 AF-bit)
+// RFC: standards/rfc/short/rfc5340.md (§A.3.2 Hello), standards/rfc/short/rfc5838.md (§2.4 AF-bit)
 
 package types
 

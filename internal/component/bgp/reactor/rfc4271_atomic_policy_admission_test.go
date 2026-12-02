@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- policy admission precedes relay dispatch.
 // Related: rfc4271_atomic_aggregate_policy_rewrite_test.go -- the original six-case wire regression.
-// RFC: rfc/short/rfc4271.md -- Section 5.1.6; additional identity refusals are release policy.
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.6; additional identity refusals are release policy.
 // RFC naming: untagged -- admission integration probes without a producer-break record or root coverage claim.
 package reactor
 

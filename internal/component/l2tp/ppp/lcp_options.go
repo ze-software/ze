@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-implementation-guide.md -- LCP options + negotiation
 // Related: lcp.go -- Configure-Request/Ack/Nak/Reject packets that carry options
-// RFC: rfc/short/rfc1661.md
+// RFC: standards/rfc/short/rfc1661.md
 
 package ppp
 

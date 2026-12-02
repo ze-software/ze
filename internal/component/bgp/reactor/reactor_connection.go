@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc4271.md — Section 6.8, connection collision detection
-// RFC 4486 Section 4 -- see rfc/short/rfc4486.md; admission refusal subcode.
+// RFC: standards/rfc/short/rfc4271.md — Section 6.8, connection collision detection
+// RFC 4486 Section 4 -- see standards/rfc/short/rfc4486.md; admission refusal subcode.
 // Design: docs/architecture/core-design.md — TCP accept and collision detection (RFC 4271 §6.8)
 // Overview: reactor.go — BGP reactor event loop and peer management
 

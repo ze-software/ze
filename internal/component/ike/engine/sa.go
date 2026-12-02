@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- IKE SA state
-// RFC: rfc/short/rfc7296.md -- IKE SA SPIs and state (Section 2.6)
+// RFC: standards/rfc/short/rfc7296.md -- IKE SA SPIs and state (Section 2.6)
 package engine
 
 import (

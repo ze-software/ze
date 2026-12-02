@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec NLRI plugin
-// RFC: rfc/short/rfc8955.md — traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8955.md — traffic filtering actions (Section 7)
 // Related: ../../../../../core/bgp/attribute/flowspec_encode.go — the shared action encoders
 
 package flowspec

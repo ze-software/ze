@@ -1,8 +1,8 @@
 // Design: docs/architecture/core-design.md — peer run loop and session lifecycle
 // Overview: peer.go — Peer struct, accessors, lifecycle API
 // Related: peer_run.go — the run loop parks in holdAdminDown
-// RFC: rfc/short/rfc4486.md -- Section 4, Administrative Shutdown and Connection Rejected
-// RFC: rfc/short/rfc9003.md -- Section 2, Shutdown Communication
+// RFC: standards/rfc/short/rfc4486.md -- Section 4, Administrative Shutdown and Connection Rejected
+// RFC: standards/rfc/short/rfc9003.md -- Section 2, Shutdown Communication
 
 package reactor
 

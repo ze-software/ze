@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — FlowSpec validation on receive
-// RFC: rfc/short/rfc8955.md — component combinations (Section 4.2)
+// RFC: standards/rfc/short/rfc8955.md — component combinations (Section 4.2)
 
 package rib
 

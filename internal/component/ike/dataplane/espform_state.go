@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- one Child SA receives both ESP forms
 // Detail: espform_fastpath_linux.go -- the fast path's attach lifecycle, which fills this state
 // Related: espform_program_linux.go -- the rewrite program the fast path attaches
-// RFC: rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
+// RFC: standards/rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
 
 package dataplane
 

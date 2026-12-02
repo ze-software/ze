@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2865.md -- the packet and attribute wire rules of Sections 2.5, 3 and 5
+// RFC: standards/rfc/short/rfc2865.md -- the packet and attribute wire rules of Sections 2.5, 3 and 5
 // Related: packet.go -- EncodeTo and Decode, the producers of the wire rules
 // Related: client.go -- Exchange, the retransmit loop and the response path
 

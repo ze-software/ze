@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/filter-path-asn.md -- the reject-asn filter plugin
-// RFC: rfc/short/rfc6793.md -- AS path reconstruction on receive (Section 4.2.3)
+// RFC: standards/rfc/short/rfc6793.md -- AS path reconstruction on receive (Section 4.2.3)
 
 package filter_path_asn
 

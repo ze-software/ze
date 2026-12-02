@@ -1,8 +1,8 @@
 // Design: docs/architecture/testing/ci-format.md -- mock RADIUS server for AAA testing
 // Overview: radius.go -- the mock server whose Access-Request branch this extends
 // Related: docs/guide/radius.md -- the auth-method values this branch answers
-// RFC: rfc/short/rfc3579.md -- EAP-Message (3.1), Message-Authenticator (3.2)
-// RFC: rfc/short/rfc2865.md -- Section 5.24 State
+// RFC: standards/rfc/short/rfc3579.md -- EAP-Message (3.1), Message-Authenticator (3.2)
+// RFC: standards/rfc/short/rfc2865.md -- Section 5.24 State
 //
 // The EAP half of the mock RADIUS server. It answers an Access-Request bearing
 // EAP-Message with a real Access-Challenge: its own EAP-Message run, its own

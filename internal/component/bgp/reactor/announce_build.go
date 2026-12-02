@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — one exactly-sized one-pass writer for every announce rail
-// RFC: rfc/short/rfc4271.md — attribute header size class (Section 4.3) and ascending emission order (Section 5)
-// RFC: rfc/short/rfc6793.md — two- versus four-octet AS_PATH encoding toward the destination
+// RFC: standards/rfc/short/rfc4271.md — attribute header size class (Section 4.3) and ascending emission order (Section 5)
+// RFC: standards/rfc/short/rfc6793.md — two- versus four-octet AS_PATH encoding toward the destination
 // Overview: forward_build.go — attrEmitter and the edit-set contract this file drives
 // Related: reactor_api_batch.go — the established-peer announce rail
 // Related: peer_rib_routes.go — the initial-sync drain announce rail

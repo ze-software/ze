@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- RFC 8671 Section 5.2 pre-policy Adj-RIB-Out emission
-// RFC: rfc/short/rfc8671.md -- Section 5.2 (Pre-policy Adj-RIB-Out candidates before export policy)
+// RFC: standards/rfc/short/rfc8671.md -- Section 5.2 (Pre-policy Adj-RIB-Out candidates before export policy)
 // Related: reactor_api_forward.go -- forwardUpdateSection
 // Related: forward_rs.go -- reactorForwardRSSection
 // Related: egress_inject_filter.go -- exportFilterFromFacts

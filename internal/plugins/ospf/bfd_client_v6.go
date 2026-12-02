@@ -3,7 +3,7 @@
 // IPv6 single-hop session end-to-end; OSPF adds NO transport code.
 // Design: docs/architecture/ospf/ospfv3-3-ipv6-transport.md -- OSPFv3 is our OSPF; the BFD GTSM-255
 // single-hop unicast session is independent of base OSPFv3's Hop-Limit-1 multicast.
-// RFC: rfc/short/rfc5881.md -- BFD for IPv4/IPv6 single hop.
+// RFC: standards/rfc/short/rfc5881.md -- BFD for IPv4/IPv6 single hop.
 //
 // The IPv6 (OSPFv3) BFD request builder. The shared client lifecycle lives in bfd_client.go;
 // the ONLY per-address-family divergence is this builder (the link-local pair) versus the

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS peer
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3, protected success result indication (Section 2.5)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3, protected success result indication (Section 2.5)
 //
 // The PEER half of RFC 9190 Section 2.5. The authenticator half is
 // tlsMethod.indicateSuccess (eap_tls.go), which writes the encrypted record;

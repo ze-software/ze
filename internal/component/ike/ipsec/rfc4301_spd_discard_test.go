@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: spd_policy.go -- parseSPDPolicy and ValidateSPDPolicies, the producers
-// RFC: rfc/short/rfc4301.md -- SPD dispositions (Sections 4.4.1, 7.4)
+// RFC: standards/rfc/short/rfc4301.md -- SPD dispositions (Sections 4.4.1, 7.4)
 package ipsec
 
 import (

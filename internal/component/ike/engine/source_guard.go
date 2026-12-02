@@ -2,7 +2,7 @@
 // Related: unmatched_xfrm_interface.go -- the source BYPASS entries this guard makes sound
 // Related: established.go -- the Child SA route events that fill the guard tables
 // Related: doctor_source_guard.go -- the ipsec-source-guard check, which reports the refusals recorded here
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
 
 package engine
 

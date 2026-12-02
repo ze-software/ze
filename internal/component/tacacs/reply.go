@@ -1,7 +1,7 @@
 // Design: docs/architecture/aaa-tacacs.md
 // Related: client.go -- validates replies before retaining a connection.
 // Related: authen.go, author.go, acct.go -- decode validated bodies.
-// RFC 8907 Sections 4.5, 5.2, 6.2 and 7.2 -- see rfc/short/rfc8907.md.
+// RFC 8907 Sections 4.5, 5.2, 6.2 and 7.2 -- see standards/rfc/short/rfc8907.md.
 package tacacs
 
 import (

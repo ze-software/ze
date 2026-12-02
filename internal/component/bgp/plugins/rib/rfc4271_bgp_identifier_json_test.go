@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path selection
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2.2, the ordered tie-breaking criteria
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.2, the ordered tie-breaking criteria
 // Related: rfc4271_bgp_identifier_test.go -- the same requirement on the structured rail
 // Related: format/text.go -- appendPeerJSON, which writes remote.router-id
 // Related: rib.go -- updatePeerMetadata, which reads it back

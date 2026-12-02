@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-ext-16-ipsec-auth.md -- RFC 4552 IPsec readiness doctor check.
 // Related: ipsec_install.go -- the installer whose kernel dependency this check probes.
 // Related: register.go -- registerOSPFIPsecDoctor wires this into the doctor runner.
-// RFC: rfc/short/rfc4552.md -- OSPFv3 IPsec (needs CAP_NET_ADMIN + kernel XFRM).
+// RFC: standards/rfc/short/rfc4552.md -- OSPFv3 IPsec (needs CAP_NET_ADMIN + kernel XFRM).
 //
 // The check is a no-op unless an IPv6-family interface configures IPsec; when it does and
 // the kernel XFRM dataplane cannot be reached, it warns (spec-ospf-ext-16 AC-12 / R-7) so

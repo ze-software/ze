@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS conversation rules
-// RFC: rfc/short/rfc5216.md -- Section 2.1.1 (Start and first Response) and Section 3 (packet fields)
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.1.1 (Start and first Response) and Section 3 (packet fields)
 //
 // RFC 5216 Section 2.1.1 opens the conversation with one packet from each side:
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- BGP message parsing for offline MRT analysis
-// RFC: rfc/short/rfc6396.md -- AS width and MP_REACH constraints per record type
+// RFC: standards/rfc/short/rfc6396.md -- AS width and MP_REACH constraints per record type
 // Related: bgp_attribute.go -- typed path-attribute decoders (MP_REACH, aggregator, communities)
 // Related: format.go -- attribute string rendering for display and matching
 

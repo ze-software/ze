@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owner
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 // Related: rr.go -- peer down drops the transaction; forwards pass the forward gate
 // Related: departure_wait.go -- the departures each phase waits for
 // Related: validation.go -- the revalidation relays each phase waits for

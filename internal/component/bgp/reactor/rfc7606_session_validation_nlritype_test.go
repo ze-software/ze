@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 5.4 typed NLRI; rfc/short/rfc9552.md -- Section 5.2
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4 typed NLRI; standards/rfc/short/rfc9552.md -- Section 5.2
 // Overview: session_validation_nlritype.go -- the ingress filter these tests drive
 //
 // RFC 7606 Section 5.4 is enforced at ingress, not at the RIB, because the RIB is not the

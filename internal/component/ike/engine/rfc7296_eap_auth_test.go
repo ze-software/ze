@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc7296.md -- Section 2.16, EAP responder authentication
+// Design: standards/rfc/short/rfc7296.md -- Section 2.16, EAP responder authentication
 // Related: responder_eap.go -- computeServerAuth, the guard these tests drive
 
 package engine

@@ -1,7 +1,7 @@
 // Design: docs/architecture/pki/pki-store.md -- PKI config parser
 // Related: config.go -- verifyKeyMatchesCert reads a certificate's key through here
 // Related: types.go -- the certificate summaries name the key through here
-// RFC: rfc/full/rfc8410.txt -- Section 4, the id-Ed448 SubjectPublicKeyInfo
+// RFC: standards/rfc/full/rfc8410.txt -- Section 4, the id-Ed448 SubjectPublicKeyInfo
 
 package pki
 

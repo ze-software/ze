@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- Loc-RIB monitoring and the receiver's per-peer families.
-// RFC: rfc/short/rfc9069.md
+// RFC: standards/rfc/short/rfc9069.md
 
 package bmp
 

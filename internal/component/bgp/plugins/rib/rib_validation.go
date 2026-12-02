@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- validation and route selection
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 mitigation policy
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 mitigation policy
 package rib
 
 import (

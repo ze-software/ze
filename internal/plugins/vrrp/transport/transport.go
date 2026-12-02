@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9568.md -- Section 7.2 (transmit identity), Constants (dst/proto)
+// RFC: standards/rfc/short/rfc9568.md -- Section 7.2 (transmit identity), Constants (dst/proto)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP raw-socket transport orchestrator
 //
 // The transport is the byte pipe between the raw sockets and the VRRP engine

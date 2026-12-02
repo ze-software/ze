@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-2-traffic-engineering.md -- the TE opaque consumer.
-// RFC: rfc/short/rfc3630.md (TE LSA), rfc/short/rfc5392.md (inter-AS TE), rfc/short/rfc5250.md
+// RFC: standards/rfc/short/rfc3630.md (TE LSA), standards/rfc/short/rfc5392.md (inter-AS TE), standards/rfc/short/rfc5250.md
 // sec 5 (Type-11 reachability).
 //
 // This is the ext-2 consumer of the ext-1 opaque carrier. It registers Opaque type 1

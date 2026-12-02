@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- accept-in-parallel, and a reauthentication the gateway of an `initiate` peer starts
-// RFC: rfc/short/rfc7296.md -- Rekeying the IKE SA versus Reauthentication (Section 2.8.3)
+// RFC: standards/rfc/short/rfc7296.md -- Rekeying the IKE SA versus Reauthentication (Section 2.8.3)
 // Related: register.go -- tryResponderSAInit, the admission gate that asks matchReauthenticatingPeer
 // Related: responder.go -- finishResponderEstablish, which signals supersede only once the successor's Child SA is installed
 // Related: fsm.go -- runInitiator and runResponder, the two run loops that adopt or retire the successor

@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- synchronous AC expectations.
 // Related: script_linux.go -- raw reads remain available to wire assertions.
-// RFC 1661 Section 5.8 -- see rfc/short/rfc1661.md.
+// RFC 1661 Section 5.8 -- see standards/rfc/short/rfc1661.md.
 
 package pppoeac
 

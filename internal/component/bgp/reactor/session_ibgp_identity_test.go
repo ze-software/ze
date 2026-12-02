@@ -2,8 +2,8 @@
 // Overview: session_negotiate.go — negotiateWith, the producer under test
 // Related: session_as_migration.go — isIBGPWith, the one rule for the internal verdict
 // Related: peer.go — openAdvertisedAS and sessionPeerAS, the AS this session's peer is judged by
-// RFC: rfc/short/rfc4271.md — the Decision Process takes a different arm for an internal peer
-// RFC: rfc/short/rfc6793.md — a four-octet speaker sends AS_TRANS in My Autonomous System
+// RFC: standards/rfc/short/rfc4271.md — the Decision Process takes a different arm for an internal peer
+// RFC: standards/rfc/short/rfc6793.md — a four-octet speaker sends AS_TRANS in My Autonomous System
 
 package reactor
 

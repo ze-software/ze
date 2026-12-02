@@ -1,5 +1,5 @@
 // Design: docs/architecture/meta/README.md -- route metadata on a received event
-// RFC: rfc/short/rfc9494.md -- Section 4.3, processing a received LLGR_STALE route
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, processing a received LLGR_STALE route
 // Related: reactor_notify.go -- notifyMessageReceiver, the ingress pass and msg.Meta
 // Related: session_negotiate.go -- retainAdvertisedLLGR, localLLGR from Ze's own OPEN
 

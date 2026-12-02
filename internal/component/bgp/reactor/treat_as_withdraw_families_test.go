@@ -1,6 +1,6 @@
 // Overview: session_read.go — processMessage treat-as-withdraw synthesis + dispatch
 // Overview: session_validation.go — mpFamilyDispatchable negotiation predicate (D-5)
-// RFC: rfc/short/rfc7606.md — Section 2 (treat-as-withdraw), Section 3.g (one MP_UNREACH/UPDATE)
+// RFC: standards/rfc/short/rfc7606.md — Section 2 (treat-as-withdraw), Section 3.g (one MP_UNREACH/UPDATE)
 
 package reactor
 
@@ -8,8 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"testing"
-
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )

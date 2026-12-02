@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- FlowSpec to firewall translation
-// RFC: rfc/short/rfc8955.md -- FlowSpec component types and traffic actions
+// RFC: standards/rfc/short/rfc8955.md -- FlowSpec component types and traffic actions
 
 package flowspecfirewall
 
@@ -221,7 +221,7 @@ func componentToMatch(comp flowspec.FlowComponent, fam family.Family) ([]firewal
 			return nil, err
 		}
 		if fam.AFI == family.AFIIPv6 {
-			// RFC 8956 Section 3.4 -- see rfc/short/rfc8956.md.
+			// RFC 8956 Section 3.4 -- see standards/rfc/short/rfc8956.md.
 			return []firewall.Match{firewall.MatchICMPv6Type{Type: uint8(val)}}, nil
 		}
 		return []firewall.Match{firewall.MatchICMPType{Type: uint8(val)}}, nil

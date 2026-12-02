@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- AS-PATH wire encoding
-// RFC: rfc/short/rfc6793.md -- ASN4-to-ASN2 transcoding for RS-client forwarding
-// RFC: rfc/short/rfc7947.md -- Route Server: MUST NOT modify AS_PATH semantics
+// RFC: standards/rfc/short/rfc6793.md -- ASN4-to-ASN2 transcoding for RS-client forwarding
+// RFC: standards/rfc/short/rfc7947.md -- Route Server: MUST NOT modify AS_PATH semantics
 // Related: aspath_slot.go -- ASPathEdit, the edit-set rail that prepends on EBGP egress
 // Related: aspath_collapse.go -- CollapseAS4Family, the ingest step that makes every
 // payload here four-octet truth, which is why this file only narrows

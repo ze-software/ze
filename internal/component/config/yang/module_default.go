@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md -- YANG type validation
 // Related: validator.go -- the type checks a canonical default then goes through
-// RFC: rfc/short/rfc7950.md -- integer notations of a module default (Sections 9.1, 9.2.1)
+// RFC: standards/rfc/short/rfc7950.md -- integer notations of a module default (Sections 9.1, 9.2.1)
 
 package yang
 

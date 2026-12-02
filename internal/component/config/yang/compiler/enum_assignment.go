@@ -2,7 +2,7 @@
 // declaration of an enumeration's value set.
 // Related: loader_structure.go -- checkStructure refuses an enumeration this file cannot assign.
 // Related: enum.go -- the schema-node reader that orders names by these values.
-// RFC: rfc/short/rfc7950.md -- Section 9.6.4.2, the value statement.
+// RFC: standards/rfc/short/rfc7950.md -- Section 9.6.4.2, the value statement.
 
 package compiler
 

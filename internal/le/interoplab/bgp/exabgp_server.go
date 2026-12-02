@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the mock ExaBGP speaker
 // Related: exabgp_server_nobgp.go -- what the personality answers without the gate
 // Related: exabgp_case_test.go -- the case reader's refusals and its sequence order
-// RFC: rfc/short/rfc9003.md Section 2
+// RFC: standards/rfc/short/rfc9003.md Section 2
 //
 // The personality renders each UPDATE it receives as ExaBGP JSON, through
 // bridge.WireUpdateToExabgpJSON, which reads the message with the BGP engine's

@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- per-family LLGR capability interop proof.
-// RFC: rfc/short/rfc9494.md -- Section 5 per-AFI/SAFI affirmative LLGR configuration.
+// RFC: standards/rfc/short/rfc9494.md -- Section 5 per-AFI/SAFI affirmative LLGR configuration.
 // Related: check_llgr.go -- shared FRR session identity and LLGR text parser helpers.
 package bgp
 

@@ -4,7 +4,7 @@
 // through its advertised SRGB (RFC 8665 Section 3.2/5); AdjSIDLabel resolves the
 // Adj-SID for a Q-segment across a specific adjacency (Section 6.1). ext-6 only
 // READS these maps; it never parses SR TLVs.
-// RFC: rfc/short/rfc8665.md (Section 5 Prefix-SID, Section 6.1 Adj-SID)
+// RFC: standards/rfc/short/rfc8665.md (Section 5 Prefix-SID, Section 6.1 Adj-SID)
 
 package ospf
 

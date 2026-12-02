@@ -2,7 +2,7 @@
 // Related: loader.go -- LoadConfig refuses a config this walk rejects
 // Related: cli/cmd_validate.go -- `ze config validate` runs the same walk
 // Related: validate_mandatory_bgp.go -- the bgp share of the mandatory check
-// RFC: rfc/short/rfc7950.md
+// RFC: standards/rfc/short/rfc7950.md
 
 package config
 

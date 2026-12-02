@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/qualifiers.md -- Which Writer to Call, WriteLabelStack
-// RFC: rfc/short/rfc8277.md -- Sections 2.2 and 2.3, the S bit on transmission
+// RFC: standards/rfc/short/rfc8277.md -- Sections 2.2 and 2.3, the S bit on transmission
 // Overview: types.go -- LabeledUnicast.WriteTo
 // Related: rfc8277_test.go -- the S bit of stacks built from label values
 

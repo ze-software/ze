@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- what a forwarded route carries
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Related: reactor_notify.go -- notifyMessageReceiver, the ingress loop and the RIB dispatch
 // Related: filter_ordered.go -- runIngressPolicyChain, where an import policy computes the preference
 // Related: forward_local_pref.go -- applyFactsLocalPref, the LOCAL_PREF a forwarded route leaves with

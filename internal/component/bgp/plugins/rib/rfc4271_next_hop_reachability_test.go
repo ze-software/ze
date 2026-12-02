@@ -1,6 +1,6 @@
 // Design: docs/architecture/route-selection.md -- next-hop admission and reselection
 // Related: rib_commands.go, rib_aigp.go, rfc4271_igp_cost_reselect_test.go
-// RFC: rfc/short/rfc4271.md -- Sections 9.1.2 and 9.1.2.1
+// RFC: standards/rfc/short/rfc4271.md -- Sections 9.1.2 and 9.1.2.1
 package rib
 
 import (

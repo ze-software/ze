@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owner
 // RFC naming: untagged -- tests machinery RFC 8212 default reject relies on, not the Section 3 verdict itself, which rfc8212_default_reject_test.go and the test/plugin/rfc8212-* carriers prove.
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 // Related: source_policy.go -- the handler these tests drive
 
 package rs

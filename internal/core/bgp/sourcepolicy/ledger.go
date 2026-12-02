@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owners
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 // Related: ../../../component/bgp/plugins/rib/source_policy.go -- bgp-rib's store-specific phases
 // Related: ../../../component/bgp/plugins/adj_rib_in/source_policy.go -- bgp-adj-rib-in's store-specific phases
 

@@ -2,7 +2,7 @@
 // Related: unprotected_eap.go -- unprotForgedAuthHex and unprotDropCount, which this checker reuses.
 // Related: suspicious.go -- injectOutOfSA, the raw datagram route.
 // Related: checkers.go -- the scenario table that names checkInitiatorSurvivesUnprotectedAuthResponse.
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.4-3.
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.4-3.
 package ipsec
 
 import (

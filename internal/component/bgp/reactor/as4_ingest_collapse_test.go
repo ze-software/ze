@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/as4.md -- the RFC 6793 Section 4.2.3 receive procedure
-// RFC: rfc/short/rfc6793.md -- AS4_PATH reconstruction and the NEW-speaker discard
+// RFC: standards/rfc/short/rfc6793.md -- AS4_PATH reconstruction and the NEW-speaker discard
 // Related: session_read.go -- processMessage, the ingest site under test
 // Related: reactor_api_forward.go -- forwardUpdateCore, the general forward rail
 // Related: forward_rs.go -- reactorForwardRS, the route-server rail

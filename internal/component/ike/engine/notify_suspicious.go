@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- the out-of-SA path and the protected notice over the peer's SA
-// RFC: rfc/short/rfc7296.md -- Error Handling Outside IKE SA (Section 2.21.4)
+// RFC: standards/rfc/short/rfc7296.md -- Error Handling Outside IKE SA (Section 2.21.4)
 // Related: notify_error.go -- the unprotected INVALID_IKE_SPI the same datagram can draw, and the token bucket
 // Related: notify_invalid_msgid.go -- the other emitter that raises a NEW INFORMATIONAL request
 // Related: register.go -- the two dispatch loops that call noteSuspicious

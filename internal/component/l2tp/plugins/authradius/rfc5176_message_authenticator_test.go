@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- CoA/DM listener
-// RFC: rfc/short/rfc5176.md -- Section 3.4 Message-Authenticator on a CoA-Request
+// RFC: standards/rfc/short/rfc5176.md -- Section 3.4 Message-Authenticator on a CoA-Request
 // Related: coa.go -- coaListener.handlePacket, the only gate on an inbound request
 //
 // VALIDATES: that the CoA/DM listener acts on a Disconnect-Request signed the

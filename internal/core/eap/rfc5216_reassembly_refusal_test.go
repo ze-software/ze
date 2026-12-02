@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS fragment reassembly guards
-// RFC: rfc/short/rfc5216.md -- Section 2.1.5 fragmentation and reassembly, Section 3 flags
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.1.5 fragmentation and reassembly, Section 3 flags
 //
 // VALIDATES: the receive side refuses a fragmented TLS message whose first
 // fragment lacks the L bit, and refuses a reassembly whose octet total exceeds

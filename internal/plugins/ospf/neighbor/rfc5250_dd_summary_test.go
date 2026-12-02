@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-1-opaque-framework.md -- type-9 opaque LSAs in
 // the Database summary list.
-// RFC: rfc/short/rfc5250.md -- Section 3.2 (Database Exchange with opaque LSAs).
+// RFC: standards/rfc/short/rfc5250.md -- Section 3.2 (Database Exchange with opaque LSAs).
 package neighbor
 
 import (

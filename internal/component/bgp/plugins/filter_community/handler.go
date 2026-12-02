@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — community filter egress AttrModHandlers
-// RFC: rfc/short/rfc1997.md — COMMUNITY, a list of 4-octet values
-// RFC: rfc/short/rfc4360.md — EXTENDED_COMMUNITY, a list of 8-octet values
-// RFC: rfc/short/rfc8092.md — LARGE_COMMUNITY, a list of 12-octet values
+// RFC: standards/rfc/short/rfc1997.md — COMMUNITY, a list of 4-octet values
+// RFC: standards/rfc/short/rfc4360.md — EXTENDED_COMMUNITY, a list of 8-octet values
+// RFC: standards/rfc/short/rfc8092.md — LARGE_COMMUNITY, a list of 12-octet values
 // Overview: filter_community.go — plugin entry point
 // Related: egress.go — egress filter accumulates ops
 // Related: filter.go — ingress filter (direct payload mutation)

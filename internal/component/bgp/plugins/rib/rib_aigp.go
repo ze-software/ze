@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md
-// RFC: rfc/short/rfc7311.md -- Sections 3.4.3 and 4.1
+// RFC: standards/rfc/short/rfc7311.md -- Sections 3.4.3 and 4.1
 package rib
 
 import (

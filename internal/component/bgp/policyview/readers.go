@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain, "The BGP route view"
-// RFC: rfc/short/rfc7606.md -- attribute length checks (Section 7)
+// RFC: standards/rfc/short/rfc7606.md -- attribute length checks (Section 7)
 // Related: view.go -- the view and its caches
 // Related: register.go -- which field each reader serves
 //

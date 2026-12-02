@@ -5,7 +5,7 @@
 // operator configured the remote half of both at different policy priorities, on every
 // responder path and at install.
 // PREVENTS: an unbound peer taking another peer's inner address, the gap RFC 3948
-// Section 5.1 names (rfc/audit/rfc3948/RFC3948-5.1-1.json).
+// Section 5.1 names (standards/rfc/audit/rfc3948/RFC3948-5.1-1.json).
 
 package engine
 

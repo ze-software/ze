@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS over TLS 1.3
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3, protected success result indication (Section 2.5)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3, protected success result indication (Section 2.5)
 //
 // RFC 9190 Section 2.5 adds one packet to a successful EAP-TLS 1.3 conversation
 // that RFC 5216 never had:

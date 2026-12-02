@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-ext-16-ipsec-auth.md -- RFC 4552 IPsec installer (IPv6 family).
 // Related: config_ipsec.go -- the validated per-interface IPsec block this consumes.
 // Related: v3/transport/transport.go -- InterfaceSource supplies the link-local + ifindex.
-// RFC: rfc/short/rfc4552.md -- OSPFv3 IPsec AH/ESP; rfc/short/rfc4303.md -- ESP SPI/keys.
+// RFC: standards/rfc/short/rfc4552.md -- OSPFv3 IPsec AH/ESP; standards/rfc/short/rfc4303.md -- ESP SPI/keys.
 //
 // The installer translates the RFC 4552 manual-SA config into kernel transport-mode
 // SAs and proto-89 policies via the shared internal/component/ike/dataplane seam, keyed

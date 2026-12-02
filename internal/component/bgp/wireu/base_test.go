@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4271.md — UPDATE message wire format (Section 4.3)
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message wire format (Section 4.3)
 // Overview: wire_update.go — WireUpdate, the base the span index rides in
 //
 // The base is the wire bytes plus the attribute span index built over them. Once it is

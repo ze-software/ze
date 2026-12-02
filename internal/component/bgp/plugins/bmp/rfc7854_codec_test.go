@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- mandatory BMP TLVs and hostile framing boundaries.
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 
 package bmp
 

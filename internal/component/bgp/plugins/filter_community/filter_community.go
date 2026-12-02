@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — community filter plugin
-// RFC: rfc/short/rfc8195.md — Section 3.2, the relation-to-origin tag filter
-// RFC: rfc/short/rfc7454.md — Section 11, the own-Global-Administrator scrub
-// RFC: rfc/short/rfc7999.md — Section 3.2, the blackhole propagation guard
+// RFC: standards/rfc/short/rfc8195.md — Section 3.2, the relation-to-origin tag filter
+// RFC: standards/rfc/short/rfc7454.md — Section 11, the own-Global-Administrator scrub
+// RFC: standards/rfc/short/rfc7999.md — Section 3.2, the blackhole propagation guard
 // Detail: config.go — config parsing for community definitions and filter rules
 // Detail: filter.go — ingress filter (direct payload mutation)
 // Detail: egress.go — egress filter (ModAccumulator ops)

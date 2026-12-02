@@ -4,7 +4,7 @@
 // v4 engine factory (wireV4Engine) runs per RFC 6549 instance, so a duplicate
 // registration is expected and ignored -- the builders are process-global and the
 // same set serves every instance and the OSPFv3 RI LSA.
-// RFC: rfc/short/rfc8665.md (§3 RI capability TLVs; §5/§6 Prefix-SID/Adj-SID sub-TLVs)
+// RFC: standards/rfc/short/rfc8665.md (§3 RI capability TLVs; §5/§6 Prefix-SID/Adj-SID sub-TLVs)
 
 package ospf
 

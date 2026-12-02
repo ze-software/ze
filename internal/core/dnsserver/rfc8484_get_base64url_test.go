@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/secure-transports.md -- the DoH GET "dns" variable
-// RFC: rfc/short/rfc8484.md -- RFC8484-6-2, the base64url alphabet and the variable name
+// RFC: standards/rfc/short/rfc8484.md -- RFC8484-6-2, the base64url alphabet and the variable name
 
 package dnsserver
 

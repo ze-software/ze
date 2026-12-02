@@ -3,8 +3,8 @@
 // Related: text_human.go — appendFilterResultText / appendAttributesText
 // Related: text_json.go — appendFilterResultJSON / appendAttributesJSON
 // Related: summary.go — appendSummary / appendSummaryJSON
-// RFC: rfc/short/rfc4271.md -- Section 4.3, the body NLRI and Withdrawn Routes fields
-// RFC: rfc/short/rfc7606.md -- Section 5.1, NLRI fields in any combination
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.3, the body NLRI and Withdrawn Routes fields
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.1, NLRI fields in any combination
 
 package format
 

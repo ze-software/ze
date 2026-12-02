@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- RFC 7947 Section 2.1 filtered Adj-RIB-In retention and replay exclusion.
 // Related: check_special.go -- registry entry for bgp-route-server-filtered-adj-rib-in-frr.
 // Related: check_rfc.go -- checkRouteServerASPath, the two-client FRR/BIRD route-server topology this extends.
-// RFC: rfc/short/rfc7947.md -- Section 2.1, pre-policy Adj-RIB-In acceptance with policy omission from Loc-RIB and replay.
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.1, pre-policy Adj-RIB-In acceptance with policy omission from Loc-RIB and replay.
 package bgp
 
 import (

@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — community filter ingress path
-// RFC: rfc/short/rfc8195.md — Section 3.2, the informational "relation to origin" function
-// RFC: rfc/short/rfc9234.md — Section 4.1 Table 1, the role names this maps from
+// RFC: standards/rfc/short/rfc8195.md — Section 3.2, the informational "relation to origin" function
+// RFC: standards/rfc/short/rfc9234.md — Section 4.1 Table 1, the role names this maps from
 // Overview: filter_community.go — plugin entry point
 // Related: filter.go — the ingress pass this tag is written by
 // Related: docs/architecture/meta/filter-community.md — the meta key this reads

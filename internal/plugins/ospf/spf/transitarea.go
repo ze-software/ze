@@ -7,7 +7,7 @@
 // reachable backbone routes and to resolve the real transit next hop for any route whose
 // next hop is a virtual link; it never makes a new destination reachable.
 // RFC 5340 Section 3.5: a fully adjacent virtual-link endpoint is backbone-attached.
-// RFC: rfc/short/rfc2328.md (sec 15, 16.1, 16.3), rfc/short/rfc5340.md (sec 3.5, 4.2)
+// RFC: standards/rfc/short/rfc2328.md (sec 15, 16.1, 16.3), standards/rfc/short/rfc5340.md (sec 3.5, 4.2)
 
 package spf
 

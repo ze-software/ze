@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md -- BGP message types
-// RFC: rfc/short/rfc5701.md -- Section 4, malformed optional-transitive handling via RFC 7606
+// RFC: standards/rfc/short/rfc5701.md -- Section 4, malformed optional-transitive handling via RFC 7606
 // Related: rfc7606_optional_attrs.go -- validateIPv6ExtCommunityAttr
 
 package message

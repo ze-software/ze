@@ -1,10 +1,10 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS client transport
 // Related: packet.go -- packet encode/decode
 // Related: dict.go -- packet codes
-// RFC: rfc/short/rfc2865.md -- Request Authenticator (Section 4.1), retransmission (Section 2.5)
-// RFC: rfc/short/rfc2866.md -- Accounting-Request authenticator (Section 3)
-// RFC: rfc/short/rfc2869.md -- Message-Authenticator on a response (Section 5.14)
-// RFC: rfc/short/rfc3579.md -- Message-Authenticator signing (Section 3.2), attributes forbidden in accounting (Section 3.3), unsigned EAP answer discarded (Section 3.1)
+// RFC: standards/rfc/short/rfc2865.md -- Request Authenticator (Section 4.1), retransmission (Section 2.5)
+// RFC: standards/rfc/short/rfc2866.md -- Accounting-Request authenticator (Section 3)
+// RFC: standards/rfc/short/rfc2869.md -- Message-Authenticator on a response (Section 5.14)
+// RFC: standards/rfc/short/rfc3579.md -- Message-Authenticator signing (Section 3.2), attributes forbidden in accounting (Section 3.3), unsigned EAP answer discarded (Section 3.1)
 
 package radius
 

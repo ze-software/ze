@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9252.md -- Section 3.2.1 transposition, Section 5.1 the VPNv4 label field
+// RFC: standards/rfc/short/rfc9252.md -- Section 3.2.1 transposition, Section 5.1 the VPNv4 label field
 // Related: rib_bestchange.go -- srv6SIDFromResult, the reader under test
 // Related: rib_structured_test.go -- feedReceived, the ingest entry point these drive
 

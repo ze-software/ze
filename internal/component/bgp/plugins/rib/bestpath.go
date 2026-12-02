@@ -3,7 +3,7 @@
 // Related: rib_attr_format.go — attribute formatting (asPathLength, firstASInPath shared concern)
 // Related: rib_commands.go — extractCandidate, gatherCandidatesLocked
 // Related: rib_pipeline_best.go — best-path pipeline for show bgp rib best commands
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2.2 decision process
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.2 decision process
 // Related: rib_bestchange.go — best-path change tracking and Bus publishing
 //
 // Best-path selection per RFC 4271 §9.1.2 Decision Process Phase 2.

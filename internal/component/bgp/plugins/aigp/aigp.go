@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md
-// RFC: rfc/short/rfc7311.md
+// RFC: standards/rfc/short/rfc7311.md
 //
 // Package aigp registers AIGP attribute presentation. Session policy,
 // accumulation and metric-triggered forwarding live in the reactor; best-path

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's ticket key
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's ticket cache
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3 resumption (Sections 2.1.2, 2.1.3, 5.7)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3 resumption (Sections 2.1.2, 2.1.3, 5.7)
 //
 // RFC 9190 Section 2.1.2 puts an unconditional obligation on the EAP-TLS server:
 //

@@ -1,6 +1,6 @@
 // Design: docs/architecture/route-selection.md -- resolution after a proposed install
 // Related: igpcost.go -- one bounded recursive resolution algorithm
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2.1
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.1
 package igpcost
 
 import (

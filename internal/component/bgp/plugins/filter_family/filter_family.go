@@ -2,8 +2,8 @@
 // Related: config.go -- policy/family-filter config parsing + tear-down-in-export guard
 // Related: match.go -- family extraction from the raw UPDATE body
 // Related: handler.go -- per-update remove / tear-down decision
-// RFC: rfc/short/rfc4760.md -- multiprotocol families (Section 6)
-// RFC: rfc/short/rfc4271.md -- NOTIFICATION + session close (Section 6)
+// RFC: standards/rfc/short/rfc4760.md -- multiprotocol families (Section 6)
+// RFC: standards/rfc/short/rfc4271.md -- NOTIFICATION + session close (Section 6)
 //
 // Package filter_family implements the bgp-filter-family plugin.
 //

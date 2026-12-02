@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Receiving Speaker procedures
-// RFC: rfc/short/rfc4724.md -- Section 4.2, deleting stale routes on End-of-RIB, Restart Time
+// RFC: standards/rfc/short/rfc4724.md -- Section 4.2, deleting stale routes on End-of-RIB, Restart Time
 // expiry and re-establishment without preserved forwarding state
 // Overview: gr.go -- handleEOREvent, handleStateEvent and onTimerExpired turn each trigger into
 // a RIB command

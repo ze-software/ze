@@ -1,9 +1,9 @@
 // Design: docs/architecture/ospf/ospf-ext-9-graceful-restart.md -- GR restarting-router state machine.
 // Related: gr.go (grManager), gr_nvs.go (restart fact), origination_v6.go (v6 self-LSA gate).
-// RFC: rfc/short/rfc3623.md sec 2 (in-restart suppression), sec 2.1 (originate Grace-LSAs,
+// RFC: standards/rfc/short/rfc3623.md sec 2 (in-restart suppression), sec 2.1 (originate Grace-LSAs,
 //
 //	keep FIB, store NVS), sec 2.2 (three exit triggers), sec 2.3 (exit actions);
-//	rfc/short/rfc5187.md sec 3.1/3.2 (OSPFv3 LSA-ID + Interface-ID preservation).
+//	standards/rfc/short/rfc5187.md sec 3.1/3.2 (OSPFv3 LSA-ID + Interface-ID preservation).
 package ospf
 
 import (

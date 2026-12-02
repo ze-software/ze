@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- Step 0, stale depreference
-// RFC: rfc/short/rfc9494.md -- Section 4.3, a route Ze attached LLGR_STALE to is least preferred
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, a route Ze attached LLGR_STALE to is least preferred
 // Related: rib_commands_community.go -- attachCommunityCommand raises the attached route's level
 // Related: rfc9494_llgr_received_stale_test.go -- the received-route half of the same clause
 

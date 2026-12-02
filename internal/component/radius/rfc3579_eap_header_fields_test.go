@@ -2,7 +2,7 @@
 //   checkEAPResponseHeader, the two halves of the header validation
 // Related: authenticator_eap_test.go -- eapMockServer, the RADIUS server these
 //   units talk to
-// RFC: rfc/short/rfc3579.md -- Section 2.2
+// RFC: standards/rfc/short/rfc3579.md -- Section 2.2
 //
 // VALIDATES: the Code and Identifier halves of RFC 3579 Section 2.2, which the
 // Length-only units in rfc3579_nas_obligations_test.go leave open. From the

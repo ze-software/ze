@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — path attribute encoding
-// RFC: rfc/short/rfc4271.md — Partial bit semantics (Sections 4.3, 5 and 9)
+// RFC: standards/rfc/short/rfc4271.md — Partial bit semantics (Sections 4.3, 5 and 9)
 // Related: attribute.go — Recognized, the registry this walk asks
 // Related: span.go — SpanIndex, the index built over the bytes this walk rewrites
 

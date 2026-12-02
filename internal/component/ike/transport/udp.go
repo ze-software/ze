@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- the two IKE sockets, the DF send and the error queue
-// RFC: rfc/short/rfc7296.md -- IKE uses UDP port 500 (Section 2.1)
+// RFC: standards/rfc/short/rfc7296.md -- IKE uses UDP port 500 (Section 2.1)
 // Related: udp_linux.go, udp_other.go -- the platform half: IP_RECVERR, the DF toggle, the drain
 package transport
 

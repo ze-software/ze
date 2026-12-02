@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- RIB snapshot bridge for MRT TABLE_DUMP_V2 with ADD-PATH
-// RFC: rfc/short/rfc8050.md -- Sections 4.1 and 4.2, the subtype follows the stored route
+// RFC: standards/rfc/short/rfc8050.md -- Sections 4.1 and 4.2, the subtype follows the stored route
 // Related: rib_mrt.go -- dumpRIBForMRT
 // Related: ../../../../plugins/mrt/dump.go -- Component.writeTableDumpV2, the writer these tests drive
 

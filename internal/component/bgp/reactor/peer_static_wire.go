@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4271.md -- Section 4.3, a withdrawn route is identified in the context of the connection it was advertised on
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.3, a withdrawn route is identified in the context of the connection it was advertised on
 // Design: docs/architecture/core-design.md -- BGP peer reload: swap or restart
 // Overview: peer_initial_sync.go -- the establishment-time send of the same set
 // Related: peer_settings_apply.go -- the reload swap that calls deliverStaticRouteDelta

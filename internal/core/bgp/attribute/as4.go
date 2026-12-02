@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — path attribute encoding
-// RFC: rfc/short/rfc6793.md — AS4_PATH / AS4_AGGREGATOR (4-byte ASN)
+// RFC: standards/rfc/short/rfc6793.md — AS4_PATH / AS4_AGGREGATOR (4-byte ASN)
 
 package attribute
 
@@ -374,7 +374,7 @@ func isNonMappable(asn uint32) bool { return asn > 0xFFFF }
 // that only ever appears inside one cannot be carried in AS4_PATH, so it must
 // not trigger the attribute either. The RFC's own generation algorithm agrees --
 // it sets has_non_mappable only in the non-confederation branch (summarized in
-// rfc/short/rfc6793.md, "Generating UPDATE to OLD Speaker").
+// standards/rfc/short/rfc6793.md, "Generating UPDATE to OLD Speaker").
 //
 // Counting them would also let a confederation-only path produce a zero-length
 // AS4_PATH, which RFC 6793 Section 6 declares malformed (the attribute length

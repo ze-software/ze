@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- RFC 7606 UPDATE validation
-// RFC: rfc/short/rfc7606.md -- Section 2 treat-as-withdraw; rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.1.3.1
+// RFC: standards/rfc/short/rfc7606.md -- Section 2 treat-as-withdraw; standards/rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.1.3.1
 // Overview: session_validation_nlritype.go -- typedNLRIEdit, which calls these
 // Related: forward_path_id.go -- fwdPathKey, the route key a held generation is filed under
 //

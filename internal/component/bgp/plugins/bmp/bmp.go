@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9069.md
+// RFC: standards/rfc/short/rfc9069.md
 // Design: docs/architecture/core-design.md -- BMP plugin lifecycle
 //
 // Related: header.go -- wire format encode/decode

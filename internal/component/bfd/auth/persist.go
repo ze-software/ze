@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5880.md -- Section 6.7.3 (sequence persistence across restart)
+// RFC: standards/rfc/short/rfc5880.md -- Section 6.7.3 (sequence persistence across restart)
 // Design: ai/rules/architecture.md -- runtime state lives in the managed
 // store (<config-dir>/database/), never as loose files.
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 7947 Section 2.1 pre-policy Adj-RIB-In retention
-// RFC: rfc/short/rfc7947.md -- Section 2.1, route server Adj-RIB-In accepts all client UPDATEs
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.1, route server Adj-RIB-In accepts all client UPDATEs
 // Related: reactor_notify.go -- enqueueFilteredIngress and RSClient admission gate
 // Related: session_prefix.go -- unique retained prefix bound for rs-client peers
 package reactor

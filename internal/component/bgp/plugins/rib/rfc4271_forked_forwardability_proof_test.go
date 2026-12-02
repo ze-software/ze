@@ -1,7 +1,7 @@
 // Design: docs/architecture/route-selection.md -- forked next-hop forwardability and revision invalidation
 // Related: rfc4271_forwardability_session_test.go -- in-process session forwardability proofs
 // Related: rib_remote_test.go -- forked socket metric feed fixture
-// RFC: rfc/short/rfc4271.md -- Sections 9.1.2, 9.1.3, and 9.2
+// RFC: standards/rfc/short/rfc4271.md -- Sections 9.1.2, 9.1.3, and 9.2
 
 package rib
 

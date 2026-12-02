@@ -1,6 +1,6 @@
 // Design: docs/functional-tests.md -- the zone `le mock dns` answers
 // Related: server.go -- the server that serves it; dns.go -- the subcommand
-// RFC: rfc/short/rfc1035.md -- the RCODE values; rfc/full/rfc2308.txt -- NODATA
+// RFC: standards/rfc/short/rfc1035.md -- the RCODE values; standards/rfc/full/rfc2308.txt -- NODATA
 
 package dns
 

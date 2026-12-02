@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- RFC 7611 ACCEPT_OWN configuration and VPN-IP decision step
-// RFC: rfc/short/rfc7611.md -- Section 2.3 (default disabled) and Section 3 (VPN-IP decision process)
+// RFC: standards/rfc/short/rfc7611.md -- Section 2.3 (default disabled) and Section 3 (VPN-IP decision process)
 // Related: bestpath.go -- compareBeforeMED, comparePairWithReason, multipathEqual
 // Related: config_tx.go -- bgp/accept-own config transaction installation
 

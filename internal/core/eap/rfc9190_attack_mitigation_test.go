@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS in the IKEv2 responder and initiator seats
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3, Section 5.10 "Discovered Vulnerabilities"
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3, Section 5.10 "Discovered Vulnerabilities"
 // Related: rfc5216_eap_tls_handshake_test.go (the PKI and the exchange harness), rfc5216_success_flight_test.go (driveTunedEAPTLSFlight)
 //
 // RFC 9190 Section 5.10: "[RFC7457] summarizes the attacks that were known at

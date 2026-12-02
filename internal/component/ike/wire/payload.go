@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — IKEv2 payload generic header (Section 3.2)
+// RFC: standards/rfc/short/rfc7296.md — IKEv2 payload generic header (Section 3.2)
 package wire
 
 import (

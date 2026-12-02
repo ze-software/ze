@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/commands.md — BGP peer lifecycle and introspection handlers
 // Related: peer.go — registration and the teardown handler beside these
-// RFC: rfc/short/rfc9003.md -- Section 2, Shutdown Communication
+// RFC: standards/rfc/short/rfc9003.md -- Section 2, Shutdown Communication
 
 package peer
 

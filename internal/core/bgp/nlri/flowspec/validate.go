@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec NLRI wire codec
-// RFC: rfc/short/rfc8955.md
+// RFC: standards/rfc/short/rfc8955.md
 // Related: types.go — ParseFlowSpec, whose checks this walk shares
 // Related: types_prefix.go — prefixComponentShape, the prefix component check
 // Related: types_numeric.go — numericComponentEnd, the numeric component check

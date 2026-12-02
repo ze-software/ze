@@ -1,5 +1,5 @@
 // Design: flowspec_encode.go — the shared FlowSpec traffic-action encoders
-// RFC: rfc/short/rfc8955.md — traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8955.md — traffic filtering actions (Section 7)
 
 package attribute
 

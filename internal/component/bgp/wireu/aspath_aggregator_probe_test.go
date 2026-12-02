@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md — AGGREGATOR survival across an AS_PATH prepend
-// RFC: rfc/short/rfc4271.md — AGGREGATOR is optional transitive (Section 5.1.7)
-// RFC: rfc/short/rfc6793.md — AGGREGATOR/AS4_AGGREGATOR transcoding (Section 4.2.2)
+// RFC: standards/rfc/short/rfc4271.md — AGGREGATOR is optional transitive (Section 5.1.7)
+// RFC: standards/rfc/short/rfc6793.md — AGGREGATOR/AS4_AGGREGATOR transcoding (Section 4.2.2)
 
 package wireu
 

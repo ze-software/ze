@@ -1,5 +1,5 @@
 // Design: routeattr_community.go — the FlowSpec half of extended-community parsing
-// RFC: rfc/short/rfc8955.md — traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8955.md — traffic filtering actions (Section 7)
 
 package bgpconfig
 

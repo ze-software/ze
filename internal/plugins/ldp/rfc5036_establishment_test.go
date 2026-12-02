@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5036.md -- session establishment in the active role
+// RFC: standards/rfc/short/rfc5036.md -- session establishment in the active role
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP plugin
 // Related: rfc5036_test.go -- rfcTestSession, readLDPPDU, runSessionForTest, readNotificationStatus
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- IKE engine addressing seam
-// RFC: rfc/short/rfc3948.md -- UDP encapsulation of ESP uses port 4500 (Section 2.1)
+// RFC: standards/rfc/short/rfc3948.md -- UDP encapsulation of ESP uses port 4500 (Section 2.1)
 //
 // This file holds the runtime-only env vars the IKE test infrastructure sets.
 // Production deployments set none of them.

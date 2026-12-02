@@ -13,7 +13,7 @@ import (
 // UDP-encapsulated ESP datagram in user space and starves the installed XFRM state.
 //
 // It is deliberately UNTAGGED. RFC 7296 Section 2.23's receive obligation has no row
-// in rfc/short/rfc7296.md yet. Ze cannot meet it in full, and the classification is
+// in standards/rfc/short/rfc7296.md yet. Ze cannot meet it in full, and the classification is
 // the owner's to make (ai/rules/rfc-compliance.md).
 //
 // The measured reason is TestEncapKernelBindsOneESPFormPerState in
@@ -25,13 +25,13 @@ import (
 // plain socket. The kernel never decapsulated, and every encapsulated ESP datagram
 // died in user space.
 //
-// RFC 7296 Section 2.23 (rfc/full/rfc7296.txt:3544-3548):
+// RFC 7296 Section 2.23 (standards/rfc/full/rfc7296.txt:3544-3548):
 // "If Network Address Translation Traversal (NAT-T) is supported (that is, if
 // NAT_DETECTION_*_IP payloads were exchanged during IKE_SA_INIT), all devices MUST
 // be able to receive and process both UDP-encapsulated ESP and
 // non-UDP-encapsulated ESP packets at any time."
 //
-// The same section scopes itself (rfc/full/rfc7296.txt:3553-3556): "In this section
+// The same section scopes itself (standards/rfc/full/rfc7296.txt:3553-3556): "In this section
 // only, requirements listed as MUST apply only to implementations supporting NAT
 // traversal." Ze supports it. It sends the NAT_DETECTION payloads
 // (buildNATDetectionPayloads, engine/initiator.go), it binds port 4500

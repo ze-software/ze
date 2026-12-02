@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: loader_abnf.go — the Section 14 statement grammar whose argument rules these check
 // Related: loader_structure.go — moduleExtensionSubstatementErrors applies this grammar
-// RFC: rfc/short/rfc7950.md -- Sections 7.19 and 14, statements under an extension
+// RFC: standards/rfc/short/rfc7950.md -- Sections 7.19 and 14, statements under an extension
 package compiler
 
 import (

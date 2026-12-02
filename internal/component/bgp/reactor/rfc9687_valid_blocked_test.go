@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm-established.md -- independent receive and send liveness
 // Related: session_write.go -- sendHoldTimerExpired and the bounded notification attempt
 // Related: peer_history.go -- immutable transitions from the production Peer callback
-// RFC: rfc/short/rfc9687.md -- Sections 4.3, 4.4, and 5
+// RFC: standards/rfc/short/rfc9687.md -- Sections 4.3, 4.4, and 5
 
 package reactor
 

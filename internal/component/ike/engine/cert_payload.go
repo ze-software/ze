@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- IKEv2 certificate payload handling
-// RFC: rfc/short/rfc7296.md -- Certificate payloads, chain bound and Hash and URL (Section 3.6)
+// RFC: standards/rfc/short/rfc7296.md -- Certificate payloads, chain bound and Hash and URL (Section 3.6)
 // Overview: auth.go -- the IKE_AUTH assembly and verification these payloads serve
 // Related: certurl.go -- the bounded fetcher a Hash and URL payload is resolved through
 // Related: certbundle.go -- the X.509 bundle codec the encoding-13 form carries

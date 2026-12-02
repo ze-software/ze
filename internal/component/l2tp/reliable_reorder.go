@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP reliable delivery engine
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 5.8 out-of-order queueing
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 5.8 out-of-order queueing
 // Related: reliable.go — engine core that owns the reorder queue per tunnel
 
 package l2tp

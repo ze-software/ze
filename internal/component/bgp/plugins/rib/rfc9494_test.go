@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9494.md -- Long-Lived Graceful Restart requirement bindings.
+// RFC: standards/rfc/short/rfc9494.md -- Long-Lived Graceful Restart requirement bindings.
 //
 // These tests bind RFC 9494 MUST-level requirements to the producing functions in
 // this package: the LLGR_STALE / NO_LLGR community commands (rib_commands_community.go)

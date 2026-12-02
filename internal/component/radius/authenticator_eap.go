@@ -2,8 +2,8 @@
 // Overview: authenticator.go -- exchange and result, which this loop reuses
 // Related: eap.go -- the EAP-Message split and concatenation
 // Related: internal/core/eap -- the EAP peer this drives
-// RFC: rfc/short/rfc3579.md -- Sections 2.1, 2.6.3, 2.6.4, 3.1
-// RFC: rfc/short/rfc2865.md -- Section 5.24 State
+// RFC: standards/rfc/short/rfc3579.md -- Sections 2.1, 2.6.3, 2.6.4, 3.1
+// RFC: standards/rfc/short/rfc2865.md -- Section 5.24 State
 
 package radius
 

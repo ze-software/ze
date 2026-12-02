@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- FlowSpec authorization and selection
-// RFC: rfc/short/rfc8955.md -- Section 6, updated by RFC 9117 Section 4
+// RFC: standards/rfc/short/rfc8955.md -- Section 6, updated by RFC 9117 Section 4
 package ribevents
 
 import (

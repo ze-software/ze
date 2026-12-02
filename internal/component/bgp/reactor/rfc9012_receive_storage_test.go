@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- carrier-aware tunnel validation.
 // Related: rfc9830_tunnel_receive_test.go -- structural verdict and forwarding cases.
-// RFC 9012 Sections 6 and 13 -- see rfc/short/rfc9012.md.
+// RFC 9012 Sections 6 and 13 -- see standards/rfc/short/rfc9012.md.
 package reactor
 
 import (

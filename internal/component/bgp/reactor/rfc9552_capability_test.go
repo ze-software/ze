@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- BGP-LS family negotiation
-// RFC: rfc/short/rfc9552.md -- Section 5.2, Link-State NLRI only between capable speakers
+// RFC: standards/rfc/short/rfc9552.md -- Section 5.2, Link-State NLRI only between capable speakers
 // Overview: reactor_api_batch.go -- AnnounceNLRIBatch, where a batch meets each peer's families
 // Related: ../../../core/bgp/capability/rfc7752_bgpls_test.go -- the capability encoding and intersection
 

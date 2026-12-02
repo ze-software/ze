@@ -1,6 +1,6 @@
 //go:build !linux
 
-// Design: rfc/short/rfc5881.md -- single-hop GTSM (TTL=255)
+// Design: standards/rfc/short/rfc5881.md -- single-hop GTSM (TTL=255)
 // Related: udp.go -- UDP transport that invokes applySocketOptions and parseReceivedTTL
 // Related: udp_linux.go -- Linux implementation with real socket options
 //

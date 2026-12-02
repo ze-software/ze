@@ -1,11 +1,11 @@
 // Design: docs/architecture/testing/ci-format.md — .ci file loading and option parsing
 // Overview: peer.go — Config struct populated by these parsers
 // Related: checker.go — expect rules parsed here feed the Checker
-// RFC: rfc/short/rfc4271.md — the Hold Time a .ci proposes here
-// RFC: rfc/short/rfc4724.md — the Graceful Restart Restart Time and its 12 bits
-// RFC: rfc/short/rfc9494.md — the Long-Lived Stale Time and its 24 bits
-// RFC: rfc/short/rfc5492.md — the one-octet Capability Code and Capability Length
-// RFC: rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the Max Paths field
+// RFC: standards/rfc/short/rfc4271.md — the Hold Time a .ci proposes here
+// RFC: standards/rfc/short/rfc4724.md — the Graceful Restart Restart Time and its 12 bits
+// RFC: standards/rfc/short/rfc9494.md — the Long-Lived Stale Time and its 24 bits
+// RFC: standards/rfc/short/rfc5492.md — the one-octet Capability Code and Capability Length
+// RFC: standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the Max Paths field
 
 package peer
 

@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Receiving Speaker procedures
-// RFC: rfc/short/rfc4724.md -- Section 4.2, consecutive restarts
+// RFC: standards/rfc/short/rfc4724.md -- Section 4.2, consecutive restarts
 // Overview: gr.go -- handleStateEvent, the session-down sequence
 package gr
 

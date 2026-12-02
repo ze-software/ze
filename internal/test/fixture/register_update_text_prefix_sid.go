@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/update-syntax.md -- the `bgp-prefix-sid` keyword
 // of update text and the attribute it writes.
-// RFC: rfc/short/rfc8669.md - BGP Prefix-SID Label-Index and Originator SRGB TLVs
+// RFC: standards/rfc/short/rfc8669.md - BGP Prefix-SID Label-Index and Originator SRGB TLVs
 // Related: test/plugin/update-text-prefix-sid.ci -- the frame this announce must
 // produce.
 // Related: internal/component/bgp/plugins/cmd/update/update_text.go -- the

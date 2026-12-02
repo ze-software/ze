@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/as4.md -- the RFC 6793 receive procedure, run once
-// RFC: rfc/short/rfc6793.md -- AS4_PATH reconstruction and the NEW-speaker discard
+// RFC: standards/rfc/short/rfc6793.md -- AS4_PATH reconstruction and the NEW-speaker discard
 // Related: aspath_as4.go -- the egress question, "is an AS4_PATH owed toward THIS peer"
 // Related: internal/core/bgp/attribute/as4.go -- ReconcileASPathFamily, the rule this applies
 //

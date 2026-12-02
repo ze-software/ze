@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5036.md -- gated MUST coverage for the LDP specification
+// RFC: standards/rfc/short/rfc5036.md -- gated MUST coverage for the LDP specification
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP plugin
 //
 // These tests bind RFC 5036 MUST-level obligations to the producing code. Each
@@ -6,7 +6,7 @@
 // happens, and a negative test that the code distinguishes the required case from a
 // case that must be treated differently.
 //
-// VALIDATES: the gated MUSTs of rfc/short/rfc5036.md that ze meets -- PDU version,
+// VALIDATES: the gated MUSTs of standards/rfc/short/rfc5036.md that ze meets -- PDU version,
 // Common Hello Parameters reserved bits, Common Session Parameters protocol version,
 // Initialization exchange, KeepAlive negotiation and pacing, Hello Hold Time defaults,
 // and the rejection of an unacceptable Initialization by Notification.

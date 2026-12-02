@@ -1,6 +1,6 @@
 // Design: internal/component/l2tp/ppp/session_run.go -- the Protocol-Reject sender
 // Related: rfc1661_test.go -- the shared RFC 1661 session fixture and frame recorder
-// Related: rfc/short/rfc1661.md -- RFC1661-3.6-3 and RFC1661-5.7-1
+// Related: standards/rfc/short/rfc1661.md -- RFC1661-3.6-3 and RFC1661-5.7-1
 
 package ppp
 

@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS wire format
-// RFC: rfc/short/rfc5176.md -- Section 3.4 Message-Authenticator on a CoA-Request
+// RFC: standards/rfc/short/rfc5176.md -- Section 3.4 Message-Authenticator on a CoA-Request
 // Related: packet.go -- VerifyCoAMessageAuthenticator, VerifyCoARequestAuth
 //
 // VALIDATES: that the two authenticators of a CoA-Request or Disconnect-Request

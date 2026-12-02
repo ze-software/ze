@@ -1,5 +1,5 @@
 // Design: docs/architecture/behavior/fsm.md — the peer run loop owns the connection a session error releases
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, OpenSent state
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, OpenSent state
 
 package reactor
 

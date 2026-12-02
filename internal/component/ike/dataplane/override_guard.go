@@ -2,7 +2,7 @@
 // Detail: override_guard_linux.go -- the cgroup setsockopt program, its load, attach and detach
 // Detail: override_guard_other.go -- the refusal off Linux
 // Related: espform_linux.go -- Ze's own socket policy, which carries PriorityESPFormSocket
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.1-8, the administrator's override control
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.1-8, the administrator's override control
 
 package dataplane
 

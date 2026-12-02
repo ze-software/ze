@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native EPE lifecycle proof
-// RFC: rfc/short/rfc9086.md -- PeerNode index and SRGB coupling
+// RFC: standards/rfc/short/rfc9086.md -- PeerNode index and SRGB coupling
 
 package ls_export
 

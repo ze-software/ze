@@ -2,7 +2,7 @@
 // as112 chooses what it binds, and dnsserver.Manager gives every endpoint both
 // a UDP PacketConn and a TCP Listener. This file pins the port that choice
 // carries.
-// RFC: rfc/short/rfc1035.md -- the server port of section 4.2.1 and 4.2.2
+// RFC: standards/rfc/short/rfc1035.md -- the server port of section 4.2.1 and 4.2.2
 
 package as112
 

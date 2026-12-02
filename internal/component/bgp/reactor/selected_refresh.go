@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- exact selected refresh markers.
 // Related: reactor_api_selected.go -- selecting process and destination authority.
-// RFC 7313 Section 4 -- see rfc/short/rfc7313.md.
+// RFC 7313 Section 4 -- see standards/rfc/short/rfc7313.md.
 package reactor
 
 import (

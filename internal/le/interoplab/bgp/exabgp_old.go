@@ -1,5 +1,5 @@
 // Design: docs/functional-tests.md -- How an ExaBGP Compatibility Case Passes
-// RFC: rfc/short/rfc4271.md Section 4.3
+// RFC: standards/rfc/short/rfc4271.md Section 4.3
 // Related: exabgp_server.go -- serveExaBGPConnection, runExaBGPGroup
 // Related: exabgp_case.go -- readExaBGPRoute, the options read here
 //

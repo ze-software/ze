@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-3-ip-transport.md -- RFC 2328 section 8.2 receive
 // checks, the source-network clause of case (1).
 // Related: instance.go -- acceptsArea, the dispatcher's area gate that calls this check.
-// RFC: rfc/short/rfc2328.md (RFC2328-8.2-2)
+// RFC: standards/rfc/short/rfc2328.md (RFC2328-8.2-2)
 
 package ospf
 

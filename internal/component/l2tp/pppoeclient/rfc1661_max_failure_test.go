@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- bounded peer-option negotiation.
 // Related: session.go -- negotiateLCP counts the Configure-Naks it sends.
-// RFC 1661 Sections 4.6 and 5.4 -- see rfc/short/rfc1661.md.
+// RFC 1661 Sections 4.6 and 5.4 -- see standards/rfc/short/rfc1661.md.
 
 package pppoeclient
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- remote identity policy
-// RFC: rfc/short/rfc7296.md -- Identification payloads (Section 3.5)
+// RFC: standards/rfc/short/rfc7296.md -- Identification payloads (Section 3.5)
 
 package engine
 

@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- per-session PPP state ownership
-// RFC: rfc/short/rfc5072.md -- RFC 5072 Section 4.1 (Interface-Identifier comparison outcomes, referenced by peerInterfaceIDNegotiated)
+// RFC: standards/rfc/short/rfc5072.md -- RFC 5072 Section 4.1 (Interface-Identifier comparison outcomes, referenced by peerInterfaceIDNegotiated)
 // Related: manager.go -- Driver owns pppSession values in sessions map
 // Related: session_run.go -- per-session goroutine main loop
 // Related: auth_events.go -- authEventsOut requests on pppSession

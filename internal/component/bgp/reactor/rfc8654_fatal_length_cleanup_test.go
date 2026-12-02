@@ -1,8 +1,8 @@
 // Design: docs/architecture/behavior/fsm-established.md -- fatal header errors release the established connection.
 // Related: docs/architecture/behavior/peer-lifecycle.md -- peer-down drives the real RIB and downstream withdrawals.
 // Related: flowspec_rs_wire_test.go -- real TCP, reactor and registered RIB/route-server plugin fixture.
-// RFC 8654 Sections 5 and 6 -- see rfc/short/rfc8654.md.
-// RFC 4271 Sections 6 and 6.1 -- see rfc/short/rfc4271.md.
+// RFC 8654 Sections 5 and 6 -- see standards/rfc/short/rfc8654.md.
+// RFC 4271 Sections 6 and 6.1 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

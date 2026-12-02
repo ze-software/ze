@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 6811 origin validation
-// RFC: rfc/short/rfc7999.md -- Section 3.3, the operator obligation this implements
-// RFC: rfc/short/rfc6811.md -- Section 2, the maxLength test that produces the Invalid
+// RFC: standards/rfc/short/rfc7999.md -- Section 3.3, the operator obligation this implements
+// RFC: standards/rfc/short/rfc6811.md -- Section 2, the maxLength test that produces the Invalid
 // Overview: rpki.go -- buildDecisions, which applies the exemption
 // Related: roa_cache.go -- findCovering, the VRP lookup reused here
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- authenticator EAP-TLS identity wiring
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- peer EAP-TLS server-identity wiring
-// RFC: rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
 //
 // VALIDATES: validateIPsecSections enforces ValidateEAPTLSIdentities after
 // ValidatePKIRefs; eapTLSServerConfig forwards AllowedIdentities and fails

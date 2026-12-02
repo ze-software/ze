@@ -1,6 +1,6 @@
 // Design: docs/functional-tests.md -- policy admission through real daemon sockets and both filter transports.
 // Related: test/plugin/atomic-aggregate-policy-admission.ci -- placement and daemon configuration.
-// RFC: rfc/short/rfc4271.md -- Sections 4.2, 4.3 and 5.1.6.
+// RFC: standards/rfc/short/rfc4271.md -- Sections 4.2, 4.3 and 5.1.6.
 package fixture
 
 import (

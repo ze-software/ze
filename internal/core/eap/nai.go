@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- the anonymous NAI the EAP-TLS peer sends
-// RFC: rfc/short/rfc9190.md -- Section 2.1.7, Identity; Section 2.1.8, Privacy
-// Detail: rfc/full/rfc7542.txt -- Section 2.2, the NAI grammar; Section 2.4, username privacy
-// Related: rfc/full/rfc5280.txt -- Section 4.2.1.6, the subjectAltName forms a name takes
+// RFC: standards/rfc/short/rfc9190.md -- Section 2.1.7, Identity; Section 2.1.8, Privacy
+// Detail: standards/rfc/full/rfc7542.txt -- Section 2.2, the NAI grammar; Section 2.4, username privacy
+// Related: standards/rfc/full/rfc5280.txt -- Section 4.2.1.6, the subjectAltName forms a name takes
 
 package eap
 

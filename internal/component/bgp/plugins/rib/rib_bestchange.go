@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path change tracking
-// RFC: rfc/short/rfc4271.md -- best-path decision process (S9.1.2)
-// RFC: rfc/short/rfc9252.md -- SRv6 SID extraction and transposition
-// RFC: rfc/short/rfc9494.md -- LLGR stale depreference
+// RFC: standards/rfc/short/rfc4271.md -- best-path decision process (S9.1.2)
+// RFC: standards/rfc/short/rfc9252.md -- SRv6 SID extraction and transposition
+// RFC: standards/rfc/short/rfc9494.md -- LLGR stale depreference
 // Overview: rib.go -- RIB plugin core types and event handlers
 // Related: bestpath.go -- best-path selection algorithm (RFC 4271 S9.1.2)
 // Related: rib_structured.go -- structured event handlers that trigger best-path checks

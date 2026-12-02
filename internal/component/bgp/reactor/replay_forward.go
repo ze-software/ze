@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain: a refresh of a received route runs the forwarding transformation over the input it first read
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: replay_input.go -- the announce rail's half, for a route the originate gate judged
 // Related: reactor_api_relay.go -- relayRoutesToPeers, the stored relay this replay reuses
 // Related: relay_original_source.go -- originalRelayFacts, the source checks every relayed route passes

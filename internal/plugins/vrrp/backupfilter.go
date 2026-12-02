@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-macvlan-vmac-dataplane.md -- what the virtual-MAC macvlan receives in Backup
-// RFC: rfc/short/rfc9568.md (VRRPv3) -- Section 6.4.2 Backup
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 6.4.2 Backup
 // Related: ownerfilter.go -- the same firewall-registry route for the owner's answers
 // Related: instance.go -- run, doInstallVIPs and doRemoveVIPs own this filter's lifetime
 //

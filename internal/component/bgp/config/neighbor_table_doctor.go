@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md -- the third-party Link-Local BGP takes from the neighbor table
-// RFC: rfc/short/rfc2545.md -- Section 3
+// RFC: standards/rfc/short/rfc2545.md -- Section 3
 // Related: register.go -- the doctor-check registration from init()
 //
 // RFC 2545 Section 3 names the Link-Local of another router on the shared

@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RIB storage internals
-// RFC: rfc/short/rfc7911.md -- Section 2 and 3, the path identifier held per path
+// RFC: standards/rfc/short/rfc7911.md -- Section 2 and 3, the path identifier held per path
 // Related: familyrib.go -- FamilyRIB, which dispatches every non-CIDR family here
 // Related: pathset.go -- the per-path value layer the ADD-PATH map holds
 

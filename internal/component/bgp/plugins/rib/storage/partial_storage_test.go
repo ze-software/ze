@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- retained attribute metadata.
 // Related: attrparse.go, routeentry.go, familyrib.go -- parse, ownership and reconstruction.
-// RFC: rfc/short/rfc4271.md -- Section 5, a previous AS's Partial bit survives propagation.
+// RFC: standards/rfc/short/rfc4271.md -- Section 5, a previous AS's Partial bit survives propagation.
 
 package storage
 

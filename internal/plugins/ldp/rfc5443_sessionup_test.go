@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5443.md -- the LDP session an IGP waits for is the established one
+// RFC: standards/rfc/short/rfc5443.md -- the LDP session an IGP waits for is the established one
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP plugin, SessionUp event
 // Related: establishment_rfc5036_test.go -- runSessionToOperational, expectSilence
 // Related: rfc5036_test.go -- rfcTestSession, readLDPPDU, runSessionForTest, encodeInitPDU

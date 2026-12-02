@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- the export input a replay request carries
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: update_text.go -- DispatchNLRIGroups, which puts the input on each announce batch
 package update
 

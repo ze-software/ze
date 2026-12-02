@@ -4,7 +4,7 @@
 // PREVENTS: keeping, or redrawing to, the Magic-Number already on a link that
 // is probably looped back.
 //
-// RFC: rfc/short/rfc1661.md
+// RFC: standards/rfc/short/rfc1661.md
 package ppp
 
 import (

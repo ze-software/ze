@@ -1,6 +1,6 @@
 // Design: docs/architecture/pki/pki-store.md -- PKI config parser
-// RFC: rfc/short/rfc7296.md -- the certificate payloads a peer entry supplies (Section 3.6)
-// RFC: rfc/short/rfc9190.md -- Section 5.4, the crl leaf-list this parser reads
+// RFC: standards/rfc/short/rfc7296.md -- the certificate payloads a peer entry supplies (Section 3.6)
+// RFC: standards/rfc/short/rfc9190.md -- Section 5.4, the crl leaf-list this parser reads
 
 package pki
 

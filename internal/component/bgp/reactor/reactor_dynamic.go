@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — dynamic peer groups for IXP route servers
-// RFC: rfc/short/rfc4271.md — Section 4.2, the peer's AS arrives in its OPEN
+// RFC: standards/rfc/short/rfc4271.md — Section 4.2, the peer's AS arrives in its OPEN
 // Related: reactor_connection.go — TCP accept integration point
 // Related: reactor_peers.go — peer add/remove/lookup
 

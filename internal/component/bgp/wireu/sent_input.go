@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- the export input a sent advertisement retains
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: wire_update.go -- SentOrigin, the writer's borrowed receipt that names the input
 package wireu
 

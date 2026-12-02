@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- MRT format invariants for RFC 6396
-// RFC: rfc/short/rfc6396.md -- Sections 4.2, 4.4.2, 4.4.3, and Appendix B.1
+// RFC: standards/rfc/short/rfc6396.md -- Sections 4.2, 4.4.2, 4.4.3, and Appendix B.1
 // Related: dump.go, component.go
 
 package mrt

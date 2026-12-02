@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5082.md -- the listen-port floor a GTSM peer owes before the handshake
+// Design: standards/rfc/short/rfc5082.md -- the listen-port floor a GTSM peer owes before the handshake
 // Related: netfilter_fixture_gtsm.go -- the related-ICMP half of the same table
 //
 // The driver for test/firewall/gtsm-listener-floor.ci. The daemon under test

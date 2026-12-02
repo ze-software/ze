@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- live EPE segment producer
-// RFC: rfc/short/rfc9086.md -- instantiated PeerNode SIDs
+// RFC: standards/rfc/short/rfc9086.md -- instantiated PeerNode SIDs
 
 package epe
 

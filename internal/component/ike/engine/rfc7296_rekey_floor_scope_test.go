@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- a rekey answers the scope in use only inside the proposal
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.9-1
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.9-1
 
 package engine
 

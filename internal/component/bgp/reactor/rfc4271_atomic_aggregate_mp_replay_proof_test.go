@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/egress-attribute-rules.md -- marked-route policy admission across MP NLRI, native families, and stored-route replay.
 // Related: rfc4271_atomic_aggregate_policy_rewrite_test.go -- legacy IPv4 raw-export deaggregation proof.
 // Related: rfc4271_atomic_policy_admission_test.go -- shared MP and relay fixtures.
-// RFC: rfc/short/rfc4271.md -- Section 5.1.6 and Section 9.1.4.
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.6 and Section 9.1.4.
 package reactor
 
 import (

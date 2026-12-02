@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/on-demand-origination.md -- on-demand route origination CLI verbs
-// RFC: rfc/short/rfc2545.md -- the next-hop value must be a global IPv6 address (handleAnnounceUnicast)
+// RFC: standards/rfc/short/rfc2545.md -- the next-hop value must be a global IPv6 address (handleAnnounceUnicast)
 
 package announce
 

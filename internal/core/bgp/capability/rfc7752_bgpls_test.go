@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7752.md — BGP-LS capability negotiation (§3.2)
+// RFC: standards/rfc/short/rfc7752.md — BGP-LS capability negotiation (§3.2)
 //
 // RFC 7752 Section 3.2 requires two speakers to use BGP Capabilities
 // Advertisement before exchanging Link-State NLRI. Ze reaches (16388, 71) the

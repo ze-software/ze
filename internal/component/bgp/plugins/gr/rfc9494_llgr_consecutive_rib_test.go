@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- consecutive restarts during the LLGR period
-// RFC: rfc/short/rfc9494.md -- Section 4.2, Session Resets
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, Session Resets
 // Overview: gr_consecutive.go -- the earlier connections a retained cycle still addresses
 // Related: real_rib_test.go -- the registered RIB engine these tests read routes from
 // Related: rfc9494_llgr_consecutive_test.go -- the same restarts against the state manager alone

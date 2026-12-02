@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS (RFC 5216)
-// RFC: rfc/short/rfc5216.md -- Section 2.1.1: the version each role offers
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.1.1: the version each role offers
 // Related: rfc5216_tls_config_test.go -- the config helpers this file reuses
 //
 // crypto/tls has no version below TLS 1.0, so a negotiated version read after

@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/messages.md — wire UPDATE lazy parsing
-// RFC: rfc/short/rfc4271.md — UPDATE message wire format (Section 4.3)
-// RFC: rfc/short/rfc4760.md — multiprotocol NLRI in UPDATE
-// RFC: rfc/short/rfc7606.md — Section 5.1 one NLRI-bearing field per UPDATE
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message wire format (Section 4.3)
+// RFC: standards/rfc/short/rfc4760.md — multiprotocol NLRI in UPDATE
+// RFC: standards/rfc/short/rfc7606.md — Section 5.1 one NLRI-bearing field per UPDATE
 
 package wireu
 

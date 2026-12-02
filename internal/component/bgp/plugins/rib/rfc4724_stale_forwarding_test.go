@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Receiving Speaker procedures
-// RFC: rfc/short/rfc4724.md -- Section 4.2, stale routes are not differentiated in forwarding
+// RFC: standards/rfc/short/rfc4724.md -- Section 4.2, stale routes are not differentiated in forwarding
 // Overview: bestpath.go -- SelectBest and comparePair, the best path the forwarding plane is given
 // Related: bestpath_test.go -- TestComparePair_GRStaleCompetesNormally, the positive
 

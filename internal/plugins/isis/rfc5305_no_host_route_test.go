@@ -1,5 +1,5 @@
 // Design: docs/architecture/isis/isis-9-spf-rib.md -- received LSPs to installed IPv4 routes.
-// RFC: rfc/short/rfc5305.md -- Sections 3.2, 3.3 and 4.3 (no /32 from the TE addresses).
+// RFC: standards/rfc/short/rfc5305.md -- Sections 3.2, 3.3 and 4.3 (no /32 from the TE addresses).
 //
 // VALIDATES: a received LSP whose Extended IS Reachability entry carries the
 // IPv4 interface address (sub-TLV 6) and IPv4 neighbor address (sub-TLV 8), and

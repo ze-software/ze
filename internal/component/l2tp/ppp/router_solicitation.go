@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- IPv6 control receive validity
-// RFC 4861 Section 6.1.1 -- see rfc/short/rfc4861.md
+// RFC 4861 Section 6.1.1 -- see standards/rfc/short/rfc4861.md
 
 package ppp
 

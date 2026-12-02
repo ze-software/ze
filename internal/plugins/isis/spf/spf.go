@@ -3,13 +3,13 @@
 // computation rooted at the local node over the directed graph of nodes and
 // adjacencies, yielding the distance and first-hop(s) to every reachable node.
 //
-// RFC: rfc/short/rfc5305.md -- the IS-reachability edge metric is 24-bit; the
+// RFC: standards/rfc/short/rfc5305.md -- the IS-reachability edge metric is 24-bit; the
 //   IP/IPv6 prefix metric is 32-bit. Path cost is accumulated in a 64-bit
 //   accumulator and clamped at MAX_PATH_METRIC (0xFE000000) so a sum of wide
 //   metrics never wraps (sec 3, sec 4). A link advertised at the maximum LINK
 //   metric (2^24-1) is excluded from this computation entirely (sec 3, relax):
 //   it stays in the graph for traffic engineering, and never carries a route.
-// RFC: rfc/short/rfc3787.md -- a node with the overload bit is reachable as a
+// RFC: standards/rfc/short/rfc3787.md -- a node with the overload bit is reachable as a
 //   destination but is NOT used as a transit node: SPF does not relax edges OUT
 //   of an overloaded node (its own prefixes still attach).
 //

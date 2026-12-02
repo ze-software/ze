@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS configured intermediate certificates
-// RFC: rfc/short/rfc5216.md -- Section 5.3, Certificate Validation
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3, Certificate Validation
 //
 // This file drives the real EAP-TLS authenticator against the real EAP-TLS peer
 // over a three-level chain (trust anchor, intermediate CA, client leaf) where

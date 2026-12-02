@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- BGP Prefix-SID (attribute 40) TLV encoding
-// RFC: rfc/short/rfc8669.md -- Label-Index TLV (Type 1) and Originator SRGB TLV (Type 3)
-// RFC: rfc/short/rfc9252.md -- SRv6 L3/L2 Service TLV and the SRv6 SID Information Sub-TLV
+// RFC: standards/rfc/short/rfc8669.md -- Label-Index TLV (Type 1) and Originator SRGB TLV (Type 3)
+// RFC: standards/rfc/short/rfc9252.md -- SRv6 L3/L2 Service TLV and the SRv6 SID Information Sub-TLV
 // Related: builder.go -- SetPrefixSID, which puts these bytes on the wire
 //
 // The encoder sits in the attribute package because TWO entry points reach it

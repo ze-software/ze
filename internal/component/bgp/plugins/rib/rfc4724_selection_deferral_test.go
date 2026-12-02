@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 4724 Section 4.1 per-family route selection deferral
 // Related: selection_deferral.go -- selectionDeferral, reselectDeferredFamily, handleSelectionDeferralText, parseSelectionDeferralConfig
 // Related: config_tx.go -- parseRIBConfigSections, installConfig
-// RFC 4724 Section 4.1 -- see rfc/short/rfc4724.md
+// RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
 package rib
 

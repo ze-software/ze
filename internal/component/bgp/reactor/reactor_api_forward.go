@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — UPDATE forwarding, grouped sending, route refresh
 // Design: docs/architecture/buffer-architecture.md -- zero-copy, copy-on-modify (shares Incoming Peer Pool buffer across peers)
-// RFC: rfc/short/rfc4271.md — LOCAL_PREF is internal-only (Section 5.1.5)
-// RFC: rfc/short/rfc4456.md — route reflection attribute injection (Section 8)
+// RFC: standards/rfc/short/rfc4271.md — LOCAL_PREF is internal-only (Section 5.1.5)
+// RFC: standards/rfc/short/rfc4456.md — route reflection attribute injection (Section 8)
 // Overview: reactor_api.go — API command handling core
 // Related: reactor_api_batch.go — NLRI batch operations
 // Related: reactor_wire.go — zero-allocation wire UPDATE builders

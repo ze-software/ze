@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- one Session per TCP connection.
 // Related: peer_run.go -- publication of the selected Session.
 // Related: incoming_candidate.go -- independent incoming handshake ownership.
-// RFC 4271 Section 8.2.1 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 8.2.1 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- synchronous wire scripts.
 // Related: peer_linux.go -- shared transport and legacy no-auth exchange.
-// RFC 2516 Sections 5 and 6 -- see rfc/short/rfc2516.md.
+// RFC 2516 Sections 5 and 6 -- see standards/rfc/short/rfc2516.md.
 
 package pppoeac
 

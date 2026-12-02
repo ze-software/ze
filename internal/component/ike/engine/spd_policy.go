@@ -4,7 +4,7 @@
 // Related: spd_order.go -- verifySPDOrder, the commit refusal of an order a tie decides and of a selector a peer also installs
 // Related: ../dataplane/policy_owner.go -- the ledger that refuses an entry at a selector a Child SA policy holds
 // Related: doctor_spd_install.go -- the ipsec-spd-install check of an entry the start could not install
-// RFC: rfc/short/rfc4301.md -- SPD dispositions and ordering (Sections 4.4.1, 7.4), transit traffic (Section 6)
+// RFC: standards/rfc/short/rfc4301.md -- SPD dispositions and ordering (Sections 4.4.1, 7.4), transit traffic (Section 6)
 
 package engine
 

@@ -1,8 +1,8 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- reactor-native RS forwarding
-// RFC: rfc/short/rfc4271.md -- LOCAL_PREF is internal-only (Section 5.1.5)
-// RFC: rfc/short/rfc4456.md -- route reflection attribute injection (Section 8)
-// RFC: rfc/short/rfc7947.md -- route server transparency (Section 2.2.2)
-// RFC: rfc/short/rfc8669.md -- the Prefix-SID leaves the SR domain only when configured (Section 8)
+// RFC: standards/rfc/short/rfc4271.md -- LOCAL_PREF is internal-only (Section 5.1.5)
+// RFC: standards/rfc/short/rfc4456.md -- route reflection attribute injection (Section 8)
+// RFC: standards/rfc/short/rfc7947.md -- route server transparency (Section 2.2.2)
+// RFC: standards/rfc/short/rfc8669.md -- the Prefix-SID leaves the SR domain only when configured (Section 8)
 // Related: reactor_api_forward.go -- ForwardUpdate egress pipeline (shared helpers)
 // Related: forward_pool.go -- per-peer forward worker pool
 // Related: forward_build.go -- buildModifiedPayload, buildWithdrawalPayload

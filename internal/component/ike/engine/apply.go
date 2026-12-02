@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- config reconciliation
-// RFC: rfc/short/rfc7296.md -- COOKIE threshold (Section 2.6), NAT traversal (Section 2.23)
-// RFC: rfc/short/rfc3948.md -- UDP encapsulation of ESP on port 4500 (Section 2.1)
+// RFC: standards/rfc/short/rfc7296.md -- COOKIE threshold (Section 2.6), NAT traversal (Section 2.23)
+// RFC: standards/rfc/short/rfc3948.md -- UDP encapsulation of ESP on port 4500 (Section 2.1)
 // Related: register.go -- runEngine, which owns the one ikeEngineState and feeds it both deliveries
 // Related: reconcile.go -- reconcilePeers and stopPeerSession, the peer half of an apply
 package engine

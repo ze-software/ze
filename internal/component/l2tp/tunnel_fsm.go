@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-implementation-guide.md -- S9 tunnel FSM + S4 AVP handling
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Sections 4.4.1, 4.4.2, 4.4.3, 5.1.1, 5.5, 5.7, 6.1, 6.4, 6.5
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Sections 4.4.1, 4.4.2, 4.4.3, 5.1.1, 5.5, 5.7, 6.1, 6.4, 6.5
 // Related: tunnel.go -- L2TPTunnel value and state enum
 // Detail: session_fsm.go -- session-scoped message handlers dispatched from handleMessage
 

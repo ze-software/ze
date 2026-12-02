@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — ATTR_TOMBSTONE over a discarded AGGREGATOR
-// RFC: rfc/short/rfc7606.md — a malformed AGGREGATOR is an attribute discard (Section 7.7)
+// RFC: standards/rfc/short/rfc7606.md — a malformed AGGREGATOR is an attribute discard (Section 7.7)
 // Related: internal/component/bgp/wireu/aspath_slot.go — ASPathEdit.recordAggregatorDiscard
 
 package reactor

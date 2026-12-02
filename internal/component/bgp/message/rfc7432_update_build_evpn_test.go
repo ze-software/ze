@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-evpn.md -- locally originated EVPN validation
-// RFC: rfc/short/rfc7432.md
+// RFC: standards/rfc/short/rfc7432.md
 
 package message
 

@@ -1,5 +1,5 @@
 // Design: plugin_encode_text.go — FlowSpec text components encoded to NLRI wire
-// RFC: rfc/short/rfc8955.md — numeric operator AND bit (Section 4.2.1.1) and
+// RFC: standards/rfc/short/rfc8955.md — numeric operator AND bit (Section 4.2.1.1) and
 // fragment reserved bits (Section 4.2.2.12)
 
 package flowspec

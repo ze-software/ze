@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md -- FlowSpec match criteria and operators
-// RFC: rfc/short/rfc8955.md -- numeric operator (Section 4.2.1.1), IP protocol (Section 4.2.2.3)
+// RFC: standards/rfc/short/rfc8955.md -- numeric operator (Section 4.2.1.1), IP protocol (Section 4.2.2.3)
 
 package flowspec
 

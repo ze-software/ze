@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — the stored-route relay rail
-// RFC: rfc/short/rfc4271.md — Partial bit semantics (Sections 4.3 and 5)
+// RFC: standards/rfc/short/rfc4271.md — Partial bit semantics (Sections 4.3 and 5)
 // Related: session_validation.go — publishBase, the one place that owns these bytes
 // Related: relay_payload.go — writeRelayPayload, which copies the flags octet verbatim
 

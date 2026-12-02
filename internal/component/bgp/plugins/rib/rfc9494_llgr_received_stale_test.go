@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- Step 0, stale depreference
-// RFC: rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route is least preferred
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route is least preferred
 // Related: rib_structured.go -- handleReceivedStructured writes ReceivedLLGRStale from meta
 // Related: rib_commands.go -- extractCandidate hands best path the effective level
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc7606.md — attribute discard error handling
-// RFC: rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt — in-place attribute discard marker
+// RFC: standards/rfc/short/rfc7606.md — attribute discard error handling
+// RFC: standards/rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt — in-place attribute discard marker
 // Related: rfc7606.go — RFC 7606 revised error handling actions
 // Related: ../wireu/tombstone.go — the same marker written on the egress wire path
 

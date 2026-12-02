@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc7606.md -- Section 5.4, typed NLRI
-// RFC: rfc/short/rfc7606.md -- Section 5.4; RFC 6514 Section 4 -- MCAST-VPN NLRI
+// Design: standards/rfc/short/rfc7606.md -- Section 5.4, typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4; RFC 6514 Section 4 -- MCAST-VPN NLRI
 // Related: types.go -- MVPNRouteType constants and String, the set this reports on
 //
 // RFC 7606 Section 5.4 binds MCAST-VPN, and names it first: "Certain address

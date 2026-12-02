@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5882.md -- BFD client lookup contract
+// Design: standards/rfc/short/rfc5882.md -- BFD client lookup contract
 // Related: service.go -- Service / SessionHandle interfaces
 // Related: events.go -- SessionRequest / Key / StateChange
 //

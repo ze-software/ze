@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- RFC 6397 GEO_PEER_TABLE encoding and validation
-// RFC: rfc/short/rfc6397.md -- MRT BGP Routing Information Export Format with Geo-Location Extensions
+// RFC: standards/rfc/short/rfc6397.md -- MRT BGP Routing Information Export Format with Geo-Location Extensions
 // Related: decode.go -- GeoPeerTable, GeoPeerEntry, DecodeGeoPeerTable
 // Related: encode.go -- WritePeerIndexTable
 

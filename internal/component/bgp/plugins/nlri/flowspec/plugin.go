@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec NLRI plugin
-// RFC: rfc/short/rfc5575.md
+// RFC: standards/rfc/short/rfc5575.md
 // Detail: plugin_decode.go — wire-to-JSON decoding and formatting
 // Detail: plugin_encode_text.go — text-to-wire encoding
 // Detail: plugin_protocol.go — stdin/stdout protocol dispatch

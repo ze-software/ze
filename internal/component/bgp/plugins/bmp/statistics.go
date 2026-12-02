@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 // Design: docs/guide/bmp.md -- BMP sender, periodic Statistics Report
 //
 // Overview: bmp.go -- the plugin that owns the counters reported here

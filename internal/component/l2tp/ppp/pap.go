@@ -6,7 +6,7 @@
 
 // Implements PPP PAP (Password Authentication Protocol).
 // Reference: RFC 1334 -- PPP Authentication Protocols
-// Spec: rfc/short/rfc1334.md
+// Spec: standards/rfc/short/rfc1334.md
 
 package ppp
 

@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc5881.md -- single-hop UDP encapsulation (port 3784)
-// Design: rfc/short/rfc5883.md -- multi-hop UDP encapsulation (port 4784)
+// Design: standards/rfc/short/rfc5881.md -- single-hop UDP encapsulation (port 3784)
+// Design: standards/rfc/short/rfc5883.md -- multi-hop UDP encapsulation (port 4784)
 // Related: socket.go -- Transport interface
 // Related: loopback.go -- in-memory Transport used by engine tests
 // Related: udp_linux.go -- Linux socket options (IP_TTL, IP_RECVTTL, SO_BINDTODEVICE)

@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/ci-format.md — stress injection from le test peer
-// RFC: rfc/short/rfc4271.md — UPDATE message format and the 4096-octet message ceiling
-// RFC: rfc/short/rfc8654.md — Extended Message capability, which raises that ceiling to 65535
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message format and the 4096-octet message ceiling
+// RFC: standards/rfc/short/rfc8654.md — Extended Message capability, which raises that ceiling to 65535
 // Overview: peer.go — test peer runtime and mode dispatch
 // Related: message.go — BGP wire constants and KEEPALIVE builder reused here
 //

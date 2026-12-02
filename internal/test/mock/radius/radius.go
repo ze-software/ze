@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/ci-format.md -- mock RADIUS server for AAA testing
-// RFC: rfc/short/rfc2865.md -- Access-Request/Accept/Reject, User-Password (5.2)
+// RFC: standards/rfc/short/rfc2865.md -- Access-Request/Accept/Reject, User-Password (5.2)
 //
 // A minimal RFC 2865 RADIUS authentication server for functional tests. It
 // answers Access-Request with Access-Accept for a configured user and

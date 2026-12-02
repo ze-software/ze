@@ -1,5 +1,5 @@
 // Design: docs/architecture/exabgp-bridge.md -- ExaBGP command translation
-// RFC: rfc/short/rfc4761.md -- VPLS BGP NLRI (Section 3.2.2)
+// RFC: standards/rfc/short/rfc4761.md -- VPLS BGP NLRI (Section 3.2.2)
 // Related: bridge_command.go -- convertFamilyRoute, which hands a `vpls` route here
 // Related: bridge_attribute.go -- parseRouteAttributes, the attribute tail
 

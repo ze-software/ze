@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc5882.md -- BFD client contract
-// RFC: rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 4 and 7
+// Design: standards/rfc/short/rfc5882.md -- BFD client contract
+// RFC: standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 4 and 7
 // Overview: peer.go -- Peer struct and lifecycle
 // Related: peer_run.go -- FSM callback that starts/stops the BFD client
 // Related: session_bfd_strict.go -- the wire half of the strict-mode draft

@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm-connect.md — Connect is the blocking dial the peer run loop makes
 // Related: rfc4271_active_any_other_event_peer_test.go — the same action list proven from Active
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, Connect state
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, Connect state
 
 package reactor
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS certificate revocation
 // Detail: established.go -- runEstablished, which owns this check; fsm.go -- buildPeerTLSConfig
-// RFC: rfc/short/rfc9190.md -- Section 5.4; rfc/short/rfc5216.md -- Section 5.4
+// RFC: standards/rfc/short/rfc9190.md -- Section 5.4; standards/rfc/short/rfc5216.md -- Section 5.4
 
 package engine
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/secure-transports.md -- BCP 195 cipher-suite probe
 // Related: tlsprobe.go -- the ClientHello the assertions send
-// RFC: rfc/short/rfc7858.md -- RFC7858-8-1; rfc/short/rfc9728.md -- RFC9728-7.1-2 (BCP 195, RFC 9325)
+// RFC: standards/rfc/short/rfc7858.md -- RFC7858-8-1; standards/rfc/short/rfc9728.md -- RFC9728-7.1-2 (BCP 195, RFC 9325)
 
 package tlsprobe
 

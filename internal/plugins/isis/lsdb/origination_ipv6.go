@@ -1,8 +1,8 @@
 // Design: docs/architecture/isis/isis-12-ipv6.md -- IPv6 origination scope filtering (RFC 5308).
 //
-// RFC: rfc/short/rfc5308.md sec 2 -- "Link-local prefixes MUST NOT be advertised
+// RFC: standards/rfc/short/rfc5308.md sec 2 -- "Link-local prefixes MUST NOT be advertised
 //   using this TLV [236]."
-// RFC: rfc/short/rfc5308.md sec 3 -- "For LSPs, this TLV [232] MUST contain only
+// RFC: standards/rfc/short/rfc5308.md sec 3 -- "For LSPs, this TLV [232] MUST contain only
 //   the non-link-local IPv6 addresses assigned to the IS." (The link-local
 //   addresses go in the IIH TLV 232, originated by the circuit layer.)
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/json-format.md -- the del operation of an UPDATE event
-// RFC: rfc/short/rfc7911.md -- RFC7911-3-1, the Path Identifier in withdrawn routes
+// RFC: standards/rfc/short/rfc7911.md -- RFC7911-3-1, the Path Identifier in withdrawn routes
 
 package format
 

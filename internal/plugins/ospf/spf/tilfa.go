@@ -6,7 +6,7 @@
 // protected resource into the Q-space, then the destination Prefix-SID. The SR
 // labels come from ext-5's resolved Prefix-SID / Adj-SID maps (RFC 8665
 // Section 5 / Section 6.1); ext-6 only reads them.
-// RFC: rfc/short/rfc5286.md (Section 3.2 P/Q space); rfc/short/rfc8665.md (Section 5/6.1)
+// RFC: standards/rfc/short/rfc5286.md (Section 3.2 P/Q space); standards/rfc/short/rfc8665.md (Section 5/6.1)
 
 package spf
 

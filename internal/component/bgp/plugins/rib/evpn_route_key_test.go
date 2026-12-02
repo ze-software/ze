@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- non-CIDR route keys
-// RFC: rfc/short/rfc8277.md -- a new label replaces the route it is bound to
+// RFC: standards/rfc/short/rfc8277.md -- a new label replaces the route it is bound to
 package rib
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — progressive build for egress attribute modification
-// RFC: rfc/short/rfc4271.md — UPDATE message format, Total Path Attribute Length
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message format, Total Path Attribute Length
 // Overview: forward_build.go — the progressive build that produces these failures
 // Related: filter_ordered.go — the ingress and egress chain steps that consume them
 

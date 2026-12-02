@@ -1,6 +1,6 @@
 // Design: session_as_migration.go — RFC 7705 Section 4.2 Internal BGP AS Migration
 // Related: session_open_as_test.go — the Bad Peer AS rail these cases ride
-// RFC: rfc/short/rfc7705.md — one iBGP session under either of two ASNs
+// RFC: standards/rfc/short/rfc7705.md — one iBGP session under either of two ASNs
 
 package reactor
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- labeled unicast in the Adj-RIB-In
-// RFC: rfc/short/rfc8277.md -- implicit withdrawal and best-path comparability
+// RFC: standards/rfc/short/rfc8277.md -- implicit withdrawal and best-path comparability
 package rib
 
 import (

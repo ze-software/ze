@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — the RIB plugin answers a route refresh
-// RFC: rfc/short/rfc7313.md — Enhanced Route Refresh, Section 4
+// RFC: standards/rfc/short/rfc7313.md — Enhanced Route Refresh, Section 4
 // Related: rfc7313_sequence_test.go — the peer-initiated refresh, same helpers
 //
 // RFC 7313 Section 4: "Before the speaker starts a route refresh that is either initiated

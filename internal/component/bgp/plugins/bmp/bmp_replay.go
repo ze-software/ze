@@ -1,6 +1,6 @@
 // Design: docs/guide/bmp.md -- per-peer initial Adj-RIB snapshots
 // Related: bmp_events.go -- serialized live events and collector priming
-// RFC 7854 Sections 3.3 and 5 -- see rfc/short/rfc7854.md
+// RFC 7854 Sections 3.3 and 5 -- see standards/rfc/short/rfc7854.md
 
 package bmp
 

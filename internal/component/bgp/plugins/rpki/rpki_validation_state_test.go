@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8210.md — Section 10, the router holds the data it loaded across a loss
+// RFC: standards/rfc/short/rfc8210.md — Section 10, the router holds the data it loaded across a loss
 // Related: rpki.go — statusCommand, appendSummaryFields, validationEnabled
 package rpki
 

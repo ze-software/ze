@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- Accept_Mode dataplane enforcement tests
-// RFC: rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
 //
 // VALIDATES: the acceptance decision RFC 9568 Section 6.4.3 attaches to an
 // Active router reaches the dataplane, in all three directions the sentence

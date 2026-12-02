@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- the branch tests a bespoke checker owes.
-// RFC: rfc/short/rfc4456.md -- Section 9, the CLUSTER_LIST length tie-break.
+// RFC: standards/rfc/short/rfc4456.md -- Section 9, the CLUSTER_LIST length tie-break.
 // Related: check_rfc4456.go -- the predicates under test.
 //
 // VALIDATES: the two readers checkClusterListLengthTieBreak turns peer output

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: spd_policy.go -- spdPolicyParams, the producer
-// RFC: rfc/short/rfc4301.md -- a bypass entry's SPD-I and SPD-O halves (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- a bypass entry's SPD-I and SPD-O halves (Section 4.4.1)
 package engine
 
 import (

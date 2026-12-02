@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- transactional refresh denial withdrawal, output cut fence, and restoration.
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: session_write.go -- ordinary refresh denial withdrawal on the originate rail
 // Related: reactor_api_forward.go -- forward-rail policy denial and replay planning
 // Related: adj_rib_out.go -- per-Session monotonic outputCut fence

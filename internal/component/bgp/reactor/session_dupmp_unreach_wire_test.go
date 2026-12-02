@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 3.g duplicate MP attributes
+// RFC: standards/rfc/short/rfc7606.md -- Section 3.g duplicate MP attributes
 // Overview: session_validation.go -- rfc7606SessionReset, the producer this observes
 // Related: session_test.go -- TestSessionRFC7606SessionResetNotification, the MP_REACH leg
 //

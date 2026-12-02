@@ -5,7 +5,7 @@
 // stream buffer-first and bound-checked; the SR consumer (spec-ospf-ext-5) interprets
 // the type-specific fixed fields and the RFC 8666 SR sub-TLVs. Unknown TLVs round-trip
 // verbatim (a decoded body re-encodes byte-for-byte).
-// RFC: rfc/short/rfc5340.md (§A.4.2.1 LSA header); RFC 8362 §3 (Extended-LSA TLV format)
+// RFC: standards/rfc/short/rfc5340.md (§A.4.2.1 LSA header); RFC 8362 §3 (Extended-LSA TLV format)
 
 package packet
 

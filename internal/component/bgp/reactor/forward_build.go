@@ -1,8 +1,8 @@
 // Design: docs/architecture/core-design.md — exactly-sized one-pass rebuild for egress attribute modification
 // Design: docs/architecture/buffer-architecture.md -- zero-copy, copy-on-modify (Outgoing Peer Pool is the copy point)
-// RFC: rfc/short/rfc4271.md — UPDATE body layout, Total Path Attribute Length, attribute ordering (Section 5)
-// RFC: rfc/short/rfc8654.md — extended message body ceiling
-// RFC: rfc/short/rfc9494.md — announce-to-withdrawal conversion for non-LLGR EBGP peers
+// RFC: standards/rfc/short/rfc4271.md — UPDATE body layout, Total Path Attribute Length, attribute ordering (Section 5)
+// RFC: standards/rfc/short/rfc8654.md — extended message body ceiling
+// RFC: standards/rfc/short/rfc9494.md — announce-to-withdrawal conversion for non-LLGR EBGP peers
 // Overview: reactor_api_forward.go — UPDATE forwarding dispatch
 // Detail: forward_modify_failure.go — why a modification could not be applied
 // Related: reactor_notify.go — panic recovery helpers

@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-13-cli-diag-interop.md -- OSPF config-sanity doctor checks.
 // Related: config.go -- parseOSPFConfig the check reuses to resolve router-id + areas.
 // Related: transport -- the SEPARATE raw-socket check (ospf-3 owns doctor-ospf-raw-socket).
-// RFC: rfc/short/rfc5880.md, rfc/short/rfc5881.md -- BFD (the bfd-plugin-absent informational check).
+// RFC: standards/rfc/short/rfc5880.md, standards/rfc/short/rfc5881.md -- BFD (the bfd-plugin-absent informational check).
 //
 // This file owns ONLY the two OSPF config-sanity doctor codes (spec-ospf-13 AC-14):
 // a configured OSPF block with no derivable router-id, and an enabled interface bound to

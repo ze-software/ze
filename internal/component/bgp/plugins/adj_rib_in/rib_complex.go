@@ -1,8 +1,8 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In raw hex storage
 // Related: rib.go — the structured ingest path that calls these
 // Related: compact_key.go — routeKeyFromNLRI, the key these store under
-// RFC: rfc/short/rfc7911.md -- Section 3, the Path Identifier split from each NLRI
-// RFC: rfc/short/rfc8277.md -- Section 2.4, what a withdrawal must match
+// RFC: standards/rfc/short/rfc7911.md -- Section 3, the Path Identifier split from each NLRI
+// RFC: standards/rfc/short/rfc8277.md -- Section 2.4, what a withdrawal must match
 
 package adj_rib_in
 

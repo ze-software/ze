@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Child SA install
 // Related: child.go -- installChildSA, the producer of the inbound SA
 // Related: rfc4303_inbound_key_linux_test.go -- the namespace probe of the same key on real XFRM
-// RFC: rfc/short/rfc4303.md -- the inbound SA lookup key an IKE Child SA sets (Section 2.1)
+// RFC: standards/rfc/short/rfc4303.md -- the inbound SA lookup key an IKE Child SA sets (Section 2.1)
 package engine
 
 import (

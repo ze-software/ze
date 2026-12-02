@@ -4,15 +4,15 @@
 // Detail: update_text_evpn.go — EVPN NLRI parsing
 // Detail: update_text_flowspec.go — FlowSpec NLRI parsing
 // Detail: update_text_vpls.go — VPLS NLRI parsing
-// RFC: rfc/short/rfc1997.md -- COMMUNITIES attribute and well-known values (parseCommunityText)
-// RFC: rfc/short/rfc3765.md -- NOPEER well-known community (parseCommunityText)
-// RFC: rfc/short/rfc2545.md -- an explicit IPv6 next hop must be global (parseNhopFlat)
-// RFC: rfc/short/rfc4271.md -- ATOMIC_AGGREGATE and AGGREGATOR (parseAggregatorText)
-// RFC: rfc/short/rfc4456.md -- ORIGINATOR_ID and CLUSTER_LIST (parseClusterIDText)
-// RFC: rfc/short/rfc6793.md -- the AGGREGATOR ASN is written four-octet (parseAggregatorText)
-// RFC: rfc/short/rfc7607.md -- AS 0 is refused in the AGGREGATOR (parseAggregatorText)
-// RFC: rfc/short/rfc7311.md -- the AIGP metric (parseCommonAttributeText)
-// RFC: rfc/short/rfc9252.md -- the SRv6 Service TLV of BGP Prefix-SID (parseCommonAttributeText)
+// RFC: standards/rfc/short/rfc1997.md -- COMMUNITIES attribute and well-known values (parseCommunityText)
+// RFC: standards/rfc/short/rfc3765.md -- NOPEER well-known community (parseCommunityText)
+// RFC: standards/rfc/short/rfc2545.md -- an explicit IPv6 next hop must be global (parseNhopFlat)
+// RFC: standards/rfc/short/rfc4271.md -- ATOMIC_AGGREGATE and AGGREGATOR (parseAggregatorText)
+// RFC: standards/rfc/short/rfc4456.md -- ORIGINATOR_ID and CLUSTER_LIST (parseClusterIDText)
+// RFC: standards/rfc/short/rfc6793.md -- the AGGREGATOR ASN is written four-octet (parseAggregatorText)
+// RFC: standards/rfc/short/rfc7607.md -- AS 0 is refused in the AGGREGATOR (parseAggregatorText)
+// RFC: standards/rfc/short/rfc7311.md -- the AIGP metric (parseCommonAttributeText)
+// RFC: standards/rfc/short/rfc9252.md -- the SRv6 Service TLV of BGP Prefix-SID (parseCommonAttributeText)
 //
 // update_text.go provides the update text parser for the "update text" command format.
 //

@@ -1,9 +1,9 @@
 // Design: docs/architecture/core-design.md — prefix limit enforcement (RFC 4486)
-// RFC: rfc/short/rfc4271.md — Section 6.7, Cease terminates a peering for a local
+// RFC: standards/rfc/short/rfc4271.md — Section 6.7, Cease terminates a peering for a local
 // policy limit rather than a protocol error
-// RFC: rfc/short/rfc4486.md — Section 4, the "Maximum Number of Prefixes Reached"
+// RFC: standards/rfc/short/rfc4486.md — Section 4, the "Maximum Number of Prefixes Reached"
 // subcode, and the Data field of Figure 1 carrying AFI, SAFI and the upper bound
-// RFC: rfc/short/rfc8277.md — Sections 2.4 and 2.5, label-independent identity.
+// RFC: standards/rfc/short/rfc8277.md — Sections 2.4 and 2.5, label-independent identity.
 // Overview: session.go — Session struct and message processing loop
 // Related: session_handlers.go — UPDATE handler calls prefix limit check
 

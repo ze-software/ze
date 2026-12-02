@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md — wire UPDATE lazy parsing
-// RFC: rfc/short/rfc4760.md — MP_REACH_NLRI / MP_UNREACH_NLRI wire access
-// RFC: rfc/short/rfc2545.md — Section 3, the 16-or-32-octet IPv6 next-hop field
+// RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI / MP_UNREACH_NLRI wire access
+// RFC: standards/rfc/short/rfc2545.md — Section 3, the 16-or-32-octet IPv6 next-hop field
 
 package wireu
 

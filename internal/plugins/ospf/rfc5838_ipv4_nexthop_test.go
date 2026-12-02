@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-15-multi-af.md -- one engine per address family
-// RFC: rfc/short/rfc5838.md (Section 2.5 IPv4 next hops from the Link-LSA)
+// RFC: standards/rfc/short/rfc5838.md (Section 2.5 IPv4 next hops from the Link-LSA)
 // Related: origination_v6_link.go -- v6OriginateLinkLSA; afstrategy_v6.go -- v6NextHop
 package ospf
 

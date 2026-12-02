@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- source-bound metric re-advertisement
-// RFC: rfc/short/rfc7311.md -- Section 3.4.3
+// RFC: standards/rfc/short/rfc7311.md -- Section 3.4.3
 package reactor
 
 import (

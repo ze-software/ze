@@ -1,7 +1,7 @@
 // Design: docs/features/interfaces.md -- DHCPv6 client lifecycle
 // Related: rfc9915_dhcp_v6_exchange_linux_test.go -- testWorker and testWorkerAnswer
 // Related: rfc9915_dhcp_v6_lease_linux_test.go -- the lease fixtures these tests reuse
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 //go:build linux
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — path attribute encoding
-// RFC: rfc/short/rfc4271.md — path attribute TLV iteration (Section 4.3)
+// RFC: standards/rfc/short/rfc4271.md — path attribute TLV iteration (Section 4.3)
 // Related: span.go — SpanIndex, the built-once index a base carries
 
 package attribute

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 6 debugging facilities, Section 5.4 typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 6 debugging facilities, Section 5.4 typed NLRI
 // Overview: session_validation.go -- enforceRFC7606, whose Section 5.4 branch returns early
 
 package reactor

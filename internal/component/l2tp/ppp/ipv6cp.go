@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- IPv6CP codec + options
-// RFC: rfc/short/rfc5072.md -- RFC 5072 Section 4 (IPV6CP uses the LCP Configuration Option format), Section 4.1 (Interface-Identifier, and the comparison outcomes that decide what a received identifier earns)
+// RFC: standards/rfc/short/rfc5072.md -- RFC 5072 Section 4 (IPV6CP uses the LCP Configuration Option format), Section 4.1 (Interface-Identifier, and the comparison outcomes that decide what a received identifier earns)
 // Related: ppp_fsm.go -- shared RFC 1661 FSM driving IPv6CP
 // Related: lcp.go -- shared packet shape (Code/Identifier/Length/Data)
 // Related: ipcp.go -- IPv4 sibling NCP

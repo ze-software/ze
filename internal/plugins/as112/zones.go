@@ -1,7 +1,7 @@
 // Design: docs/architecture/dns/as112.md -- static AS112 zone table, SOA/NS/TXT synthesis
-// RFC: rfc/short/rfc7534.md -- zone list, SOA-only content, RFC-mandated SOA timers (finding M1)
-// RFC: rfc/short/rfc7535.md -- EMPTY.AS112.ARPA (identical shape to the Direct-Delegation zones)
-// RFC: rfc/short/rfc1035.md -- NODATA (NOERROR + SOA in Authority) vs NXDOMAIN
+// RFC: standards/rfc/short/rfc7534.md -- zone list, SOA-only content, RFC-mandated SOA timers (finding M1)
+// RFC: standards/rfc/short/rfc7535.md -- EMPTY.AS112.ARPA (identical shape to the Direct-Delegation zones)
+// RFC: standards/rfc/short/rfc1035.md -- NODATA (NOERROR + SOA in Authority) vs NXDOMAIN
 
 package as112
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- remove-private-as policy action
-// RFC: rfc/short/rfc6996.md -- Private Use ASN ranges
+// RFC: standards/rfc/short/rfc6996.md -- Private Use ASN ranges
 // Related: filter_remove_private_as.go -- SDK entry point and filter evaluator
 
 package filter_remove_private_as

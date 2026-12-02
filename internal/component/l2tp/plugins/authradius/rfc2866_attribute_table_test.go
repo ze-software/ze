@@ -2,7 +2,7 @@
 // Related: acct.go -- buildAcctPacket, which builds every Accounting-Request
 // Related: exclude.go -- parseAttributeExclusions, the only operator control
 //   over which attributes an Accounting-Request carries
-// RFC: rfc/short/rfc2866.md -- Section 5.13
+// RFC: standards/rfc/short/rfc2866.md -- Section 5.13
 //
 // VALIDATES: the two obligation-bearing lines of the RFC 2866 Section 5.13
 // legend, over the Accounting-Request table. "1 Exactly one instance of this

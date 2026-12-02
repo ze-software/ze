@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md - path attribute encoding
-// RFC: rfc/short/rfc7311.md - AIGP attribute (Accumulated IGP Metric)
+// RFC: standards/rfc/short/rfc7311.md - AIGP attribute (Accumulated IGP Metric)
 
 package attribute
 

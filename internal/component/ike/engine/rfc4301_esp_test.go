@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Child SA install
 // Related: child.go -- installChildSA, the producer
-// RFC: rfc/short/rfc4301.md -- ESP support (Section 3.2)
-// RFC: rfc/short/rfc4303.md -- protocol 50 on the ESP SAs (Section 2)
+// RFC: standards/rfc/short/rfc4301.md -- ESP support (Section 3.2)
+// RFC: standards/rfc/short/rfc4303.md -- protocol 50 on the ESP SAs (Section 2)
 package engine
 
 import (

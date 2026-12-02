@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — community filter ingress path
-// RFC: rfc/short/rfc7454.md — Section 11, inbound community scrubbing
-// RFC: rfc/short/rfc1997.md — the reserved community ranges the scrub may not enter
+// RFC: standards/rfc/short/rfc7454.md — Section 11, inbound community scrubbing
+// RFC: standards/rfc/short/rfc1997.md — the reserved community ranges the scrub may not enter
 // Overview: filter_community.go — plugin entry point
 // Related: relation.go — RFC 8195 relation tag written after this scrub
 // Related: filter.go — ingressStripCommunities, the rebuild this reuses

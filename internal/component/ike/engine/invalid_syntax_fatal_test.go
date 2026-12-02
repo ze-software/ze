@@ -9,7 +9,7 @@ import (
 
 // VALIDATES: sending INVALID_SYNTAX also ENDS ZE'S OWN IKE SA.
 //
-// RFC 7296 Section 2.21.3 (rfc/full/rfc7296.txt:3341-3345): when a node
+// RFC 7296 Section 2.21.3 (standards/rfc/full/rfc7296.txt:3341-3345): when a node
 // "returns an INVALID_SYNTAX notification, then this error notification is considered fatal in both peers, meaning that the IKE SA is deleted without needing an explicit Delete payload."
 //
 // PREVENTS: the half-open SA left behind by the fix that added the emission. respondError

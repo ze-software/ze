@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
-// RFC: rfc/short/rfc7911.md — ADD-PATH (4-octet Path Identifier per NLRI)
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/rfc7911.md — ADD-PATH (4-octet Path Identifier per NLRI)
 // Overview: session_validation.go — enforceRFC7606 ADD-PATH awareness
 //
 // The §5.3 NLRI syntax check is ADD-PATH-aware. When ADD-PATH receive is negotiated for a

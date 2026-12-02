@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — initial route sending on BGP session establishment
 // Overview: peer.go — Peer struct and FSM state machine
-// RFC: rfc/short/rfc4724.md — End-of-RIB marker: sent once the initial routing update completes
+// RFC: standards/rfc/short/rfc4724.md — End-of-RIB marker: sent once the initial routing update completes
 
 package reactor
 

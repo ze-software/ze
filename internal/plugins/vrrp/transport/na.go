@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9568.md -- Section 6.4.1/6.4.2 + Section 8.2.2 (unsolicited NA)
+// RFC: standards/rfc/short/rfc9568.md -- Section 6.4.1/6.4.2 + Section 8.2.2 (unsolicited NA)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- pure NA message builder (testable on darwin)
 // Cites (no short summary file): RFC 4861 (Neighbor Discovery), RFC 3542 (raw ICMPv6)
 //

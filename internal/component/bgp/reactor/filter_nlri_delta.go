@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/process-protocol.md -- NLRI blocks in the filter text protocol
 // Related: filter_delta_handlers.go -- the MP_REACH_NLRI / MP_UNREACH_NLRI handlers applying AttrModReplaceNLRI
 // Related: forward_build.go -- buildModifiedPayload, which writes the legacy NLRI override
-// RFC: rfc/short/rfc4760.md -- MP_REACH_NLRI and MP_UNREACH_NLRI
+// RFC: standards/rfc/short/rfc4760.md -- MP_REACH_NLRI and MP_UNREACH_NLRI
 
 package reactor
 

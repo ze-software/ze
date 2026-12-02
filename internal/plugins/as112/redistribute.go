@@ -2,7 +2,7 @@
 // as112 never reads bgp config; it emits a generic named redistribute source and
 // BGP imports "as112" the same way it imports "static".
 // Related: internal/plugins/as112/events/events.go -- typed EventBus handle + ProtocolID
-// RFC: rfc/short/rfc7534.md Section 3.3 -- do not advertise while the name server
+// RFC: standards/rfc/short/rfc7534.md Section 3.3 -- do not advertise while the name server
 // is not running (the watchdog serving-state gate); Section 3.4 -- restrict
 // advertisement (the community + AS-PATH-origin match handles).
 

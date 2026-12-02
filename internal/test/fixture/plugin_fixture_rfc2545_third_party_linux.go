@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md -- the third-party Link-Local an RFC 2545 next hop carries
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 // Related: register_rfc2545_third_party_linux.go -- registers the driver below
 // Related: plugin_fixture_clamped_path_linux.go -- the namespace and peer lifecycle it reuses
 //

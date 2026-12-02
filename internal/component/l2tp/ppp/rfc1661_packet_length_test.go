@@ -6,7 +6,7 @@
 // PREVENTS: acting on a packet whose extent ze cannot trust, and the opposite
 // error of treating link-layer padding as an invalid Length.
 //
-// RFC: rfc/short/rfc1661.md
+// RFC: standards/rfc/short/rfc1661.md
 package ppp
 
 import (

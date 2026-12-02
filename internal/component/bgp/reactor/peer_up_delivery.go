@@ -2,7 +2,7 @@
 // Related: peer_run.go — the FSM Established callback, which calls startEstablishedSession
 // Related: peer_initial_sync.go — sendInitialRoutes, the sync that waits on the delivery
 // Related: forward_pool.go — tryDispatchBound, where a joined writer reports that it waits on the gate
-// RFC: rfc/short/rfc4724.md — End-of-RIB marker: sent once the initial routing update completes
+// RFC: standards/rfc/short/rfc4724.md — End-of-RIB marker: sent once the initial routing update completes
 
 package reactor
 

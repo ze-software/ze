@@ -1,9 +1,9 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS attribute selection
-// RFC: rfc/short/rfc2866.md -- Table of Attributes (Section 5.13),
+// RFC: standards/rfc/short/rfc2866.md -- Table of Attributes (Section 5.13),
 // Acct-Terminate-Cause (Section 5.10), Acct-Delay-Time (Section 5.2)
-// RFC: rfc/short/rfc2865.md -- Framed-IP-Address (Section 5.8),
+// RFC: standards/rfc/short/rfc2865.md -- Framed-IP-Address (Section 5.8),
 // Calling-Station-Id (Section 5.31)
-// RFC: rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17), Event-Timestamp (Section 5.3)
+// RFC: standards/rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17), Event-Timestamp (Section 5.3)
 // Related: config.go -- parseConfigFromTree reads the container this parses
 // Related: acct.go -- buildAcctPacket filters the accounting list
 // Related: handler.go -- buildAccessRequestAttrs filters the Access-Request list

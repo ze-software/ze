@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — EAP payload (Section 3.16)
+// RFC: standards/rfc/short/rfc7296.md — EAP payload (Section 3.16)
 package wire
 
 import (

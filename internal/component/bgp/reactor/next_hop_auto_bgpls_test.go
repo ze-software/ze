@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- family-selected Auto and Self encoding
 // Related: docs/architecture/wire/nlri-bgpls.md -- BGP-LS next-hop wire forms
 // Related: next_hop_auto_relay_test.go -- shared receive-to-socket relay fixtures
-// RFC: rfc/short/rfc9552.md -- Section 5.5, next-hop length selects the address family
+// RFC: standards/rfc/short/rfc9552.md -- Section 5.5, next-hop length selects the address family
 package reactor
 
 import (

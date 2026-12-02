@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- independent incoming BFD lifecycle.
 // Related: rfc4271_incoming_listener_test.go -- actual TCP listener and outgoing control.
-// RFC: rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 8.3.1 and 8.3.5.
+// RFC: standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 8.3.1 and 8.3.5.
 package reactor
 
 import (

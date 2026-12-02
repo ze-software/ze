@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 7947 Section 2.1 pre-policy Adj-RIB-In retention fixtures
-// RFC: rfc/short/rfc7947.md -- Section 2.1
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.1
 package fixture
 
 func init() {

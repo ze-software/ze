@@ -1,7 +1,7 @@
 // Design: docs/architecture/route-selection.md -- next-hop admission before ranking
 // Related: rib_commands.go, rib_remote.go -- both candidate gathers and transports
-// RFC: rfc/short/rfc4271.md -- Sections 9.1.2 and 9.1.2.1
-// RFC: rfc/short/rfc9252.md -- Sections 5 and 6 SRv6 Service SID resolvability before best-path
+// RFC: standards/rfc/short/rfc4271.md -- Sections 9.1.2 and 9.1.2.1
+// RFC: standards/rfc/short/rfc9252.md -- Sections 5 and 6 SRv6 Service SID resolvability before best-path
 package rib
 
 import (

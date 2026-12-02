@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md -- buffer-first encoding
-// RFC: rfc/short/rfc7296.md -- Encrypted payload (Section 3.14)
+// RFC: standards/rfc/short/rfc7296.md -- Encrypted payload (Section 3.14)
 package wire
 
 // PayloadSK is the Encrypted (SK) payload (type 46).

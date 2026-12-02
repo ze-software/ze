@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- VPP dataplane backend
 // Related: vpp.go -- vppTunnelFlags and vppTunnelDSCP, the projection under test
-// RFC: rfc/short/rfc4301.md -- Section 5.1.2.1 tunnel header DSCP
+// RFC: standards/rfc/short/rfc4301.md -- Section 5.1.2.1 tunnel header DSCP
 
 //go:build ze_vpp
 

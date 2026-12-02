@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy NLRI route encoding
-// RFC: rfc/short/rfc9830.md -- SR-Policy NLRI wire format (SAFI 73)
+// RFC: standards/rfc/short/rfc9830.md -- SR-Policy NLRI wire format (SAFI 73)
 // Related: config.go -- SR-Policy config route parser shared by route encoding
 
 package srpolicy

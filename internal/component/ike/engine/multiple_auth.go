@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- IKE_AUTH exchange
 // Related: auth.go -- the AUTH builders and verifiers that read the round's credential
 // Related: sa.go -- the round bookkeeping fields these accessors read
-// RFC: rfc/short/rfc4739.md -- MULTIPLE_AUTH_SUPPORTED, ANOTHER_AUTH_FOLLOWS (Section 3)
+// RFC: standards/rfc/short/rfc4739.md -- MULTIPLE_AUTH_SUPPORTED, ANOTHER_AUTH_FOLLOWS (Section 3)
 
 package engine
 

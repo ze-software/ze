@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- IKEv2 certificate payload handling
 // Overview: cert_payload.go -- getRemoteCert, which runs these checks after Verify
 // Related: ../../../core/eap/revocation.go -- VerifyChainsNotRevoked, the CRL judgement EAP-TLS shares
-// RFC: rfc/short/rfc5280.md -- Sections 4.2.1.12 and 6.1.3
+// RFC: standards/rfc/short/rfc5280.md -- Sections 4.2.1.12 and 6.1.3
 
 package engine
 

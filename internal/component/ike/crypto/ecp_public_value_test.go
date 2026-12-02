@@ -1,5 +1,5 @@
-// RFC: rfc/full/rfc5903.txt -- ECP public value encoding and test vectors (Sections 7, 8)
-// RFC: rfc/short/rfc7296.md -- Key Exchange payload (Section 3.4)
+// RFC: standards/rfc/full/rfc5903.txt -- ECP public value encoding and test vectors (Sections 7, 8)
+// RFC: standards/rfc/short/rfc7296.md -- Key Exchange payload (Section 3.4)
 
 package crypto
 

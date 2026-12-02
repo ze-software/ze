@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP instance state machine and timers
-// RFC: rfc/short/rfc9568.md (VRRPv3) and rfc/short/rfc3768.md (VRRPv2)
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) and standards/rfc/short/rfc3768.md (VRRPv2)
 //
 // Package fsm implements the per-group VRRP instance state machine and timer
 // arithmetic for RFC 9568 (VRRPv3, default) and RFC 3768 (VRRPv2, opt-in).

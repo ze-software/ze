@@ -1,6 +1,6 @@
 // Design: docs/architecture/bfd.md -- session registry and authentication
 // Related: engine.go -- EnsureSession, the two join arms that call these
-// RFC: rfc/short/rfc5882.md
+// RFC: standards/rfc/short/rfc5882.md
 //
 // One BFD session carries one authentication configuration. The functions
 // here decide what a request that reaches an existing session does with its

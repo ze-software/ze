@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- the typed model between YANG and the engine
 // Related: traffic_selector.go -- PortSelector, the port form both surfaces share
 // Related: validate.go -- spdRankMin and ValidatePolicyOrder, the rank range this file shares
-// RFC: rfc/short/rfc4301.md -- SPD dispositions and ordering (Sections 4.4.1, 4.4.1.1, 7.4)
+// RFC: standards/rfc/short/rfc4301.md -- SPD dispositions and ordering (Sections 4.4.1, 4.4.1.1, 7.4)
 
 package ipsec
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/commands.md — BGP peer lifecycle and introspection handlers
 // Related: peer.go — registration and the teardown handler, the Cease-only form
-// RFC: rfc/short/rfc4271.md -- Section 4.5, NOTIFICATION Message Format
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.5, NOTIFICATION Message Format
 
 package peer
 

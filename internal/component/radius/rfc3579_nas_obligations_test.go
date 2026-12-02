@@ -1,7 +1,7 @@
 // Related: authenticator_eap.go -- authenticateEAP and processEAPMessage, the
 //   loop these obligations bind
 // Related: authenticator.go -- exchange, which names the NAS on every request
-// RFC: rfc/short/rfc3579.md -- Sections 1.2, 2.1, 2.2, 2.6.4, 3, 4.3.6
+// RFC: standards/rfc/short/rfc3579.md -- Sections 1.2, 2.1, 2.2, 2.6.4, 3, 4.3.6
 //
 // VALIDATES: the RFC 3579 obligations ze meets by RUNNING the conversation, as
 // opposed to by framing one attribute. Each was implemented by

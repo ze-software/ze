@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/subscriber-session-model.md -- PPPoE auth drain, realm relay decision
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (LAC proxy LCP and authentication)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (LAC proxy LCP and authentication)
 // Related: drain.go -- the auth drain that asks for a realm relay first
 // Related: ../ppp/relay_handoff.go -- QuiesceSession, ReleaseSession, RefuseAuth
 

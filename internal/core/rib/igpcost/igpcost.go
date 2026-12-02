@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- IGP next-hop cost seam
-// RFC: rfc/short/rfc7311.md -- Sections 3.4.3 and 4.2
+// RFC: standards/rfc/short/rfc7311.md -- Sections 3.4.3 and 4.2
 
 // Package igpcost carries resolved next-hop distances from the unified RIB to
 // route selection and advertisement without importing either component.

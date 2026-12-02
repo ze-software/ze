@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-evpn.md -- explicit EVPN route origination
-// RFC: rfc/short/rfc9136.md
+// RFC: standards/rfc/short/rfc9136.md
 
 package evpn
 

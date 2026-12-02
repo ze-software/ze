@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- the anonymous NAI the EAP-TLS peer sends
-// RFC: rfc/short/rfc9190.md -- Section 2.1.8, Privacy
-// Detail: rfc/full/rfc7542.txt -- Section 2.2, the NAI grammar
+// RFC: standards/rfc/short/rfc9190.md -- Section 2.1.8, Privacy
+// Detail: standards/rfc/full/rfc7542.txt -- Section 2.2, the NAI grammar
 //
 // RFC 9190 Section 2.1.8 puts three obligations on the identity an EAP-TLS 1.3
 // exchange carries:

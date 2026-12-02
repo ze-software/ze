@@ -1,8 +1,8 @@
 // Design: docs/architecture/core-design.md -- policy filter wire-level dirty tracking
 // Related: filter_library.go -- rewriteLibrary reaches the prepend and remove-private intents here
 // Related: forward_build.go -- buildModifiedPayload consumes ModAccumulator ops
-// RFC: rfc/short/rfc6996.md -- Private Use ASN ranges (remove-private rewriting)
-// RFC: rfc/short/rfc6793.md -- AS4_PATH handling (four-octet AS number space)
+// RFC: standards/rfc/short/rfc6996.md -- Private Use ASN ranges (remove-private rewriting)
+// RFC: standards/rfc/short/rfc6793.md -- AS4_PATH handling (four-octet AS number space)
 
 package reactor
 

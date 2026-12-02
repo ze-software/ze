@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- the Section 2 retransmission row
+// RFC: standards/rfc/short/rfc3748.md -- the Section 2 retransmission row
 //
 // RFC 3748 Section 2 describes the round that repeats: the authenticator asks,
 // the peer answers, and a Request with no valid answer to it stands until one

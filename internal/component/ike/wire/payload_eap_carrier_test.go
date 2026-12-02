@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP payload (Section 3.16)
-// RFC: rfc/short/rfc7296.md -- Section 3.16: the EAP payload IKE_AUTH carries
+// RFC: standards/rfc/short/rfc7296.md -- Section 3.16: the EAP payload IKE_AUTH carries
 //
 // VALIDATES: the octets an eap.Packet encodes to survive the IKE EAP payload that
 // carries them. The response Identifier stays in octet 1, and a Success or a Failure

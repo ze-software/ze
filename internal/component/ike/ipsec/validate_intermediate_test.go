@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS configured intermediate certificates
-// RFC: rfc/short/rfc5216.md -- Section 5.3, Certificate Validation
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3, Certificate Validation
 //
 // VALIDATES: ValidateIntermediateRefs accepts an eap-tls peer whose
 // intermediate-certificate names resolve to CA certificates, and refuses a name

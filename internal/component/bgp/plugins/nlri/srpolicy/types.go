@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy NLRI plugin
-// RFC: rfc/short/rfc9830.md -- SR-Policy NLRI wire format (SAFI 73)
+// RFC: standards/rfc/short/rfc9830.md -- SR-Policy NLRI wire format (SAFI 73)
 //
 // Package srpolicy implements SR-Policy NLRI (SAFI 73, RFC 9830).
 //

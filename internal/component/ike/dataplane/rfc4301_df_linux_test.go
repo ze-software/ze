@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- XFRM kernel backend
 // Related: outer_header.go -- DFTreatment; xfrm_linux.go -- xfrmNoPMTUDisc, the projection under test
-// RFC: rfc/short/rfc4301.md -- Section 8.1 DF bit
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1 DF bit
 
 //go:build linux
 

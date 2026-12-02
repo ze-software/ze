@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- IPv6 native LSA deep decode.
-// RFC: rfc/short/rfc5340.md (Section A.4.2.1: scope-aware LS Type; Section A.4: base types),
-// rfc/short/rfc5838.md (Section 2: address-family identity of the OSPFv3 instance).
+// RFC: standards/rfc/short/rfc5340.md (Section A.4.2.1: scope-aware LS Type; Section A.4: base types),
+// standards/rfc/short/rfc5838.md (Section 2: address-family identity of the OSPFv3 instance).
 //
 // `show ospf ipv6 database <type> detail` / `... database scope <link|area|as>` render each
 // native OSPFv3 LSA with its 20-octet header, the RFC 5340 Section A.4.2.1 scope decoded

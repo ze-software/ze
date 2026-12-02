@@ -1,6 +1,6 @@
 //go:build linux
 
-// RFC: rfc/short/rfc9568.md -- Section 5.1/5.2 (advert transport), 7.2 (source identity)
+// RFC: standards/rfc/short/rfc9568.md -- Section 5.1/5.2 (advert transport), 7.2 (source identity)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- Linux raw proto-112 backend (rx/tx macvlan)
 // Related: garp_linux.go -- AF_PACKET gratuitous-ARP sender on the macvlan
 // Related: na_linux.go -- raw ICMPv6 unsolicited-NA sender on the macvlan

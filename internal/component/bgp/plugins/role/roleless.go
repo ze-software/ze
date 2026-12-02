@@ -1,8 +1,8 @@
 // Design: docs/guide/bgp-role.md -- peers that declare no role
 // Overview: config.go -- extractPeerRoleConfigs, the reader of the role a peer declares
 // Related: upstream.go -- parseASN, the ASN reader this file shares
-// RFC: rfc/short/rfc9234.md -- the relationship a role states
-// RFC: rfc/short/rfc7705.md -- the migration ASN that keeps a session internal
+// RFC: standards/rfc/short/rfc9234.md -- the relationship a role states
+// RFC: standards/rfc/short/rfc7705.md -- the migration ASN that keeps a session internal
 
 package role
 

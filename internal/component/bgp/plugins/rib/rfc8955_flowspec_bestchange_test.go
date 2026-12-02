@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8955.md -- Section 6, path selection over Flow Specification routes
+// RFC: standards/rfc/short/rfc8955.md -- Section 6, path selection over Flow Specification routes
 // Related: rib_bestchange.go -- checkBestPathChange, the producer under test
 // Related: vpn_bestchange_test.go -- the VPN-IPv4 sibling these mirror
 

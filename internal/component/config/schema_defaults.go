@@ -2,7 +2,7 @@
 // Related: schema.go — schema node types (LeafNode, ContainerNode, ListNode)
 // Related: yang_schema.go — YANG-to-schema conversion
 // Related: yang/validator_default.go — CaseInEffect, the case-in-effect predicate
-// RFC: rfc/short/rfc7950.md -- Sections 7.6.1 and 7.9.3, defaults in use
+// RFC: standards/rfc/short/rfc7950.md -- Sections 7.6.1 and 7.9.3, defaults in use
 
 package config
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/filter-irr.md -- re-admitting a route the list did not yet authorize
 // Overview: readmit.go -- the worker these commands serve
-// RFC: rfc/short/rfc2918.md -- ROUTE-REFRESH sent to the peer
+// RFC: standards/rfc/short/rfc2918.md -- ROUTE-REFRESH sent to the peer
 
 package filter_irr
 

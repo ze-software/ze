@@ -1,7 +1,7 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- independent NCP Restart ownership
 // Related: ncp.go -- NCP frame dispatch and initial convergence
 // Related: session_run.go -- active-session timer dispatch
-// RFC: rfc/short/rfc1661.md -- Sections 4.1, 4.3, 4.4 and 4.6
+// RFC: standards/rfc/short/rfc1661.md -- Sections 4.1, 4.3, 4.4 and 4.6
 
 package ppp
 

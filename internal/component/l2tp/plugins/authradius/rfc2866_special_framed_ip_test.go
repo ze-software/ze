@@ -1,7 +1,7 @@
 // Related: extract.go -- extractAuthMetadata, which reads the Access-Accept's
 //   Framed-IP-Address
 // Related: acct.go -- buildAcctPacket, which reports the address in accounting
-// RFC: rfc/short/rfc2866.md -- Section 4.1
+// RFC: standards/rfc/short/rfc2866.md -- Section 4.1
 //
 // VALIDATES: the second clause of RFC 2866 Section 4.1. RFC 2865 Section 5.8
 // gives Framed-IP-Address two special values: 0xFFFFFFFF, "the NAS Should allow

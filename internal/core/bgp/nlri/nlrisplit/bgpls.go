@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- per-family NLRI split
-// RFC: rfc/short/rfc9552.md -- Link-State NLRI wire format (Section 5.1)
+// RFC: standards/rfc/short/rfc9552.md -- Link-State NLRI wire format (Section 5.1)
 // Related: register.go -- binds SplitBGPLS to the bgp-ls and bgp-ls-vpn families
 // Related: nlrisplit.go -- Splitter type and registry this splitter plugs into
 

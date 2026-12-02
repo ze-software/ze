@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- BGP capability negotiation
-// RFC: rfc/short/rfc9494.md -- Section 4.3, the trigger is the capability Ze advertised
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, the trigger is the capability Ze advertised
 // Related: session_negotiate.go -- negotiateWith, retainAdvertisedLLGR, advertisedLLGR
 
 package reactor

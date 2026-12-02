@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RIB plugin config extraction
-// RFC: rfc/short/rfc7999.md -- Section 3.3, the per-session agreement and the coverage condition
+// RFC: standards/rfc/short/rfc7999.md -- Section 3.3, the per-session agreement and the coverage condition
 // Related: rib_admin_distance_config.go -- sibling extractor pattern
 // Related: yang/ze-rib.yang -- blackhole-honor-fields, the leaves the shared reader parses
 

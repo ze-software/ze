@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP reliable delivery engine
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 3.1 (Ns/Nr optional on data messages), Section 4.4.1 (Message Type AVP first), Section 5.8 (reliable delivery) + Appendix A (congestion)
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 3.1 (Ns/Nr optional on data messages), Section 4.4.1 (Message Type AVP first), Section 5.8 (reliable delivery) + Appendix A (congestion)
 // Related: reliable_seq.go — seqBefore, constants, retentionDuration
 // Related: reliable_window.go — CWND/SSTHRESH state and advancement
 // Related: reliable_reorder.go — out-of-order ring buffer

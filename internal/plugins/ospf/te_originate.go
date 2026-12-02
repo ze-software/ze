@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-2-traffic-engineering.md -- TE LSA origination from config.
-// RFC: rfc/short/rfc3630.md sec 2.4/2.5 (Router-Address + Link TLV), sec 3 (rate-limit);
-// rfc/short/rfc5392.md sec 3/4 (inter-AS proxy advertisement, Type 10/11 scope).
+// RFC: standards/rfc/short/rfc3630.md sec 2.4/2.5 (Router-Address + Link TLV), sec 3 (rate-limit);
+// standards/rfc/short/rfc5392.md sec 3/4 (inter-AS proxy advertisement, Type 10/11 scope).
 //
 // OnOriginate is a PULL model: each self-LSA pass this returns the FULL desired set of TE
 // LSAs. The carrier assigns sequence numbers, rate-limits to MinLSInterval, installs, and

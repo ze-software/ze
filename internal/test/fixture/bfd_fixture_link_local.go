@@ -1,5 +1,5 @@
 // Design: docs/architecture/bfd.md -- "One session per neighbor": the zone reconciled on receive and on send
-// RFC: rfc/short/rfc5881.md
+// RFC: standards/rfc/short/rfc5881.md
 // Related: bfd_fixture_link_local_linux.go -- the veth links, the AF_PACKET sockets and the scenario
 // Related: bfd_fixture_pktinfo.go -- the first-packet observer shape this follows
 //

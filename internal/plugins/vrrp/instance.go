@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc9568.md -- VRRPv3 engine behavior (Sections 6.4, 7.1)
-// RFC: rfc/short/rfc3768.md -- VRRPv2 engine behavior (Sections 6.4, 7.1)
+// RFC: standards/rfc/short/rfc9568.md -- VRRPv3 engine behavior (Sections 6.4, 7.1)
+// RFC: standards/rfc/short/rfc3768.md -- VRRPv2 engine behavior (Sections 6.4, 7.1)
 //
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- per-instance worker: FSM executor + rx decode
 //

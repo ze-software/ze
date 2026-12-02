@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9252.md -- Section 7, best-path ineligibility of a path without a valid SRv6 SID
+// RFC: standards/rfc/short/rfc9252.md -- Section 7, best-path ineligibility of a path without a valid SRv6 SID
 // Related: rib_bestchange.go -- isSRv6Ineligible and srv6SIDValidForFamily, the producers under test
 // Related: rib_commands.go -- candidateAdmitted, the gate that calls them
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-1-opaque-framework.md -- RFC 5250 opaque consumer registry.
-// RFC: rfc/short/rfc5250.md -- §9 Opaque Type registry; §3 origination/reception hooks.
+// RFC: standards/rfc/short/rfc5250.md -- §9 Opaque Type registry; §3 origination/reception hooks.
 //
 // The opaque framework is a registration API: a consumer module (the future ext-2 TE,
 // ext-3 Router-Information, ext-4 Extended-Link/Prefix, ext-9 Grace-LSA specs) claims an

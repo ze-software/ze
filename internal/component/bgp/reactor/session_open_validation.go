@@ -2,7 +2,7 @@
 // Overview: session.go — BGP session struct and lifecycle
 // Related: session_handlers.go — the handleOpen rail that calls these validators
 // Related: session_connection.go — the collision-winner processOpen rail
-// RFC: rfc/short/rfc6286.md — AS-wide unique BGP Identifier
+// RFC: standards/rfc/short/rfc6286.md — AS-wide unique BGP Identifier
 
 package reactor
 

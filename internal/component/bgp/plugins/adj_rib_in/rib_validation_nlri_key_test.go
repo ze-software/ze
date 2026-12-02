@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- receive validation gate
 // Related: rib_eligibility.go -- noteValidationChange, validationRouteKey
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 //
 // VALIDATES: a ValidationChange for a route of a family keyed by its NLRI
 // identity (VPN here) carries the route's native NLRI, so the key a subscriber

@@ -2,7 +2,7 @@
 // one full OSPFv2 engine per configured Instance ID, demuxed by the shared dispatcher rule.
 // Related: instance.go -- the per-engine skeleton this file drives one-per-instance.
 // Related: config.go -- ospfConfig.instanceIDSet / forInstance derive the per-instance set.
-// RFC: rfc/short/rfc6549.md
+// RFC: standards/rfc/short/rfc6549.md
 package ospf
 
 import (

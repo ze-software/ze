@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-12-auth.md -- OSPFv2 authentication sign/verify.
-// RFC: rfc/short/rfc2328.md (App D Keyed-MD5), rfc/short/rfc5709.md (HMAC-SHA + Apad),
-// rfc/short/rfc7474.md (AuType 3 extended 64-bit sequence).
+// RFC: standards/rfc/short/rfc2328.md (App D Keyed-MD5), standards/rfc/short/rfc5709.md (HMAC-SHA + Apad),
+// standards/rfc/short/rfc7474.md (AuType 3 extended 64-bit sequence).
 //
 // The OSPF common-header codec (ospf-2) already zeroes the Checksum and excludes the
 // 8-byte auth field from the checksum for AuType 2/3, and the Packet Length covers only

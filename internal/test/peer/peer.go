@@ -2,9 +2,9 @@
 // Detail: message.go — BGP message types, wire helpers, and Message struct
 // Detail: checker.go — message validation against expected patterns
 // Detail: expect.go — .ci file loading and option parsing
-// RFC: rfc/short/rfc4724.md — the Graceful Restart capability a .ci declares here
-// RFC: rfc/short/rfc9494.md — the Long-Lived Graceful Restart stale time
-// RFC: rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the PATHS-LIMIT entry
+// RFC: standards/rfc/short/rfc4724.md — the Graceful Restart capability a .ci declares here
+// RFC: standards/rfc/short/rfc9494.md — the Long-Lived Graceful Restart stale time
+// RFC: standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the PATHS-LIMIT entry
 //
 // Package testpeer provides a BGP test peer for functional testing.
 //

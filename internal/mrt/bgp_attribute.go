@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- offline path-attribute decoding
-// RFC: rfc/short/rfc6396.md -- MP_REACH_NLRI truncation in RIB entries (Section 4.3.4)
+// RFC: standards/rfc/short/rfc6396.md -- MP_REACH_NLRI truncation in RIB entries (Section 4.3.4)
 // Related: bgp.go -- BGP message parsing and the raw attribute walker
 // Related: format.go -- attribute string rendering for display and matching
 

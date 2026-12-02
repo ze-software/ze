@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- the anonymous NAI the EAP-TLS peer sends
-// RFC: rfc/short/rfc9190.md -- Section 2.1.7, Identity
-// Detail: rfc/full/rfc7542.txt -- Section 2.2, the NAI grammar
+// RFC: standards/rfc/short/rfc9190.md -- Section 2.1.7, Identity
+// Detail: standards/rfc/full/rfc7542.txt -- Section 2.2, the NAI grammar
 // Related: internal/core/eap/rfc9190_nai_test.go -- the same derivation from the configured identity alone
 //
 // RFC 9190 Section 2.1.7 names the peer's own certificate as a source of the

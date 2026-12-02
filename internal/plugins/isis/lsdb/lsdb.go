@@ -2,7 +2,7 @@
 // ISO/IEC 10589 clause 7.3: the LSDB is the per-level record of every LSP the
 // node knows. It is held separately for Level 1 and Level 2.
 //
-// RFC: rfc/short/rfc3787.md -- overload bit surfaced in the snapshot.
+// RFC: standards/rfc/short/rfc3787.md -- overload bit surfaced in the snapshot.
 //
 // The LSDB stores each LSP per Ze's buffer-first philosophy (entry.go): raw PDU
 // bytes plus parsed freshness metadata, TLVs parsed lazily. A single RWMutex

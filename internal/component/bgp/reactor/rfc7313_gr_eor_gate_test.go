@@ -6,7 +6,7 @@
 // Related: session_write.go -- SendRawMessage
 // Related: source_session.go -- messageReceiverForPeer
 // Related: session_read.go -- recvEOR tracking on received End-of-RIB
-// RFC 7313 Section 4 -- see rfc/short/rfc7313.md
+// RFC 7313 Section 4 -- see standards/rfc/short/rfc7313.md
 
 package reactor
 

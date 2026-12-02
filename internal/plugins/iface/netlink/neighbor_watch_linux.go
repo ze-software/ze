@@ -1,7 +1,7 @@
 // Design: docs/features/interfaces.md -- Bus Topics: the neighbor table watch BGP runs with or without an interface block
 // Overview: ifacenetlink.go -- package hub
 // Related: neighbor_linux.go -- ListNeighbors, the read this watch says to repeat
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 
 //go:build linux
 

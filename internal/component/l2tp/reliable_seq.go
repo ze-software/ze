@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP reliable delivery engine
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 5.8, Section 26.2
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 5.8, Section 26.2
 // Related: reliable.go — engine core consuming seqBefore and retentionDuration
 
 package l2tp

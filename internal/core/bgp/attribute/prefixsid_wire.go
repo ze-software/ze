@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- BGP Prefix-SID (attribute 40) wire decode and JSON
-// RFC: rfc/full/rfc8669.txt Section 3 -- Label-Index TLV (type 1), Originator SRGB TLV (type 3)
-// RFC: rfc/full/rfc9252.txt Sections 2, 3.1, 3.2.1 -- SRv6 L3/L2 Service TLV, SID Information
+// RFC: standards/rfc/full/rfc8669.txt Section 3 -- Label-Index TLV (type 1), Originator SRGB TLV (type 3)
+// RFC: standards/rfc/full/rfc9252.txt Sections 2, 3.1, 3.2.1 -- SRv6 L3/L2 Service TLV, SID Information
 // Related: prefixsid.go -- EncodePrefixSID, the operator-text side of the same attribute
 // Related: register.go -- where appendPrefixSIDJSON joins the JSON formatter registry
 //

@@ -7,7 +7,7 @@
 // Prefix TLV (types 6/3/5) with a nested Prefix-SID sub-TLV, and the Extended Prefix Range
 // TLV (type 9) whose Prefix-SID is the starting value. Every read is bound-checked over
 // the RFC 8362 TLV iterator; a malformed body never panics (RFC 8666 §11).
-// RFC: rfc/short/rfc8666.md (§5 Ext-Prefix-Range, §6 Prefix-SID, §8.2 inter-area)
+// RFC: standards/rfc/short/rfc8666.md (§5 Ext-Prefix-Range, §6 Prefix-SID, §8.2 inter-area)
 
 package ospf
 

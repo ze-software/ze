@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md -- RFC 7606 error log at the default level.
-// RFC: rfc/short/rfc7606.md -- Section 6 error logging.
-// RFC: rfc/short/rfc8669.md -- Sections 4, 4.1 and 6 error logging on discard.
+// RFC: standards/rfc/short/rfc7606.md -- Section 6 error logging.
+// RFC: standards/rfc/short/rfc8669.md -- Sections 4, 4.1 and 6 error logging on discard.
 // Related: session_validation.go -- applyRFC7606 and rfc7606LateAttributeError, the callers.
 // Related: log_window.go -- the rate limit, one window per attribute code.
 

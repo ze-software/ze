@@ -4,7 +4,7 @@
 // Related: spf_wiring.go -- the SPF Computer whose OnChange feeds the producer
 // Related: internal/plugins/isis/redistribute -- the Consumer / Source / helpers
 //
-// RFC: rfc/short/rfc1195.md -- a passive interface's prefix is advertised (TLV 135) without forming an adjacency
+// RFC: standards/rfc/short/rfc1195.md -- a passive interface's prefix is advertised (TLV 135) without forming an adjacency
 //
 // This file is the root-package glue between the IS-IS engine and the
 // redistribution package (isis-11): it implements the LSPInjector seam the

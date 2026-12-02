@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- live DelayOpen retry scheduling.
 // Related: delay_open_test.go -- startDelayOpenPeer drives the real passive Peer.
 // Related: peer_run_backoff_test.go -- backoffClock records and releases actual Peer waits.
-// RFC 4271 Section 8.2.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 8.2.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

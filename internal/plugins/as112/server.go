@@ -1,7 +1,7 @@
 // Design: docs/architecture/dns/as112.md -- as112 DNS server (answer policy,
 // allow-from enforcement, thin harness wiring)
-// RFC: rfc/short/rfc1035.md -- DNS messages, SOA, NS
-// RFC: rfc/short/rfc7534.md -- Section 3.5 authoritative-only, recursion disabled
+// RFC: standards/rfc/short/rfc1035.md -- DNS messages, SOA, NS
+// RFC: standards/rfc/short/rfc7534.md -- Section 3.5 authoritative-only, recursion disabled
 
 package as112
 

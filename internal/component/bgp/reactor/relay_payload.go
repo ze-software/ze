@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md — reconstructing a received-shape UPDATE
-// RFC: rfc/short/rfc4271.md — UPDATE message body layout (Section 4.3)
-// RFC: rfc/short/rfc4760.md — MP_REACH_NLRI encoding (Section 3)
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message body layout (Section 4.3)
+// RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI encoding (Section 3)
 // Related: reactor_api_forward.go — forwardUpdateCore, the egress transform the relay reuses
 // Related: reactor_wire.go — the originate-side zero-allocation UPDATE builders
 //

@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: loader_grammar.go — parsePathArg fills leafrefPath
 // Related: validator_reference.go — the leafref, identityref and instance-identifier checks
-// RFC: rfc/short/rfc7950.md -- Sections 9.9, 9.13 and 14, reference paths
+// RFC: standards/rfc/short/rfc7950.md -- Sections 9.9, 9.13 and 14, reference paths
 
 package compiler
 

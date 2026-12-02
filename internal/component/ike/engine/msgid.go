@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-13-rekey-wire.md -- RFC 7296 §2.3 message-ID handling
-// RFC: rfc/short/rfc7296.md -- Message IDs and windows (Section 2.3)
+// RFC: standards/rfc/short/rfc7296.md -- Message IDs and windows (Section 2.3)
 
 package engine
 

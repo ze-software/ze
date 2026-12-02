@@ -1,15 +1,15 @@
 // Design: docs/architecture/testing/ci-format.md — the OPEN ze-peer sends
 // Overview: peer.go — doOpenHandshake, which reads ze's OPEN and calls buildOpen
 // Related: expect.go — the option= lines that declare each fact this file writes
-// RFC: rfc/short/rfc6793.md — the two carriers of a speaker's AS in an OPEN
-// RFC: rfc/short/rfc9234.md — the BGP Role capability and its pairing rule
-// RFC: rfc/short/rfc7911.md — the ADD-PATH Send/Receive field
-// RFC: rfc/short/rfc9072.md — the two-octet Optional Parameters Length
-// RFC: rfc/short/rfc4271.md — the Hold Time field and its negotiation
-// RFC: rfc/short/rfc4724.md — the Graceful Restart Restart Time and family tuples
-// RFC: rfc/short/rfc9494.md — the Long-Lived Graceful Restart stale time
-// RFC: rfc/short/rfc4760.md — the Multiprotocol capability that names the families
-// RFC: rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the Max Paths field
+// RFC: standards/rfc/short/rfc6793.md — the two carriers of a speaker's AS in an OPEN
+// RFC: standards/rfc/short/rfc9234.md — the BGP Role capability and its pairing rule
+// RFC: standards/rfc/short/rfc7911.md — the ADD-PATH Send/Receive field
+// RFC: standards/rfc/short/rfc9072.md — the two-octet Optional Parameters Length
+// RFC: standards/rfc/short/rfc4271.md — the Hold Time field and its negotiation
+// RFC: standards/rfc/short/rfc4724.md — the Graceful Restart Restart Time and family tuples
+// RFC: standards/rfc/short/rfc9494.md — the Long-Lived Graceful Restart stale time
+// RFC: standards/rfc/short/rfc4760.md — the Multiprotocol capability that names the families
+// RFC: standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the Max Paths field
 //
 // ze-peer answers ze's OPEN with an OPEN of its own. The capability SET is
 // mirrored from ze's, so a .ci that says nothing about capabilities still

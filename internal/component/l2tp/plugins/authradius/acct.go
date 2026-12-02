@@ -1,9 +1,9 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS accounting
-// RFC: rfc/short/rfc2866.md -- Accounting-Request contents (Sections 4.1, 5),
+// RFC: standards/rfc/short/rfc2866.md -- Accounting-Request contents (Sections 4.1, 5),
 // Acct-Terminate-Cause (Section 5.10)
-// RFC: rfc/short/rfc2865.md -- Framed-IP-Address (Section 5.8),
+// RFC: standards/rfc/short/rfc2865.md -- Framed-IP-Address (Section 5.8),
 // Class (Section 5.25), Calling-Station-Id (Section 5.31)
-// RFC: rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17), Gigawords (Section 5.1),
+// RFC: standards/rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17), Gigawords (Section 5.1),
 // interim interval precedence (Section 2.1), Event-Timestamp (Section 5.3)
 // Related: handler.go -- RADIUS auth handler shares the client
 // Related: nasportid.go -- NAS-Port-Id template resolution

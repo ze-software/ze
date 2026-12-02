@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- clear bgp rib advertised
-// RFC: rfc/short/rfc4271.md -- Section 9.2, Update-Send Process
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.2, Update-Send Process
 // Related: adj_rib_out.go -- the per-session table this empties
 // Related: peer_static_wire.go -- the static route set a clear also forgets
 package reactor

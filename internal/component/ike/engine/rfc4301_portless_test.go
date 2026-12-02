@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Child SA policies
 // Related: child.go -- childPolicies and selectorPort, the producers
-// RFC: rfc/short/rfc4301.md -- tunnel mode SAs that ignore port fields (Section 7.1)
+// RFC: standards/rfc/short/rfc4301.md -- tunnel mode SAs that ignore port fields (Section 7.1)
 package engine
 
 import (

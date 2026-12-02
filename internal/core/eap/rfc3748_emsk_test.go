@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS key derivation
-// RFC: rfc/short/rfc3748.md -- Section 7.10 key derivation: the MSK, the EMSK and its confinement
-// RFC: rfc/short/rfc5216.md -- Section 2.3 splits Key_Material into MSK and EMSK
-// RFC: rfc/short/rfc9190.md -- Section 2.3 replaces that derivation for TLS 1.3
+// RFC: standards/rfc/short/rfc3748.md -- Section 7.10 key derivation: the MSK, the EMSK and its confinement
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.3 splits Key_Material into MSK and EMSK
+// RFC: standards/rfc/short/rfc9190.md -- Section 2.3 replaces that derivation for TLS 1.3
 //
 // VALIDATES: EAP-TLS exports an Extended Master Session Key of 64 octets beside
 // the MSK on both roles, and that key stays in the two sessions that derived it.

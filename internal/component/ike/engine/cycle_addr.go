@@ -2,7 +2,7 @@
 // Related: fsm.go -- runInitiator, which resolves the pair at the start of every cycle
 // Related: ts_nat_substitute.go -- observedLocalAddress and observedRemoteAddress, built on these
 // Related: dynamic_wan.go -- the address worker that restarts a session whose source left the host
-// RFC: rfc/short/rfc7296.md -- NAT detection (Section 2.23)
+// RFC: standards/rfc/short/rfc7296.md -- NAT detection (Section 2.23)
 
 package engine
 

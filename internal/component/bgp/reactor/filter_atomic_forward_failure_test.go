@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- accepted source retirements survive survivor encoding failure.
 // Related: forward_policy_removal.go -- negotiated removal materialization and grouped ownership.
-// RFC: rfc/short/rfc4271.md -- Section 5.1.6; RFC 4760 family negotiation bounds emitted withdrawals.
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.6; RFC 4760 family negotiation bounds emitted withdrawals.
 package reactor
 
 import (

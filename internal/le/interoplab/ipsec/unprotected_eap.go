@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- unauthenticated input during the responder handshake, against strongSwan.
 // Related: checkers.go -- the scenario table that names checkResponderEAPSurvivesUnprotectedAuth.
 // Related: suspicious.go -- injectOutOfSA, the raw datagram route this checker reuses.
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.4-3, RFC7296-2.4-12.
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.4-3, RFC7296-2.4-12.
 package ipsec
 
 import (

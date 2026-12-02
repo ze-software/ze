@@ -1,7 +1,7 @@
 // Design: docs/architecture/system-architecture.md -- ze unified entry point
-// RFC: rfc/short/rfc5216.md -- EAP-TLS MSK export, which the note below is about
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3, the path that needs no opt-in
-// RFC: rfc/short/rfc7627.md -- extended master secret, why the export is refused
+// RFC: standards/rfc/short/rfc5216.md -- EAP-TLS MSK export, which the note below is about
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3, the path that needs no opt-in
+// RFC: standards/rfc/short/rfc7627.md -- extended master secret, why the export is refused
 //
 // Single main() for all ze binaries. Build tags control which commands
 // register: ze_core (ze, ze-appliance), ze_setup, ze_le (le, which carries

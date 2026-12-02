@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/as4.md -- the RFC 6793 receive procedure, run once
-// RFC: rfc/short/rfc6793.md -- AS4_PATH reconstruction and the NEW-speaker discard
+// RFC: standards/rfc/short/rfc6793.md -- AS4_PATH reconstruction and the NEW-speaker discard
 // Related: aspath_collapse.go -- CollapseAS4Family, the payload rewrite under test
 //
 // These tests encode whole UPDATE payloads, so an arm of reconciliation is

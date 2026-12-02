@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4271.md — path attribute wire format (Section 4.3)
+// RFC: standards/rfc/short/rfc4271.md — path attribute wire format (Section 4.3)
 // Overview: span.go — Span, SpanIndex, BuildSpanIndex
 
 package attribute

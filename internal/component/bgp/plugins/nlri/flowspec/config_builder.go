@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec NLRI plugin
-// RFC: rfc/short/rfc5575.md
+// RFC: standards/rfc/short/rfc5575.md
 // Related: config.go -- parseConfigRoute (supplies the match-criteria map)
 
 package flowspec

@@ -1,6 +1,6 @@
 // Related: authenticator_eap.go -- authenticateEAP and eapCredential, the EAP
 //   Access-Request builder
-// RFC: rfc/short/rfc2865.md -- Section 4.1
+// RFC: standards/rfc/short/rfc2865.md -- Section 4.1
 //
 // VALIDATES: the extension clause of RFC 2865 Section 4.1 on the admin EAP
 // login. "If future extensions allow other kinds of authentication information

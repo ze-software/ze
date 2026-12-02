@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — route server plugin
-// RFC: rfc/short/rfc7947.md — Section 2.2.2.1 prohibits route-server AS_PATH modification
+// RFC: standards/rfc/short/rfc7947.md — Section 2.2.2.1 prohibits route-server AS_PATH modification
 // Related: server.go — RunRouteServer registers this transaction
 // Related: worker.go — setChanSize, the pool setting this transaction drives
 

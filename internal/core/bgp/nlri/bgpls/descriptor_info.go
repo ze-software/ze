@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — NLRI descriptor TLV walkers for the JSON writers
-// RFC: rfc/short/rfc7752.md
+// RFC: standards/rfc/short/rfc7752.md
 // Related: json.go — the AppendJSON writers that call these walkers
 
 package bgpls

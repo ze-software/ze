@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5082.md -- the kernel state a GTSM peer owes for its related ICMP messages
+// Design: standards/rfc/short/rfc5082.md -- the kernel state a GTSM peer owes for its related ICMP messages
 // Related: netfilter_fixture.go -- the registration table these drivers hang off
 //
 // The driver for test/firewall/gtsm-related-icmp.ci. The daemon under test

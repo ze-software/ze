@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- routing-universe identity
-// RFC: rfc/short/rfc9552.md -- operator-configurable 64-bit Instance-ID
+// RFC: standards/rfc/short/rfc9552.md -- operator-configurable 64-bit Instance-ID
 
 package ls_export
 

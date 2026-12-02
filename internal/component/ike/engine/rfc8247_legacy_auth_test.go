@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- the signature methods Ze sends
 //
-// RFC: rfc/short/rfc8247.md -- Section 3.1, RSA Digital Signature (AUTH method 1) is MUST.
-// RFC: rfc/short/rfc4754.md -- Section 7, the r || s encoding of methods 9, 10 and 11.
+// RFC: standards/rfc/short/rfc8247.md -- Section 3.1, RSA Digital Signature (AUTH method 1) is MUST.
+// RFC: standards/rfc/short/rfc4754.md -- Section 7, the r || s encoding of methods 9, 10 and 11.
 //
 // VALIDATES: with no SIGNATURE_HASH_ALGORITHMS notify received, computeX509Auth signs
 // with the legacy method that fits the key: method 1 (RSASSA-PKCS1-v1_5 over SHA-1)

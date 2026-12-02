@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9252.md -- Sections 5.1 and 5.2, the VPN label field; Section 6, EVPN
+// RFC: standards/rfc/short/rfc9252.md -- Sections 5.1 and 5.2, the VPN label field; Section 6, EVPN
 // Related: transposition.go -- TranspositionLabel, the function under test
 
 package nlrisplit

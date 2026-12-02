@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- LLGR reconnect purge rules
-// RFC: rfc/short/rfc9494.md -- Section 4.2, removal on re-establishment
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, removal on re-establishment
 // Related: gr_state.go -- onSessionReestablished, reconnectKeepsFamily
 
 package gr

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8671.md
+// RFC: standards/rfc/short/rfc8671.md
 // Design: docs/architecture/core-design.md -- BMP plugin lifecycle
 //
 // Overview: bmp.go -- the plugin the configuration below is installed on

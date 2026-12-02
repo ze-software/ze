@@ -6,8 +6,8 @@
 // (packet.SignPDU / packet.VerifyPDU); this file only selects the chain/key and
 // routes bytes.
 //
-// RFC: rfc/short/rfc5304.md -- HMAC-MD5; LSP zeroing; authenticated purges (sec 2)
-// RFC: rfc/short/rfc5310.md -- generic crypto / HMAC-SHA; per-SA Key ID (sec 3)
+// RFC: standards/rfc/short/rfc5304.md -- HMAC-MD5; LSP zeroing; authenticated purges (sec 2)
+// RFC: standards/rfc/short/rfc5310.md -- generic crypto / HMAC-SHA; per-SA Key ID (sec 3)
 //
 // This file is the root-package glue between the resolved config (config.go key
 // chains, owned by isis-4) and the two shared hook points the spec calls for:

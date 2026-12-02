@@ -1,5 +1,5 @@
 // Design: (none -- research/analysis tool)
-// RFC: rfc/short/rfc6396.md -- MRT record layout; RFC 8050 add-path subtypes
+// RFC: standards/rfc/short/rfc6396.md -- MRT record layout; RFC 8050 add-path subtypes
 //
 // Shared MRT parsing helpers for le mrt subcommands.
 // Provides constants, file opening, record iteration, and wire format helpers.

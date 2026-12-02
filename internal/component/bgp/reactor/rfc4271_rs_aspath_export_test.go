@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/attributes.md -- AS_PATH toward an internal peer.
 // Related: forward_rs.go -- native forwarding through the destination's export chain.
 // Related: rfc7311_aigp_readvertise_test.go -- recording Session and worker fixture.
-// RFC 4271 Section 5.1.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.2 -- see standards/rfc/short/rfc4271.md.
 // The Session writers use recordingConn, an in-memory transport. These tests
 // exercise no OS TCP connection or foreign peer.
 package reactor

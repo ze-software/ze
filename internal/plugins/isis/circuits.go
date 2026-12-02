@@ -2,7 +2,7 @@
 // Related: server.go -- the engine struct, dispatcher, and lifecycle this extends
 // Related: events.go -- the eventSink the circuits emit session events through
 //
-// RFC: rfc/short/rfc5308.md sec 2/3 -- IPv6 interface-address scope (TLV 232
+// RFC: standards/rfc/short/rfc5308.md sec 2/3 -- IPv6 interface-address scope (TLV 232
 //   link-local in the IIH, non-link-local in the LSP) and the no-link-local-in-
 //   TLV-236 rule applied by the connected/interface helpers below (isis-12).
 //

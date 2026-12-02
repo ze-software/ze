@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- per-scope SRv6 Service SID resolvability policy
-// RFC: rfc/short/rfc9252.md -- Section 5 local-policy bypass for SRv6 Service SID resolvability
+// RFC: standards/rfc/short/rfc9252.md -- Section 5 local-policy bypass for SRv6 Service SID resolvability
 // Related: yang/ze-rib.yang -- srv6-sid-resolvability-fields grouping and four BGP augmentations
 // Related: config_tx.go -- ConfigTx verify/apply/rollback and reload reselection
 // Related: rib_next_hop.go -- candidateSRv6SIDResolved, which queries srv6SIDResolvabilityIgnoredLocked

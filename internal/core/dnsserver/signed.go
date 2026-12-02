@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/server-harness.md -- the pass-through of a query carrying transaction security
-// RFC: rfc/short/rfc5625.md -- DNS proxy guidelines, Section 4.5
+// RFC: standards/rfc/short/rfc5625.md -- DNS proxy guidelines, Section 4.5
 // Related: recursive.go -- the wrapper that hands such a query to the pass-through
 // Related: manager.go -- the listeners that keep the received copy
 

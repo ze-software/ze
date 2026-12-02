@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- AS_PATH on the egress rail
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Related: peer_forward_facts.go -- secondaryPrependAS, the producer under test
 // Related: reactor_api_forward.go -- forwardUpdateCore, the rail these bytes leave by
 //
@@ -18,7 +18,7 @@
 // The tests below read the AS_PATH each destination actually receives off the
 // forward rail, because that is the only place the difference exists. The
 // requirement ids are RFC7705-3.3-2 and -3.3-3 (No Prepend Inbound) and
-// RFC7705-3.3-4 and -3.3-5 (Replace Old AS), declared by rfc/short/rfc7705.md.
+// RFC7705-3.3-4 and -3.3-5 (Replace Old AS), declared by standards/rfc/short/rfc7705.md.
 // Each of the four carries an `RFC requirement:` tag in both polarities on the
 // test below that reads it off the forward rail.
 package reactor

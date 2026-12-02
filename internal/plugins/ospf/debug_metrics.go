@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- the six debug metric series.
-// RFC: rfc/short/rfc5250.md (IPv4 opaque), rfc/short/rfc5340.md (IPv6 native).
+// RFC: standards/rfc/short/rfc5250.md (IPv4 opaque), standards/rfc/short/rfc5340.md (IPv6 native).
 //
 // The debug/introspection surface owns exactly six Prometheus series, three per address
 // family, following the ext-0 ze_ospf_<ext>_* / ze_ospfv3_<ext>_* contract. They are

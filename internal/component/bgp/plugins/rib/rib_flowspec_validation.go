@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- live FlowSpec validation
-// RFC: rfc/short/rfc8955.md -- Section 6, revised by RFC 9117 Section 4
+// RFC: standards/rfc/short/rfc8955.md -- Section 6, revised by RFC 9117 Section 4
 package rib
 
 import (

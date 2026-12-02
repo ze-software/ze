@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- scripted kernel peer.
 // Related: internal/component/l2tp/pppoeclient/unit_reservation_integration_linux_test.go.
-// RFC 2516 Sections 5 and 6 -- see rfc/short/rfc2516.md.
+// RFC 2516 Sections 5 and 6 -- see standards/rfc/short/rfc2516.md.
 
 // Package pppoeac supplies the wire peer for PPPoE client kernel tests.
 package pppoeac

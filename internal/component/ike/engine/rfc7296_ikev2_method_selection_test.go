@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- which EAP method an IKEv2
 // peer configuration selects
-// RFC: rfc/short/rfc3748.md -- Section 7.10, the key-deriving-method constraint on IKEv2
+// RFC: standards/rfc/short/rfc3748.md -- Section 7.10, the key-deriving-method constraint on IKEv2
 //
 // VALIDATES: the two producers that turn an operator's ipsec.AuthMode into an EAP method
 // for an IKEv2 exchange reach a method that derives no key only through a mode the
@@ -14,7 +14,7 @@
 // is judged. Only these producers can, and the ipsec.AuthMode they read is the one thing
 // an operator chooses.
 //
-// The rule these cases carry is RFC 7296 Section 2.16 (rfc/full/rfc7296.txt:2958): "EAP
+// The rule these cases carry is RFC 7296 Section 2.16 (standards/rfc/full/rfc7296.txt:2958): "EAP
 // methods that do not establish a shared key SHOULD NOT be used, as they are subject to a
 // number of man-in-the-middle attacks". It is a SHOULD NOT about USE, and the sentence
 // after it says what to do when such a method IS used, so the method is the operator's to

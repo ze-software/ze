@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Child SA install into the dataplane
 // Related: rfc4303_inbound_key_test.go -- the inbound SA's key as installChildSA builds it
 // Related: rfc4301_sad_selector_linux_test.go -- the namespace probe, ESP sender and listeners reused here
-// RFC: rfc/short/rfc4303.md -- the inbound SA lookup key an IKE Child SA sets (Section 2.1)
+// RFC: standards/rfc/short/rfc4303.md -- the inbound SA lookup key an IKE Child SA sets (Section 2.1)
 //
 // No privilege is needed: sadSelOwnNamespace re-runs the unit in a user and network
 // namespace of its own, as its sibling file explains.

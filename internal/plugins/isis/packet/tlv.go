@@ -2,11 +2,11 @@
 // ISO/IEC 10589 clause 9: TLVs are Type (1 octet) + Length (1 octet) + Value
 // (Length octets). The same framing nests as sub-TLVs (RFC 5305 sec 2).
 //
-// RFC: rfc/short/rfc5305.md -- sub-TLV framing (sec 2), TLV 22/135 type codes
-// RFC: rfc/short/rfc5308.md -- TLV 232/236 type codes
-// RFC: rfc/short/rfc5301.md -- TLV 137 type code
-// RFC: rfc/short/rfc5303.md -- TLV 240 type code
-// RFC: rfc/short/rfc5304.md -- TLV 10 authentication type code
+// RFC: standards/rfc/short/rfc5305.md -- sub-TLV framing (sec 2), TLV 22/135 type codes
+// RFC: standards/rfc/short/rfc5308.md -- TLV 232/236 type codes
+// RFC: standards/rfc/short/rfc5301.md -- TLV 137 type code
+// RFC: standards/rfc/short/rfc5303.md -- TLV 240 type code
+// RFC: standards/rfc/short/rfc5304.md -- TLV 10 authentication type code
 
 package packet
 

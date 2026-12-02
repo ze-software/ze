@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7752.md — BGP-LS routing universes (§3.2)
+// RFC: standards/rfc/short/rfc7752.md — BGP-LS routing universes (§3.2)
 //
 // RFC 7752 Section 3.2 makes the 64-bit Identifier the routing-universe
 // discriminator: NLRIs carrying different Identifier values describe different

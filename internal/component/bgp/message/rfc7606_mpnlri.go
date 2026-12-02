@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc7606.md — Section 5.4 typed NLRI; rfc/short/rfc4760.md — MP attributes
+// RFC: standards/rfc/short/rfc7606.md — Section 5.4 typed NLRI; standards/rfc/short/rfc4760.md — MP attributes
 // Overview: rfc7606.go — the UPDATE validation walk that records these locations
 
 package message

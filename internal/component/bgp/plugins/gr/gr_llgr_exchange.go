@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Long-Lived Graceful Restart, per-family configuration
-// RFC: rfc/short/rfc9494.md -- Section 5, procedures not enabled by default
+// RFC: standards/rfc/short/rfc9494.md -- Section 5, procedures not enabled by default
 // Overview: gr.go -- grPlugin, the OPEN and state handlers that call these
 // Related: gr_llgr.go -- decodeLLGR, extractLLGRCapabilities (what Ze advertises)
 // Related: gr_removal.go -- onPeerRemoved drops the record with the peer

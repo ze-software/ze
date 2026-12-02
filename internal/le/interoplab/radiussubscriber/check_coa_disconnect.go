@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- subscriber D-8 interop observations.
 // Related: checkers.go -- the real FreeRADIUS radclient and accounting helpers.
-// RFC 5176 Section 2.3 -- see rfc/short/rfc5176.md.
+// RFC 5176 Section 2.3 -- see standards/rfc/short/rfc5176.md.
 package radiussubscriber
 
 import (

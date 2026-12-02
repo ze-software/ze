@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 // Design: docs/architecture/core-design.md -- BMP sender (outbound to collectors)
 //
 // Related: bmp.go -- plugin lifecycle, config parsing

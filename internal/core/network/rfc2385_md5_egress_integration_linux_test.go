@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: rfc/short/rfc2385.md -- configured TCP MD5 packet evidence.
+// Design: standards/rfc/short/rfc2385.md -- configured TCP MD5 packet evidence.
 // Related: rfc5082_ttl_gtsm_egress_integration_linux_test.go -- isolated veth egress.
 //
 // The egress needs CAP_SYS_ADMIN and CAP_NET_ADMIN, and the injector a raw

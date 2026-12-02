@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md -- payload chain parsing
-// RFC: rfc/short/rfc7296.md -- encrypted payload contents (Section 3.14)
+// RFC: standards/rfc/short/rfc7296.md -- encrypted payload contents (Section 3.14)
 package wire
 
 import "errors"

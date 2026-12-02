@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md — path attribute span index
-// RFC: rfc/short/rfc4271.md — path attribute wire format (Section 4.3)
-// RFC: rfc/short/rfc8654.md — extended message body ceiling
+// RFC: standards/rfc/short/rfc4271.md — path attribute wire format (Section 4.3)
+// RFC: standards/rfc/short/rfc8654.md — extended message body ceiling
 // Overview: wire.go — AttributesWire, the immutable base that carries this index
 // Related: iterator.go — AttrFind, the index-free single-code scan
 

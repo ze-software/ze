@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- VPP dataplane backend
-// RFC: rfc/short/rfc4303.md -- ESP SA parameters mapped to VPP ipsec_sad_entry_add_del_v3
+// RFC: standards/rfc/short/rfc4303.md -- ESP SA parameters mapped to VPP ipsec_sad_entry_add_del_v3
 // Related: vpp_policy.go -- the security POLICY half: the SPD, its interface binding, and its entries
 
 //go:build ze_vpp

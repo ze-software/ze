@@ -2,7 +2,7 @@
 // plane. The NP/E/M forwarding truth table that decides push / swap / PHP /
 // Explicit-NULL for a Prefix-SID, parameterised by the address family's Explicit
 // NULL label. Shared by both address families (IPv4 NULL 0, IPv6 NULL 2).
-// RFC: rfc/short/rfc8665.md (§5 outgoing-label E/NP/M rules); rfc/short/rfc8666.md (§6)
+// RFC: standards/rfc/short/rfc8665.md (§5 outgoing-label E/NP/M rules); standards/rfc/short/rfc8666.md (§6)
 
 package sr
 

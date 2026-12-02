@@ -3,7 +3,7 @@
 // through the Codec seam (neutral Header/PacketType), so the dispatcher is shared by
 // the IPv4 and IPv6 families and only the codec differs.
 // Related: instance.go -- the engine that registers handlers and owns the dispatcher
-// RFC: rfc/short/rfc2328.md, rfc/short/rfc5340.md, rfc/short/rfc6549.md, rfc/short/rfc5838.md (§2.1 AF ranges)
+// RFC: standards/rfc/short/rfc2328.md, standards/rfc/short/rfc5340.md, standards/rfc/short/rfc6549.md, standards/rfc/short/rfc5838.md (§2.1 AF ranges)
 
 package ospf
 

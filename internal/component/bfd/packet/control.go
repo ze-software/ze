@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- BFD Control packet wire format (Section 4.1)
+// Design: standards/rfc/short/rfc5880.md -- BFD Control packet wire format (Section 4.1)
 // Related: diag.go -- Diag and State constants
 //
 // Package packet implements the BFD Control packet codec.

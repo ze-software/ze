@@ -1,7 +1,7 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS admin authenticator
 // Overview: config.go -- ExtractedConfig this authenticator consumes
 // Related: aaa.go -- backend Build that constructs this authenticator
-// RFC: rfc/short/rfc2865.md -- Access-Request/Accept/Reject, User-Password (5.2)
+// RFC: standards/rfc/short/rfc2865.md -- Access-Request/Accept/Reject, User-Password (5.2)
 
 // radiusAuthenticator bridges the RADIUS client to aaa.Authenticator for
 // operator/admin login (SSH, web, MCP). It is entirely distinct from the L2TP

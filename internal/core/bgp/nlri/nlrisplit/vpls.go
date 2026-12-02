@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- per-family NLRI split
-// RFC: rfc/short/rfc4761.md -- VPLS NLRI wire format (Section 3.2.2)
+// RFC: standards/rfc/short/rfc4761.md -- VPLS NLRI wire format (Section 3.2.2)
 // Related: register.go -- binds SplitVPLS to the l2vpn/vpls family
 // Related: nlrisplit.go -- Splitter type and registry this splitter plugs into
 

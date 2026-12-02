@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- packet reception and timer firing
+// Design: standards/rfc/short/rfc5880.md -- packet reception and timer firing
 // Overview: engine.go -- Loop struct, lifecycle, and session registry
 //
 // Express-loop goroutine logic. Drains the transport's RX channel,

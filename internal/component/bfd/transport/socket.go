@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc5881.md -- single-hop UDP encapsulation
-// Design: rfc/short/rfc5883.md -- multi-hop UDP encapsulation
+// Design: standards/rfc/short/rfc5881.md -- single-hop UDP encapsulation
+// Design: standards/rfc/short/rfc5883.md -- multi-hop UDP encapsulation
 // Related: loopback.go, udp.go, dual.go -- Transport implementations
 //
 // Package transport provides UDP I/O for BFD Control packets and an

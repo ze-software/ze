@@ -1,5 +1,5 @@
 // Design: docs/architecture/meta/README.md -- route metadata on a received event
-// RFC: rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route is not advertised onward
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route is not advertised onward
 // Related: reactor_notify.go -- notifyMessageReceiver, the ingress meta stored on the cached ReceivedUpdate
 // Related: reactor_api_forward.go -- forwardUpdateSection, the general rail's egress pass
 // Related: forward_rs.go -- reactorForwardRSSection, the route-server rail's egress pass

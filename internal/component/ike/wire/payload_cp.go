@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Configuration payload (Section 3.15)
+// RFC: standards/rfc/short/rfc7296.md — Configuration payload (Section 3.15)
 package wire
 
 import (

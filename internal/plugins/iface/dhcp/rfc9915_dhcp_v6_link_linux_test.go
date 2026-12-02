@@ -1,6 +1,6 @@
 // Design: docs/features/interfaces.md -- DHCPv6 client lifecycle
 // Related: dhcp_v6_exchange_linux.go -- nclient6Link, the production link
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 //go:build linux
 

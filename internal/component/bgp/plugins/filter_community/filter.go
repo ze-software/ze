@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — community filter ingress path
-// RFC: rfc/short/rfc7454.md — Section 11, the own-Global-Administrator scrub step
-// RFC: rfc/short/rfc7999.md — Section 3.2, the blackhole propagation guard step
-// RFC: rfc/short/rfc8195.md — Section 3.2, the relation-to-origin tag
+// RFC: standards/rfc/short/rfc7454.md — Section 11, the own-Global-Administrator scrub step
+// RFC: standards/rfc/short/rfc7999.md — Section 3.2, the blackhole propagation guard step
+// RFC: standards/rfc/short/rfc8195.md — Section 3.2, the relation-to-origin tag
 // Overview: filter_community.go — plugin entry point
 // Related: egress.go — egress filter (ModAccumulator ops)
 // Related: config.go — config parsing

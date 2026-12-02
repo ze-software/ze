@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: outer_header.go -- parseDSCPMap and ValidateOuterHeader, the producers under test
-// RFC: rfc/short/rfc4301.md -- Section 5.1.2.1 tunnel header DSCP
+// RFC: standards/rfc/short/rfc4301.md -- Section 5.1.2.1 tunnel header DSCP
 
 package ipsec
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc4271.md — OPEN message format (Section 4.2)
+// RFC: standards/rfc/short/rfc4271.md — OPEN message format (Section 4.2)
 // Overview: message.go — Message interface and writeHeader
 // Related: notification.go — NOTIFICATION message parsing and encoding
 // Related: keepalive.go — KEEPALIVE message encoding

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- Ingress Filter Pipeline, a denial withdraws the replaced route
-// RFC: rfc/short/rfc4271.md -- Section 9, a new route replaces the older one in Adj-RIB-In
+// RFC: standards/rfc/short/rfc4271.md -- Section 9, a new route replaces the older one in Adj-RIB-In
 // Related: reactor_notify.go -- enqueueFilteredIngress, the one site every ingress denial passes through
 // Related: filter_ordered.go -- ingressPolicyDenial, the import policy's denial
 package reactor

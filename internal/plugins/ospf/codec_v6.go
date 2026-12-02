@@ -4,7 +4,7 @@
 // checksum through Codec regardless of version. Dependency direction is engine ->
 // ospfv3 modules (never reverse); ospfv3/packet does not import the engine.
 //
-// RFC: rfc/short/rfc5340.md (App A)
+// RFC: standards/rfc/short/rfc5340.md (App A)
 
 package ospf
 

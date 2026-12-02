@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: validator_instance.go — the reference walk this runs at one position
 // Related: reference_source.go — the ze:reference sources it also asks
-// RFC: rfc/short/rfc7950.md -- Section 9.9, the instances a leafref may name
+// RFC: standards/rfc/short/rfc7950.md -- Section 9.9, the instances a leafref may name
 
 package yang
 

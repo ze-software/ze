@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- both ESP forms on one inbound state: the complete path re-presents on a policy-checked device
-// RFC: rfc/short/rfc4301.md -- every inbound packet is checked against its SA's selectors (Section 5.2)
+// RFC: standards/rfc/short/rfc4301.md -- every inbound packet is checked against its SA's selectors (Section 5.2)
 // Overview: espform_linux.go -- the dual-form receiver that writes into this device
 // Related: espform.go -- the datagram written here
 

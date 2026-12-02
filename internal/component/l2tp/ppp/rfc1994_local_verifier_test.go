@@ -10,7 +10,7 @@
 // The test lives in package ppp_test because l2tp-auth-local imports ppp: an
 // internal test importing it would be an import cycle.
 //
-// RFC: rfc/short/rfc1994.md
+// RFC: standards/rfc/short/rfc1994.md
 package ppp_test
 
 import (

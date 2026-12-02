@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-2-traffic-engineering.md -- RFC 3630 TE LSA body codec.
-// RFC: rfc/short/rfc3630.md -- Traffic Engineering (TE) Extensions to OSPFv2.
+// RFC: standards/rfc/short/rfc3630.md -- Traffic Engineering (TE) Extensions to OSPFv2.
 //
 // The TE LSA is an Opaque LSA (Opaque type 1, LS type 10 area-local) whose body is a
 // single top-level TLV: either the Router Address TLV (type 1) or the Link TLV (type 2),

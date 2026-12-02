@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- ATTR_TOMBSTONE wire marker
-// RFC: rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt -- in-place attribute discard marker
+// RFC: standards/rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt -- in-place attribute discard marker
 
 package wireu
 

@@ -2,7 +2,7 @@
 // Related: spd_policy.go -- spdEntryPolicies and spdTransitPolicies, the producer under test
 // Related: spd_order.go -- spdOrderRefusals, which judges the same projection at commit
 // Related: spd_forward_integration_linux_test.go -- the packet test of the same projection
-// RFC: rfc/short/rfc4301.md -- forwarded traffic (Section 6), stateful fragment checking (Section 7.4)
+// RFC: standards/rfc/short/rfc4301.md -- forwarded traffic (Section 6), stateful fragment checking (Section 7.4)
 
 package engine
 

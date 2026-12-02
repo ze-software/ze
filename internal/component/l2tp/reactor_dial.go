@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- L2TP reactor dial path
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Sections 4.4.3 (Tie Breaker AVP), 5.1.1 (tunnel authentication secret), 5.3 (concurrent tunnels to one peer)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Sections 4.4.3 (Tie Breaker AVP), 5.1.1 (tunnel authentication secret), 5.3 (concurrent tunnels to one peer)
 // Related: tunnel_initiator.go -- L2TPTunnel.initiate builds the SCCRQ
 // Related: reactor.go -- the single reactor goroutine that owns the tunnel map
 

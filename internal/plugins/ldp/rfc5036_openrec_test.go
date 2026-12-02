@@ -1,5 +1,5 @@
 // Design: docs/architecture/ldp/mpls-ldp.md -- active session initialization.
-// RFC: rfc/short/rfc5036.md -- peer acceptance and OPENREC message handling.
+// RFC: standards/rfc/short/rfc5036.md -- peer acceptance and OPENREC message handling.
 // Related: establishment_rfc5036_test.go -- live session and wire assertions.
 package ldp
 

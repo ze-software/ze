@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md — community attribute parsing
-// RFC: rfc/short/rfc8955.md — FlowSpec traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8955.md — FlowSpec traffic filtering actions (Section 7)
 // Overview: routeattr.go — core route attribute types
 // Related: ../../../core/bgp/attribute/flowspec_encode.go — the shared action encoders
 

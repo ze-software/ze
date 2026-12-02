@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8210.md — Section 10, the router connects to its caches in preference order
+// RFC: standards/rfc/short/rfc8210.md — Section 10, the router connects to its caches in preference order
 // Related: rtr_session.go — cacheGroup, startFullSync; rpki.go — startSessions
 package rpki
 

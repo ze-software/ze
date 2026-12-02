@@ -1,7 +1,7 @@
 // Design: docs/architecture/update-building.md — final outbound attribute admission
 // Related: session_write.go — every final UPDATE body passes this guard after policy
 // Related: ../message/rfc7607.go — the shared AS-zero field walkers
-// RFC: rfc/short/rfc7607.md — Section 2 forbids originating or propagating AS zero
+// RFC: standards/rfc/short/rfc7607.md — Section 2 forbids originating or propagating AS zero
 
 package reactor
 

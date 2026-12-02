@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2918.md — the ROUTE-REFRESH Reserved octet
+// RFC: standards/rfc/short/rfc2918.md — the ROUTE-REFRESH Reserved octet
 // Overview: session_handlers.go — handleRouteRefresh, the receive path under test
 // Related: session_test.go — setupEstablishedSession, which negotiates RFC 7313 instead
 //

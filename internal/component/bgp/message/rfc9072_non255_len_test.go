@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md -- BGP OPEN message decoding
-// RFC: rfc/short/rfc9072.md -- Sections 2 and 3, extended format detection on Non-Ext OP Type
+// RFC: standards/rfc/short/rfc9072.md -- Sections 2 and 3, extended format detection on Non-Ext OP Type
 // Related: open.go -- UnpackOpen
 
 package message

@@ -3,9 +3,9 @@
 //
 //	v3/packet/lsa_grace.go (IPv6 wire).
 //
-// RFC: rfc/short/rfc3623.md (OSPFv2 GR restarter + helper, the shared control plane),
+// RFC: standards/rfc/short/rfc3623.md (OSPFv2 GR restarter + helper, the shared control plane),
 //
-//	rfc/short/rfc5187.md (OSPFv3 GR wire delta + sec 3.1/3.2 preservation).
+//	standards/rfc/short/rfc5187.md (OSPFv3 GR wire delta + sec 3.1/3.2 preservation).
 //
 // ONE feature, ONE control plane, TWO wire encodings. grManager holds the shared restarter
 // and helper state machines that drive BOTH address families; only the Grace-LSA origination

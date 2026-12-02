@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/lan-resolver.md -- a query carrying TSIG or TKEY is forwarded unchanged
-// RFC: rfc/short/rfc5625.md -- DNS proxy guidelines, Section 4.5
+// RFC: standards/rfc/short/rfc5625.md -- DNS proxy guidelines, Section 4.5
 // Related: server.go -- admit, the checks every query meets first
 // Related: forward.go -- exchangeWire, the exchange it runs per upstream
 

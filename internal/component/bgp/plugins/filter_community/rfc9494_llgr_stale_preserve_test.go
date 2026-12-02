@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- LLGR_STALE preservation on egress
-// RFC: rfc/short/rfc9494.md -- Section 4.3, LLGR_STALE MUST NOT be removed on readvertisement
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, LLGR_STALE MUST NOT be removed on readvertisement
 // Related: handler.go -- genericCommunityHandler
 
 package filter_community

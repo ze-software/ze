@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- IPv6CP for the PPPoE client
-// RFC: rfc/short/rfc5072.md -- RFC 5072 Section 4.1 (Interface-Identifier)
+// RFC: standards/rfc/short/rfc5072.md -- RFC 5072 Section 4.1 (Interface-Identifier)
 // Related: ipv6cp.go -- the one IPv6CP option codec these functions expose
 // Related: npmode_ipv6_linux.go -- the IPv6 network-protocol mode of a unit
 

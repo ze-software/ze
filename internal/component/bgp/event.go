@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — BGP event parsing
-// RFC: rfc/short/rfc4271.md — Section 4.2, the BGP Identifier carried as remote.router-id
-// RFC: rfc/short/rfc6286.md — Section 2.2, a BGP Identifier is never zero
+// RFC: standards/rfc/short/rfc4271.md — Section 4.2, the BGP Identifier carried as remote.router-id
+// RFC: standards/rfc/short/rfc6286.md — Section 2.2, a BGP Identifier is never zero
 // Related: route.go — Route struct used by event consumers
 // Related: format.go — route command formatting
 // Related: nlri.go — NLRI value parsing

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5036.md -- gated MUST coverage for the session parameters and
+// RFC: standards/rfc/short/rfc5036.md -- gated MUST coverage for the session parameters and
 // the Hello transport address
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP plugin
 // Related: rfc5036_test.go -- the helpers these tests share (rfcTestSession,

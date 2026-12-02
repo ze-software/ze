@@ -2,7 +2,7 @@
 // Related: unmatched_xfrm_interface.go -- xfrmInterfaceExemptions, the selection entries under test
 // Related: unmatched_xfrm_interface_test.go -- stubXFRMInterfaceReads, vtiBoundConfig, vti0IfID
 // Related: source_guard_test.go -- guardRecorder, the guard a source entry waits for
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.1-5
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.1-5
 //
 // RFC 4301 Section 4.4.1: "However, if an implementation supports multiple SPDs, then
 // it MUST include an explicit SPD selection function that is invoked to select the

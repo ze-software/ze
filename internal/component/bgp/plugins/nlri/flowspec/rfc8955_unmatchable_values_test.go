@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec NLRI plugin
-// RFC: rfc/short/rfc8955.md — component combinations (Section 4.2)
+// RFC: standards/rfc/short/rfc8955.md — component combinations (Section 4.2)
 
 package flowspec
 

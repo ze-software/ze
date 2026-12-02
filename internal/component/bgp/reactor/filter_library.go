@@ -3,7 +3,7 @@
 // Related: forward_build.go -- buildModifiedPayload
 // Related: aspath_edit.go -- prependASPathOps, removePrivateASOps (the AS-path intents)
 // Related: filter_nlri_delta.go -- nlriSectionOf, dropNLRI, recordNLRIRewrite (the NLRI intents)
-// RFC: rfc/short/rfc4271.md -- AS_PATH toward an internal peer (Section 5.1.2)
+// RFC: standards/rfc/short/rfc4271.md -- AS_PATH toward an internal peer (Section 5.1.2)
 
 package reactor
 

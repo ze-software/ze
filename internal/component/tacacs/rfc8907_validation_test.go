@@ -1,6 +1,6 @@
 // Design: docs/architecture/aaa-tacacs.md
 // Related: client.go, reply.go, text.go -- live request and reply validation.
-// RFC 8907 Sections 3.7, 4.1, 4.4 and 4.5 -- see rfc/short/rfc8907.md.
+// RFC 8907 Sections 3.7, 4.1, 4.4 and 4.5 -- see standards/rfc/short/rfc8907.md.
 package tacacs
 
 import (

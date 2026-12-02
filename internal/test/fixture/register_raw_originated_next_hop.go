@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/update-syntax.md -- raw originated UPDATE admission.
 // Related: plugin_fixture_10.go -- bounded readiness and command-response helpers.
-// RFC 4271 Section 5.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.3 -- see standards/rfc/short/rfc4271.md.
 package fixture
 
 import (

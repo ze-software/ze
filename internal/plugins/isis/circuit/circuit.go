@@ -4,8 +4,8 @@
 // interface IS-IS is enabled on. It owns the adjacency table, the periodic Hello
 // sender, the received-IIH dispatch into the FSM, and the hold-timer sweep.
 //
-// RFC: rfc/short/rfc5303.md -- P2P three-way state we report in our TLV 240
-// RFC: rfc/short/rfc1195.md -- origination TLVs (1, 129, 132)
+// RFC: standards/rfc/short/rfc5303.md -- P2P three-way state we report in our TLV 240
+// RFC: standards/rfc/short/rfc1195.md -- origination TLVs (1, 129, 132)
 //
 // The circuit performs I/O ONLY through the injected Sender (the spec-isis-3
 // transport in production, a fake in tests) and the injected event/metric/clock

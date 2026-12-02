@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/nlri-flowspec.md -- FlowSpec NLRI wire format
 // Related: register.go -- registers flowSpecSyntaxRule for the four FlowSpec families
-// RFC: rfc/short/rfc8955.md
-// RFC: rfc/short/rfc8956.md
+// RFC: standards/rfc/short/rfc8955.md
+// RFC: standards/rfc/short/rfc8956.md
 
 package flowspec
 

@@ -1,5 +1,5 @@
 // Tests for the RFC 8669 Section 4 EBGP boundary rule when the Prefix-SID attribute is
-// REPEATED. See rfc/short/rfc8669.md.
+// REPEATED. See standards/rfc/short/rfc8669.md.
 //
 // Section 4 names the ATTRIBUTE, not its first occurrence. A peer outside the SR domain
 // that sends the Prefix-SID attribute twice must have both copies discarded: one survivor

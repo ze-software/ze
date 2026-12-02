@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy Tunnel Encapsulation rendering for the offline decoder
-// RFC: rfc/short/rfc9830.md -- Binding SID sub-TLVs (Sections 2.4.2, 2.4.3)
-// RFC: rfc/short/rfc9012.md -- Tunnel Encapsulation attribute framing
+// RFC: standards/rfc/short/rfc9830.md -- Binding SID sub-TLVs (Sections 2.4.2, 2.4.3)
+// RFC: standards/rfc/short/rfc9012.md -- Tunnel Encapsulation attribute framing
 // Related: config.go -- the encoder that writes these sub-TLVs
 // Related: register.go -- registers TunnelEncapToJSON for attribute 23
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: child.go -- childPolicies, the producer of every IKE-installed SPD entry
-// RFC: rfc/short/rfc3948.md -- tunnel mode decapsulation NAT procedure (Section 3.1.1)
+// RFC: standards/rfc/short/rfc3948.md -- tunnel mode decapsulation NAT procedure (Section 3.1.1)
 package engine
 
 import (

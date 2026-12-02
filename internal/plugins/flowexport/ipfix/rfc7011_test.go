@@ -1,6 +1,6 @@
 // RFC 7011 conformance tests for the IPFIX exporter encoding path.
 // Each test is bound to a Compliance Checklist requirement in
-// rfc/short/rfc7011.md via an `RFC requirement:` tag scanned by
+// standards/rfc/short/rfc7011.md via an `RFC requirement:` tag scanned by
 // internal/le/rfc/actions.go.
 //
 // VALIDATES: the IPFIX exporter's on-wire encoding meets the RFC 7011 MUST-level

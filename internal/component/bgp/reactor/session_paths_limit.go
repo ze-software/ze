@@ -1,5 +1,5 @@
 // Design: docs/guide/add-path.md -- negotiated per-prefix sender limits
-// RFC: rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt -- Section 3
+// RFC: standards/rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt -- Section 3
 // Related: session_write.go -- all normal UPDATE writers share this admission point
 package reactor
 

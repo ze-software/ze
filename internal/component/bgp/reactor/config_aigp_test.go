@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- explicit AIGP configuration vs RFC 7311 iBGP default
-// RFC: rfc/short/rfc7311.md, Section 3.3
+// RFC: standards/rfc/short/rfc7311.md, Section 3.3
 // Related: config_aigp.go -- applyAIGPSettings and PeerSettings.AIGPEnabled
 package reactor
 

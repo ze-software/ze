@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2865.md -- RFC2865-5-9, the string data type of Section 5
+// RFC: standards/rfc/short/rfc2865.md -- RFC2865-5-9, the string data type of Section 5
 // Related: packet.go -- EncodeTo, the wire-boundary guard that omits an empty value
 // Related: rfc2865_walk_test.go -- encodedPacket, and the text-type twin of this rule
 

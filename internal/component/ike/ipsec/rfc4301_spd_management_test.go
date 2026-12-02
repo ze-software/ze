@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: spd_policy.go -- parseSPDPolicy and SPDPolicy.validate, the producers
-// RFC: rfc/short/rfc4301.md -- SPD management (Section 4.4.1), port fields under ANY (Section 7.1)
+// RFC: standards/rfc/short/rfc4301.md -- SPD management (Section 4.4.1), port fields under ANY (Section 7.1)
 package ipsec
 
 import (

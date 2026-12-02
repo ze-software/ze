@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm.md — received-message FSM error diagnostics
 // Related: session_handlers.go — message admission and FSM event delivery
-// RFC: rfc/short/rfc6608.md — state-specific subcodes and one-octet message Data
+// RFC: standards/rfc/short/rfc6608.md — state-specific subcodes and one-octet message Data
 
 package reactor
 

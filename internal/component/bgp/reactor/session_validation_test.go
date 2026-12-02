@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40)
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40)
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
 // Overview: session_validation.go — enforceRFC7606 reads PrefixSIDPresent from the
 // validator walk instead of walking the attribute section a second time.
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- outer tunnel header treatment
-// RFC: rfc/short/rfc4301.md -- Section 8.1 DF bit, Section 5.1.2.1 tunnel header construction
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1 DF bit, Section 5.1.2.1 tunnel header construction
 // Related: dataplane.go -- SAParams carries the treatment; xfrm_linux.go and vpp.go project it
 
 package dataplane

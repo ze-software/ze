@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md — route attribute parsing
-// RFC: rfc/short/rfc8956.md — the IPv6 route-target redirect (Section 6.1)
+// RFC: standards/rfc/short/rfc8956.md — the IPv6 route-target redirect (Section 6.1)
 
 package bgpconfig
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP MD5-Challenge, both roles
-// RFC: rfc/short/rfc3748.md -- Section 5.4: MD5-Challenge, and Section 5: Types 1-4
-// RFC: rfc/short/rfc1994.md -- PPP CHAP: the challenge, the response and their fields
+// RFC: standards/rfc/short/rfc3748.md -- Section 5.4: MD5-Challenge, and Section 5: Types 1-4
+// RFC: standards/rfc/short/rfc1994.md -- PPP CHAP: the challenge, the response and their fields
 //
 // MD5-Challenge is the fourth of the four Types RFC 3748 Section 5 makes every
 // EAP implementation support, and ze implemented none of it until 2026-09-01.

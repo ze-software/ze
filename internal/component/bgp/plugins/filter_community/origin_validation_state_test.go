@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- RFC 8097 egress extended-community handler tests
 // Related: handler.go -- extCommunityAttrModHandler
-// RFC 8097 Section 2 -- see rfc/short/rfc8097.md
+// RFC 8097 Section 2 -- see standards/rfc/short/rfc8097.md
 
 package filter_community
 

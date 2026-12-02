@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 7947 Section 2.1 import-filtered Adj-RIB-In entries
-// RFC: rfc/short/rfc7947.md -- Section 2.1
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.1
 // Related: rib.go, rib_commands.go, rib_eligibility.go, rib_replay_path.go
 // RFC naming: untagged -- unit tests of Adj-RIB-In filtered lifecycle, views, replay skip, and Prometheus gauge; RFC7947-2.1-1 conformance tags live in reactor/rfc7947_filtered_conformance_test.go.
 package adj_rib_in

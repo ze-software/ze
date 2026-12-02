@@ -97,7 +97,7 @@ func swzHandshake(t *testing.T, reqNotify, respNotify *wire.PayloadNotify) (ini,
 // RFC requirement: RFC7296-2.3-7 positive -- RFC 7296 Section 2.3 states "The data associated
 // with a SET_WINDOW_SIZE notification MUST be 4 octets long and contain the big endian
 // representation of the number of messages the sender promises to keep"
-// (rfc/full/rfc7296.txt:1447-1449). A 4-octet body carried in a real IKE_AUTH sets
+// (standards/rfc/full/rfc7296.txt:1447-1449). A 4-octet body carried in a real IKE_AUTH sets
 // SA.PeerWindowSize to its big-endian value. handleAuthRequest (responder.go) and
 // handleAuthResponse (fsm.go) both call recordPeerWindowSize (msgid.go).
 //

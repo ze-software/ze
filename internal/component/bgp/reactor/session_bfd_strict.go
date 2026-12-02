@@ -1,5 +1,5 @@
 // Design: docs/architecture/behavior/fsm.md -- the BGP FSM the strict-mode draft revises
-// RFC: rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 5 to 9
+// RFC: standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 5 to 9
 // Overview: session_handlers.go -- the OPEN and KEEPALIVE rails this file gates
 // Related: peer_bfd.go -- the BFD subscriber that raises the six events
 //

@@ -1,7 +1,7 @@
 //go:build linux
 
 // Design: docs/architecture/ospf/ospf-ext-16-ipsec-auth.md -- kernel XFRM drop stats (Linux).
-// RFC: rfc/short/rfc4552.md (§3/§4 silent discard of unprotected/failed packets).
+// RFC: standards/rfc/short/rfc4552.md (§3/§4 silent discard of unprotected/failed packets).
 //
 // /proc/net/xfrm_stat exposes node-global XFRM SNMP-style counters. The relevant
 // inbound-drop lines map to RFC 4552 §3/§4 silent-discard reasons: a packet that

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- remote identity policy
 // Related: remote_id.go -- remoteIDMatches and certificateCarriesIdentity, the producers
-// RFC: rfc/short/rfc4301.md -- PAD exact-match name type (Section 4.4.3.1), IKE ID to certificate binding (Section 4.4.3.2)
+// RFC: standards/rfc/short/rfc4301.md -- PAD exact-match name type (Section 4.4.3.1), IKE ID to certificate binding (Section 4.4.3.2)
 package engine
 
 import (

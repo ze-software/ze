@@ -3,7 +3,7 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- LCP renegotiation in the network phase
 // Related: register_pppoe_client_renegotiation_linux.go -- the registration of the driver below
 // Related: internal/test/pppoeac/script_linux.go -- the scripted access concentrator this driver plays
-// RFC 1661 Section 4.1 -- see rfc/short/rfc1661.md.
+// RFC 1661 Section 4.1 -- see standards/rfc/short/rfc1661.md.
 
 package fixture
 

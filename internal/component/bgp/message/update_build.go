@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md — UPDATE builder common infrastructure
-// RFC: rfc/short/rfc4271.md — UPDATE message construction (Section 4.3)
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message construction (Section 4.3)
 // Overview: update.go — UPDATE message wire representation
 // Detail: update_build_vpn.go — VPN route building
 // Detail: update_build_labeled.go — labeled unicast route building

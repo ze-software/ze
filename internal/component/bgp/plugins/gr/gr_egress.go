@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- LLGR egress filter
-// RFC: rfc/short/rfc9494.md -- Long-Lived Graceful Restart readvertisement
+// RFC: standards/rfc/short/rfc9494.md -- Long-Lived Graceful Restart readvertisement
 // Overview: gr.go -- GR plugin entry point, peerLLGRCaps storage
 // Related: gr_state.go -- LLGR state transitions
 

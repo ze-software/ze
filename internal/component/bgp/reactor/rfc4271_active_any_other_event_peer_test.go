@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm.md — the peer run loop owns the session an Active teardown releases
 // Related: rfc4271_fsm_teardown_peer_test.go — the same teardown proven from OpenSent and later states
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, Connect and Active states
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, Connect and Active states
 
 package reactor
 

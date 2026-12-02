@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/egress-attribute-rules.md -- MED after ordinary selection.
 // Related: rfc4271_selected_advertisement_test.go -- actual RIB and socket controls.
 // Related: filter_answer_transport_test.go -- declared raw and MED policy answers.
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2.2 MED presence preservation before IBGP readvertisement.
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.2 MED presence preservation before IBGP readvertisement.
 package reactor
 
 import (

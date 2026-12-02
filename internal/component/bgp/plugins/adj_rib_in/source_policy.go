@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owner
-// RFC: rfc/short/rfc8212.md -- Section 3 default import rejection
+// RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
 // Related: rib_eligibility.go -- routeEligible applies the denial bound
 // Related: rib.go -- replay skips denied routes; peer down drops the transaction
 

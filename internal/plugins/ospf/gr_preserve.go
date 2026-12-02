@@ -3,7 +3,7 @@
 //
 //	(v6OriginateLinkLSA pattern), gr.go (grManager preserved Interface-ID map).
 //
-// RFC: rfc/short/rfc5187.md sec 3.1 (LSA-ID -> prefix correspondence preservation),
+// RFC: standards/rfc/short/rfc5187.md sec 3.1 (LSA-ID -> prefix correspondence preservation),
 //
 //	sec 3.2 (Interface-ID preservation), sec 2.1/2.2 (native LS Type 0x000B Grace-LSA).
 package ospf

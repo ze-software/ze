@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- released receipts of an in-place import invalidation
-// RFC: rfc/short/rfc8212.md -- Section 3, the abort restore of a denied receipt
+// RFC: standards/rfc/short/rfc8212.md -- Section 3, the abort restore of a denied receipt
 // Related: adj_rib_out.go -- the Adj-RIB-Out table that holds the records
 // Related: session_ownership.go -- the final writer that keeps, re-installs and owes them
 // Related: source_policy_reload.go -- the invalidation window whose release drops them

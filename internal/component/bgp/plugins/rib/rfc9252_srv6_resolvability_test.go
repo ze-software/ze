@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- SRv6 Service SID resolvability before best-path selection
-// RFC: rfc/short/rfc9252.md -- Sections 5 and 6 SRv6 Service SID resolvability and local-policy bypass
+// RFC: standards/rfc/short/rfc9252.md -- Sections 5 and 6 SRv6 Service SID resolvability and local-policy bypass
 // Related: rib_next_hop.go, rib_srv6_resolvability_config.go, rib_pipeline_bestfact.go, rib_next_hop_doctor.go
 
 package rib

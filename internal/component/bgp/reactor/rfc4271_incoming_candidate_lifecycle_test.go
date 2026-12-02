@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- incoming connection failure isolation.
 // Related: rfc4271_incoming_listener_test.go -- actual listener and wire helpers.
-// RFC 4271 Sections 8.2.1 and 8.2.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Sections 8.2.1 and 8.2.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

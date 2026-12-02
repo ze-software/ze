@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec cross-reference validation
-// RFC: rfc/short/rfc4301.md -- Section 8.1 DF bit, Section 5.1.2.1 tunnel header construction
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1 DF bit, Section 5.1.2.1 tunnel header construction
 // Related: ../dataplane/outer_header.go -- the treatment types each backend projects
 
 package ipsec

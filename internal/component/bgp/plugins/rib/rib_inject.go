@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — BMP wire route injection
-// RFC: rfc/short/rfc7606.md — path attribute validation before storing
+// RFC: standards/rfc/short/rfc7606.md — path attribute validation before storing
 // Overview: rib.go — RIB plugin core types and event handlers
 // Related: rib_structured.go — handleReceivedStructured (BGP UPDATE parsing precedent)
 

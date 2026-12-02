@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc4271.md — message header format (Section 4.1)
+// RFC: standards/rfc/short/rfc4271.md — message header format (Section 4.1)
 
 // Package msgtype owns the BGP message-type code (the 1-octet Type field of
 // the RFC 4271 header) and its RFC-defined values.

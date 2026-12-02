@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5216.md -- EAP-TLS runs a TLS engine underneath the EAP exchange
+// RFC: standards/rfc/short/rfc5216.md -- EAP-TLS runs a TLS engine underneath the EAP exchange
 //
 // VALIDATES: an EAP-TLS exchange that ends before the TLS handshake completes
 // releases the goroutine running the TLS engine, on the authenticator side

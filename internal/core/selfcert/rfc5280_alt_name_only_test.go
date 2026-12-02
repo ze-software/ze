@@ -26,7 +26,7 @@ var oidSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
 // read back from DER. Its subject is asserted to be the empty sequence (30 00), so the
 // listener is named only by the alternative name, and that extension is found and
 // asserted present, non-empty and critical. The certificate's subject is empty because
-// RFC5280-4.1.2.4-1 is a {gap} in rfc/short/rfc5280.md: the issuer of this self-signed
+// RFC5280-4.1.2.4-1 is a {gap} in standards/rfc/short/rfc5280.md: the issuer of this self-signed
 // certificate is its subject. Closing that gap by giving the certificate a subject
 // makes this test's first assertion red, and these three rows then need re-judging.
 //

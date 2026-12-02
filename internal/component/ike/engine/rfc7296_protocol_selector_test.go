@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- exact traffic selectors
 // Related: ts_narrow.go -- request narrowing, answer validation and TS encoding
 // Related: child.go -- negotiated selector projection onto the kernel policy
-// RFC 7296 Section 3.13.1 -- see rfc/short/rfc7296.md.
+// RFC 7296 Section 3.13.1 -- see standards/rfc/short/rfc7296.md.
 
 package engine
 

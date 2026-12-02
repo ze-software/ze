@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: loader.go — Resolve and DefaultLoader join these checks
-// RFC: rfc/short/rfc7950.md -- Sections 7.2.2, 7.12, 7.18.2, 7.19, 9.4.4 and 9.6.4, structures goyang accepts
+// RFC: standards/rfc/short/rfc7950.md -- Sections 7.2.2, 7.12, 7.18.2, 7.19, 9.4.4 and 9.6.4, structures goyang accepts
 package compiler
 
 import (

@@ -3,7 +3,7 @@
 // Related: espform_program_linux.go -- the rewrite program and the maps this file loads and attaches
 // Related: espform_tun_linux.go -- ze-espform, the device the fast path never attaches to
 // Related: espform_fastpath_gate_linux.go -- the firewall gate this lifecycle opens and shuts
-// RFC: rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
+// RFC: standards/rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
 
 //go:build linux
 

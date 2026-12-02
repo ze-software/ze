@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/secure-transports.md -- DoT idle connections
-// RFC: rfc/short/rfc7858.md -- RFC7858-3.4-5, robust to idle termination by either party
+// RFC: standards/rfc/short/rfc7858.md -- RFC7858-3.4-5, robust to idle termination by either party
 
 package dnsserver
 

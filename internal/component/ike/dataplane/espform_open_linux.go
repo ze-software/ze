@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- both ESP forms on one inbound state: the complete path re-presents on a policy-checked device
-// RFC: rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
+// RFC: standards/rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
 // Overview: espform_linux.go -- the dual-form receiver whose complete path this opens and reopens
 // Related: espform_tun_linux.go -- the ze-espform device the open creates
 

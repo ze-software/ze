@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP AVP parse and encode
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 4.1 (AVP format)
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 4.1 (AVP format)
 // Related: header.go — AVPs follow the header in a control-message payload
 // Related: avp_compound.go — compound-value AVPs (Result Code, Q.931, Call Errors, ACCM)
 // Related: hidden.go — AVPs with the H bit use hidden-value encryption

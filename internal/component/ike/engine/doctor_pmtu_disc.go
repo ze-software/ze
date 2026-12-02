@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-dataplane-inspection.md -- the per-SA options the kernel holds
 // Related: doctor.go -- the sibling ike readiness checks and their registration
 // Related: doctor_application_override.go -- procRoot, the /proc root this check reads under
-// RFC: rfc/short/rfc4301.md -- Section 8.1, the DF treatment configured for each SA
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1, the DF treatment configured for each SA
 
 package engine
 

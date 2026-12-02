@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the padded path probe
-// RFC: rfc/short/rfc7296.md -- Sections 2.1, 2.3, 2.23, 3.10.1, 3.14
+// RFC: standards/rfc/short/rfc7296.md -- Sections 2.1, 2.3, 2.23, 3.10.1, 3.14
 // Related: established.go -- maintainSA, the owner loop that receives a request
 // Related: dpd.go -- sendDPD, the model for reserve, build, send, arm, advance
 // Related: reconcile.go -- PeerSession.probeRequests, the channel a request rides

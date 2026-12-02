@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- relay the received NLRI
 // Related: rfc7311_aigp_readvertise_test.go -- live writer and cache fixture
 // Related: relay_proof_helpers_test.go -- common socket relay driver
-// RFC: rfc/short/rfc4271.md -- Section 5.1.6 and Section 9.1.4
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.6 and Section 9.1.4
 
 package reactor
 

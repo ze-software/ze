@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- NLRI receive validation, the per-family syntax registry
-// RFC: rfc/short/rfc7606.md -- Sections 3(j) and 5.3; rfc/short/rfc9552.md -- Section 8.2.2; rfc/short/rfc9830.md -- Section 5
+// RFC: standards/rfc/short/rfc7606.md -- Sections 3(j) and 5.3; standards/rfc/short/rfc9552.md -- Section 8.2.2; standards/rfc/short/rfc9830.md -- Section 5
 // Related: ../nlritype/nlritype.go -- the per-family TYPE ruling this registry sits beside
 // Related: ../nlrisplit/nlrisplit.go -- the per-family framing
 //

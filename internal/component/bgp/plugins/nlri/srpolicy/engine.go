@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy NLRI plugin engine
-// RFC: rfc/short/rfc9830.md -- SAFI 73 (SR-Policy)
+// RFC: standards/rfc/short/rfc9830.md -- SAFI 73 (SR-Policy)
 // Related: register.go -- plugin registration that names runSRPolicyPlugin
 
 package srpolicy

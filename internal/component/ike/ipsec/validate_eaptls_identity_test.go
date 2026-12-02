@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- EAP-TLS identity policy data model and validation
-// RFC: rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3, peer and server identity authorization
 //
 // VALIDATES: ValidateEAPTLSIdentities enforces the full fail-closed matrix
 // across connection-type and authentication mode using opererr errors with exact

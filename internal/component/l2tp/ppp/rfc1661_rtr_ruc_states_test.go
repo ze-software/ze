@@ -2,7 +2,7 @@
 // Related: ppp_fsm.go -- LCPDoTransition RTR and RUC cells across all states
 // Related: session_run.go -- handleLCPPacket, sendTerminateAck, sendCodeReject
 // Related: rfc1661_test.go -- newRFC1661Session, decodeFrames and the frame recorder
-// Related: rfc/short/rfc1661.md -- RFC1661-5.5-1 and RFC1661-5.6-1
+// Related: standards/rfc/short/rfc1661.md -- RFC1661-5.5-1 and RFC1661-5.6-1
 
 package ppp
 

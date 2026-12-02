@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- IPv6 service lifecycle for PPP sessions
-// RFC: rfc/short/rfc5072.md -- RFC 5072 Section 5 (link-local address of a PPP interface)
+// RFC: standards/rfc/short/rfc5072.md -- RFC 5072 Section 5 (link-local address of a PPP interface)
 // Related: ra.go -- RA message building
 // Related: dhcpv6.go -- DHCPv6 codec
 // Related: dhcpv6_carrier.go -- DHCPv6 carrier worker

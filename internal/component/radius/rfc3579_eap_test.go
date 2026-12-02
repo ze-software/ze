@@ -1,5 +1,5 @@
 // Related: eap.go -- appendEAPMessage and eapPacketFrom, the two directions
-// RFC: rfc/short/rfc3579.md -- Section 3.1
+// RFC: standards/rfc/short/rfc3579.md -- Section 3.1
 //
 // VALIDATES: that one EAP packet crosses the RADIUS attribute boundary
 // unchanged in both directions, split at 253 octets into consecutive

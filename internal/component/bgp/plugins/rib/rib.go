@@ -1,8 +1,8 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RIB plugin
-// RFC: rfc/short/rfc4271.md — BGP-4 (Adj-RIB-In / Adj-RIB-Out)
-// RFC: rfc/short/rfc7911.md — ADD-PATH (path-id in route keys)
-// RFC: rfc/short/rfc4724.md — Graceful Restart (route retention)
-// RFC: rfc/short/rfc7313.md — Enhanced Route Refresh (BoRR/EoRR)
+// RFC: standards/rfc/short/rfc4271.md — BGP-4 (Adj-RIB-In / Adj-RIB-Out)
+// RFC: standards/rfc/short/rfc7911.md — ADD-PATH (path-id in route keys)
+// RFC: standards/rfc/short/rfc4724.md — Graceful Restart (route retention)
+// RFC: standards/rfc/short/rfc7313.md — Enhanced Route Refresh (BoRR/EoRR)
 // Detail: rib_nlri.go — NLRI wire format conversion helpers
 // Detail: rib_commands.go — command handling and JSON responses
 // Detail: rib_attr_format.go — attribute formatting for show enrichment

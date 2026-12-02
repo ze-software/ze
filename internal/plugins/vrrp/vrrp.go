@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc9568.md -- VRRPv3 (default for both address families)
-// RFC: rfc/short/rfc3768.md -- VRRPv2 (opt-in per IPv4 group)
+// RFC: standards/rfc/short/rfc9568.md -- VRRPv3 (default for both address families)
+// RFC: standards/rfc/short/rfc3768.md -- VRRPv2 (opt-in per IPv4 group)
 //
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- vrrp plugin package doc, logger, show views
 //

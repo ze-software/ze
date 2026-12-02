@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- a pool-bound peer's selector is narrowed to its lease only inside the proposal
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.9-1
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.9-1
 
 package engine
 

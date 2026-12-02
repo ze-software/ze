@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP peer (client/initiator) side
-// RFC: rfc/short/rfc3748.md -- Section 5.3.1: the legacy Nak, and Section 2.1: its boundary
+// RFC: standards/rfc/short/rfc3748.md -- Section 5.3.1: the legacy Nak, and Section 2.1: its boundary
 //
 // The legacy Nak is how EAP negotiates. An authenticator offers a method, a peer
 // that does not run it names the one it does, and the authenticator offers that

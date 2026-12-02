@@ -1,7 +1,7 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- PPPoE client LCP negotiation
 // Related: dialer.go -- pppoeSessionMTU, the Host input bound Dial applies
 // Related: rfc2516_mru_ceiling_test.go -- the LCP half of the same bound
-// RFC: rfc/short/rfc2516.md -- Section 7
+// RFC: standards/rfc/short/rfc2516.md -- Section 7
 //
 // VALIDATES: RFC 2516 Section 7, "The Maximum-Receive-Unit (MRU) option MUST
 // NOT be negotiated to a larger size than 1492." on the Host's input: the

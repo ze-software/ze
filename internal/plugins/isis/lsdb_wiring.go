@@ -3,8 +3,8 @@
 // Related: circuits.go -- the adjacency circuits whose Up neighbors feed origination
 // Related: events.go -- the LSPChange event emitted on an LSDB change
 //
-// RFC: rfc/short/rfc1195.md -- TLV 129/132 origination from live state
-// RFC: rfc/short/rfc5305.md -- TLV 22 (Extended IS Reachability) wide metric; the broadcast-circuit star entry (isis-8)
+// RFC: standards/rfc/short/rfc1195.md -- TLV 129/132 origination from live state
+// RFC: standards/rfc/short/rfc5305.md -- TLV 22 (Extended IS Reachability) wide metric; the broadcast-circuit star entry (isis-8)
 //
 // This file is the root-package glue between the per-circuit adjacency runtime
 // (isis-5) and the LSDB subsystem (isis-6, internal/plugins/isis/lsdb). It owns

@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-owned DOWN recovery.
-// RFC: rfc/short/rfc4271.md -- Decision and Update-Send Process (Sections 9.1.3, 9.2)
-// RFC: rfc/short/rfc4456.md -- reflection rules a recovery candidate is refused by
+// RFC: standards/rfc/short/rfc4271.md -- Decision and Update-Send Process (Sections 9.1.3, 9.2)
+// RFC: standards/rfc/short/rfc4456.md -- reflection rules a recovery candidate is refused by
 package reactor
 
 import (

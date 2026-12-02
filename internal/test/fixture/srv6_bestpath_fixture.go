@@ -1,7 +1,7 @@
 // Design: docs/architecture/route-selection.md -- SRv6 Service SID resolvability before best-path selection.
 // Related: register_srv6_bestpath.go -- fixture registrations.
 // Related: rfc4271_next_hop_daemon_fixture.go -- real BGP socket and kernel FIB verification helpers.
-// RFC: rfc/short/rfc9252.md -- Sections 5 and 6.
+// RFC: standards/rfc/short/rfc9252.md -- Sections 5 and 6.
 package fixture
 
 import (

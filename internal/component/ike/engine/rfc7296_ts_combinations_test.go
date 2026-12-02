@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- TSi and TSr are read as every combination of their entries
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.2-2
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.9-1
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.2-2
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.9-1
 
 package engine
 

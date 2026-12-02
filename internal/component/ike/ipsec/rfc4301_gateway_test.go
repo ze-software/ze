@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: config.go -- parseSiteToSitePeer, and traffic_selector.go -- parseTrafficSelectors, the producers
-// RFC: rfc/short/rfc4301.md -- configuring a security gateway for destination ranges (Section 4.5.3)
+// RFC: standards/rfc/short/rfc4301.md -- configuring a security gateway for destination ranges (Section 4.5.3)
 package ipsec
 
 import (

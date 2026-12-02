@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc7012.md -- IPFIX Information Element definitions
+// Design: standards/rfc/short/rfc7012.md -- IPFIX Information Element definitions
 // Related: template.go -- consumes these IE IDs to build template field specifiers
 
 package ipfix

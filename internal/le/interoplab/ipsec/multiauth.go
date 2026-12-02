@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the RFC 4739 multiple-authentication scenarios against strongSwan.
 // Related: checkers.go -- the scenario registry these two checkers join.
 // Related: helpers.go -- establish, waitXFRM, checkXFRMCount and verifyTunnelTraffic.
-// RFC: rfc/short/rfc4739.md -- Section 2.1, a second authentication round in one IKE_AUTH phase.
+// RFC: standards/rfc/short/rfc4739.md -- Section 2.1, a second authentication round in one IKE_AUTH phase.
 package ipsec
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- RSVP-TE wire codec
-// RFC: rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc2205.md
 // Related: wire.go -- DecodeMessage calls checkMandatoryObjects last, after every object is read
 // Related: build.go -- the encoders that emit these objects in the BNF order
 // Related: engine.go -- handlePacket drops the message this refuses, with a log line

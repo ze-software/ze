@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/capabilities.md -- OPEN Optional Parameter parsing
-// RFC: rfc/short/rfc9072.md -- Section 3, type code 255 in non-indicator position
+// RFC: standards/rfc/short/rfc9072.md -- Section 3, type code 255 in non-indicator position
 // Related: optional_params.go -- ParseFromOptionalParams
 
 package capability

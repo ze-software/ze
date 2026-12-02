@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- incoming Session ownership.
 // Related: peer_connection.go -- bounded admission and collision reservations.
 // Related: peer_run.go -- publication after the incumbent epoch has ended.
-// RFC 4271 Sections 8.2.1 and 6.8 -- see rfc/short/rfc4271.md.
+// RFC 4271 Sections 8.2.1 and 6.8 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

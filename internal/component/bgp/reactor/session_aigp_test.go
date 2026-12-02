@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md
-// RFC: rfc/short/rfc7311.md, Section 3.4.1 -- local next hops for originated AIGP.
+// RFC: standards/rfc/short/rfc7311.md, Section 3.4.1 -- local next hops for originated AIGP.
 package reactor
 
 import (

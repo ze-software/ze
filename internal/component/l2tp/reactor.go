@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- L2TP reactor pattern
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Sections 4.4.2, 4.4.3, 5.3, 5.5, 5.8, 7.2, 8.1
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Sections 4.4.2, 4.4.3, 5.3, 5.5, 5.8, 7.2, 8.1
 // Related: listener.go -- source of incoming packets and outbound sender
 // Related: tunnel.go -- dispatch target and FSM state holder
 // Related: tunnel_fsm.go -- message handling inside a tunnel

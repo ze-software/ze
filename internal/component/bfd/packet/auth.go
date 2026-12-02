@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Authentication Section (Section 4.2-4.4)
+// Design: standards/rfc/short/rfc5880.md -- Authentication Section (Section 4.2-4.4)
 // Related: control.go -- 24-byte mandatory section codec
 //
 // Authentication section parser. The Auth Type and Auth Len fields are

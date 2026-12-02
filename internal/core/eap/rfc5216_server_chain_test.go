@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS (RFC 5216)
-// RFC: rfc/short/rfc5216.md -- Section 5.3: the server chain minus the root, validated by the peer
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3: the server chain minus the root, validated by the peer
 // Related: rfc5216_flight_content_test.go -- the flight parser and the single-level chain case
 // Related: rfc9190_revocation_test.go -- newSubCA
 //

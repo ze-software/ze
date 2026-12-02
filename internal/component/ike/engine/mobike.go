@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- authenticated endpoint mobility
 // Related: inbound.go, established.go -- the single owner and request window
-// RFC 4555 Sections 3.2, 3.5-3.9, 4.2 -- see rfc/short/rfc4555.md.
+// RFC 4555 Sections 3.2, 3.5-3.9, 4.2 -- see standards/rfc/short/rfc4555.md.
 package engine
 
 import (

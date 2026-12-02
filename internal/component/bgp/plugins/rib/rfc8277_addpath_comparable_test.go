@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path candidates
-// RFC: rfc/short/rfc8277.md -- RFC8277-3.1-1, comparability on one ADD-PATH session
+// RFC: standards/rfc/short/rfc8277.md -- RFC8277-3.1-1, comparability on one ADD-PATH session
 // Related: rfc8277_test.go -- TestLabeledRoutesWithDifferentLabelsAreComparable, the two-session case
 
 package rib

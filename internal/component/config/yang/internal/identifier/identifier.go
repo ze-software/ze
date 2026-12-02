@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- lexical YANG identifiers.
-// RFC: rfc/short/rfc7950.md -- Section 14, identifier and identifier-ref.
+// RFC: standards/rfc/short/rfc7950.md -- Section 14, identifier and identifier-ref.
 
 package identifier
 

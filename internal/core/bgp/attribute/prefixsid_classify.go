@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- BGP Prefix-SID (attribute 40) receive actions per family
-// RFC: rfc/full/rfc8669.txt Sections 3.1, 3.2, 4.1, 6 -- TLV lengths, invalid attribute, error handling
-// RFC: rfc/full/rfc9252.txt Section 7 -- malformed SRv6 Service TLV, treat-as-withdraw
+// RFC: standards/rfc/full/rfc8669.txt Sections 3.1, 3.2, 4.1, 6 -- TLV lengths, invalid attribute, error handling
+// RFC: standards/rfc/full/rfc9252.txt Section 7 -- malformed SRv6 Service TLV, treat-as-withdraw
 // Related: prefixsid_wire.go -- ParsePrefixSID, the family-independent framing rules this file reuses
 //
 // The receive path judges a Prefix-SID value once, with the family of the

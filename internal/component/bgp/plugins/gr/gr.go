@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — graceful restart plugin
-// RFC: rfc/short/rfc4724.md
-// RFC: rfc/short/rfc9494.md
+// RFC: standards/rfc/short/rfc4724.md
+// RFC: standards/rfc/short/rfc9494.md
 // Detail: gr_state.go — GR state machine (per-peer timers, stale family tracking)
 // Detail: gr_llgr.go — LLGR capability decode, config extraction, CLI decode (RFC 9494)
 // Detail: gr_consecutive.go — consecutive restarts during the LLGR period (RFC 9494 Section 4.2)

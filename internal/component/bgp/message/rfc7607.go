@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc7607.md — Codification of AS 0 Processing
+// RFC: standards/rfc/short/rfc7607.md — Codification of AS 0 Processing
 // Related: rfc7606.go — the attribute walk this registers into, and the AS_PATH and
 // AGGREGATOR validators that carry the other half of RFC 7607 Section 2
 // Related: rfc9774.go — the AS_SET and AS_CONFED_SET scan validateAS4PathAttr calls

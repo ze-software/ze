@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Diagnostic codes and State (Section 4.1)
+// Design: standards/rfc/short/rfc5880.md -- Diagnostic codes and State (Section 4.1)
 //
 // Diagnostic and State constants live here so control.go can stay focused
 // on wire format and parsing.

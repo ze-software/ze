@@ -2,7 +2,7 @@
 // Related: rekey.go -- lifetimeState, newChildLifetimeState, volumeSoftThreshold, softExpired, hardExpiryReason
 // Related: established.go -- sampleChildVolume and maintainSA 1-second volume polling
 // Related: config_verify_commit.go -- verifyVolumeLifetimes commit-time backend refusal
-// RFC: rfc/short/rfc4301.md -- Section 4.4.2.1 simultaneous time and volume lifetimes, out-of-sync counters
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.2.1 simultaneous time and volume lifetimes, out-of-sync counters
 
 package engine
 

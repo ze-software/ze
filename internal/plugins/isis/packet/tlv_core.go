@@ -1,10 +1,10 @@
 // Design: docs/architecture/wire/isis.md -- core TLV codecs (1, 8, 9, 22, 129, 132-shared, 137, 240)
 // ISO/IEC 10589 clause 9.2 (TLV 1), 9.10 (TLV 8), 9.14 (TLV 9).
 //
-// RFC: rfc/short/rfc5305.md -- TLV 22 (Extended IS Reachability), sub-TLV framing (sec 2, 3)
-// RFC: rfc/short/rfc5301.md -- TLV 137 (Dynamic Hostname)
-// RFC: rfc/short/rfc5303.md -- TLV 240 (Point-to-Point Three-Way Adjacency)
-// RFC: rfc/short/rfc1195.md -- TLV 129 (Protocols Supported), NLPID values
+// RFC: standards/rfc/short/rfc5305.md -- TLV 22 (Extended IS Reachability), sub-TLV framing (sec 2, 3)
+// RFC: standards/rfc/short/rfc5301.md -- TLV 137 (Dynamic Hostname)
+// RFC: standards/rfc/short/rfc5303.md -- TLV 240 (Point-to-Point Three-Way Adjacency)
+// RFC: standards/rfc/short/rfc1195.md -- TLV 129 (Protocols Supported), NLPID values
 
 package packet
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain, built-in next-hop steps and intent folding
-// RFC: rfc/short/rfc4271.md -- NEXT_HOP default rewrite semantics (Section 5.1.3)
-// RFC: rfc/short/rfc2545.md -- IPv6 global next-hop validation (Section 3)
+// RFC: standards/rfc/short/rfc4271.md -- NEXT_HOP default rewrite semantics (Section 5.1.3)
+// RFC: standards/rfc/short/rfc2545.md -- IPv6 global next-hop validation (Section 3)
 // Related: sets_attributes.go -- Sets.NextHop, Sets.NextHopMode, Sets.NextHopIntent
 // Related: chain.go -- compileChain, SameDecisions
 

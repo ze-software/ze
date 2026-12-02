@@ -1,6 +1,6 @@
 // Design: docs/architecture/edge-cases/as4.md -- the RFC 6793 Section 4.2.2 send procedure
-// RFC: rfc/short/rfc6996.md -- Private Use ASN removal before advertisement
-// RFC: rfc/short/rfc6793.md -- AS_PATH and AS4_PATH toward an OLD speaker
+// RFC: standards/rfc/short/rfc6996.md -- Private Use ASN removal before advertisement
+// RFC: standards/rfc/short/rfc6793.md -- AS_PATH and AS4_PATH toward an OLD speaker
 // Related: as4_ingest_collapse_test.go -- collapseForwardIngest, the forward harness
 // Related: rfc6996_remove_private_test.go -- rfc6996ExportPolicy, the remove-private export member
 // Related: reactor_api_forward.go -- forwardUpdateCore, the export chain on the collapsed route

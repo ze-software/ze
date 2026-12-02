@@ -2,7 +2,7 @@
 // Related: rs_withdrawal_ownership_test.go -- the recipient TCP projection these tests read.
 // Related: rfc7705_live_behavior_test.go -- lowLiveRouter, real sessions over net.Pipe.
 // Related: rs_withdrawal_convergence_test.go -- publishLookupTap and lookupSizes.
-// RFC 4271 Section 9.1 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.1 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/guide/rpki.md -- RTR data expiry independent of connection lifetime
-// RFC: rfc/short/rfc8210.md -- Section 6, lifetime of successfully fetched data
+// RFC: standards/rfc/short/rfc8210.md -- Section 6, lifetime of successfully fetched data
 package rpki
 
 import (

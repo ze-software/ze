@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/extended-message.md -- the size of a NOTIFICATION Ze sends.
-// RFC: rfc/short/rfc8654.md -- Section 5, NOTIFICATION size to a peer without capability 6.
+// RFC: standards/rfc/short/rfc8654.md -- Section 5, NOTIFICATION size to a peer without capability 6.
 // Related: session_write.go -- writeMessageHeld, notificationWithinPeerLimit
 // Related: rfc_receive_session_dispatch_test.go -- setupCapturingSession
 

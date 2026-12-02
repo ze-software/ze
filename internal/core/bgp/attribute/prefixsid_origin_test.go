@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/update-syntax.md -- SRv6 Prefix-SID origination
-// RFC 9252 Section 3.2.1 -- see rfc/short/rfc9252.md.
+// RFC 9252 Section 3.2.1 -- see standards/rfc/short/rfc9252.md.
 package attribute
 
 import (

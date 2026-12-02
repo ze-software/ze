@@ -2,7 +2,7 @@
 // Spec: plan/spec-pol-4-explain.md -- policy dry-run trace
 // Related: policy_dryrun_library.go -- traceLibraryChain (a library chain's dry-run)
 // Related: policy_dryrun_display.go -- routeDisplay (text-before, text-after, changed-attrs)
-// RFC: rfc/short/rfc4271.md -- Section 5.1.4, the direction the med-remove directive is honored on
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.4, the direction the med-remove directive is honored on
 
 package reactor
 

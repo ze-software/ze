@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- complete directional state scope.
 // Related: child.go -- expanded policies and publication of both Child SA states.
-// RFC: rfc/short/rfc4301.md -- negotiated selectors in the SAD (Section 4.4.2).
+// RFC: standards/rfc/short/rfc4301.md -- negotiated selectors in the SAD (Section 4.4.2).
 
 package engine
 

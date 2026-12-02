@@ -2,8 +2,8 @@
 // Overview: register_gr_sender_facts.go -- where these scenarios register.
 // Detail: plugin_fixture_13.go — the command, poll and status helpers reused here
 // Related: internal/test/peer/open_capability.go — the OPEN these observers read back
-// RFC: rfc/short/rfc4724.md — the Restart Time and the family tuples a receiver acts on
-// RFC: rfc/short/rfc9494.md — the Long-Lived Stale Time and its per-family timer
+// RFC: standards/rfc/short/rfc4724.md — the Restart Time and the family tuples a receiver acts on
+// RFC: standards/rfc/short/rfc9494.md — the Long-Lived Stale Time and its per-family timer
 //
 // Two observers for the graceful-restart facts ze-peer states about itself.
 // Each one reads `show bgp rib status`, whose `gr-state` map is written by

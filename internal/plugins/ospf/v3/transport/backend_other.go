@@ -1,7 +1,7 @@
 //go:build !linux
 
 // Design: docs/architecture/ospf/ospfv3-3-ipv6-transport.md -- non-Linux backend stub
-// RFC: rfc/short/rfc5340.md (§2.9 raw IPv6 transport is a Linux kernel capability)
+// RFC: standards/rfc/short/rfc5340.md (§2.9 raw IPv6 transport is a Linux kernel capability)
 
 package transport
 

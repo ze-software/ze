@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the EAP-TLS authenticator's ticket key
 // Detail: internal/core/eap/resumption.go -- the state this file hands out
-// RFC: rfc/short/rfc9190.md -- Sections 2.1.2, 2.1.3 and 5.7
+// RFC: standards/rfc/short/rfc9190.md -- Sections 2.1.2, 2.1.3 and 5.7
 
 package engine
 

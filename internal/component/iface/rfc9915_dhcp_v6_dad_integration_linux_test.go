@@ -1,6 +1,6 @@
 // Design: docs/features/interfaces.md -- DHCPv6 client lifecycle
 // Related: dhcp_v6_selector_renew_integration_linux_test.go -- the veth lab and the Go DHCPv6 server this test reuses
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 //go:build linux
 

@@ -1,6 +1,6 @@
 // RFC 7011 conformance tests for the IPFIX exporter's Set composition, data
 // type encoding and Template sequencing. Each test is bound to a Compliance
-// Checklist requirement in rfc/short/rfc7011.md via an `RFC requirement:` tag
+// Checklist requirement in standards/rfc/short/rfc7011.md via an `RFC requirement:` tag
 // scanned by internal/le/rfc/tags.go.
 //
 // VALIDATES: one record type per Set, integral and address IEs in network byte

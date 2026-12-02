@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Echo Function (Section 6.4)
+// Design: standards/rfc/short/rfc5880.md -- Echo Function (Section 6.4)
 //
 // BFD Echo packet codec. RFC 5880 Section 6.4 leaves the echo
 // format "a local matter"; the only requirement is that the sender

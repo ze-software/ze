@@ -1,5 +1,5 @@
 // Design: docs/architecture/diagnostics/path-mtu.md -- the ceiling, the recommended value and the MSS
-// RFC: rfc/short/rfc4303.md -- the ESP alignment and trailer the ceiling subtracts
+// RFC: standards/rfc/short/rfc4303.md -- the ESP alignment and trailer the ceiling subtracts
 // Related: overhead.go -- the per-transform overhead this arithmetic consumes
 // Related: verdict.go -- the classification of a tunnel against these figures
 

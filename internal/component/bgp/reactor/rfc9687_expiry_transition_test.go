@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm.md — observe the transition before final cleanup
 // Related: peer_history.go — immutable transition history produced by the real callback
 // Related: rfc9687_test.go — the complete Send Hold expiry action list and its control
-// RFC: rfc/short/rfc9687.md — Section 4.3 requires the expiry to enter Idle
+// RFC: standards/rfc/short/rfc9687.md — Section 4.3 requires the expiry to enter Idle
 
 package reactor
 

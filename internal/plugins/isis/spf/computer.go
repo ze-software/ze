@@ -10,7 +10,7 @@
 // ze_isis_spf_runs_total{level}, ze_isis_spf_duration_seconds{level},
 // ze_isis_spf_nodes{level}, plus ze_isis_routes_installed via the Installer.
 //
-// RFC: rfc/short/rfc2966.md -- after each Run, LeakPrefixes (leak.go) computes the
+// RFC: standards/rfc/short/rfc2966.md -- after each Run, LeakPrefixes (leak.go) computes the
 //   inter-level leak set an L1L2 router re-originates (the engine wires SetOnLeak).
 //
 // The Computer is engine-agnostic: it reads the LSDB through the Source interface

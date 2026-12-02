@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- FlowSpec traffic-action extended communities
-// RFC: rfc/short/rfc8955.md -- traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8955.md -- traffic filtering actions (Section 7)
 // Related: flowspec_action.go -- the colon-less action keywords, the other half of this vocabulary
 // Related: extcomm_decoded.go -- the decode half, rendering these values back to their names
 

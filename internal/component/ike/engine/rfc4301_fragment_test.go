@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: spd_policy.go -- spdPolicyParams, the one port-scoped BYPASS producer
-// RFC: rfc/short/rfc4301.md -- stateful fragment checking (Section 7.4)
+// RFC: standards/rfc/short/rfc4301.md -- stateful fragment checking (Section 7.4)
 package engine
 
 import (

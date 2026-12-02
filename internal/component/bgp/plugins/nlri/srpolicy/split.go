@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy NLRI splitting and receive syntax rule
-// RFC: rfc/short/rfc9830.md -- SR-Policy NLRI wire format; Sections 2.1, 4.2.1 and 5
+// RFC: standards/rfc/short/rfc9830.md -- SR-Policy NLRI wire format; Sections 2.1, 4.2.1 and 5
 // Related: types.go -- SRPolicy type and family constants
 // Related: register.go -- splitter and syntax rule registration via init()
 

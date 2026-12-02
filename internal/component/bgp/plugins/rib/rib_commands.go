@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RIB command handlers
-// RFC: rfc/short/rfc4724.md — Graceful Restart (mark-stale, purge-stale, retain/release)
-// RFC: rfc/short/rfc9494.md — LLGR stale propagation to Adj-RIB-Out
-// RFC: rfc/short/rfc8950.md — IPv6 next-hop validation for injected routes
+// RFC: standards/rfc/short/rfc4724.md — Graceful Restart (mark-stale, purge-stale, retain/release)
+// RFC: standards/rfc/short/rfc9494.md — LLGR stale propagation to Adj-RIB-Out
+// RFC: standards/rfc/short/rfc8950.md — IPv6 next-hop validation for injected routes
 // Overview: rib.go — RIB plugin core types and event handlers
 // Related: rib_nlri.go — NLRI wire format helpers
 // Related: rib_attr_format.go — attribute formatting for show enrichment

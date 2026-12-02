@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- actual EOR completion before BoRR.
 // Related: session_wire.go -- accepted complete frames, under Session.writeMu.
-// RFC 7313 Section 4 -- see rfc/short/rfc7313.md.
+// RFC 7313 Section 4 -- see standards/rfc/short/rfc7313.md.
 package reactor
 
 import (

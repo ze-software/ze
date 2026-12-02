@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Authentication payload (Section 3.8)
-// RFC: rfc/short/rfc7427.md — Digital Signature AUTH method 14
-// RFC: rfc/short/rfc4754.md — ECDSA AUTH methods 9, 10 and 11
+// RFC: standards/rfc/short/rfc7296.md — Authentication payload (Section 3.8)
+// RFC: standards/rfc/short/rfc7427.md — Digital Signature AUTH method 14
+// RFC: standards/rfc/short/rfc4754.md — ECDSA AUTH methods 9, 10 and 11
 package wire
 
 // Auth methods (RFC 7296 Section 3.8, RFC 4754 Section 8, RFC 7427).

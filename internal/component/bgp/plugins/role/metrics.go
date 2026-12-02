@@ -1,5 +1,5 @@
 // Design: docs/plugin-development/metrics.md -- role plugin operator signal
-// RFC: rfc/short/rfc9234.md
+// RFC: standards/rfc/short/rfc9234.md
 // Overview: role.go -- role plugin entry point
 // Related: otc.go -- the ingress reject and egress suppression sites recorded here
 

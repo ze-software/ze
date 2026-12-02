@@ -1,7 +1,7 @@
 // Design: docs/labs/pppoe-interop.md -- pppoe-pap-ze-ac: Ze's access
 // concentrator authenticates a real pppd client with PAP, and answers a
 // repeated Authenticate-Request after authentication completed.
-// RFC: rfc/short/rfc1334.md -- Section 2.2.1: "the authenticator MUST allow
+// RFC: standards/rfc/short/rfc1334.md -- Section 2.2.1: "the authenticator MUST allow
 // repeated Authenticate-Request packets after completing the Authentication
 // phase", returning the same reply Code.
 // Related: check_ac.go -- the general Ze access-concentrator checker this one

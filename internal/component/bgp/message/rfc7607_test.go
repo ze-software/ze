@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — AS 0 is proscribed on the wire
-// RFC: rfc/short/rfc7607.md — Codification of AS 0 Processing
+// RFC: standards/rfc/short/rfc7607.md — Codification of AS 0 Processing
 // Related: rfc7607.go — the AS4_PATH and AS4_AGGREGATOR validators these drive
 // Related: rfc7606.go — validateASPathAttr and validateAggregatorAttr, extended for AS 0
 

@@ -1,7 +1,7 @@
 // Design: docs/features/interfaces.md -- Router Advertisement content and the CE Router Lifetime
 // Related: sender_linux.go -- the send loop that owns the socket and calls this
 //
-// RFC: rfc/short/rfc7084.md, rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc7084.md, standards/rfc/short/rfc9915.md
 
 package ifacera
 

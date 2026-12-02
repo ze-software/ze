@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native IS-IS BGP-LS origination.
-// RFC: rfc/short/rfc7752.md
+// RFC: standards/rfc/short/rfc7752.md
 // Related: bgpls_export.go -- linkAttribute widens sub-TLV 18 into TLV 1092
 //
 // VALIDATES: the TE Default Metric TLV 1092 the IS-IS source originates from

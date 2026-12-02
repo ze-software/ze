@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
 // Overview: rfc7606_bgpls_nlri.go -- the walk this target drives
 // Related: fuzz_test.go -- the other receive-path targets of this package
 

@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-implementation-guide.md -- S10 session FSMs, initiator half
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 7.6 (ICRQ), 7.7 (ICRP), 7.8 (ICCN),
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 7.6 (ICRQ), 7.7 (ICRP), 7.8 (ICCN),
 //      7.9 (OCRQ), 7.10 (OCRP)
 // Related: session_fsm.go -- the answering half (handleICRQ / handleOCRQ / parsers)
 

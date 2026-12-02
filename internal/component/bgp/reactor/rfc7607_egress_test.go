@@ -1,7 +1,7 @@
 // Design: docs/architecture/update-building.md — originated and relayed UPDATE output
 // Related: rfc7311_aigp_readvertise_test.go — actual Session writer and forwarding FIFO
 // Related: rfc7607_update_test.go — receive-side error handling is a separate boundary
-// RFC: rfc/short/rfc7607.md — Section 2 forbids originating or propagating AS zero
+// RFC: standards/rfc/short/rfc7607.md — Section 2 forbids originating or propagating AS zero
 
 package reactor
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-2-wire.md -- OSPFv3 Hello packet body codec.
-// RFC: rfc/short/rfc5340.md (§A.3.2 Hello packet)
+// RFC: standards/rfc/short/rfc5340.md (§A.3.2 Hello packet)
 
 package packet
 

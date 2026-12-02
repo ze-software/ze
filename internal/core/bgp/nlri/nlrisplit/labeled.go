@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- labeled unicast NLRI splitting
-// RFC: rfc/short/rfc8277.md -- labeled unicast NLRI wire format
+// RFC: standards/rfc/short/rfc8277.md -- labeled unicast NLRI wire format
 // Related: register.go -- binds SplitLabeled to ipv4/ipv6 mpls-label families
 // Related: cidr.go -- SplitCIDR reference for the Splitter pattern
 

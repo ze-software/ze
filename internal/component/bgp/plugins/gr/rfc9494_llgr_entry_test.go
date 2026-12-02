@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Long-Lived Graceful Restart, the helper's LLGR period
-// RFC: rfc/short/rfc9494.md -- Section 4.2, Session Resets
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, Session Resets
 // Overview: gr.go -- wireStateCallbacks and the session-down dispatch of both event paths
 // Related: gr_state.go -- onSessionDown, enterLLGRLocked
 // Related: real_rib_test.go -- registered RIB engine command consumer

@@ -1,6 +1,6 @@
 // Design: docs/architecture/route-selection.md -- SRv6 Service SID resolvability before best-path selection.
 // Related: srv6_bestpath_fixture.go -- compiled functional test drivers for RFC 9252 Section 5/6 resolvability.
-// RFC: rfc/short/rfc9252.md -- Sections 5 and 6.
+// RFC: standards/rfc/short/rfc9252.md -- Sections 5 and 6.
 package fixture
 
 func init() {

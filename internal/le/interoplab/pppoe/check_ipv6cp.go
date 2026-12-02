@@ -1,7 +1,7 @@
 // Design: docs/labs/pppoe-interop.md -- ipv6cp-zero-identifier and
 // ipv6cp-missing-option: RFC 5072 Section 4.1's zero-identifier Nak and its
 // missing-option one-shot Nak, proved against a real pppd client.
-// RFC: rfc/short/rfc5072.md -- Section 4.1: "If the two interface
+// RFC: standards/rfc/short/rfc5072.md -- Section 4.1: "If the two interface
 // identifiers are different but the received interface identifier is zero,
 // a Configure-Nak is sent with a non-zero interface-identifier value
 // suggested for use by the remote peer"; a Configure-Request carrying no

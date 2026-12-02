@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- final identity before trimming
 // Related: ls72_forward_framing_test.go -- actual receive/cache-to-Session wire fixtures
 // Related: ls71_pair_relay_test.go -- exact native policy-refusal handback and continuation
-// RFC 4271 Section 5.1.3 -- see rfc/short/rfc4271.md
+// RFC 4271 Section 5.1.3 -- see standards/rfc/short/rfc4271.md
 package reactor
 
 import (

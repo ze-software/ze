@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- the interop suites and their peers
-// RFC: rfc/full/rfc5880.txt -- the BFD control packet and its state machine
-// RFC: rfc/full/rfc5881.txt -- single-hop BFD over IPv4, ports and TTL
+// RFC: standards/rfc/full/rfc5880.txt -- the BFD control packet and its state machine
+// RFC: standards/rfc/full/rfc5881.txt -- single-hop BFD over IPv4, ports and TTL
 // Related: speaker.go -- the wire-level BGP speaker this responder runs beside
 //
 // A minimal BFD responder for the interop speaker.

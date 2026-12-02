@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native BGP EPE state
-// RFC: rfc/short/rfc9086.md -- PeerNode SID and SRGB origination
+// RFC: standards/rfc/short/rfc9086.md -- PeerNode SID and SRGB origination
 
 package epe
 

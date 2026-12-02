@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc4760.md — multiprotocol address families
+// RFC: standards/rfc/short/rfc4760.md — multiprotocol address families
 // Related: family.go — builtinFamilies, the names this file registers
 //
 // The registration sits in a register file because every call to a

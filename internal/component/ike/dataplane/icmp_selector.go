@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: dataplane.go -- PortMatch, the value-and-mask pair this file decomposes into
-// RFC: rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
+// RFC: standards/rfc/short/rfc4301.md -- the ICMP type and code selector (Section 4.4.1.1)
 
 package dataplane
 

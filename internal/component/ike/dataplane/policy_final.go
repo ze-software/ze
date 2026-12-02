@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Policy ownership, a PROTECT policy on the catch-all's selector
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the final entry of an SPD; Section 5, an unmatched packet
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the final entry of an SPD; Section 5, an unmatched packet
 // Related: policy_owner.go -- the ledger these methods extend (policyOwners, claim, deleteThenRelease)
 // Related: xfrm_linux.go -- InstallPolicy and RemovePolicyParams, the two callers
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP FSM input events and instance config
-// RFC: rfc/short/rfc9568.md (VRRPv3) and rfc/short/rfc3768.md (VRRPv2)
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) and standards/rfc/short/rfc3768.md (VRRPv2)
 //
 // Typed input events consumed by Instance.Handle. Each event is a small value
 // type carrying only decoded, pre-validated fields (no wire bytes, no packet

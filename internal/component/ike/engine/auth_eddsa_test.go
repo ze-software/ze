@@ -2,7 +2,7 @@
 // Related: register_signature_eddsa.go -- the Ed25519 family under the Identity hash
 // Related: auth_signature_scheme.go -- the table computeX509Auth and verifyX509Auth read
 //
-// RFC: rfc/full/rfc8420.txt -- EdDSA in IKEv2 (not enrolled: no release profile lists
+// RFC: standards/rfc/full/rfc8420.txt -- EdDSA in IKEv2 (not enrolled: no release profile lists
 // RFC 8420, so these tests carry no requirement tag).
 //
 // VALIDATES: an Ed25519 certificate key signs AUTH method 14 under the Identity hash

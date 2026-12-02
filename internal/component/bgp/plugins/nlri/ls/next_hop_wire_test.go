@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- LS next-hop framing at public codec entry points.
 // Related: docs/architecture/update-building.md -- generic plugin UPDATE builder.
-// RFC 9552 Section 5.5 -- see rfc/short/rfc9552.md.
+// RFC 9552 Section 5.5 -- see standards/rfc/short/rfc9552.md.
 // The LS72 pair oracle follows Wireshark v4.4.0 decode_mp_next_hop_vpn_ipv6:
 // https://github.com/wireshark/wireshark/blob/v4.4.0/epan/dissectors/packet-bgp.c
 // This decoder-backed layout does not claim another router accepts the pair.

@@ -1,8 +1,8 @@
 // Design: docs/architecture/ospf/ospf-ext-4-extended-link-prefix.md -- the RFC 7684 Extended Link Opaque
 // LSA (Opaque Type 8) consumer.
-// RFC: rfc/short/rfc7684.md -- sec 3 (Extended Link Opaque LSA), sec 3.1 (one Extended Link
+// RFC: standards/rfc/short/rfc7684.md -- sec 3 (Extended Link Opaque LSA), sec 3.1 (one Extended Link
 // TLV per LSA SHALL; Link Type/ID/Data mirror the Router-LSA link), sec 5 (malformed rules).
-// RFC: rfc/short/rfc2328.md App A.4.2 (Router-LSA link encoding).
+// RFC: standards/rfc/short/rfc2328.md App A.4.2 (Router-LSA link encoding).
 //
 // This is the ext-4 consumer of the ext-1 opaque carrier for Opaque Type 8. Origination reads
 // this router's Router-LSA point-to-point and transit links from the LSDB and emits exactly

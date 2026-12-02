@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 3.g duplicate MP attributes
+// RFC: standards/rfc/short/rfc7606.md -- Section 3.g duplicate MP attributes
 // Overview: session_validation.go -- enforceRFC7606, the entry point this drives
 //
 // The withdrawal half of Section 3.g, framed so that Section 5.2 cannot answer for it.

@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- selected-route final completion.
 // Related: reactor_api_forward.go -- the existing destination egress pipeline.
-// RFC 4271 Section 9.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.1.3 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

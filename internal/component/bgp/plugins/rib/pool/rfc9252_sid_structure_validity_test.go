@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9252.md -- Section 3.2.1 SID Structure conditions, Section 7 invalid SID
+// RFC: standards/rfc/short/rfc9252.md -- Section 3.2.1 SID Structure conditions, Section 7 invalid SID
 // Related: srv6sid.go -- parseSIDStructure, the judge under test
 
 package pool

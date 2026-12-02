@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the port-translated NAT scenarios and the rebind step.
 // Related: nat.go -- the nat.conf port column and natPortRule.
 // Related: checkers.go -- the scenario registry these checkers join.
-// RFC: rfc/short/rfc3948.md -- RFC3948-2.1-2, the encapsulation ports follow IKE.
+// RFC: standards/rfc/short/rfc3948.md -- RFC3948-2.1-2, the encapsulation ports follow IKE.
 package ipsec
 
 import (

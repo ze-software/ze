@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — compound AVP value shapes
-// RFC: rfc/short/rfc2661.md — RFC 2661 Sections 4.4.2, 4.4.4, 5.7, 5.8
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Sections 4.4.2, 4.4.4, 5.7, 5.8
 // Related: avp.go — generic AVP header/value helpers used here
 
 package l2tp

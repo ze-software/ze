@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Nonce payload (Section 3.9)
+// RFC: standards/rfc/short/rfc7296.md — Nonce payload (Section 3.9)
 package wire
 
 // RFC 7296 Section 2.10: nonce must be 16-256 bytes.

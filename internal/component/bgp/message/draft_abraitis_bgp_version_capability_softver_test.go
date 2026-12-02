@@ -2,8 +2,8 @@
 // makes RFC 9072 Extended Optional Parameters Length support a requirement of any
 // implementation of the Software Version Capability.
 //
-// The draft text is rfc/drafts/draft-abraitis-bgp-version-capability.txt and the
-// extracted checklist is rfc/short/draft-abraitis-bgp-version-capability.md.
+// The draft text is standards/rfc/drafts/draft-abraitis-bgp-version-capability.txt and the
+// extracted checklist is standards/rfc/short/draft-abraitis-bgp-version-capability.md.
 
 package message
 

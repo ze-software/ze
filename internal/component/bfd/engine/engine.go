@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5880.md -- engine express-loop owning sessions and timers
+// RFC: standards/rfc/short/rfc5880.md -- engine express-loop owning sessions and timers
 // Design: docs/research/bfd-implementation-guide.md -- BIRD express-loop pattern
 // Detail: loop.go -- express-loop goroutine and handle type
 //

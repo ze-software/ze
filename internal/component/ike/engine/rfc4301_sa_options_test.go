@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- per-peer SA options the backend must honor
 // Related: sa_options.go -- verifyPeerSAOptions, the commit-time refusal under test
 // Related: child.go -- isXFRMUnsupported, the install-time half under test
-// RFC: rfc/short/rfc4301.md -- Section 5.1.2.1 outer DSCP, Section 8.1 DF, Section 6.2 ICMP errors
+// RFC: standards/rfc/short/rfc4301.md -- Section 5.1.2.1 outer DSCP, Section 8.1 DF, Section 6.2 ICMP errors
 
 package engine
 

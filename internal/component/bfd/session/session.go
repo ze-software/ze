@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- BFD session state variables (Section 6.8.1)
+// Design: standards/rfc/short/rfc5880.md -- BFD session state variables (Section 6.8.1)
 // Detail: fsm.go -- reception procedure and transitions
 // Detail: timers.go -- detection-time and transmit-deadline arithmetic
 //

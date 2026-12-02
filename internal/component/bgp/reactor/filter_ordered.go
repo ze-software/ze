@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- unified BGP route filter pipeline
 // Spec: plan/spec-unify-filters.md -- one stage-ordered ingress/egress pass
-// RFC: rfc/short/rfc6996.md -- private-use ASNs, which the export chain strips
+// RFC: standards/rfc/short/rfc6996.md -- private-use ASNs, which the export chain strips
 // Related: forward_modify_failure.go -- why a modification could not be applied
 // Related: reactor_notify.go -- ingress pass invocation
 // Related: reactor_api_forward.go -- egress pass invocation (forwardUpdateCore)

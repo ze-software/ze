@@ -1,7 +1,7 @@
 // Design: docs/labs/l2tp-interop.md -- complete PPP framing capture and compressed LCP reception.
 // Related: ppp_code_reject.go -- original Code-Reject assertions and strict PPP reader.
 // Related: avprelay/pppframing.go -- independent wire producer and capture ordinals.
-// RFC 1661 Section 6.6 -- see rfc/short/rfc1661.md.
+// RFC 1661 Section 6.6 -- see standards/rfc/short/rfc1661.md.
 package l2tp
 
 import (

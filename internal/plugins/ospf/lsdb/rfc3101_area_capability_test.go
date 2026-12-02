@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-10-as-external-asbr.md -- Type-7 acceptance by area type.
-// RFC: rfc/short/rfc3101.md -- Appendix D (ExternalRoutingCapability accepts Type-7 in an NSSA).
+// RFC: standards/rfc/short/rfc3101.md -- Appendix D (ExternalRoutingCapability accepts Type-7 in an NSSA).
 package lsdb
 
 import (

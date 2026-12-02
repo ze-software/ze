@@ -1,6 +1,6 @@
 // Design: plan/post-release/features/spec-ipsec-esp-dual-form-receive.md -- one Child SA receives both ESP forms
-// RFC: rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
-// RFC: rfc/short/rfc3948.md -- UDP encapsulation of ESP, header and port rules
+// RFC: standards/rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
+// RFC: standards/rfc/short/rfc3948.md -- UDP encapsulation of ESP, header and port rules
 
 package dataplane
 
@@ -203,7 +203,7 @@ func (l *espFormLimiter) allow(now time.Time) bool {
 //
 // RFC 3948 Section 2.1: "the Source Port and Destination Port MUST be the same as that
 // used by IKE traffic", and RFC 7296 Section 2.23 forbids UDP encapsulation on port 500
-// (rfc/full/rfc7296.txt:3543). The local listener uses 4500; MOBIKE retargeting also
+// (standards/rfc/full/rfc7296.txt:3543). The local listener uses 4500; MOBIKE retargeting also
 // carries the translated peer port observed on its authenticated IKE exchange.
 const espFormUDPPort = 4500
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — peer configuration settings
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Related: config.go — config tree parsing produces PeerSettings
 //
 // Package reactor implements the BGP reactor - the main orchestrator

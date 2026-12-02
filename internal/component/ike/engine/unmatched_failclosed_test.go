@@ -196,7 +196,7 @@ func failClosedBypassEntry(t *testing.T, name, local string) ipsec.SPDPolicy {
 // A catch-all with no dataplane, or on a platform without XFRM, is an error from
 // installUnmatched for both dispositions. The one bypass that is neither installed nor
 // refused is on a backend that declares it holds no entry bound to no interface (VPP),
-// the gap rfc/short/rfc4301.md keeps open on RFC4301-5.2-1 and RFC4301-5.2-9.
+// the gap standards/rfc/short/rfc4301.md keeps open on RFC4301-5.2-1 and RFC4301-5.2-9.
 func TestUnmatchedWithNoEnforcingDataplaneIsAnError(t *testing.T) {
 	log := slogutil.Logger("test")
 	unsupported := &bypassDP{installErr: dataplane.ErrNotSupported}

@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- authenticated selected writer.
 // Related: source_receipt.go -- immutable source authority and revocation join.
-// RFC 4271 Section 9.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.1.3 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

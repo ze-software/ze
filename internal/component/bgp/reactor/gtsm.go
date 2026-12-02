@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
+// Design: standards/rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
 // Overview: internal/component/gtsm -- the component that owns the kernel state this file publishes
 // Related: session_connection.go -- tuneTCPConnectionForSettings, the per-connection half of GTSM
 //

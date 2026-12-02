@@ -1,5 +1,5 @@
 // Design: docs/guide/route-policy.md -- RPKI origin validation match condition on BGP chains
-// RFC: rfc/short/rfc8893.md -- Sections 1 and 3: RPKI origin validation on ingress and egress
+// RFC: standards/rfc/short/rfc8893.md -- Sections 1 and 3: RPKI origin validation on ingress and egress
 // Related: match.go -- MatchConditions, per-prefix NLRI walk
 // Related: ../policyview/rpki_origin.go -- View.EffectiveOriginAS
 

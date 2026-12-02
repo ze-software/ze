@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- live BFD profile edit against FRR.
 // Related: check_rpki_reload.go -- applyZeReload, the SIGHUP reload this checker drives.
 // Related: check_special.go -- checkBFDFailover, the same FRR BFD lab without a reload.
-// RFC: rfc/short/rfc5880.md Section 6.8.3
+// RFC: standards/rfc/short/rfc5880.md Section 6.8.3
 package bgp
 
 import (

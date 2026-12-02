@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- a reconnect that overtakes an LLGR entry
-// RFC: rfc/short/rfc9494.md -- Section 4.2, Session Resets
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, Session Resets
 // Overview: gr_state.go -- llgrFamilyActive, the check each entry command passes
 // Related: gr.go -- wireStateCallbacks, the LLGR entry command sequence
 // Related: real_rib_test.go -- the registered RIB engine these tests read routes from

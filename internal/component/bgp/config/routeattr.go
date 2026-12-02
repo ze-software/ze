@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md — BGP route attribute parsing
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 // Detail: routeattr_community.go — community attribute types
 // Detail: routeattr_prefixsid.go — prefix SID attribute types
 

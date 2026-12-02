@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/nlri.md -- NLRI receive validation, the per-family syntax registry.
 // Related: ../plugins/nlri/srpolicy/split.go -- the registered RFC 9830 Section 5 rule under test.
 // Related: session_validation_nlritype.go -- typedNLRIEdit, which removes the malformed NLRIs.
-// RFC 9830 Sections 2.1, 4.2.1 and 5 -- see rfc/short/rfc9830.md.
+// RFC 9830 Sections 2.1, 4.2.1 and 5 -- see standards/rfc/short/rfc9830.md.
 
 package reactor
 

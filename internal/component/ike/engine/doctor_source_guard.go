@@ -2,7 +2,7 @@
 // Related: doctor_runtime.go -- engineDoctorChecks, where this runtime check is declared and dispatched
 // Related: source_guard.go -- sourceGuards, which records the refusals this check reads
 // Related: netlink_refusal.go -- sourceRuleRequest and nftRequest, the cause and fix of each refusal
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
 
 package engine
 

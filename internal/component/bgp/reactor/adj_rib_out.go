@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md -- final wire ownership and local duplicate evidence
-// RFC: rfc/short/rfc4271.md -- Adj-RIB-Out and Update-Send Process
+// RFC: standards/rfc/short/rfc4271.md -- Adj-RIB-Out and Update-Send Process
 // Related: session_ownership.go -- serialized native path admission and recording
 // Related: session_write.go -- buffered frontier, flush and failure retirement
 package reactor

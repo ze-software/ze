@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: outer_header.go -- parseDFBit and ValidateOuterHeader, the producers under test
-// RFC: rfc/short/rfc4301.md -- Section 8.1 DF bit
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1 DF bit
 
 package ipsec
 

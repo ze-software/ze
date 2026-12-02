@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc9568.md -- VRRPv3 (RFCs field, default version)
-// RFC: rfc/short/rfc3768.md -- VRRPv2 (RFCs field, opt-in version)
+// RFC: standards/rfc/short/rfc9568.md -- VRRPv3 (RFCs field, default version)
+// RFC: standards/rfc/short/rfc3768.md -- VRRPv2 (RFCs field, opt-in version)
 //
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- plugin registration and engine entry point
 //

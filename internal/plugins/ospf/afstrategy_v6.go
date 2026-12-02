@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-af-unify.md -- Phase 5: the OSPFv3 AF prefix strategy.
-// RFC: rfc/short/rfc5340.md (App A.4 LSA formats, sec 16 SPF)
+// RFC: standards/rfc/short/rfc5340.md (App A.4 LSA formats, sec 16 SPF)
 //
 // v6Strategy is the engine-side implementation of spf.AFPrefixStrategy for the IPv6
 // family. BuildGraph decodes the address-free OSPFv3 Router/Network LSAs (RFC 5340

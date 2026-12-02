@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-1-types.md -- InterfaceID 32-bit router-local interface id.
-// RFC: rfc/short/rfc5340.md (§A.3.2 Hello, §A.4.3 Router-LSA -- Interface ID)
+// RFC: standards/rfc/short/rfc5340.md (§A.3.2 Hello, §A.4.3 Router-LSA -- Interface ID)
 //
 // OSPFv3 identifies each local interface by a 32-bit Interface ID, not by its IP subnet
 // (RFC 5340 §2.1 runs OSPF per link). The Interface ID appears in Hello, Router-LSA,

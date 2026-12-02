@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md -- Step 0, stale depreference
-// RFC: rfc/short/rfc9494.md -- Section 4.3, processing a received LLGR_STALE route
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, processing a received LLGR_STALE route
 // Overview: gr.go -- GR plugin entry point
 // Related: gr_egress.go -- the egress decision this step's stale level reaches
 

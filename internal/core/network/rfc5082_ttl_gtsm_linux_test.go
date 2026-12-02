@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: rfc/short/rfc5082.md -- GTSM, the TTL 255 transmit rule and the receive floor
+// Design: standards/rfc/short/rfc5082.md -- GTSM, the TTL 255 transmit rule and the receive floor
 // Overview: ttl.go, ttl_linux.go -- SetIPTTL, SetIPMinTTL, the options ze installs
 //
 // RFC 5082 is met through the kernel: ze installs a socket option and Linux

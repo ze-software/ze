@@ -3,7 +3,7 @@
 // Related: reactor_dynamic.go — reconcileDynamicGroupsJournaled swaps a dynamic peer's bus block through the same ordered delivery
 // Related: delivery_graph.go — the peer-to-process index a delivered bus block republishes
 // Related: config.go — parsePeerBusFromTree, the parser of a peer's bus filter block
-// RFC: rfc/short/rfc2918.md — ROUTE-REFRESH, how a new consumer learns what the peer sent
+// RFC: standards/rfc/short/rfc2918.md — ROUTE-REFRESH, how a new consumer learns what the peer sent
 package reactor
 
 import (

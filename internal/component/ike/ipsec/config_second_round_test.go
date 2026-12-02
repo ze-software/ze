@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- the second-round field of AuthConfig
 // Related: second_round.go -- parseSecondRound and ValidateSecondRounds, the producers under test
-// RFC: rfc/short/rfc4739.md -- multiple authentication exchanges
+// RFC: standards/rfc/short/rfc4739.md -- multiple authentication exchanges
 
 package ipsec
 

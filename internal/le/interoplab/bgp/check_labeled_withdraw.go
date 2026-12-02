@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- typed scenario registry.
 // Related: check_special.go -- specialCheckers names this checker.
 // Related: check_rfc_predicate.go -- frrDecodeFields reads FRR's decode.
-// RFC: rfc/short/rfc8277.md
+// RFC: standards/rfc/short/rfc8277.md
 package bgp
 
 import (

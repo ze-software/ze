@@ -1,8 +1,8 @@
 // Conformance tests for draft-walton-bgp-hostname-capability (FQDN Capability, code 73)
 // at the session receive and negotiation boundary.
 //
-// The draft text is rfc/drafts/draft-walton-bgp-hostname-capability.txt and the
-// extracted summary is rfc/short/draft-walton-bgp-hostname-capability.md.
+// The draft text is standards/rfc/drafts/draft-walton-bgp-hostname-capability.txt and the
+// extracted summary is standards/rfc/short/draft-walton-bgp-hostname-capability.md.
 
 package capability
 

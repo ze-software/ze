@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the mock ExaBGP speaker
 // Related: exabgp_server.go -- serving the sessions a case names
 // Related: exabgp_case_test.go -- the case reader's refusals and its sequence order
-// RFC: rfc/short/rfc9003.md Section 2
+// RFC: standards/rfc/short/rfc9003.md Section 2
 //
 // The case reader turns a `.ci` fixture into the script the mock walks. It
 // reads the fixture the way upstream's own mock does (Checker.group_messages

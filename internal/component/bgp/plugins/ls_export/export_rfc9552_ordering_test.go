@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native origination contract
-// RFC: rfc/short/rfc9552.md
+// RFC: standards/rfc/short/rfc9552.md
 // Related: export_encode.go -- encodeNativeLink sorts the Link Descriptors
 //
 // VALIDATES: the Link NLRI the native producer originates is in the canonical

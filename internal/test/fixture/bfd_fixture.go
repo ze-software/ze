@@ -1,5 +1,5 @@
 // Design: docs/architecture/bfd.md -- the BFD timers an operator reads back
-// RFC: rfc/short/rfc5880.md
+// RFC: standards/rfc/short/rfc5880.md
 // Related: routing_fixture.go -- the same observer shape for the IGP suites
 //
 // bfd_fixture.go holds the scenarios of the test/bfd suite. A BFD timer is

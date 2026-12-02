@@ -1,5 +1,5 @@
 // The RFC 7311 Section 3.2 rule that a duplicate TLV type or an unknown TLV type never
-// makes an AIGP attribute malformed. See rfc/short/rfc7311.md.
+// makes an AIGP attribute malformed. See standards/rfc/short/rfc7311.md.
 //
 // Related: aigp.go -- ParseAIGP is the one place ze judges an AIGP value malformed
 // Related: aigp_test.go -- the Section 3 length rules the same walk enforces

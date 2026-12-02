@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- exclusion withdraws prior state
 // Related: rfc4271_atomic_aggregate_relay_proof_test.go -- live relay helpers
 // Related: forward_withhold_withdraw_test.go -- the conversion-only controls
-// RFC: rfc/short/rfc4271.md -- Section 9.1.3
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.3
 
 package reactor
 

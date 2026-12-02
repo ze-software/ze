@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In raw hex storage
-// RFC: rfc/short/rfc4271.md -- Section 4.3, the [length][prefix] NLRI encoding
-// RFC: rfc/short/rfc7911.md -- Section 3, the four-octet Path Identifier prepended to it
-// RFC: rfc/short/rfc2545.md -- Section 3, the 16-or-32-octet IPv6 next-hop field
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.3, the [length][prefix] NLRI encoding
+// RFC: standards/rfc/short/rfc7911.md -- Section 3, the four-octet Path Identifier prepended to it
+// RFC: standards/rfc/short/rfc2545.md -- Section 3, the 16-or-32-octet IPv6 next-hop field
 // Detail: rib.go — the ingest paths that call these helpers
 //
 // The wire-hex helpers the Adj-RIB-In ingest paths use to turn an event's bytes

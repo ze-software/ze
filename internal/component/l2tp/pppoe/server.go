@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/bng-5-pppoe.md -- per-interface PPPoE server
-// RFC: rfc/short/rfc2516.md -- Sections 5.1 through 5.4, discovery admission
+// RFC: standards/rfc/short/rfc2516.md -- Sections 5.1 through 5.4, discovery admission
 // Related: discovery.go -- ParseDiscovery, Build* frame constructors
 // Related: cookie.go -- GenerateCookie, VerifyCookie
 // Related: session.go -- SessionTable, Session
@@ -192,7 +192,7 @@ func requireServiceNameTag(pkt *Packet) bool {
 
 // admitPerMACCap reports whether pkt's source MAC may receive a new PPPoE
 // session under s.maxSessionsPerMAC. RFC 2516 places no per-peer session
-// limit (rfc/short/rfc2516.md): Section 9 only names the concept -- an AC
+// limit (standards/rfc/short/rfc2516.md): Section 9 only names the concept -- an AC
 // using the AC-Cookie "can then limit concurrent sessions for [a PADI
 // SOURCE_ADDR]" -- without setting a bound, so the cap itself is a Ze policy
 // decision, not an RFC obligation.
@@ -260,7 +260,7 @@ func (s *InterfaceServer) handlePADR(pkt *Packet) {
 	// answered, so the reply repeats that session's SID rather than
 	// allocating a new one. The correlator is the cookie, not the MAC and
 	// state alone: RFC 2516 places no per-peer session limit
-	// (rfc/short/rfc2516.md), so a MAC under the cap can be admitting a
+	// (standards/rfc/short/rfc2516.md), so a MAC under the cap can be admitting a
 	// second, genuinely distinct session (its own fresh PADI/PADO cookie) at
 	// the same moment a replay of its first session's PADR arrives, and
 	// matching on MAC and state alone would answer that second PADR with the

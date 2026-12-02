@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 // Design: docs/architecture/core-design.md -- BMP message types
 //
 // Related: bmp.go -- plugin lifecycle and session handling

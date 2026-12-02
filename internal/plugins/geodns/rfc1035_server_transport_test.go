@@ -2,7 +2,7 @@
 // lives at the harness's single write. It classifies the transport from the
 // remote address miekg/dns reports. This file drives it over real sockets,
 // which is the only way to see what that address is.
-// RFC: rfc/short/rfc1035.md -- UDP message size and the TC bit
+// RFC: standards/rfc/short/rfc1035.md -- UDP message size and the TC bit
 
 package geodns
 

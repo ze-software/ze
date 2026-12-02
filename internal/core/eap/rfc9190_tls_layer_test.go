@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's EAP-TLS method
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's TLS client
-// RFC: rfc/short/rfc9190.md -- early data, post-handshake authentication and PSK use (Sections 2.1, 2.1.1, 2.1.2, 2.1.8)
+// RFC: standards/rfc/short/rfc9190.md -- early data, post-handshake authentication and PSK use (Sections 2.1, 2.1.1, 2.1.2, 2.1.8)
 //
 // VALIDATES: the configuration ze hands to Go crypto/tls produces no early_data
 // in EncryptedExtensions or NewSessionTicket and no post-handshake

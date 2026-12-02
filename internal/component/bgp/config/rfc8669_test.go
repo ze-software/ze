@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40) SR-MPLS TLVs
+// RFC: standards/rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40) SR-MPLS TLVs
 // Overview: ../../../core/bgp/attribute/prefixsid.go — EncodePrefixSID builds the
 // Label-Index and Originator SRGB TLV wire bytes carried in attribute 40. The
 // test stays here, beside the config path that reaches it, so the RFC carrier

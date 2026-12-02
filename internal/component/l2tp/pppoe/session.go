@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/bng-5-pppoe.md -- session table and SID allocation
 // Related: server.go -- InterfaceServer uses SessionTable for session lifecycle
-// RFC: rfc/short/rfc2516.md -- session ID scope, per-peer session count
+// RFC: standards/rfc/short/rfc2516.md -- session ID scope, per-peer session count
 //
 // RFC 2516 Section 4: session ID 0 is reserved (used in discovery) and
 // "A value of 0xffff is reserved for future use and MUST NOT be used";
@@ -90,7 +90,7 @@ type Session struct {
 	// Cookie is the AC-Cookie tag value carried by the PADR that admitted
 	// this session, copied so the table owns it independently of the
 	// packet buffer. RFC 2516 places no per-peer session limit
-	// (rfc/short/rfc2516.md), so one MAC's several live sessions can each
+	// (standards/rfc/short/rfc2516.md), so one MAC's several live sessions can each
 	// hold a different cookie from a different PADI/PADO round trip.
 	// matchLiveCookie compares an incoming PADR's cookie against this
 	// field, which is what tells a retransmission of THIS session's own
@@ -215,7 +215,7 @@ type SessionTable struct {
 	relayEnds map[uint16]serviceRelayEnd
 
 	// byMAC indexes every live session by subscriber MAC address. RFC 2516
-	// places no per-peer session limit (rfc/short/rfc2516.md), so one MAC can
+	// places no per-peer session limit (standards/rfc/short/rfc2516.md), so one MAC can
 	// hold several sessions at once. The value is a set of sessions keyed by
 	// SID, not a single pointer: a second session for a MAC must join the
 	// set, never replace the first.
@@ -564,7 +564,7 @@ func (st *SessionTable) markSession(sid uint16) {
 //
 // Matching on the cookie, not on the MAC and state alone, is what lets one
 // MAC hold several live sessions at once: RFC 2516 places no per-peer
-// session limit (rfc/short/rfc2516.md), so a MAC can be admitting a second,
+// session limit (standards/rfc/short/rfc2516.md), so a MAC can be admitting a second,
 // distinct session (its own fresh PADI/PADO cookie) at the same moment a
 // replay of its first session's PADR arrives, and only the cookie tells
 // those two requests apart.

@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Simple Password authentication (Section 6.7.2)
+// Design: standards/rfc/short/rfc5880.md -- Simple Password authentication (Section 6.7.2)
 // Related: sha1.go -- the keyed-digest signer and verifier this file sits beside
 //
 // Simple Password signer and verifier. RFC 5880 Section 4.2 lays the

@@ -2,7 +2,7 @@
 // Related: spd_policy.go -- spdEntryPolicies and spdForwardGathers, which derive the forward projection from the answer
 // Related: spd_forward_bypass.go -- spdForwardBypassRefusals, which the doctor check runs on the recorded answer
 // Related: apply.go -- applyConfig and releaseSPD, which read, record and pin the answer
-// RFC: rfc/short/rfc4301.md -- stateful fragment checking for a port-scoped BYPASS (Section 7.4)
+// RFC: standards/rfc/short/rfc4301.md -- stateful fragment checking for a port-scoped BYPASS (Section 7.4)
 
 package engine
 

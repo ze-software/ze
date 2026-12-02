@@ -1,6 +1,6 @@
 //go:build ze_mcp
 
-// RFC: rfc/short/rfc9728.md -- RFC9728-7.1-2, BCP 195 (RFC 9325) cipher suites
+// RFC: standards/rfc/short/rfc9728.md -- RFC9728-7.1-2, BCP 195 (RFC 9325) cipher suites
 // Related: service_mcp.go -- loadMCPTLSConfig and startMCPServer, the listener probed here
 
 package hub

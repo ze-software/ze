@@ -2,7 +2,7 @@
 // Overview: radius.go -- the suite, its peers, and the scenario registry these checkers serve.
 // Related: checkers.go -- the login, the server record and the ze log readers this file reuses.
 // Related: ../../../../test/interop-radius/unsigned-relay.pl -- the relay that removes the server's Message-Authenticator.
-// RFC: rfc/short/rfc3579.md
+// RFC: standards/rfc/short/rfc3579.md
 //
 // RFC 3579 Section 3.1: "Access-Challenge, Access-Accept, or Access-Reject
 // packets including EAP-Message attribute(s) without a Message-Authenticator

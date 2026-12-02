@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: rfc/short/rfc5082.md -- the transmit half of the related-message rule
+// Design: standards/rfc/short/rfc5082.md -- the transmit half of the related-message rule
 // Overview: gtsm.go -- SetPeers, which calls into this file first
 //
 // RFC 5082 Section 3: "The TTL field in all IP packets used for transmission

@@ -6,15 +6,15 @@
 // which up/down state; the engine (lsdb_wiring.go) feeds the result back into
 // origination (levelState merges them into TLV 128 / 130 / 135 / 236).
 //
-// RFC: rfc/short/rfc2966.md -- "When an L2 router ... advertises ... an L1
+// RFC: standards/rfc/short/rfc2966.md -- "When an L2 router ... advertises ... an L1
 //   router's reachability into L1, it MUST set the up/down bit. ... a router
 //   MUST NOT propagate a prefix with the up/down bit set from L1 back into L2."
 //   The up/down bit is the loop-prevention marker: a down-bit prefix is NEVER
 //   re-leaked upward, which makes the leak a one-pass fixpoint (the leaked-down
 //   prefixes a re-origination adds are skipped on the next leak pass).
-// RFC: rfc/short/rfc5305.md sec 4.1 -- the up/down bit lives in the TLV 135
+// RFC: standards/rfc/short/rfc5305.md sec 4.1 -- the up/down bit lives in the TLV 135
 //   control octet, not the metric; the leaked metric carries the full path cost.
-// RFC: rfc/short/rfc5308.md sec 5 -- the same up/down leaking applies to IPv6
+// RFC: standards/rfc/short/rfc5308.md sec 5 -- the same up/down leaking applies to IPv6
 //   (TLV 236), so the IPv6 leak mirrors the IPv4 one over the SHARED SPF tree.
 
 package spf

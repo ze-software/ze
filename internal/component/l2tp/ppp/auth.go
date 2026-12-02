@@ -4,7 +4,7 @@
 // Related: pap.go -- runPAPAuthPhase consumer of awaitAuthDecision
 // Related: chap.go -- runCHAPAuthPhase consumer of awaitAuthDecision + waitCHAPResponse
 // Related: mschapv2.go -- runMSCHAPv2AuthPhase consumer of awaitAuthDecision + waitMSCHAPv2Response
-// RFC: rfc/short/rfc1334.md
+// RFC: standards/rfc/short/rfc1334.md
 
 package ppp
 

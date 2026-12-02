@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/geodns.md -- the answer policy, and the zone
 // SOA a negative answer carries
-// RFC: rfc/short/rfc2308.md -- RFC 2308 Section 3, the SOA of a negative answer
+// RFC: standards/rfc/short/rfc2308.md -- RFC 2308 Section 3, the SOA of a negative answer
 // Related: rfc1035_negative_test.go -- negZone, askFrom
 
 package geodns

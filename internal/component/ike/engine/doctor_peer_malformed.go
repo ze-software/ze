@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- ipsec-peer-malformed-message
-// RFC: rfc/short/rfc7296.md -- Section 3.1, no answer to a response
+// RFC: standards/rfc/short/rfc7296.md -- Section 3.1, no answer to a response
 // Related: inbound.go -- handleOwnedInbound, the three sites that count on the SA
 // Related: fsm.go -- handleAuthResponse, the site that counts in the RFC 4739 second exchange
 // Related: doctor_unauthenticated_input.go -- the sibling for messages that fail their integrity check

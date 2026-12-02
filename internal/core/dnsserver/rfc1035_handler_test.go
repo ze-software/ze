@@ -2,7 +2,7 @@
 // wire write. RFC 1035 section 4.2.1's datagram size bound and the Not
 // Implemented reply are pinned here, at the one place both responders funnel
 // through.
-// RFC: rfc/short/rfc1035.md -- UDP message size, the TC bit, inverse queries
+// RFC: standards/rfc/short/rfc1035.md -- UDP message size, the TC bit, inverse queries
 
 package dnsserver
 

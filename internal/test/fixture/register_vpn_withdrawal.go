@@ -1,5 +1,5 @@
 // Design: docs/guide/route-reflection.md -- VPN withdrawal inventory lifecycle.
-// RFC 8277 Section 2.4 -- see rfc/short/rfc8277.md.
+// RFC 8277 Section 2.4 -- see standards/rfc/short/rfc8277.md.
 package fixture
 
 import (

@@ -1,7 +1,7 @@
 // Design: docs/architecture/dns/geodns.md -- every name comparison geodns makes
 // runs through fqdn, equalName or nsID. This file drives all three from
 // answerQuestions, with the query name as the only variable.
-// RFC: rfc/short/rfc1035.md -- case-insensitive comparison, and what it does not
+// RFC: standards/rfc/short/rfc1035.md -- case-insensitive comparison, and what it does not
 // cover
 
 package geodns

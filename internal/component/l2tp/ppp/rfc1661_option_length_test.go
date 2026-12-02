@@ -8,7 +8,7 @@
 // forge; and the opposite error of falling silent on a packet that is only
 // unacceptable, which would stall the negotiation.
 //
-// RFC: rfc/short/rfc1661.md
+// RFC: standards/rfc/short/rfc1661.md
 package ppp
 
 import (

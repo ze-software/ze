@@ -1,7 +1,7 @@
 // VALIDATES: Perfect Forward Secrecy on a Child SA rekey. The esp-group `pfs` leaf
 // decides whether the CREATE_CHILD_SA request carries a KEi, and the shared secret of
 // that exchange enters the replacement Child SA's keys through the PFS form of RFC 7296
-// Section 2.17, "KEYMAT = prf+(SK_d, g^ir (new) | Ni | Nr)" (rfc/full/rfc7296.txt:3017).
+// Section 2.17, "KEYMAT = prf+(SK_d, g^ir (new) | Ni | Nr)" (standards/rfc/full/rfc7296.txt:3017).
 //
 // PREVENTS: the defect these tests were written for. `ESPGroup.PFS` was assigned by the
 // parser and read by nothing, `initiateChildRekey` built no KE payload, and every rekey
@@ -11,7 +11,7 @@
 //
 // These carry no `RFC requirement:` tag on purpose. Section 2.17 states the two KEYMAT
 // forms as a definition rather than with an RFC 2119 keyword, and no id in
-// `rfc/short/rfc7296.md` covers the PFS form: `RFC7296-2.17-1` and `-2` are the ordering
+// `standards/rfc/short/rfc7296.md` covers the PFS form: `RFC7296-2.17-1` and `-2` are the ordering
 // and the split of the expanded KEYMAT. The extraction that would let these be tagged is
 // owed and is named in the report that accompanied this change.
 package engine

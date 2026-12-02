@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Section 6.7 (authentication integration)
+// Design: standards/rfc/short/rfc5880.md -- Section 6.7 (authentication integration)
 // Related: session.go -- Machine state and identity
 // Related: fsm.go -- reception procedure that drives Verify
 //

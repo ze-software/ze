@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- BGP-LS and BGP-LS-VPN MP_REACH next-hop framing
-// RFC 7752 Section 3.4 -- see rfc/short/rfc7752.md.
-// RFC 9552 Section 5.5 -- see rfc/short/rfc9552.md.
+// RFC 7752 Section 3.4 -- see standards/rfc/short/rfc7752.md.
+// RFC 9552 Section 5.5 -- see standards/rfc/short/rfc9552.md.
 
 package ls_test
 

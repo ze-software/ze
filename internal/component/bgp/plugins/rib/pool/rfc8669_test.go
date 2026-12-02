@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40) SR-MPLS TLVs
+// RFC: standards/rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40) SR-MPLS TLVs
 // Overview: srv6sid.go — ExtractSRv6SIDFull walks the attribute's TLVs at best-path time
 //
 // The SR-MPLS TLVs of RFC 8669 (Label-Index type 1, Originator SRGB type 3) share the

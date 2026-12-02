@@ -8,7 +8,7 @@
 // to the datagram src/dst and is finalized by the v6 transport at send time, so the
 // packet encoded here carries a zero checksum (mirrors the ospfv3 transport path).
 //
-// RFC: rfc/short/rfc5340.md (App A.2 Options, A.3.2 Hello), rfc/short/rfc5838.md (§2.4 AF-bit)
+// RFC: standards/rfc/short/rfc5340.md (App A.2 Options, A.3.2 Hello), standards/rfc/short/rfc5838.md (§2.4 AF-bit)
 
 package ospf
 

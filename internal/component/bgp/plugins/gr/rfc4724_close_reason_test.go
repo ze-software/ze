@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- Receiving Speaker procedures
-// RFC: rfc/short/rfc4724.md -- Section 4, NOTIFICATION follows the normal BGP procedures
+// RFC: standards/rfc/short/rfc4724.md -- Section 4, NOTIFICATION follows the normal BGP procedures
 // Overview: gr.go -- handleStructuredState, which reads the reactor's close reason
 // Related: rfc4724_retention_test.go -- newRecordedGRPlugin, the production callbacks with the
 // dispatch captured

@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RIB plugin structured delivery
-// RFC: rfc/short/rfc7313.md -- Enhanced Route Refresh (refresh subtype handling)
+// RFC: standards/rfc/short/rfc7313.md -- Enhanced Route Refresh (refresh subtype handling)
 // Overview: rib.go — RIB plugin main entry and JSON dispatch
 // Related: rib_bestchange.go — best-path change tracking and Bus publishing
 //

@@ -1,7 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- one best path per prefix under ADD-PATH
 // Related: plugin_fixture_02.go -- the observer, command and poll helpers this driver uses
-// RFC: rfc/short/rfc7911.md
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc7911.md
+// RFC: standards/rfc/short/rfc4271.md
 
 package fixture
 

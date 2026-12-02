@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP inside IKE_AUTH
-// RFC: rfc/short/rfc3748.md -- the Section 7.10 keying rows
+// RFC: standards/rfc/short/rfc3748.md -- the Section 7.10 keying rows
 //
 // RFC 3748 Section 7.10 bounds what an EAP method's exported key may be used
 // for. Ze exports the MSK and hands it to the IKEv2 AUTH construction (RFC 7296

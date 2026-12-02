@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework
-// RFC: rfc/short/rfc3748.md -- Section 2.1: what an unexpected packet earns
+// RFC: standards/rfc/short/rfc3748.md -- Section 2.1: what an unexpected packet earns
 //
 // Every EAP packet in an IKE_AUTH exchange is unauthenticated, so anybody on the
 // path can send one. RFC 3748 Section 2.1 answers that twice, and this file

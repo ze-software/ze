@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Keyed / Meticulous Keyed MD5 (Section 6.7.3)
+// Design: standards/rfc/short/rfc5880.md -- Keyed / Meticulous Keyed MD5 (Section 6.7.3)
 //
 // Keyed MD5 and Meticulous Keyed MD5 construction: thin wrappers that
 // delegate to the generic digest helpers in sha1.go. MD5 output is 16

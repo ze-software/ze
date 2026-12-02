@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- AS_PATH on the announce rail
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Related: reactor_api_batch.go -- AnnounceNLRIBatch, the entry point under test
 // Related: peer_forward_facts.go -- localASPrepend, the fact both rails read
 // Overview: rfc7705_local_as_test.go -- the same three configurations on the FORWARD rail
@@ -33,15 +33,15 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // announceLocalASPeer is one destination of the announce fan-out and the AS_PATH

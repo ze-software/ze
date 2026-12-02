@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md -- MUP config route parsing
-// RFC: rfc/short/draft-ietf-bess-mup-safi.md -- MUP SAFI NLRI (SAFI 85)
+// RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md -- MUP SAFI NLRI (SAFI 85)
 // Related: register.go -- plugin registration
 // Related: encode.go -- MUP NLRI encoder (EncodeNLRIHex)
 

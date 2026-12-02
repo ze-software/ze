@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2869.md -- RFC2869-5.14-1, for the Access-Reject and Access-Challenge codes
+// RFC: standards/rfc/short/rfc2869.md -- RFC2869-5.14-1, for the Access-Reject and Access-Challenge codes
 // Related: rfc2869_message_authenticator_test.go -- the Access-Accept half and the test server
 // Related: client.go -- dispatchResponse, packet.go -- verifyResponseMessageAuthenticator
 

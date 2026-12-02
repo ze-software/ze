@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- a refused rekey answer closes the new pair
-// RFC: rfc/short/rfc7296.md -- RFC7296-1.4.1-1
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-1.4.1-1
 
 package engine
 

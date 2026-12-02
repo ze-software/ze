@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: loader_grammar.go — the checks of the argument rules this grammar names
 // Related: loader_structure.go — moduleExtensionSubstatementErrors applies this grammar
-// RFC: rfc/short/rfc7950.md -- Sections 7.19 and 14, statements under an extension
+// RFC: standards/rfc/short/rfc7950.md -- Sections 7.19 and 14, statements under an extension
 package compiler
 
 import (
@@ -16,7 +16,7 @@ import (
 )
 
 // rfc7950ABNF is the RFC 7950 Section 14 grammar, the "yang.abnf" code
-// component of rfc/full/rfc7950.txt with the page headers and footers removed.
+// component of standards/rfc/full/rfc7950.txt with the page headers and footers removed.
 // TestEmbeddedGrammarIsTheRFC7950Grammar re-extracts it from the RFC and
 // turns red on any difference.
 //

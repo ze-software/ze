@@ -1,5 +1,5 @@
 // Design: docs/guide/rpki.md -- authenticated RTR data must keep its session identity.
-// RFC: rfc/short/rfc8210.md -- Sections 5.1 and 7, Session ID and Protocol Version identity
+// RFC: standards/rfc/short/rfc8210.md -- Sections 5.1 and 7, Session ID and Protocol Version identity
 // Related: rtr_response_identity.go -- checkResponseIdentity, rtrResponseErrorCode, revokeResponseData
 // Related: rtr_session.go -- Cache Response and End of Data processing
 package rpki

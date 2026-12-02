@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- subsystem config extraction
 // Related: subsystem.go -- consumes Parameters returned by ExtractParameters
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 5.1.1 (shared secret)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 5.1.1 (shared secret)
 
 package l2tp
 

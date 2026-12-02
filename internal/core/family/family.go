@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- BGP address family types
-// RFC: rfc/short/rfc4760.md -- Multiprotocol Extensions (AFI/SAFI wire format)
+// RFC: standards/rfc/short/rfc4760.md -- Multiprotocol Extensions (AFI/SAFI wire format)
 // Detail: registry.go -- runtime registration and string cache
 //
 // Package family defines the BGP address family types (AFI, SAFI, Family) and

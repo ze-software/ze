@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS plugin config
-// RFC: rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
-// RFC: rfc/short/rfc5176.md -- CoA/Disconnect listener port
+// RFC: standards/rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
+// RFC: standards/rfc/short/rfc5176.md -- CoA/Disconnect listener port
 // Related: register.go -- plugin lifecycle callbacks
 // Related: nasportid.go -- nas-port-id-format validation
 

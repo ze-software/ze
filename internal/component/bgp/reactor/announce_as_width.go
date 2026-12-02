@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/as4.md -- the announce rail encodes the AS-path family in the destination's width
-// RFC: rfc/short/rfc6793.md -- Section 4.1, Section 4.2.2, Section 4.2.3
+// RFC: standards/rfc/short/rfc6793.md -- Section 4.1, Section 4.2.2, Section 4.2.3
 // Related: reactor_api_batch.go -- planBatchAttrs, which plans the AS_PATH and AGGREGATOR this reads
 // Related: replay_input.go -- replayInputWire, which labels a replayed input with its recorded width
 package reactor

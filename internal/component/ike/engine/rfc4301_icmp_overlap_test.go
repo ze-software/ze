@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the ICMP processing icmp-error-check turns on
 // Related: icmp_overlap.go -- refuseICMPErrorBypass, the refusal under test, and the discard entries it accepts
-// RFC: rfc/short/rfc4301.md -- Section 6.2, ICMP error processing
+// RFC: standards/rfc/short/rfc4301.md -- Section 6.2, ICMP error processing
 
 package engine
 

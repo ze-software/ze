@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md -- protected confirmation carriage.
-// RFC: rfc/short/rfc2205.md, rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc2205.md, standards/rfc/short/rfc4090.md
 package rsvpte
 
 import "net/netip"

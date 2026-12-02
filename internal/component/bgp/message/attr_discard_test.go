@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md -- ATTR_TOMBSTONE upstream merge edge cases
-// RFC: rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt -- Section 5.1 rebuild on upstream marker
+// RFC: standards/rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt -- Section 5.1 rebuild on upstream marker
 
 package message
 

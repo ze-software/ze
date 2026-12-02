@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm.md — the peer run loop owns the connection a ManualStop releases
 // Related: rfc4271_fsm_teardown_peer_test.go — the OpenSent ManualStop and the OpenConfirm harness
 // Related: rfc4271_established_teardown_peer_test.go — the Established harness with the peer-down observer
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, OpenConfirm and Established ManualStop
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, OpenConfirm and Established ManualStop
 
 package reactor
 

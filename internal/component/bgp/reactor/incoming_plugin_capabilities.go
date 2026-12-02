@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- incoming offers across reload.
 // Related: peer_settings_negotiation.go -- the existing declaration judgment.
 // Related: incoming_candidate.go -- typed admission and handoff ownership.
-// RFC 5492 Section 1 -- see rfc/short/rfc5492.md.
+// RFC 5492 Section 1 -- see standards/rfc/short/rfc5492.md.
 package reactor
 
 import (

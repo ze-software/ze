@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9252.md -- Section 7, only the first instance of each Service TLV type
+// RFC: standards/rfc/short/rfc9252.md -- Section 7, only the first instance of each Service TLV type
 // Related: srv6sid.go -- ExtractSRv6SIDFull, the reader under test
 
 package pool

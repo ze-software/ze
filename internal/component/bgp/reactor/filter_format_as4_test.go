@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- show policy test, its text-before and text-after
-// RFC: rfc/short/rfc6793.md -- AS path reconstruction on receive (Section 4.2.3)
+// RFC: standards/rfc/short/rfc6793.md -- AS path reconstruction on receive (Section 4.2.3)
 // Related: filter_format.go -- asPathForFilter, the producer under test
 // Related: policy_dryrun_display.go -- displayUpdate, the dry-run display that shows it
 

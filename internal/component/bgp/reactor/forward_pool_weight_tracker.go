@@ -2,7 +2,7 @@
 // Overview: forward_pool.go -- forward pool dispatch
 // Related: forward_pool_weight.go -- weight calculation functions
 // Related: forward_pool_congestion.go -- two-threshold congestion enforcement
-// RFC: rfc/short/rfc8654.md -- Extended Message support (overflow buffer sizing)
+// RFC: standards/rfc/short/rfc8654.md -- Extended Message support (overflow buffer sizing)
 
 package reactor
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — RFC 2545 Section 3 link-local next-hop condition
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 // Overview: link_scope.go — the linkScope snapshot this view is part of
 // Related: reactor_iface.go — neighborWatchWorker, which publishes the watch state a view carries
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- the debug-enabled doctor Warning.
-// RFC: rfc/short/rfc5250.md / rfc/short/rfc5340.md -- the inject surface this guards.
+// RFC: standards/rfc/short/rfc5250.md / standards/rfc/short/rfc5340.md -- the inject surface this guards.
 //
 // AC-25: when debug LSA injection is left enabled, `ze doctor` emits a Warning so an
 // operator does not leave a router able to originate crafted test LSAs into production. It

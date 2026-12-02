@@ -1,6 +1,6 @@
 // Design: docs/guide/route-reflection.md -- forward-all route-server withdrawal ownership.
 // Related: rfc8654_rib_recovery_test.go -- registered plugins and real TCP peers.
-// RFC 4271 Section 9 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

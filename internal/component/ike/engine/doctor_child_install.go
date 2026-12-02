@@ -2,7 +2,7 @@
 // Related: doctor_runtime.go -- engineDoctorChecks, where this runtime check is declared and dispatched
 // Related: established.go -- runEstablished, which records the first Child SA's refusal, install or build
 // Related: create_child.go -- finishChildCreate, which records a creation's refusal
-// RFC: rfc/short/rfc7296.md -- a failed Child SA keeps its IKE SA (Section 2.21.2)
+// RFC: standards/rfc/short/rfc7296.md -- a failed Child SA keeps its IKE SA (Section 2.21.2)
 
 package engine
 

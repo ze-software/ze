@@ -1,10 +1,10 @@
 // Design: docs/architecture/isis/isis-6-lsdb.md -- TLV value builders + fragment packer for origination.
 // ISO/IEC 10589 clause 9 (TLV framing: 1-octet length, value 0..255).
 //
-// RFC: rfc/short/rfc5305.md -- TLV 22 / TLV 135 entry layout (sec 3/4)
-// RFC: rfc/short/rfc1195.md -- TLV 129 (Protocols Supported), TLV 132 (IP Interface Address)
-// RFC: rfc/short/rfc3787.md -- TLV 2 / TLV 128 narrow-metric origination (sec 5)
-// RFC: rfc/short/rfc5301.md -- TLV 137 (Dynamic Hostname)
+// RFC: standards/rfc/short/rfc5305.md -- TLV 22 / TLV 135 entry layout (sec 3/4)
+// RFC: standards/rfc/short/rfc1195.md -- TLV 129 (Protocols Supported), TLV 132 (IP Interface Address)
+// RFC: standards/rfc/short/rfc3787.md -- TLV 2 / TLV 128 narrow-metric origination (sec 5)
+// RFC: standards/rfc/short/rfc5301.md -- TLV 137 (Dynamic Hostname)
 //
 // These helpers turn the origination inputs into the entry-value bytes the
 // fragment packer places, and implement the packer that splits TLV entries

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- ESP proposal negotiation
-// RFC: rfc/short/rfc4303.md -- integrity-only ESP negotiable (Section 1)
+// RFC: standards/rfc/short/rfc4303.md -- integrity-only ESP negotiable (Section 1)
 package crypto
 
 import (

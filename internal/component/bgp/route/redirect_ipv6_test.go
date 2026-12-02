@@ -1,5 +1,5 @@
 // Design: route_community.go — the FlowSpec half of `update text` attribute parsing
-// RFC: rfc/short/rfc8956.md — the IPv6 route-target redirect (Section 6.1)
+// RFC: standards/rfc/short/rfc8956.md — the IPv6 route-target redirect (Section 6.1)
 
 package route
 

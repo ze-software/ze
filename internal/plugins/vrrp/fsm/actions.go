@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP FSM output actions (closed set)
-// RFC: rfc/short/rfc9568.md (VRRPv3) and rfc/short/rfc3768.md (VRRPv2)
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) and standards/rfc/short/rfc3768.md (VRRPv2)
 //
 // The FSM returns ordered action VALUES instead of performing effects. The
 // engine (spec-vrrp-5) is the sole executor: packet sends via the transport

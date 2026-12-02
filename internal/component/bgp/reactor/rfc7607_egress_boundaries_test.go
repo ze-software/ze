@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md — final writer family and ownership admission
 // Related: rfc7607_egress_test.go — AS-zero output matrix and socket fixture
-// RFC: rfc/short/rfc7607.md — AS-zero refusal must preserve real withdrawals
+// RFC: standards/rfc/short/rfc7607.md — AS-zero refusal must preserve real withdrawals
 
 package reactor
 

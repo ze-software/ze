@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- RFC 7606 UPDATE validation
-// RFC: rfc/short/rfc7606.md -- Section 5.4 typed NLRI; rfc/short/rfc9552.md -- Sections 5.2 and 8.2.2
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4 typed NLRI; standards/rfc/short/rfc9552.md -- Sections 5.2 and 8.2.2
 // Overview: session_validation.go -- enforceRFC7606, which applies this
 // Related: ../../../core/bgp/nlri/nlrisyntax/nlrisyntax.go -- the per-family NLRI syntax rules
 //

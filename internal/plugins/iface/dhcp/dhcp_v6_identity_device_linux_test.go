@@ -1,7 +1,7 @@
 // Design: docs/features/interfaces.md -- DHCPv6 client lifecycle
 // Related: rfc9915_dhcp_v6_lease_linux_test.go -- newV6Rig, the rig these tests build on
 // Related: dhcp_v4_rig_linux_test.go -- the loop backend whose links answer the identity device
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 //go:build linux
 

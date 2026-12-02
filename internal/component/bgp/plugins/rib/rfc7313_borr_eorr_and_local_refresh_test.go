@@ -2,7 +2,7 @@
 // Related: rib_refresh_rx.go -- handleBoRRForPeer, handleEoRRForPeer
 // Related: rib_commands.go -- outboundResend, resendFamiliesBracketed
 // Related: rib_selected_refresh.go -- selectedDispatch.requestLocalRefresh
-// RFC 7313 Section 4 -- see rfc/short/rfc7313.md
+// RFC 7313 Section 4 -- see standards/rfc/short/rfc7313.md
 
 package rib
 

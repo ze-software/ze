@@ -6,7 +6,7 @@
 // Message-Authenticator does not verify, driven through Client.Exchange rather
 // than through the helper alone.
 // PREVENTS: the shape found on 2026-08-31 while walking RFC 2869 for
-// rfc/extraction/rfc2869.json. dispatchResponse checked only the Response
+// standards/rfc/extraction/rfc2869.json. dispatchResponse checked only the Response
 // Authenticator, so a server-side or on-path party that could produce a valid
 // Response Authenticator carried an unverified HMAC past the client, and the
 // attribute RFC 2869 Section 5.14 added to catch exactly that was never read.

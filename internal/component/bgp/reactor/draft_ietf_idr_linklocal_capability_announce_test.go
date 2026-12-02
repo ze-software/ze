@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- the next hop an originated route carries
-// RFC: rfc/short/draft-ietf-idr-linklocal-capability.md
+// RFC: standards/rfc/short/draft-ietf-idr-linklocal-capability.md
 // Related: peer_static_wire.go -- sendStaticRoutes, the announce rail of a configured route
 // Related: link_scope.go -- linkLocalNextHopFor, which decides the own Link-Local half
 // Overview: rfc_draft_linklocal_test.go -- the same Section 4 sentence on the forward rail

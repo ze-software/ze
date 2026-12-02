@@ -1,8 +1,8 @@
 // Design: docs/architecture/core-design.md -- route attribute modifier
 // Related: config.go -- modify definition config parsing
 // Related: filter_modify.go -- SDK entry point and evaluateModify
-// RFC: rfc/short/rfc4271.md -- Sections 9.1.1 and 9.1.2.2 decide the absent-attribute bases
-// RFC: rfc/short/rfc7311.md -- Sections 3.4.1 and 4.1 are why aigp gets no base
+// RFC: standards/rfc/short/rfc4271.md -- Sections 9.1.1 and 9.1.2.2 decide the absent-attribute bases
+// RFC: standards/rfc/short/rfc7311.md -- Sections 3.4.1 and 4.1 are why aigp gets no base
 //
 // A definition answers its operations as filter sets (rpc.FilterSet), built
 // once at config time, so a route costs the plugin no formatting. The engine

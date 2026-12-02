@@ -1,9 +1,9 @@
 // Design: docs/architecture/core-design.md -- family-filter per-update decision
 // Related: match.go -- matching every reachability section and detecting whole suppression
 // Related: config.go -- family-filter instance parsing
-// RFC: rfc/short/rfc4760.md -- multiprotocol family removal (Section 6)
-// RFC: rfc/short/rfc4271.md -- NOTIFICATION on tear-down (Section 6)
-// RFC: rfc/short/rfc4486.md -- Cease / Connection Rejected subcode
+// RFC: standards/rfc/short/rfc4760.md -- multiprotocol family removal (Section 6)
+// RFC: standards/rfc/short/rfc4271.md -- NOTIFICATION on tear-down (Section 6)
+// RFC: standards/rfc/short/rfc4486.md -- Cease / Connection Rejected subcode
 
 package filter_family
 

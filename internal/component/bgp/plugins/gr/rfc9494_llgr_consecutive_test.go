@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- LLGR consecutive restarts and LLST timer persistence
-// RFC: rfc/short/rfc9494.md -- Section 4.2, consecutive restarts, LLST timer immutability, and sync-expiry reset
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, consecutive restarts, LLST timer immutability, and sync-expiry reset
 // Related: gr_state.go -- onSessionDownPlan, onSessionReestablished, onEORReceived, handleLLSTExpired
 
 package gr

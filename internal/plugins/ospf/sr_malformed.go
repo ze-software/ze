@@ -7,7 +7,7 @@
 // Related: sr_reception_v6.go -- IPv6 Prefix-SID reception
 // Related: sr_tilfa.go -- remote Adj-SID lookup
 // Related: bgpls_export.go -- BGP-LS export of the SR sub-TLVs
-// RFC: rfc/short/rfc8665.md (§5, §9); rfc/short/rfc8666.md (§6, §10)
+// RFC: standards/rfc/short/rfc8665.md (§5, §9); standards/rfc/short/rfc8666.md (§6, §10)
 package ospf
 
 import (

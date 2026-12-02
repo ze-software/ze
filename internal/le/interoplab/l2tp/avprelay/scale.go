@@ -1,6 +1,6 @@
 // Design: docs/labs/l2tp-interop.md -- the exercised default control window.
 // Related: relaymode.go -- private mode registration and the shared socket loop.
-// RFC 2661 Sections 3.1, 4.4.1, 5.8 and Appendix A -- see rfc/short/rfc2661.md.
+// RFC 2661 Sections 3.1, 4.4.1, 5.8 and Appendix A -- see standards/rfc/short/rfc2661.md.
 package main
 
 import (

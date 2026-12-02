@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- PPPoE client discovery dialer
 // Related: session.go -- LCP/auth/NCP negotiation invoked after discovery
-// RFC: rfc/short/rfc2516.md
+// RFC: standards/rfc/short/rfc2516.md
 
 package pppoeclient
 

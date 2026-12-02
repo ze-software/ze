@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RFC 6811 origin validation
-// RFC: rfc/short/rfc6811.md -- Section 2: the validation state of a route comes from the lookup
+// RFC: standards/rfc/short/rfc6811.md -- Section 2: the validation state of a route comes from the lookup
 // of its prefix and origin AS in the VRP set
 // Overview: rpki.go — plugin using validation for route decisions
 // Related: roa_cache.go — ROA cache providing VRP lookups

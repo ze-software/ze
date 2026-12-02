@@ -4,9 +4,9 @@
 // Related: session_handlers.go — handleOpen, the first rail that calls this
 // Related: session_connection.go — processOpen, the collision-winner rail
 // Related: session_as_migration.go — peerASAccepted, which ASNs this session accepts
-// RFC: rfc/short/rfc7607.md — AS 0 is reserved and never appears on the wire
-// RFC: rfc/short/rfc4271.md — OPEN Message Error, Bad Peer AS is subcode 2
-// RFC: rfc/short/rfc7705.md — one iBGP session under either of two ASNs
+// RFC: standards/rfc/short/rfc7607.md — AS 0 is reserved and never appears on the wire
+// RFC: standards/rfc/short/rfc4271.md — OPEN Message Error, Bad Peer AS is subcode 2
+// RFC: standards/rfc/short/rfc7705.md — one iBGP session under either of two ASNs
 
 package reactor
 

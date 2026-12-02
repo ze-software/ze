@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — peer event handlers for route server
-// RFC: rfc/short/rfc4724.md — End-of-RIB marker, sent per negotiated family once peer-up replay terminates (sendEOR)
-// RFC: rfc/short/rfc4760.md — Section 1: ipv4/unicast is implicit only when the peer advertises no MP capability (handleOpen)
+// RFC: standards/rfc/short/rfc4724.md — End-of-RIB marker, sent per negotiated family once peer-up replay terminates (sendEOR)
+// RFC: standards/rfc/short/rfc4760.md — Section 1: ipv4/unicast is implicit only when the peer advertises no MP capability (handleOpen)
 // Overview: server.go — route server plugin orchestration
 
 package rs

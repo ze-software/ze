@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-macvlan-vmac-dataplane.md -- the address owner's physical-MAC answers
-// RFC: rfc/short/rfc9568.md (VRRPv3) -- Sections 8.1.2 and 8.2.2
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Sections 8.1.2 and 8.2.2
 // Related: acceptfilter.go -- the same firewall-registry route for the Accept_Mode filter
 // Related: instance.go -- doInstallVIPs and doRemoveVIPs own this filter's lifetime
 //

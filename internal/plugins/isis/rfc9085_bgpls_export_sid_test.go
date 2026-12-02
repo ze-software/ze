@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native IS-IS BGP-LS origination.
-// RFC: rfc/short/rfc9085.md
+// RFC: standards/rfc/short/rfc9085.md
 // Related: bgpls_export.go -- sidValue inserts the Reserved field, binding builds TLV 1159
 //
 // VALIDATES: the Adjacency SID TLV 1099, LAN Adjacency SID TLV 1100, Prefix-SID

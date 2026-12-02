@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/qualifiers.md — the label field, Rsrv on relay
 // Overview: session_validation.go — publishBase, the ingest step that calls this
-// RFC: rfc/short/rfc8277.md — Section 2.2, the Rsrv field
+// RFC: standards/rfc/short/rfc8277.md — Section 2.2, the Rsrv field
 
 package reactor
 

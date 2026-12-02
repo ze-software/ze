@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- BGP role plugin
-// RFC: rfc/short/rfc9234.md
+// RFC: standards/rfc/short/rfc9234.md
 // Overview: role.go -- role plugin entry point
 
 package role

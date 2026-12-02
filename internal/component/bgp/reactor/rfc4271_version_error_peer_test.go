@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md — the OpenSent EventNotifMsgVerErr row
 // Related: docs/architecture/behavior/fsm-open-confirm.md — the OpenConfirm EventNotifMsgVerErr row
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, OpenSent and OpenConfirm states, Event 24
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, OpenSent and OpenConfirm states, Event 24
 
 package reactor
 

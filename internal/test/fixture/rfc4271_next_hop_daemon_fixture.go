@@ -1,6 +1,6 @@
 // Design: docs/architecture/route-selection.md -- ingress, selection and kernel evidence
 // Related: sysrib_recursive_daemon_fixture.go -- common topology and kernel readers
-// RFC: rfc/short/rfc4271.md -- Sections 9.1.2 and 9.1.2.1
+// RFC: standards/rfc/short/rfc4271.md -- Sections 9.1.2 and 9.1.2.1
 package fixture
 
 import (

@@ -1,5 +1,5 @@
 // Design: server_inventory.go -- peer-down route inventory for the route server
-// RFC: rfc/short/rfc9552.md -- Section 5.2: an unknown Link-State NLRI type is an
+// RFC: standards/rfc/short/rfc9552.md -- Section 5.2: an unknown Link-State NLRI type is an
 // opaque object that MUST be preserved and propagated, withdrawals included.
 
 package rs

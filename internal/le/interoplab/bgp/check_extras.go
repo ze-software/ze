@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- scenario-specific peer evidence.
 // Related: checkers.go -- common session, route, and adjacency assertions.
-// RFC: rfc/short/rfc5709.md -- Section 3.2, the expired last key keeps verifying.
-// RFC: rfc/short/rfc3623.md -- Section 3.1, the broadcast helper names X by interface address.
+// RFC: standards/rfc/short/rfc5709.md -- Section 3.2, the expired last key keeps verifying.
+// RFC: standards/rfc/short/rfc3623.md -- Section 3.1, the broadcast helper names X by interface address.
 package bgp
 
 import (

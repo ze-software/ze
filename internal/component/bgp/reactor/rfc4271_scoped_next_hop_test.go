@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- final originated next-hop admission
 // Related: forward_next_hop.go -- nextHopValue.has compares wire and peer addresses
-// RFC 4271 Section 5.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.3 -- see standards/rfc/short/rfc4271.md.
 
 package reactor
 

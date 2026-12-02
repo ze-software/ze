@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- virtual-IP pools and the lease registry
-// RFC: rfc/short/rfc3948.md -- locally unique inner addresses (Section 5.1)
+// RFC: standards/rfc/short/rfc3948.md -- locally unique inner addresses (Section 5.1)
 // Related: apply.go -- applyConfig reloads the pools on every configuration
 // Related: table.go -- the SATable carries this state to every peer session
 

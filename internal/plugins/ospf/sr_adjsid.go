@@ -5,7 +5,7 @@
 // Extended Link LSA advertises the Adj-SID/LAN-Adj-SID sub-TLV, and a pop/forward
 // mpls-fib entry is installed toward that neighbor; the label is freed and the entry
 // withdrawn when the neighbor leaves Full (RFC 8665 §7.4.1 / RFC 8666 §8.4.1).
-// RFC: rfc/short/rfc8665.md (§6.1 Adj-SID, §7.4.1 withdraw); rfc/short/rfc8666.md (§7, §8.4.1)
+// RFC: standards/rfc/short/rfc8665.md (§6.1 Adj-SID, §7.4.1 withdraw); standards/rfc/short/rfc8666.md (§7, §8.4.1)
 
 package ospf
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md — OPEN acceptance
 // Overview: validate.go — remoteOpenAS, the peer AS an OPEN validator plugin is told
-// RFC: rfc/short/rfc6793.md — the Four-octet AS capability replaces My AS only between NEW speakers
+// RFC: standards/rfc/short/rfc6793.md — the Four-octet AS capability replaces My AS only between NEW speakers
 
 package server
 

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Design: docs/architecture/core-design.md — BGP UPDATE sending
 // Overview: peer.go — Peer struct and FSM state machine
 

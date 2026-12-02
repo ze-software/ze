@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5882.md -- BFD client contract
+// Design: standards/rfc/short/rfc5882.md -- BFD client contract
 // Related: events.go -- SessionRequest, Key, StateChange
 //
 // Service is the interface BFD clients use to ask for and release sessions

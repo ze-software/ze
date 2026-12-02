@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 5.4 typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4 typed NLRI
 // Related: rib_test.go -- TestHandleReceived_PoolStorage_StoresEVPN, the same shape for EVPN
 //
 // RFC 7606 Section 5.4 needs each NLRI in a typed family carved out before its route type

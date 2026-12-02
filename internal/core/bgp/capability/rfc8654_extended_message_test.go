@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/capabilities.md -- Extended Message capability
 // Related: docs/architecture/edge-cases/extended-message.md -- Extended Message negotiation
-// RFC: rfc/short/rfc8654.md -- Extended Message capability code and length (Section 3)
+// RFC: standards/rfc/short/rfc8654.md -- Extended Message capability code and length (Section 3)
 //
 // RFC 8654 Section 3: "The BGP Extended Message Capability is a new BGP
 // capability [RFC5492] defined with Capability Code 6 and Capability Length

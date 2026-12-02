@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- per-session goroutine main loop
-// RFC: rfc/short/rfc1661.md -- RFC 1661 Sections 4.1, 4.3, 4.4, 4.6, 5.7
+// RFC: standards/rfc/short/rfc1661.md -- RFC 1661 Sections 4.1, 4.3, 4.4, 4.6, 5.7
 // Related: session.go -- pppSession struct
 // Related: manager.go -- Driver that spawns these goroutines
 // Related: ppp_fsm.go -- pure FSM transition function

@@ -1,5 +1,5 @@
 // Design: docs/guide/add-path.md -- the receive ceiling under Ze's own PATHS-LIMIT
-// RFC: rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt -- Section 3
+// RFC: standards/rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt -- Section 3
 // Related: session_paths_limit_recv_test.go -- the receive ceiling fixtures these tests use
 
 package reactor

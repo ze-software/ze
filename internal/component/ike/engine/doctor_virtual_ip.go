@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- virtual-IP pool utilization
-// RFC: rfc/short/rfc7296.md -- INTERNAL_ADDRESS_FAILURE (Section 3.15.4)
+// RFC: standards/rfc/short/rfc7296.md -- INTERNAL_ADDRESS_FAILURE (Section 3.15.4)
 // Related: doctor.go -- the sibling ike readiness checks and their registration
 // Related: virtual_ip.go -- the lease registry and the pool generation this check reads
 // Related: metrics.go -- publishVirtualIPGauges reports the same counts

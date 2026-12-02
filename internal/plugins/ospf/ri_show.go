@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-3-router-information.md -- `show ospf database router-information`.
-// RFC: rfc/short/rfc7770.md -- sec 2.4 (Informational Capabilities TLV), sec 2.5 (bit names),
+// RFC: standards/rfc/short/rfc7770.md -- sec 2.4 (Informational Capabilities TLV), sec 2.5 (bit names),
 // sec 3 (smallest Instance ID wins for an unspecified-multi-instance TLV).
 //
 // The RI database view decodes the stored RI LSA bodies (OSPFv2 opaque type 4 + OSPFv3

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Notify payload (Section 3.10)
+// RFC: standards/rfc/short/rfc7296.md — Notify payload (Section 3.10)
 package wire
 
 import (

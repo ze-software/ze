@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec component keywords and name tables
-// RFC: rfc/short/rfc5575.md
+// RFC: standards/rfc/short/rfc5575.md
 // Overview: types.go — core FlowSpec types, constants, and interface
 // Related: format.go — value-to-name rendering, the reverse of these tables
 

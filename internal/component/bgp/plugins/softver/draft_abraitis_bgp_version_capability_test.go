@@ -1,8 +1,8 @@
 // Conformance tests for draft-abraitis-bgp-version-capability, the Software
 // Version Capability (code 75).
 //
-// The draft text this file quotes is rfc/drafts/draft-abraitis-bgp-version-capability.txt
-// and the extracted checklist is rfc/short/draft-abraitis-bgp-version-capability.md.
+// The draft text this file quotes is standards/rfc/drafts/draft-abraitis-bgp-version-capability.txt
+// and the extracted checklist is standards/rfc/short/draft-abraitis-bgp-version-capability.md.
 
 package softver
 

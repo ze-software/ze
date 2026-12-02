@@ -1,7 +1,7 @@
 // Design: docs/guide/vrrp.md -- proxy ARP is refused on a VRRP interface
 // Related: proxyarp.go -- validateNoProxyARP, the refusal under test
-// RFC: rfc/short/rfc5798.md -- RFC5798-8.1.3-1
-// RFC: rfc/short/rfc9568.md -- RFC9568-8.1.3-1
+// RFC: standards/rfc/short/rfc5798.md -- RFC5798-8.1.3-1
+// RFC: standards/rfc/short/rfc9568.md -- RFC9568-8.1.3-1
 
 package vrrp
 

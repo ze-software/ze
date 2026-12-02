@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — RFC 2545 Section 3 link-local next-hop condition
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 // Overview: peer.go — Peer struct and FSM state machine
 
 package reactor

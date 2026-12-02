@@ -1,7 +1,7 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- RSVP-TE per-LSP state machine
-// RFC: rfc/short/rfc2205.md
-// RFC: rfc/short/rfc3209.md
-// RFC: rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc4090.md
 // Related: wire.go -- decoded messages drive state transitions
 // Related: frr.go -- protectionRequest carried on the PSB (RFC 4090)
 //

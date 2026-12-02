@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- IKEv2 certificate payload handling
-// RFC: rfc/short/rfc7296.md -- Hash and URL certificate encodings (Section 3.6)
+// RFC: standards/rfc/short/rfc7296.md -- Hash and URL certificate encodings (Section 3.6)
 
 package engine
 

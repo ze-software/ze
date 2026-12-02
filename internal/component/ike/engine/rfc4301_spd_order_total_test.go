@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions and their order
 // Related: spd_order.go -- verifySPDOrder, the refusal under test
-// RFC: rfc/short/rfc4301.md -- SPD ordering (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- SPD ordering (Section 4.4.1)
 
 package engine
 

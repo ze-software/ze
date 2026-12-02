@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- XFRM kernel backend
-// RFC: rfc/short/rfc4301.md -- SPD entries are keyed by their selector
+// RFC: standards/rfc/short/rfc4301.md -- SPD entries are keyed by their selector
 // Related: xfrm_linux.go -- the backend that claims and releases through this registry
 
 package dataplane

@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/interface-event-reactions.md -- BGP reactions to interface events
-// RFC: rfc/short/rfc2545.md — the Section 3 link-local condition is re-settled on an address or neighbor change
+// RFC: standards/rfc/short/rfc2545.md — the Section 3 link-local condition is re-settled on an address or neighbor change
 // Overview: reactor.go — Reactor struct and lifecycle
 
 package reactor

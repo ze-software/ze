@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/update-syntax.md -- the mvpn NLRI section of `update text`
-// RFC: rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), route types 5, 6 and 7
+// RFC: standards/rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5), route types 5, 6 and 7
 // Related: config.go -- the config route parser, which reads the same tokens
 // Related: types.go -- MVPN NLRI route type codes
 

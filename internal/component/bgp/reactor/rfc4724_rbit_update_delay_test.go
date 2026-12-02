@@ -1,5 +1,5 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md — the startup convergence hold
-// RFC: rfc/short/rfc4724.md — Section 3, a peer with the Restart State bit set is not waited for
+// RFC: standards/rfc/short/rfc4724.md — Section 3, a peer with the Restart State bit set is not waited for
 // Related: update_delay.go — updateDelayHold.trackLocked, the one place Ze waits for a peer's End-of-RIB
 
 package reactor

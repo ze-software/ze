@@ -2,7 +2,7 @@
 // Related: rtr_router_key.go -- parseRouterKeyPDU, applyStagedRouterKeyLocked
 // Related: panic_guard.go -- reportInternalError
 // Related: rtr_session.go -- RTRSession.handlePDU, RTRSession.readLoop
-// RFC 8210 Sections 5.10 and 5.11 -- see rfc/short/rfc8210.md
+// RFC 8210 Sections 5.10 and 5.11 -- see standards/rfc/short/rfc8210.md
 
 package rpki
 

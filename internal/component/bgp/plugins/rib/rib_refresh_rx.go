@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 7313 received BoRR/EoRR stale marking and purge
-// RFC: rfc/short/rfc7313.md -- Section 4 Enhanced Route Refresh receiver procedures
+// RFC: standards/rfc/short/rfc7313.md -- Section 4 Enhanced Route Refresh receiver procedures
 // Related: rib.go -- JSON dispatch for EventKindBoRR / EventKindEoRR
 // Related: rib_structured.go -- DirectBridge dispatch for ROUTE-REFRESH subtypes 1 and 2
 

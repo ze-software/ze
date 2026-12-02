@@ -1,8 +1,8 @@
 // Design: docs/architecture/ospf/ospf-ext-11-ldp-igp-sync.md -- OSPF LDP-IGP synchronization.
-// RFC: rfc/short/rfc5443.md -- Section 2 (cost-out at LSInfinity while LDP not
+// RFC: standards/rfc/short/rfc5443.md -- Section 2 (cost-out at LSInfinity while LDP not
 // operational; hold-down estimation), Section 3 (persistent-cost-out alert),
 // Section 4 (IP link cost only, never TE cost).
-// RFC: rfc/short/rfc6138.md -- Section 4 (broadcast transit-link withhold + cut-edge).
+// RFC: standards/rfc/short/rfc6138.md -- Section 4 (broadcast transit-link withhold + cut-edge).
 //
 // LDP-IGP sync is a purely local metric-origination mechanism: RFC 5443/6138 add no
 // wire format. A per-interface state machine holds the interface at LSInfinity (P2P)

@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- RPKI origin validation seam for route policy
-// RFC: rfc/short/rfc8893.md -- Sections 1 and 3: uniform origin validation across ingress, redistribution, and egress
+// RFC: standards/rfc/short/rfc8893.md -- Sections 1 and 3: uniform origin validation across ingress, redistribution, and egress
 // Related: policy.go -- Route.ValidationState
 
 package policy

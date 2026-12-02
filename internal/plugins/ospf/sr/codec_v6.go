@@ -3,7 +3,7 @@
 // flag semantics match RFC 8665, but the type codes are the OSPFv3 Extended-LSA
 // registry values (Prefix-SID 4, Adj-SID 5, LAN-Adj-SID 6, SID/Label 7,
 // Ext-Prefix-Range 9) and the field layout drops the OSPFv2 MT-ID octet.
-// RFC: rfc/short/rfc8666.md (§3.1 SID/Label, §5 Ext-Prefix-Range, §6 Prefix-SID, §7 Adj-SID)
+// RFC: standards/rfc/short/rfc8666.md (§3.1 SID/Label, §5 Ext-Prefix-Range, §6 Prefix-SID, §7 Adj-SID)
 
 package sr
 

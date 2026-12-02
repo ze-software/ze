@@ -1,7 +1,7 @@
 // Design: docs/features/interfaces.md -- DHCPv6 client lifecycle
 // Overview: dhcp_v6_linux.go -- the v6 worker and its lease loop
 // Related: dhcp_v6_exchange_linux.go -- the retransmission engine the Decline, the Rebind and the Confirm run on
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 //go:build linux
 

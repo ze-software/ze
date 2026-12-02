@@ -2,7 +2,7 @@
 // Overview: peer_settings.go — PeerSettings.MigrationAS, the leaf these rules read
 // Related: session_open_as.go — the OPEN rail that consumes peerASAccepted
 // Related: session_negotiate.go — the OPEN builder that consumes openLocalAS
-// RFC: rfc/short/rfc7705.md — AS migration mechanisms
+// RFC: standards/rfc/short/rfc7705.md — AS migration mechanisms
 
 package reactor
 

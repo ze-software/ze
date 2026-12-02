@@ -1,9 +1,9 @@
 // Design: docs/architecture/isis/isis-8-dis-broadcast.md -- pseudo-node LSP origination on a
 // broadcast LAN where the local node is the elected DIS.
 //
-// RFC: rfc/short/rfc5305.md -- TLV 22 (Extended IS Reachability, 24-bit metric); the pseudo-node lists each member at metric 0
-// RFC: rfc/short/rfc3786.md -- the 256-fragment model (fragment 0 valid, even empty)
-// RFC: rfc/short/rfc3787.md -- the overload bit lives only in a real node's LSP, never a pseudo-node
+// RFC: standards/rfc/short/rfc5305.md -- TLV 22 (Extended IS Reachability, 24-bit metric); the pseudo-node lists each member at metric 0
+// RFC: standards/rfc/short/rfc3786.md -- the 256-fragment model (fragment 0 valid, even empty)
+// RFC: standards/rfc/short/rfc3787.md -- the overload bit lives only in a real node's LSP, never a pseudo-node
 //
 // ISO/IEC 10589 clause 8.4.5: the Designated IS originates a pseudo-node LSP -- a
 // virtual node representing the LAN -- whose LSP ID has a NON-ZERO pseudonode

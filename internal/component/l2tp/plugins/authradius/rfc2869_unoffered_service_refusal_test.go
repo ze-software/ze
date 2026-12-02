@@ -1,6 +1,6 @@
 // Design: docs/guide/l2tp.md -- RADIUS Change-of-Authorization and Disconnect
 // Related: coa.go -- unsupportedAttr, which refuses an attribute the NAS does not support
-// RFC: rfc/short/rfc2869.md -- Section 1.1, attributes of a service the NAS does not offer
+// RFC: standards/rfc/short/rfc2869.md -- Section 1.1, attributes of a service the NAS does not offer
 //
 // VALIDATES: the subscriber NAS, which offers PPP framed service and no ARAP,
 // refuses a CoA-Request or Disconnect-Request carrying an ARAP attribute, and

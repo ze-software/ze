@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/as112.md -- the answers a served zone gives,
 // and the zone SOA a negative answer carries
-// RFC: rfc/short/rfc2308.md -- RFC 2308 Section 3, the SOA of a negative answer
+// RFC: standards/rfc/short/rfc2308.md -- RFC 2308 Section 3, the SOA of a negative answer
 // Related: zones_test.go -- as112Handler, askAS112, hasSOAIn
 
 package as112

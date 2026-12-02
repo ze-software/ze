@@ -3,8 +3,8 @@
 // spellings this file reuses (normalizeFlowSpecComponentToken, flowSpecComponentType,
 // normalizeFlowSpecComponentValue, normalizeFlowSpecExtCommunityToken, flowSpecVPNFamily)
 // Related: bridge_event.go — the JSON direction, which renders the same actions back to ExaBGP
-// RFC: rfc/short/rfc8955.md -- the FlowSpec components and traffic actions read here
-// RFC: rfc/short/rfc8956.md -- the IPv6 prefix components and their offset
+// RFC: standards/rfc/short/rfc8955.md -- the FlowSpec components and traffic actions read here
+// RFC: standards/rfc/short/rfc8956.md -- the IPv6 prefix components and their offset
 
 package bridge
 

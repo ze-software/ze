@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4760.md — Multiprotocol Extensions for BGP-4
+// RFC: standards/rfc/short/rfc4760.md — Multiprotocol Extensions for BGP-4
 // Overview: rfc7606.go — UPDATE validation (the mpReachCount>0 mandatory-attribute branch)
 // Detail: update_build.go — BuildUnicast (LOCAL_PREF for iBGP, MP_REACH for non-IPv4-unicast)
 //

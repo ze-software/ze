@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — config tree parsing (PeersFromTree)
-// RFC: rfc/short/rfc4271.md — hold-time and keepalive bounds validated on the config leaves
-// RFC: rfc/short/rfc6286.md — the router-id leaf is the BGP Identifier and must be non-zero
+// RFC: standards/rfc/short/rfc4271.md — hold-time and keepalive bounds validated on the config leaves
+// RFC: standards/rfc/short/rfc6286.md — the router-id leaf is the BGP Identifier and must be non-zero
 // Overview: reactor.go — BGP reactor event loop and peer management
 // Detail: config_capabilities.go — BGP capability parsing from config tree
 // Detail: config_nexthop_form.go — the local-address, link-local and next-hop leaves

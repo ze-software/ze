@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- Accept_Mode dataplane enforcement
-// RFC: rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
 // Related: routing_fixture_linux.go -- registers both fixtures below, beside the other VRRP ones
 //
 // The fixtures behind test/vrrp/vrrp-accept-mode.ci. They prove against a real

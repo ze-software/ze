@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/on-demand-origination.md -- the verbs this gate sits in front of
-// RFC: rfc/short/rfc7999.md -- Section 3.1, the agreement owed before BLACKHOLE is advertised
+// RFC: standards/rfc/short/rfc7999.md -- Section 3.1, the agreement owed before BLACKHOLE is advertised
 
 package announce
 

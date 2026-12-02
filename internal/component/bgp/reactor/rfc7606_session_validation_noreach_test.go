@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 5.2 escalation, Section 4 structural errors
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.2 escalation, Section 4 structural errors
 // Overview: session_validation.go -- enforceRFC7606, the entry point this drives
 //
 // The third obligation an abandoned attribute walk still owes. Section 3.g is in

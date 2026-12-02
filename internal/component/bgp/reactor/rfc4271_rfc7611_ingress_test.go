@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- session ingress validation
-// RFC: rfc/short/rfc4271.md
-// RFC: rfc/short/rfc7611.md
+// RFC: standards/rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc7611.md
 
 package reactor
 

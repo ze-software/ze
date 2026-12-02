@@ -2,7 +2,7 @@
 // Related: session_run.go -- receiveProtocolReject and the LCP-Opened gate in handleLCPPacket
 // Related: ncp.go -- stopRejectedNCP, ncpSettled; ncp_restart.go -- ncpPending
 // Related: ncp_helpers_test.go -- the pipe driver; ncp_lifetime_test.go -- awaitDualStackSessionUp
-// Related: rfc/short/rfc1661.md -- RFC1661-5.7-2 and RFC1661-5.7-5
+// Related: standards/rfc/short/rfc1661.md -- RFC1661-5.7-2 and RFC1661-5.7-5
 //
 // Goal: prove, through the session's real run loop, that a Protocol-Reject
 // naming IPCP or IPv6CP received in LCP Opened stops that NCP alone, so the

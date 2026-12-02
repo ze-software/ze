@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-evpn.md -- received Ethernet A-D wire format
-// RFC: rfc/short/rfc7432.md -- Section 7.1; rfc/short/rfc7606.md -- Sections 3 and 5.3
+// RFC: standards/rfc/short/rfc7432.md -- Section 7.1; standards/rfc/short/rfc7606.md -- Sections 3 and 5.3
 package message
 
 // validEVPNNLRILengths checks framing and the fixed Ethernet A-D payload length.

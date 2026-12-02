@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9069.md
+// RFC: standards/rfc/short/rfc9069.md
 //
 // The RFC 9069 obligations a walk of the source text found and the summary did
 // not declare: the per-peer Timestamp, the VRF/Table Name Information TLV, the

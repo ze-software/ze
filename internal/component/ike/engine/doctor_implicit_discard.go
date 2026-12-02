@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the nominal final entry of the SPD
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the nominal final entry of the SPD
 // Related: unmatched.go -- implicitDiscardInForce, refuseImplicitDiscard, warnImplicitDiscardAtStart
 // Related: doctor.go -- the sibling ike readiness checks and their registration
 

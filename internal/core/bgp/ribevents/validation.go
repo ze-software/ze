@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- validation eligibility between receive stores
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible routes
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible routes
 package ribevents
 
 import (

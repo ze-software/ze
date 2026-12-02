@@ -1,7 +1,7 @@
 // Design: docs/guide/l2tp.md -- RADIUS Change-of-Authorization and Disconnect
 // Related: coa.go -- sendResponse, which copies Proxy-State and State into the reply
-// RFC: rfc/short/rfc5176.md -- Section 3.1 Proxy-State
-// RFC: rfc/short/rfc3579.md -- Section 1, EAP attributes on a NAS without EAP
+// RFC: standards/rfc/short/rfc5176.md -- Section 3.1 Proxy-State
+// RFC: standards/rfc/short/rfc3579.md -- Section 1, EAP attributes on a NAS without EAP
 //
 // VALIDATES: the clauses of RFC 5176 Section 3.1 that TestRFC5176ProxyStateReturnedUnmodified
 // leaves open: State and Class are not modified, Proxy-State is opaque, and the

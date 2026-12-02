@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
-// RFC: rfc/short/rfc7911.md — ADD-PATH (4-octet Path Identifier per NLRI)
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/rfc7911.md — ADD-PATH (4-octet Path Identifier per NLRI)
 // Overview: rfc7606.go — ValidateNLRISyntaxAddPath (RFC 7911 path-id skip)
 //
 // ADD-PATH awareness of the §5.3 NLRI syntax walker. With ADD-PATH negotiated (RFC 7911

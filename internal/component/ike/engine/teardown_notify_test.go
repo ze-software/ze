@@ -118,7 +118,7 @@ func tdnNotifies(inner []wire.PayloadEntry) []*wire.PayloadNotify {
 // had none, while ze's own log line claimed the SA was being deleted.
 //
 // The Delete payload is the load-bearing half. RFC 7296 Section 2.21.2
-// (rfc/full/rfc7296.txt:3317-3321) closes the set of notifications that delete an IKE SA
+// (standards/rfc/full/rfc7296.txt:3317-3321) closes the set of notifications that delete an IKE SA
 // WITHOUT one: UNSUPPORTED_CRITICAL_PAYLOAD, INVALID_SYNTAX and AUTHENTICATION_FAILED.
 // TS_UNACCEPTABLE is in none of them, so a bare notify would not end the peer's SA.
 func TestTdnTeardownCarriesBothDeleteAndNotify(t *testing.T) {

@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-1-types.md -- OSPFv2 LSA type discriminator
 // Related: lsakey.go -- LSType is the first field of LSAKey
-// RFC: rfc/short/rfc2328.md (OSPFv2 LSA types), rfc/short/rfc5340.md (OSPFv3 scope-typed
-// LS Type, sec A.4.2.1), rfc/short/rfc7770.md (AS-scope Router Information LSA vs AS-External)
+// RFC: standards/rfc/short/rfc2328.md (OSPFv2 LSA types), standards/rfc/short/rfc5340.md (OSPFv3 scope-typed
+// LS Type, sec A.4.2.1), standards/rfc/short/rfc7770.md (AS-scope Router Information LSA vs AS-External)
 
 package types
 

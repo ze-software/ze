@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md -- per-message receive validation.
-// RFC: rfc/short/rfc7606.md -- Sections 3(j), 5.3 and 6.
+// RFC: standards/rfc/short/rfc7606.md -- Sections 3(j), 5.3 and 6.
 package reactor
 
 import (

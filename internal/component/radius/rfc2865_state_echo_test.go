@@ -1,5 +1,5 @@
 // Related: authenticator_eap.go -- eapCredential, which appends the State
-// RFC: rfc/short/rfc2865.md -- Section 5.24 State
+// RFC: standards/rfc/short/rfc2865.md -- Section 5.24 State
 //
 // VALIDATES: the State obligation of a client that DOES support
 // challenge/response. Ze acquired that role in plan/spec-radius-admin-eap.md:

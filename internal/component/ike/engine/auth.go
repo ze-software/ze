@@ -3,9 +3,9 @@
 // Detail: cert_payload.go -- CERT payload assembly, the received-chain bound, Hash and URL
 // Detail: auth_ecdsa.go -- RFC 4754 ECDSA AUTH methods 9, 10 and 11
 // Detail: auth_signature_scheme.go -- the Digital Signature algorithm table method 14 signs and verifies through
-// RFC: rfc/short/rfc7296.md -- Authentication of the IKE SA (Section 2.15)
-// RFC: rfc/short/rfc7427.md -- Digital Signature AUTH method 14
-// RFC: rfc/full/rfc8420.txt -- Ed25519 under the Identity hash (no summary: no release profile lists RFC 8420)
+// RFC: standards/rfc/short/rfc7296.md -- Authentication of the IKE SA (Section 2.15)
+// RFC: standards/rfc/short/rfc7427.md -- Digital Signature AUTH method 14
+// RFC: standards/rfc/full/rfc8420.txt -- Ed25519 under the Identity hash (no summary: no release profile lists RFC 8420)
 package engine
 
 import (

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-12-auth.md -- engine glue for OSPFv2 authentication.
 // Related: internal/plugins/ospf/transport -- the TX path the signer hooks into.
-// RFC: rfc/short/rfc2328.md (App D), rfc/short/rfc5709.md, rfc/short/rfc7474.md
+// RFC: standards/rfc/short/rfc2328.md (App D), standards/rfc/short/rfc5709.md, standards/rfc/short/rfc7474.md
 
 package ospf
 

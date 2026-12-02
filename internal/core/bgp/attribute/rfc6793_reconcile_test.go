@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc6793.md -- the receive-side AS path reconciliation of Sections 4.1, 4.2.3 and 6
-// RFC: rfc/short/rfc6396.md -- TABLE_DUMP_V2 RIB entries carry 4-byte AS numbers
+// RFC: standards/rfc/short/rfc6793.md -- the receive-side AS path reconciliation of Sections 4.1, 4.2.3 and 6
+// RFC: standards/rfc/short/rfc6396.md -- TABLE_DUMP_V2 RIB entries carry 4-byte AS numbers
 //
 // Drives ReconcileASPathFamily (as4.go), the single declaration of what a
 // received UPDATE's AS-path family reduces to. Every case here enters through

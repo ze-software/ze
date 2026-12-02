@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md -- VPLS config route parsing
-// RFC: rfc/short/rfc4761.md -- VPLS NLRI wire format (L2VPN AFI 25, SAFI 65)
+// RFC: standards/rfc/short/rfc4761.md -- VPLS NLRI wire format (L2VPN AFI 25, SAFI 65)
 // Related: encode.go -- VPLS NLRI encoder (EncodeNLRIHex)
 
 package vpls

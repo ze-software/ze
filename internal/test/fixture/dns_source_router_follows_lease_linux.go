@@ -4,7 +4,7 @@
 // Related: register_dns_source_router_follows_lease_linux.go -- the registration of the driver below
 // Related: pppoe_client_renegotiation_linux.go -- the concentrator socket and credentials reused here
 // Related: plugin_fixture_dns_stub.go -- the stub zone and the answer rendering reused here
-// RFC 1877 Section 1.1 -- see rfc/short/rfc1877.md.
+// RFC 1877 Section 1.1 -- see standards/rfc/short/rfc1877.md.
 
 package fixture
 

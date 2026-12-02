@@ -6,7 +6,7 @@
 // Related: responder.go -- handleAuthRequest, the first IKE_AUTH request
 // Related: responder_eap.go -- handleResponderEAP, each EAP round
 // Related: multiple_auth.go -- handleResponderAuthRound, the RFC 4739 second exchange
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.4-3, RFC7296-2.4-12
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.4-3, RFC7296-2.4-12
 
 package engine
 

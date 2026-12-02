@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — RFC 7606 UPDATE validation
 // Overview: session.go — BGP session struct and lifecycle
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md — first-AS receive validation
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md — first-AS receive validation
 
 package reactor
 

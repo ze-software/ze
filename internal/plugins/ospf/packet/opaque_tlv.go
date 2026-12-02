@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-1-opaque-framework.md -- generic opaque-LSA TLV carriage.
-// RFC: rfc/short/rfc5250.md -- opaque LSA carrier and the 4-byte-aligned TLV convention.
+// RFC: standards/rfc/short/rfc5250.md -- opaque LSA carrier and the 4-byte-aligned TLV convention.
 // RFC 5250 is the opaque carrier; the TLV shape (2-byte type, 2-byte length, value,
 // pad to a 4-byte boundary) is the convention every opaque consumer body reuses (RFC
 // 3630 sec 2.3.1 TE TLVs, RFC 7770 RI TLVs, RFC 7684 extended TLVs). The framework

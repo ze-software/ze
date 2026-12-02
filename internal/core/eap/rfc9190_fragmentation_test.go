@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS method handler
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3 fragmentation, Section 2.1.9
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3 fragmentation, Section 2.1.9
 
 // RFC 9190 Section 2.1.9 amends the EAP-TLS fragmentation of RFC 5216 Section
 // 2.1.5 in two directions, and this file proves both of them over

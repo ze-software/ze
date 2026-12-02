@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- show vpn ipsec handlers.
 // Related: monitor_ipsec.go -- streaming `monitor vpn ipsec` sibling of these
 // one-shot show handlers.
-// RFC: rfc/short/rfc7296.md -- the SA facts this payload reports: the NAT verdict per
+// RFC: standards/rfc/short/rfc7296.md -- the SA facts this payload reports: the NAT verdict per
 // side and the pre-substitution selector addresses (Sections 2.3, 2.23 and 2.23.1)
 // Owned by the ike component so that removing it removes the `show vpn ipsec ...`
 // command, its schema, and these handlers together. See

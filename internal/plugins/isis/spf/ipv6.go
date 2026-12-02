@@ -5,10 +5,10 @@
 // differences are the leaf TLV (236 vs 135), the next-hop source (neighbor
 // link-local from TLV 232 vs IPv4 TLV 132), and the installed Loc-RIB family.
 //
-// RFC: rfc/short/rfc5308.md sec 2 -- "A prefix advertised with a metric larger
+// RFC: standards/rfc/short/rfc5308.md sec 2 -- "A prefix advertised with a metric larger
 //   than MAX_V6_PATH_METRIC (0xFE000000) MUST NOT be considered during normal
 //   SPF computation." This file applies that filter to TLV 236 leaves.
-// RFC: rfc/short/rfc5308.md sec 5 -- the up/down-aware path preference order
+// RFC: standards/rfc/short/rfc5308.md sec 5 -- the up/down-aware path preference order
 //   (L1-up > L2-up > L2-down > L1-down, then metric) uses
 //   candidate.betterV6 / preferenceRank (route.go).
 

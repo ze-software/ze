@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP v2 header parse and encode
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 3 (Control Message Header)
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 3 (Control Message Header)
 // Related: avp.go — AVP stream parsed from the header payload
 // Related: errors.go — ErrShortBuffer, ErrUnsupportedVersion, ErrMalformedControl
 // Related: pool.go — pooled buffers used for encoding

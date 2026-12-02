@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md — EVPN UPDATE builders
-// RFC: rfc/short/rfc7432.md — EVPN NLRI route types
+// RFC: standards/rfc/short/rfc7432.md — EVPN NLRI route types
 // Overview: update_build.go — core UpdateBuilder struct and unicast builders
 // Related: update_build_grouped.go — grouped and size-aware UPDATE builders
 package message

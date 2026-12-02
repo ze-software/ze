@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- forwarded next-hop self
 // Related: peer_forward_facts.go -- precomputeNextHop and applyFactsNextHop
 // Related: relay_proof_helpers_test.go -- receive, both relays and socket barrier
-// RFC: rfc/short/rfc4271.md -- Section 5.1.3, default eBGP next hop
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.3, default eBGP next hop
 
 package reactor
 

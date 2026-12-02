@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- Link-State NLRI framing
-// RFC: rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
 // Related: rfc7606_bgpls.go -- validateBGPLSAttr, the attribute half of the same section
 // Related: rfc7606.go -- validateMPNLRISyntax, which calls the framing walk below
 // Related: ../reactor/session_validation_nlritype.go -- the pass that applies the NLRI discard

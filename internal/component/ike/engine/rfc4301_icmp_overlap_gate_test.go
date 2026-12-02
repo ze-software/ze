@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the ICMP processing icmp-error-check turns on, transit traffic
 // Related: icmp_overlap.go -- refuseICMPErrorBypass and icmpErrorSides, the refusal under test
 // Related: spd_policy.go -- spdTransitPolicies, the producer of the OUT transit gate the refusal judges
-// RFC: rfc/short/rfc4301.md -- Section 6.2, ICMP error processing
+// RFC: standards/rfc/short/rfc4301.md -- Section 6.2, ICMP error processing
 
 package engine
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — LLGR capability decode and format
-// RFC: rfc/short/rfc9494.md — Long-Lived Graceful Restart
+// RFC: standards/rfc/short/rfc9494.md — Long-Lived Graceful Restart
 // Overview: gr.go — GR plugin entry point, event dispatch, and capability storage
 // Related: gr_state.go — GR state machine (extended for LLGR in spec-llgr-2)
 

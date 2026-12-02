@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm.md — the start event of each reconnect cycle
 // Related: docs/architecture/behavior/peer-lifecycle.md — the peer run loop that restarts a session
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, Idle state
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, Idle state
 
 package reactor
 

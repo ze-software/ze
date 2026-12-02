@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- Child SA key derivation
 // Related: keys.go -- DeriveChildSAKeys, the producer
-// RFC: rfc/short/rfc4301.md -- key splitting rule (Section 4.5.2)
+// RFC: standards/rfc/short/rfc4301.md -- key splitting rule (Section 4.5.2)
 package crypto
 
 import (

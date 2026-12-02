@@ -93,7 +93,7 @@ func imiOutOfWindow(t *testing.T, ini, peer *SA, ps *PeerSession, myTr *transpor
 //
 // RFC requirement: RFC7296-2.3-9 positive -- RFC 7296 Section 2.3 MUST:
 // "notifications of this type MUST be rate limited". The checklist row carries the
-// sentence verbatim (rfc/full/rfc7296.txt:1506-1509). sendInvalidMessageID
+// sentence verbatim (standards/rfc/full/rfc7296.txt:1506-1509). sendInvalidMessageID
 // (notify_invalid_msgid.go) spends a token from sa.invalidMsgIDLimiter before it builds
 // anything, and invalidMsgIDAllowed creates that bucket at invalidMsgIDNotifyRate with a
 // burst of invalidMsgIDNotifyBurst.

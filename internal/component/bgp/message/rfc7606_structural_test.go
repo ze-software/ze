@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
 // Overview: rfc7606.go — RFC 7606 UPDATE validation and action selection
 //
 // Structural RFC 7606 requirements that rfc7606_test.go leaves uncovered: the §5.3

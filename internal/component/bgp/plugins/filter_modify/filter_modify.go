@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- route attribute modifier plugin
 // Detail: modify.go -- the sets a definition answers, built at config time
 // Detail: config.go -- policy/modify config parsing
-// RFC: rfc/short/rfc4271.md -- Sections 5.1.4 and 9.1.2.2 govern the med-remove directive
+// RFC: standards/rfc/short/rfc4271.md -- Sections 5.1.4 and 9.1.2.2 govern the med-remove directive
 //
 // Package filter_modify implements the bgp-filter-modify plugin.
 //

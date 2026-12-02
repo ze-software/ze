@@ -2,7 +2,7 @@
 // Related: sa_options.go -- peerSAOptions, which sets the two kernel flags these refusals judge
 // Related: unmatched.go -- the catch-all whose bypass disposition refusal A judges
 // Related: spd_policy.go -- spdTransitPolicies, the OUT transit gate of an in or both bypass refusal A judges
-// RFC: rfc/short/rfc4301.md -- Section 6.2, ICMP error processing
+// RFC: standards/rfc/short/rfc4301.md -- Section 6.2, ICMP error processing
 
 package engine
 

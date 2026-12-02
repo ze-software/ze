@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- the announce rail builds the UPDATE ze originates
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Related: reactor_api_batch.go -- AnnounceNLRIBatch and WithdrawNLRIBatch, the entry points under test
 // Related: local_as_announce_test.go -- newAnnounceLocalASPeer, the Established peer these tests reuse
 //
@@ -15,14 +15,14 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // ownASUpdate is one UPDATE body split into its three variable fields.

@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/bng-1-radius-attributes.md -- accounting counters and Gigawords
 // Related: acct_subevents_fixture_test.go -- the registered counter source these tests answer from
-// RFC: rfc/short/rfc2869.md -- Acct-Input-Gigawords (Section 5.1), Acct-Output-Gigawords (Section 5.2)
+// RFC: standards/rfc/short/rfc2869.md -- Acct-Input-Gigawords (Section 5.1), Acct-Output-Gigawords (Section 5.2)
 
 package l2tpauthradius
 

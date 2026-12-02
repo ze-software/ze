@@ -1,5 +1,5 @@
 // Design: docs/guide/bgp-role.md -- Complex peering relationship prohibition
-// RFC: rfc/short/rfc9234.md -- Section 6, roles must not be configured on Complex peering
+// RFC: standards/rfc/short/rfc9234.md -- Section 6, roles must not be configured on Complex peering
 // RFC naming: untagged -- checks that the operator documentation states the RFC 9234 Section 6 prohibition; Ze cannot tell a Complex peering from another, so no test here proves the clause (RFC9234-6-1 is a gap).
 // Related: role.go -- GetYANG
 // Related: config.go -- parseRoleContainer, extractRoleCapabilities

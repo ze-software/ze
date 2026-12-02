@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5036.md -- RFC5036-3.3-1, an unknown TLV with the U bit clear in an Initialization
+// RFC: standards/rfc/short/rfc5036.md -- RFC5036-3.3-1, an unknown TLV with the U bit clear in an Initialization
 // Related: wire.go -- DecodeInit, session.go -- Session.ignoreUnknownTLV
 
 package ldp

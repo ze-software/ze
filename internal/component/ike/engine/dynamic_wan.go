@@ -3,7 +3,7 @@
 // Related: reconcile.go -- reconcilePeersWith, which starts each peer on the socket pair of its origin
 // Related: respond_names.go -- the DNS responder cache this worker refreshes
 // Related: doctor_interface_address.go -- the doctor view of the peers that wait
-// RFC: rfc/short/rfc4555.md -- address change triggers (Section 3.5)
+// RFC: standards/rfc/short/rfc4555.md -- address change triggers (Section 3.5)
 
 package engine
 

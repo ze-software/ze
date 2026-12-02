@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md -- MVPN config route parsing
-// RFC: rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5) + route grouping
+// RFC: standards/rfc/short/rfc6514.md -- MCAST-VPN NLRI (SAFI 5) + route grouping
 // Related: types.go -- MVPN NLRI types
 
 package mvpn

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2865.md -- RFC2865-4.4-1 on the L2TP subscriber login
+// RFC: standards/rfc/short/rfc2865.md -- RFC2865-4.4-1 on the L2TP subscriber login
 // Related: handler.go -- doRADIUS, the switch over the reply code
 // Related: rfc2865_handler_test.go -- setupAuthWithAttrs, fakeResponder
 

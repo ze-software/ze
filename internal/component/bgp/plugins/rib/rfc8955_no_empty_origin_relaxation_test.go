@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- live FlowSpec validation
-// RFC: rfc/short/rfc8955.md -- Section 12, empty-origin relaxation requires additional policy filtering
+// RFC: standards/rfc/short/rfc8955.md -- Section 12, empty-origin relaxation requires additional policy filtering
 // Related: rib_flowspec_validation.go -- flowSpecAuthorized
 
 package rib

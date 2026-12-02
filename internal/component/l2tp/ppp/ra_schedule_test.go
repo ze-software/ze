@@ -1,5 +1,5 @@
 // Related: ra_schedule.go -- the RFC 4861 send schedule under test.
-// RFC: rfc/full/rfc4861.txt -- Sections 6.2.1, 6.2.4, 6.2.6. RFC 4861 has no rfc/short/ summary and is not enrolled.
+// RFC: standards/rfc/full/rfc4861.txt -- Sections 6.2.1, 6.2.4, 6.2.6. RFC 4861 has no standards/rfc/short/ summary and is not enrolled.
 
 package ppp
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/syntax.md -- SR-Policy config route parsing
-// RFC: rfc/short/rfc9830.md -- SR-Policy NLRI wire format (SAFI 73)
-// RFC: rfc/short/rfc9012.md -- Tunnel Encapsulation attribute
+// RFC: standards/rfc/short/rfc9830.md -- SR-Policy NLRI wire format (SAFI 73)
+// RFC: standards/rfc/short/rfc9012.md -- Tunnel Encapsulation attribute
 // Related: register.go -- plugin registration
 // Related: types.go -- SRPolicy NLRI type
 

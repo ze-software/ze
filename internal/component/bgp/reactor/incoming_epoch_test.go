@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- selected negotiation ownership.
 // Related: held_wiring_test.go -- retained generation parsing and Peer-owned hold.
-// RFC 4724 Section 4.2 -- see rfc/short/rfc4724.md.
+// RFC 4724 Section 4.2 -- see standards/rfc/short/rfc4724.md.
 package reactor
 
 import (

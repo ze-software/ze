@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/syntax.md -- FlowSpec match criteria and operators
-// RFC: rfc/short/rfc8955.md -- numeric operator (Section 4.2.1.1), ports, packet length, ICMP, DSCP
-// RFC: rfc/short/rfc8956.md -- flow label (Section 3.7)
+// RFC: standards/rfc/short/rfc8955.md -- numeric operator (Section 4.2.1.1), ports, packet length, ICMP, DSCP
+// RFC: standards/rfc/short/rfc8956.md -- flow label (Section 3.7)
 
 package flowspec
 

@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS auth handler
-// RFC: rfc/short/rfc2865.md -- Access-Request attributes
-// RFC: rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
+// RFC: standards/rfc/short/rfc2865.md -- Access-Request attributes
+// RFC: standards/rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
 // Related: l2tpauthradius.go -- atomic logger, Name constant
 // Related: nasportid.go -- NAS-Port-Id template resolution
 

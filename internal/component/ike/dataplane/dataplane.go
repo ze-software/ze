@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- dataplane abstraction for SA/SP installation
-// RFC: rfc/short/rfc7296.md -- Child SA keying material (Section 2.17)
-// RFC: rfc/short/rfc4301.md -- SAD/SPD architecture
+// RFC: standards/rfc/short/rfc7296.md -- Child SA keying material (Section 2.17)
+// RFC: standards/rfc/short/rfc4301.md -- SAD/SPD architecture
 
 package dataplane
 
@@ -384,7 +384,7 @@ type SAParams struct {
 	//
 	// RFC 7296 Section 2.23: "all devices MUST be able to receive and process both
 	// UDP-encapsulated ESP and non-UDP-encapsulated ESP packets at any time"
-	// (rfc/full/rfc7296.txt:3544-3548). One Linux XFRM state binds exactly one form, so
+	// (standards/rfc/full/rfc7296.txt:3544-3548). One Linux XFRM state binds exactly one form, so
 	// a backend serves the second form beside the kernel rather than through it.
 	//
 	// A backend that cannot receive both forms MUST reject the install rather than

@@ -1,7 +1,7 @@
 // Design: docs/features/interfaces.md -- Bus Topics: the address table watch BGP runs with or without an interface block
 // Overview: ifacenetlink.go -- package hub
 // Related: register_address_watch_linux.go -- installs watchKernelAddresses as the network address watcher
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 
 //go:build linux
 

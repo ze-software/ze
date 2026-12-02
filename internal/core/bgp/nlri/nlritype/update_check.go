@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc7606.md -- Section 2 treat-as-withdraw, per route
-// RFC: rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.3.6, the first family that registers a check
+// Design: standards/rfc/short/rfc7606.md -- Section 2 treat-as-withdraw, per route
+// RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.3.6, the first family that registers a check
 // Overview: nlritype.go -- the per-family recognizer registry this check sits beside
 //
 // A Recognizer answers about one NLRI alone: its type, and for some families its

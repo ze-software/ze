@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — community filter ingress path
-// RFC: rfc/short/rfc7999.md — Section 3.2, the propagation guard implemented here
-// RFC: rfc/short/rfc1997.md — NO_EXPORT and NO_ADVERTISE, the two communities it adds
-// RFC: rfc/short/rfc7999.md — Section 3.1, the re-advertisement agreement gate implemented here
+// RFC: standards/rfc/short/rfc7999.md — Section 3.2, the propagation guard implemented here
+// RFC: standards/rfc/short/rfc1997.md — NO_EXPORT and NO_ADVERTISE, the two communities it adds
+// RFC: standards/rfc/short/rfc7999.md — Section 3.1, the re-advertisement agreement gate implemented here
 // Overview: filter_community.go — plugin entry point
 // Related: scrub.go — Section 11 scrub that must not reach these values
 // Related: filter.go — applyIngressFilter, which runs this after the scrub

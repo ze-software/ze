@@ -1,8 +1,8 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-DOWN owner-release ordering.
 // Related: rfc8654_fatal_length_cleanup_test.go -- fatal cleanup and valid-length retention controls.
 // Related: rfc8654_rib_recovery_test.go -- alternate-best re-election and treat-as-withdraw controls.
-// RFC 8654 Sections 5 and 6 -- see rfc/short/rfc8654.md.
-// RFC 4271 Sections 6 and 6.1 -- see rfc/short/rfc4271.md.
+// RFC 8654 Sections 5 and 6 -- see standards/rfc/short/rfc8654.md.
+// RFC 4271 Sections 6 and 6.1 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

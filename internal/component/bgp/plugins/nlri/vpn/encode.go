@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — VPN NLRI plugin
-// RFC: rfc/short/rfc4364.md
+// RFC: standards/rfc/short/rfc4364.md
 
 package vpn
 

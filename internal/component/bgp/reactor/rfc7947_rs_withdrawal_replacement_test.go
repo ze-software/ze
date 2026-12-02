@@ -1,7 +1,7 @@
 // Design: docs/guide/route-reflection.md -- route-server replacement on an owner withdrawal.
 // Related: rs_withdrawal_ownership_test.go -- the recipient TCP projection these tests read.
 // Related: rfc7705_live_behavior_test.go -- lowLiveRouter, real sessions over net.Pipe.
-// RFC 4271 Section 9.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

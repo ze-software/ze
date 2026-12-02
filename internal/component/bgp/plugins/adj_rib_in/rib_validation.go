@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — RPKI validation gate
-// RFC: rfc/short/rfc6811.md -- BGP prefix origin validation states
+// RFC: standards/rfc/short/rfc6811.md -- BGP prefix origin validation states
 // Overview: rib.go — core types, event handlers, and raw hex storage
 // Related: rib_commands.go — command handlers including validation commands
 package adj_rib_in

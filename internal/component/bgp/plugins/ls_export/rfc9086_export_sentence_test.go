@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native origination contract
-// RFC: rfc/short/rfc9086.md
+// RFC: standards/rfc/short/rfc9086.md
 // Related: export_rfc9552_polarity_test.go -- TestRFC9086NativePeerSIDReservedFlagsZero
 //
 // VALIDATES: the originate clause of RFC 9086 Section 5, "Rsvd bits: Reserved

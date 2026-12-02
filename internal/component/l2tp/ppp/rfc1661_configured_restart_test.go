@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- configured LCP session timing.
-// RFC: rfc/short/rfc1661.md -- Sections 4.4 and 4.6.
+// RFC: standards/rfc/short/rfc1661.md -- Sections 4.4 and 4.6.
 
 package ppp
 

@@ -1,8 +1,8 @@
 // Design: docs/architecture/testing/interop.md -- the legacy signature scenarios against strongSwan with RFC 7427 disabled.
 // Related: checkers.go -- the scenario registry these checkers join.
 // Related: multiauth.go -- requireLogLine and establishMultipleAuth, reused here.
-// RFC: rfc/short/rfc8247.md -- Section 3.1, RSA Digital Signature (AUTH method 1) is MUST.
-// RFC: rfc/short/rfc4754.md -- ECDSA-256, ECDSA-384 and ECDSA-521 (AUTH methods 9, 10 and 11).
+// RFC: standards/rfc/short/rfc8247.md -- Section 3.1, RSA Digital Signature (AUTH method 1) is MUST.
+// RFC: standards/rfc/short/rfc4754.md -- ECDSA-256, ECDSA-384 and ECDSA-521 (AUTH methods 9, 10 and 11).
 package ipsec
 
 import (

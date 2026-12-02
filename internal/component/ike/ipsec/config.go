@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec config parser
 // Related: algorithm_support.go -- which algorithms this build implements
-// RFC: rfc/short/rfc7296.md -- shared-secret encoding (Section 2.15), lifetimes (Section 2.8)
-// RFC: rfc/short/rfc4301.md -- the SPD management interface and its ordering (Section 4.4.1)
+// RFC: standards/rfc/short/rfc7296.md -- shared-secret encoding (Section 2.15), lifetimes (Section 2.8)
+// RFC: standards/rfc/short/rfc4301.md -- the SPD management interface and its ordering (Section 4.4.1)
 
 package ipsec
 

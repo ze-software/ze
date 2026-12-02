@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- Active retry after strict DelayOpen.
 // Related: rfc4271_delay_open_retry_test.go -- actual Peer retry interval and opposite control.
 // Related: bfd_delay_open_test.go -- strict OPEN negotiation and Peer BFD release.
-// RFC 4271 Section 8.2.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 8.2.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

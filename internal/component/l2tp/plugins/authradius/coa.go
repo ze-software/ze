@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- CoA/DM listener
-// RFC: rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator, Section 3.5 Error-Cause
+// RFC: standards/rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator, Section 3.5 Error-Cause
 // Related: register.go -- plugin lifecycle starts/stops the listener
 // Related: config.go -- CoAPort configuration
 // Related: coa_disconnect.go -- handleDisconnect ends the session a Disconnect-Request names

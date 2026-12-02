@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — BGP-LS attribute TLV framework
-// RFC: rfc/short/rfc7752.md — BGP-LS attribute type 29 TLV format
+// RFC: standards/rfc/short/rfc7752.md — BGP-LS attribute type 29 TLV format
 // Detail: attr_node.go — node attribute TLV types
 // Detail: attr_link.go — link attribute TLV types
 // Detail: attr_prefix.go — prefix attribute TLV types

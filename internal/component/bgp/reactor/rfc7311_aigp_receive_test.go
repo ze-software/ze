@@ -1,5 +1,5 @@
 // The RFC 7311 Section 3.2 transitive-bit rule, driven through the receive path a peer's
-// UPDATE actually takes. See rfc/short/rfc7311.md.
+// UPDATE actually takes. See standards/rfc/short/rfc7311.md.
 //
 // Overview: session_validation.go -- enforceRFC7606 applies the verdict on the receive path
 // Related: ../message/rfc7606.go -- validateAttributeFlags reaches the verdict

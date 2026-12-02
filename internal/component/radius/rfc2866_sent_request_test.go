@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2866.md -- the Request Authenticator and Identifier rules, read off the wire
+// RFC: standards/rfc/short/rfc2866.md -- the Request Authenticator and Identifier rules, read off the wire
 // Related: client.go -- exchange, encodeRequest and the Acct-Delay-Time retransmit
 // Related: rfc2865_wire_rules_test.go -- datagramCaptureServer
 

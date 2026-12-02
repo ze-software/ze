@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- BGP route filter pipeline
-// RFC: rfc/short/rfc4271.md -- path attribute flags, codes and the value length cap (Section 4.3)
-// RFC: rfc/short/rfc6793.md -- the four-octet AS number re-encoding an AttrGenerator exists for
+// RFC: standards/rfc/short/rfc4271.md -- path attribute flags, codes and the value length cap (Section 4.3)
+// RFC: standards/rfc/short/rfc6793.md -- the four-octet AS number re-encoding an AttrGenerator exists for
 // Detail: editset.go -- the edit set: slots, fragments, the arena and the exact size query
 // Related: filterapi_test.go -- ordering and accumulator semantics
 //

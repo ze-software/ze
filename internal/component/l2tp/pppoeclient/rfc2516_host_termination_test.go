@@ -5,7 +5,7 @@
 // Related: network_phase.go -- keepaliveLoop, which answers the Access
 //   Concentrator's LCP Terminate-Request
 // Related: rfc2516_padt_lifetime_test.go -- the PADT a Host receives
-// RFC: rfc/short/rfc2516.md -- Sections 5.5 and 7
+// RFC: standards/rfc/short/rfc2516.md -- Sections 5.5 and 7
 //
 // VALIDATES: the Host half of two RFC 2516 obligations the Access Concentrator
 // half of which the pppoe package proves. Section 5.5: the PADT the Host sends

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's certificate checks
 // Detail: peer.go -- startTLSClient, which installs both callbacks below
-// RFC: rfc/short/rfc9190.md -- Section 5.4 (revocation), Section 5.7 (resumption)
+// RFC: standards/rfc/short/rfc9190.md -- Section 5.4 (revocation), Section 5.7 (resumption)
 
 package eap
 

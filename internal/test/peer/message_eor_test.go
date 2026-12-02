@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/ci-format.md — BGP message types and wire helpers
-// RFC: rfc/short/rfc4724.md — Section 2, the two End-of-RIB encodings
+// RFC: standards/rfc/short/rfc4724.md — Section 2, the two End-of-RIB encodings
 // Related: checker.go — an unmatched EoR is silently accepted, which is why this
 // classification decides whether a .ci negative can fail at all
 

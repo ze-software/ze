@@ -1,5 +1,5 @@
 // Related: extract.go -- extractAuthMetadata handles Framed-IP-Address special values
-// RFC: rfc/short/rfc2865.md -- Section 5.8
+// RFC: standards/rfc/short/rfc2865.md -- Section 5.8
 //
 // VALIDATES: RFC 2865 Section 5.8 Framed-IP-Address 0xFFFFFFFF sets
 // AuthMetadata.FramedIPNegotiated while leaving FramedIP unset, and neither

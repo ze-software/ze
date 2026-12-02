@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- prefix table extraction from MRT
-// RFC: rfc/short/rfc6396.md -- per-record-type AS width, RIB-entry MP_REACH truncation
+// RFC: standards/rfc/short/rfc6396.md -- per-record-type AS width, RIB-entry MP_REACH truncation
 // Related: show.go -- human-readable dump of the same records
 
 package analyze

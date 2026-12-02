@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-1-types.md -- OSPFv3 24-bit Options bitset.
-// RFC: rfc/short/rfc5340.md (§A.2 Options), rfc/short/rfc5838.md (AF-bit)
+// RFC: standards/rfc/short/rfc5340.md (§A.2 Options), standards/rfc/short/rfc5838.md (AF-bit)
 //
 // OSPFv3 widens the OSPFv2 8-bit Options to 24 bits, carried in Hello, DD, and several
 // LSAs. This leaf type stores the field in a uint32, validates the 24-bit bound, and

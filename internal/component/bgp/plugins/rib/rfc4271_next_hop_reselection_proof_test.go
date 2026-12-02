@@ -1,7 +1,7 @@
 // Design: docs/architecture/route-selection.md -- routing changes repeat selection
 // Related: rfc4271_igp_cost_reselect_test.go -- cost-change counterpart and fixtures
 // Related: rib_aigp.go -- production Loc-RIB change subscriber
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2, immediate next-hop changes
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2, immediate next-hop changes
 
 package rib
 

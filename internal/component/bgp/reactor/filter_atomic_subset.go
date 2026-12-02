@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/egress-attribute-rules.md -- source retirement after marked subsets.
 // Related: filter_atomic_aggregate.go -- canonical native-key admission and scratch.
-// RFC 4271 Section 9.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.1.3 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

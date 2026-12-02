@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-evpn.md — EVPN NLRI plugin
-// RFC: rfc/short/rfc7432.md
+// RFC: standards/rfc/short/rfc7432.md
 //
 // Package evpn implements EVPN NLRI types for the evpn plugin.
 // RFC 7432: BGP MPLS-Based Ethernet VPN

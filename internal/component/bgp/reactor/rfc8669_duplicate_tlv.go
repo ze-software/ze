@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md -- BGP_PREFIX_SID (Code 40), the repeated-TLV discard
 // Overview: session_validation.go -- publishBase, the ingest step that calls this
-// RFC: rfc/short/rfc8669.md -- BGP Prefix-SID, Section 6 error handling
+// RFC: standards/rfc/short/rfc8669.md -- BGP Prefix-SID, Section 6 error handling
 // Related: forward_prefix_sid.go -- prefixSIDTLVOctets, the TLV framing this walk shares
 // Related: rfc8092_large_community.go -- removeRedundantLargeCommunities, the same ingest shape
 

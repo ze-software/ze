@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc7606.md -- Section 5.4, typed NLRI
-// RFC: rfc/short/rfc7606.md -- Section 5.4 discard of unrecognized NLRI types
+// Design: standards/rfc/short/rfc7606.md -- Section 5.4, typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4 discard of unrecognized NLRI types
 // Related: ../nlrisplit/nlrisplit.go -- the per-family framing this registry carves with
 //
 // Package nlritype holds a registry of per-family NLRI route-type recognizers.

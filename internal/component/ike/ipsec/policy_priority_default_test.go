@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- IPsec data model
 // Related: config.go -- parseSiteToSitePeer, which resolves an absent policy-priority
-// RFC: rfc/short/rfc4301.md -- Security Policy Database ordering (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- Security Policy Database ordering (Section 4.4.1)
 package ipsec
 
 import (

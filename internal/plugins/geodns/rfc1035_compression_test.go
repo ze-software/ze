@@ -2,7 +2,7 @@
 // compression on every reply and Msg.Truncate turns it back on for exactly the
 // datagram replies it has to shorten. This file drives a real listener so the
 // pointers asserted here are the octets that left the socket.
-// RFC: rfc/short/rfc1035.md -- message compression, and TCP message framing
+// RFC: standards/rfc/short/rfc1035.md -- message compression, and TCP message framing
 
 package geodns
 
@@ -208,7 +208,7 @@ func TestRFC1035_CompressionPointersInATruncatedDatagram(t *testing.T) {
 	}
 
 	// "occurances" below is RFC 1035's own spelling, at line 1665 of
-	// rfc/full/rfc1035.txt. Quoted external text is never edited
+	// standards/rfc/full/rfc1035.txt. Quoted external text is never edited
 	// (ai/rules/rfc-compliance.md), so the linter is silenced rather than the
 	// quote corrected.
 	//nolint:misspell // verbatim RFC 1035 Section 4.1.4 text

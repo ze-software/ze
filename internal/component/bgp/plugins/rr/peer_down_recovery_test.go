@@ -1,5 +1,5 @@
 // Design: docs/guide/route-reflection.md -- departure withdrawal under ze's Path Identifier
-// RFC: rfc/short/rfc7911.md -- Section 2, a re-advertised route carries the speaker's own Path Identifier
+// RFC: standards/rfc/short/rfc7911.md -- Section 2, a re-advertised route carries the speaker's own Path Identifier
 
 package rr
 

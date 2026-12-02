@@ -1,5 +1,5 @@
 // Design: docs/architecture/pool-architecture.md — Adj-RIB-Out compact storage
-// RFC: rfc/short/rfc4271.md -- AS_PATH / community wire formats reconstructed for replay
+// RFC: standards/rfc/short/rfc4271.md -- AS_PATH / community wire formats reconstructed for replay
 // Related: rib_replay.go — collectGroupedRibOutRoutes, collectGroupedRibOutRoutesForFamily
 //
 // ribOutEntry replaces *Route in ribOut maps. Wire attribute bytes are

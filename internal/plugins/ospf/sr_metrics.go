@@ -2,7 +2,7 @@
 // ze_ospf_sr_* series carry an `af` label (ipv4/ipv6) so the one OSPF engine reports
 // both address families under one namespace (spec-ospf-ext-5). Owned by SR: removing
 // the SR code removes these series.
-// RFC: rfc/short/rfc8665.md; rfc/short/rfc8666.md
+// RFC: standards/rfc/short/rfc8665.md; standards/rfc/short/rfc8666.md
 
 package ospf
 

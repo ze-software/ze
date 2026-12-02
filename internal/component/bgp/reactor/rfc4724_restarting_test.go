@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- RFC 4724 Section 4.1 Selection_Deferral_Timer
 // Related: update_delay.go -- updateDelayHold, trackLocked, peerEndOfRIB, release
-// RFC 4724 Section 4.1 -- see rfc/short/rfc4724.md
+// RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
 package reactor
 

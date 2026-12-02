@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/bng-1-radius-attributes.md -- Acct-Terminate-Cause
-// RFC: rfc/short/rfc2866.md -- Acct-Terminate-Cause (Section 5.10)
+// RFC: standards/rfc/short/rfc2866.md -- Acct-Terminate-Cause (Section 5.10)
 // Related: events.go -- SessionDownPayload carries the cause out of the reactor
 
 package events

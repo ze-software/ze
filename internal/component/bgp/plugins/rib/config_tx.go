@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/transaction-protocol.md -- a plugin's verify, apply and rollback of one parsed config
-// RFC: rfc/short/rfc7999.md -- the honoring rules a reload reselects under
+// RFC: standards/rfc/short/rfc7999.md -- the honoring rules a reload reselects under
 // Related: rib_multipath_config.go -- maximum-paths and relax-as-path
 // Related: rib_blackhole_config.go -- the RFC 7999 honoring rules
 // Related: rib_srv6_resolvability_config.go -- RFC 9252 SRv6 Service SID resolvability bypass rules

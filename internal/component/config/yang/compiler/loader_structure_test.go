@@ -12,7 +12,7 @@ import (
 )
 
 // rfc7950GrammarText extracts the "yang.abnf" code component of RFC 7950
-// Section 14 from rfc/full/rfc7950.txt, dropping the form feeds and the page
+// Section 14 from standards/rfc/full/rfc7950.txt, dropping the form feeds and the page
 // header and footer lines the text format interleaves.
 func rfc7950GrammarText(t *testing.T) string {
 	t.Helper()
@@ -37,7 +37,7 @@ func rfc7950GrammarText(t *testing.T) string {
 
 // TestEmbeddedGrammarIsTheRFC7950Grammar proves that rfc7950ABNF, the grammar
 // extensionSubstatementError reads, is the Section 14 code component of
-// rfc/full/rfc7950.txt, byte for byte once the page furniture is gone.
+// standards/rfc/full/rfc7950.txt, byte for byte once the page furniture is gone.
 //
 // VALIDATES: the declaration statementGrammars is parsed from.
 func TestEmbeddedGrammarIsTheRFC7950Grammar(t *testing.T) {

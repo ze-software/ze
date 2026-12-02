@@ -1,6 +1,6 @@
 // Design: (none -- test-only file pinning the RFC 4035 stub-resolver behavior of
 // internal/component/resolve/dns)
-// RFC: rfc/short/rfc4035.md -- DNSSEC protocol modifications, security-aware
+// RFC: standards/rfc/short/rfc4035.md -- DNSSEC protocol modifications, security-aware
 // stub-resolver side (EDNS0 OPT/DO, the AD and CD header bits, DNSSEC RR types
 // appearing in a response)
 

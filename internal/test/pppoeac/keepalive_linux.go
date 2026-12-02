@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- keepalive and redial observation.
 // Related: script_linux.go -- the established session these steps run on.
-// RFC 2516 Section 5.5 and RFC 1661 Section 5.8 -- see rfc/short/rfc2516.md, rfc/short/rfc1661.md.
+// RFC 2516 Section 5.5 and RFC 1661 Section 5.8 -- see standards/rfc/short/rfc2516.md, standards/rfc/short/rfc1661.md.
 
 package pppoeac
 

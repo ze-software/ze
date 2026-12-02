@@ -1,4 +1,4 @@
-// RFC: rfc/short/draft-ietf-bess-mup-safi.md -- gated requirement tests for the MUP SAFI
+// RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md -- gated requirement tests for the MUP SAFI
 //
 // Tests here bind draft-ietf-bess-mup-safi compliance-checklist ids to the MUP
 // plugin behavior that produces them. Only what ze actually implements of the

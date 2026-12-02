@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-MSCHAPv2 key derivation
-// RFC: rfc/short/rfc3748.md -- Section 7.10 key derivation: the MSK, the EMSK and its confinement
-// RFC: rfc/short/rfc2759.md -- MS-CHAPv2, whose MPPE master key roots both keys
+// RFC: standards/rfc/short/rfc3748.md -- Section 7.10 key derivation: the MSK, the EMSK and its confinement
+// RFC: standards/rfc/short/rfc2759.md -- MS-CHAPv2, whose MPPE master key roots both keys
 //
 // VALIDATES: EAP-MSCHAPv2 exports a 64-octet Extended Master Session Key beside
 // its MSK on both roles, cryptographically separate from that MSK, and confined

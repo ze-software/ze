@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: child.go -- installChildDataplane, which builds the outbound SAParams
-// RFC: rfc/short/rfc4301.md -- Section 8.1 DF bit
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1 DF bit
 
 package engine
 

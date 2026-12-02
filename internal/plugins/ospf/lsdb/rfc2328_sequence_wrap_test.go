@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-7-lsdb-flooding.md -- sequence number wrap
-// RFC: rfc/short/rfc2328.md -- Section 12.1.6 (flush at MaxSequenceNumber, then restart).
+// RFC: standards/rfc/short/rfc2328.md -- Section 12.1.6 (flush at MaxSequenceNumber, then restart).
 
 package lsdb
 

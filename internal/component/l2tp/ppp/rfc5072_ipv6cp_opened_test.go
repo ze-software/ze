@@ -4,7 +4,7 @@
 // PREVENTS: a gate that keys the IPv6 service on "IPV6CP started" or on "the
 // network phase is running" rather than on IPV6CP Opened.
 //
-// RFC: rfc/short/rfc5072.md
+// RFC: standards/rfc/short/rfc5072.md
 package ppp
 
 import (

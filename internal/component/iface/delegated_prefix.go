@@ -2,7 +2,7 @@
 // Related: config.go -- parseIPv6Settings reads the delegated-prefix list
 // Related: register.go -- parseAndVerifyIfaceSections calls verifyDelegatedPrefixes
 //
-// RFC: rfc/short/rfc7084.md, rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc7084.md, standards/rfc/short/rfc9915.md
 
 package iface
 

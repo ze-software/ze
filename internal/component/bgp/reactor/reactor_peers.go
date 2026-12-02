@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — peer add/remove/lookup
-// RFC: rfc/short/rfc4271.md — ManualStop seals a stopping reactor against a new peer
-// RFC: rfc/short/rfc7911.md — a removed peer's Path Identifiers are released
-// RFC: rfc/short/rfc8654.md — a peer's outgoing pool is sized for extended messages
+// RFC: standards/rfc/short/rfc4271.md — ManualStop seals a stopping reactor against a new peer
+// RFC: standards/rfc/short/rfc7911.md — a removed peer's Path Identifiers are released
+// RFC: standards/rfc/short/rfc8654.md — a peer's outgoing pool is sized for extended messages
 // Overview: reactor.go — BGP reactor event loop and peer management
 
 package reactor

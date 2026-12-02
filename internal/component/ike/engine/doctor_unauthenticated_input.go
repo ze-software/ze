@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- ipsec-unauthenticated-input
-// RFC: rfc/short/rfc7296.md -- RFC7296-2.4-3
+// RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.4-3
 // Related: protected_input.go -- dropUnauthenticated, which counts each drop on the SA
 // Related: doctor_virtual_ip.go -- the sibling check over the running engine this one is shaped after
 // Related: doctor_peer_malformed.go -- the sibling for authenticated messages that do not parse

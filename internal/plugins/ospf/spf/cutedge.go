@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-11-ldp-igp-sync.md -- RFC 6138 cut-edge query.
-// RFC: rfc/short/rfc6138.md -- Section 4 (cut-edge MUST-advertise) + Appendix A
+// RFC: standards/rfc/short/rfc6138.md -- Section 4 (cut-edge MUST-advertise) + Appendix A
 // (cut-edge derived from the last SPF; a pending SPF MUST run first).
 
 package spf

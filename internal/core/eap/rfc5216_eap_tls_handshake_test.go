@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS in-memory handshake harness
-// RFC: rfc/short/rfc5216.md -- EAP-TLS mutual authentication, MSK derivation, cert validation
+// RFC: standards/rfc/short/rfc5216.md -- EAP-TLS mutual authentication, MSK derivation, cert validation
 //
 // This file wires the real EAP-TLS authenticator (tlsMethod via NewSession) and
 // the real EAP-TLS peer (PeerSession) through their fragmenting transports and

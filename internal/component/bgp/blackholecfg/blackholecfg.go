@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- the honoring path that consumes a Rule
-// RFC: rfc/short/rfc7999.md -- Sections 3.1 and 3.3, the agreement this container records
+// RFC: standards/rfc/short/rfc7999.md -- Sections 3.1 and 3.3, the agreement this container records
 
 // Package blackholecfg reads the per-peer `blackhole` container of a BGP config
 // subtree.

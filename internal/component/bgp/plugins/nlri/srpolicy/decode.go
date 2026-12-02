@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy NLRI decode for CLI
-// RFC: rfc/short/rfc9830.md -- SR-Policy NLRI wire format
+// RFC: standards/rfc/short/rfc9830.md -- SR-Policy NLRI wire format
 // Related: types.go -- Parse, SRPolicy struct
 // Related: split.go -- the same NLRI framing for the receive path
 // Related: register.go -- plugin registration

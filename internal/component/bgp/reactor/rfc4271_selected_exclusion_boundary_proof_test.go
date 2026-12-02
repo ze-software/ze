@@ -2,7 +2,7 @@
 // Related: rfc4271_selected_advertisement_test.go -- internal-plugin ordinary selected exclusion witness
 // Related: rfc4271_egress_exclusion_withdraw_proof_test.go -- general and RS relay exclusion controls
 // Related: selected_refresh_socket_test.go -- public framed JSON socket RPC fixture
-// RFC: rfc/short/rfc4271.md -- Section 9.1.3
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.3
 
 package reactor
 

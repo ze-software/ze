@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc7011.md -- IPFIX Data Set encoding
+// Design: standards/rfc/short/rfc7011.md -- IPFIX Data Set encoding
 
 package ipfix
 

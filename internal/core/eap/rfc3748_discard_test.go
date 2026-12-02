@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- Sections 4 and 4.2: the packets that are discarded
+// RFC: standards/rfc/short/rfc3748.md -- Sections 4 and 4.2: the packets that are discarded
 //
 // Four obligations share one subject: a packet the RFC says a role MUST NOT read.
 // Three of them protect the EAP peer from an authenticator that answers "Success"

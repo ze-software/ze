@@ -2,8 +2,8 @@
 // receive boundary: what a received Software Version Capability (code 75) is
 // allowed to change about a BGP session.
 //
-// The draft text is rfc/drafts/draft-abraitis-bgp-version-capability.txt and the
-// extracted checklist is rfc/short/draft-abraitis-bgp-version-capability.md.
+// The draft text is standards/rfc/drafts/draft-abraitis-bgp-version-capability.txt and the
+// extracted checklist is standards/rfc/short/draft-abraitis-bgp-version-capability.md.
 
 package capability
 

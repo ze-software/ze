@@ -1,5 +1,5 @@
 // Design: docs/architecture/meta/README.md -- the rebuilt key on a relayed route
-// RFC: rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route on the relay rail
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route on the relay rail
 // Related: reactor_api_relay.go -- buildRelayUpdate and resolveRelaySource, the producers under test
 
 package reactor

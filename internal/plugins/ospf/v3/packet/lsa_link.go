@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-2-wire.md -- OSPFv3 Link-LSA body codec.
-// RFC: rfc/short/rfc5340.md (§A.4.9 Link-LSA)
+// RFC: standards/rfc/short/rfc5340.md (§A.4.9 Link-LSA)
 
 package packet
 

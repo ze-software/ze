@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — graceful restart state management
-// RFC: rfc/short/rfc4724.md — Receiving Speaker procedures (Section 4.2)
-// RFC: rfc/short/rfc9494.md — Long-Lived Graceful Restart (LLGR) procedures
+// RFC: standards/rfc/short/rfc4724.md — Receiving Speaker procedures (Section 4.2)
+// RFC: standards/rfc/short/rfc9494.md — Long-Lived Graceful Restart (LLGR) procedures
 // Overview: gr.go — GR plugin entry point, event dispatch, and capability storage
 // Related: gr_llgr.go — LLGR capability types used by state machine for LLST tracking
 

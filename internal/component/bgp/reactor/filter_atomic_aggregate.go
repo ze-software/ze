@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/egress-attribute-rules.md -- restricted marked-route policy rewrites.
 // Related: forward_provenance.go -- registered native NLRI framing.
-// RFC 4271 Section 5.1.6 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.6 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

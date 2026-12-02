@@ -3,7 +3,7 @@
 // Related: session_open_proposal.go — preparedOpen.judgedPeerAS retains the Session's advertisement
 // Related: reactor_dynamic.go — resolveDynamicPeerSettings, the dynamic peer's AS at establishment
 // Related: config.go — parsePeerSettings, which refuses an asn4-disabled four-octet remote
-// RFC: rfc/short/rfc6793.md — the Four-octet AS capability replaces My AS only between NEW speakers
+// RFC: standards/rfc/short/rfc6793.md — the Four-octet AS capability replaces My AS only between NEW speakers
 
 package reactor
 

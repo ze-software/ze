@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- the export input an Adj-RIB-Out entry retains
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: ribout_entry.go -- ribOutEntry, which holds the input beside the sent view
 // Related: rib.go -- handleSent; rib_structured.go -- handleSentStructured
 package rib

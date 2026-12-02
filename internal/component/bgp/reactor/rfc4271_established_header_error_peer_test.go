@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm-established.md — the Established "any other event" row
 // Related: rfc4271_established_teardown_peer_test.go — requireEstablishedReleased, streamAtEOF
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, Established state, Events 21 and 22
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, Established state, Events 21 and 22
 
 package reactor
 

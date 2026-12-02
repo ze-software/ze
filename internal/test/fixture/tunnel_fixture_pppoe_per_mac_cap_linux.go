@@ -5,7 +5,7 @@
 // Related: register_pppoe_per_mac_cap_linux.go -- registers tunnelPPPoEPerMACCap.
 // Related: tunnel_fixture_pppoe_linux.go -- tunnelPPPoEOpen, tunnelPPPoEDiscover,
 // the raw AF_PACKET client this personality reuses.
-// RFC: rfc/short/rfc2516.md -- PPPoE discovery and PADR admission; this file
+// RFC: standards/rfc/short/rfc2516.md -- PPPoE discovery and PADR admission; this file
 // carries no independent enforcement, only a client proving the AC's.
 
 package fixture
@@ -34,7 +34,7 @@ const tunnelPPPoECookieRolloverWait = 1100 * time.Millisecond
 // 1 admits one session from a MAC and refuses a second, genuinely distinct
 // session (its own PADI/PADO round trip, past the one-second cookie boundary
 // so the two AC-Cookies differ) from the same MAC. RFC 2516 places no
-// per-peer session limit (rfc/short/rfc2516.md), so the refusal is Ze's own
+// per-peer session limit (standards/rfc/short/rfc2516.md), so the refusal is Ze's own
 // resource policy, not a protocol objection: the PADS must carry
 // TagACSystemError and session ID 0x0000 (server.go, admitPerMACCap).
 func tunnelPPPoEPerMACCap(ctx context.Context, _ []string) error {

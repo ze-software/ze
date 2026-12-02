@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-12-auth.md -- OSPFv2 cryptographic authentication.
-// RFC: rfc/short/rfc7474.md -- Section 6 (Ko zero-padded to the Ipad/Opad length).
+// RFC: standards/rfc/short/rfc7474.md -- Section 6 (Ko zero-padded to the Ipad/Opad length).
 package packet
 
 import (

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- Virtual IP pool and lease registry
-// RFC: rfc/short/rfc7296.md -- Configuration Payload, INTERNAL_IP4_ADDRESS (Section 2.19)
-// RFC: rfc/short/rfc3948.md -- locally unique inner addresses (Section 5.1)
+// RFC: standards/rfc/short/rfc7296.md -- Configuration Payload, INTERNAL_IP4_ADDRESS (Section 2.19)
+// RFC: standards/rfc/short/rfc3948.md -- locally unique inner addresses (Section 5.1)
 
 package eap
 

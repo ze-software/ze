@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc9568.md -- VRRPv3 config semantics (Sections 5.2.4, 5.2.7, 5.2.9, 6.1)
-// RFC: rfc/short/rfc3768.md -- VRRPv2 config semantics (Section 5.3.7)
+// RFC: standards/rfc/short/rfc9568.md -- VRRPv3 config semantics (Sections 5.2.4, 5.2.7, 5.2.9, 6.1)
+// RFC: standards/rfc/short/rfc3768.md -- VRRPv2 config semantics (Section 5.3.7)
 //
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP config extraction and verification
 //

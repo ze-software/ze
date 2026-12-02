@@ -2,7 +2,7 @@
 // Overview: peer_settings_apply.go -- the journaled swap that triggers it
 // Related: source_policy_reload.go -- the invalidation a relaxation's undo reuses
 // Related: peer_derived_bindings.go -- requestRouteRefreshAll, the recovery it sends
-// RFC: rfc/short/rfc8212.md -- the default an import relaxation lifts
+// RFC: standards/rfc/short/rfc8212.md -- the default an import relaxation lifts
 
 package reactor
 

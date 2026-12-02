@@ -1,5 +1,5 @@
 // Design: docs/guide/monitoring.md -- the pppoe rows of the contained-panic table
-// RFC: rfc/short/rfc2516.md -- the PADT a contained admission panic sends
+// RFC: standards/rfc/short/rfc2516.md -- the PADT a contained admission panic sends
 // Related: subsystem.go -- discoveryReader, which dispatches each frame through dispatchDiscovery
 // Related: server.go -- handlePADR, which records the session it is admitting
 // Related: drain.go -- callPPPoEAuthHandler and callPPPoEPoolHandler, the handler tasks

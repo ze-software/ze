@@ -3,7 +3,7 @@
 // Related: reactor_wire.go -- writeAnnounceUpdate direct announce writer.
 // Related: reactor_api_batch.go -- planBatchAttrs batch announce planner.
 // Related: peer_static_wire.go -- deliverStaticRouteDelta static route delta sender via UpdateBuilder.BuildUnicast.
-// RFC: rfc/short/rfc4271.md -- Section 5.1.4 permits locally originated MULTI_EXIT_DISC toward external peers.
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.4 permits locally originated MULTI_EXIT_DISC toward external peers.
 package reactor
 
 import (

@@ -2,7 +2,7 @@
 // Related: origin_validation_state.go -- NewOriginValidationStateExtCommunity, DecodeOriginValidationStateExtCommunity, ResolveOriginValidationState, SanitizeOriginValidationStateAttr
 // Related: extcomm_hex.go -- ParseExtendedCommunityHex
 // Related: community.go -- ExtendedCommunities.WriteTo
-// RFC 8097 Section 2 -- see rfc/short/rfc8097.md
+// RFC 8097 Section 2 -- see standards/rfc/short/rfc8097.md
 
 package attribute
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/pool-architecture.md — RIB wire storage
-// RFC: rfc/short/rfc4760.md — MP_REACH_NLRI wire format and the Length of Next Hop Network Address (Section 3)
-// RFC: rfc/short/rfc4364.md — VPN next hop carries an 8-octet Route Distinguisher (Section 4.3.4)
+// RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI wire format and the Length of Next Hop Network Address (Section 3)
+// RFC: standards/rfc/short/rfc4364.md — VPN next hop carries an 8-octet Route Distinguisher (Section 4.3.4)
 
 package rib
 

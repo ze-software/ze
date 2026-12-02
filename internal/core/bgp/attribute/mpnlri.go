@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — path attribute encoding
-// RFC: rfc/short/rfc4760.md — MP_REACH_NLRI / MP_UNREACH_NLRI attributes
+// RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI / MP_UNREACH_NLRI attributes
 // Related: nexthop_form.go — which address forms may occupy the next-hop field
 //
 // Package attribute implements BGP path attributes.

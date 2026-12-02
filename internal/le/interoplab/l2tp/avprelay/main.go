@@ -5,7 +5,7 @@
 // real xl2tpd and Ze own sequencing, ACKs and retransmits. It originates no
 // control datagram. A checker can arm a bounded PPP injection: the Code-Reject
 // probes, or one Configure-Request followed by loss of LAC LCP replies.
-// RFC 2661 Section 4.1 -- see rfc/short/rfc2661.md.
+// RFC 2661 Section 4.1 -- see standards/rfc/short/rfc2661.md.
 package main
 
 import (

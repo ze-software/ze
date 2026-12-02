@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc4271.md
 // Design: docs/architecture/core-design.md — NLRI batch announce/withdraw and wire attribute building
 // Overview: reactor_api.go — API command handling core
 // Related: reactor_api_forward.go — forwarding and grouped sending

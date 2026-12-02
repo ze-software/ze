@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's EAP-TLS method
-// RFC: rfc/short/rfc9190.md -- anonymous NAI support and cached authorization data (Sections 2.1.8, 5.7)
+// RFC: standards/rfc/short/rfc9190.md -- anonymous NAI support and cached authorization data (Sections 2.1.8, 5.7)
 //
 // VALIDATES: the authenticator decides on the certificate and never on the
 // anonymous NAI, so an anonymous peer whose certificate is revoked is refused;

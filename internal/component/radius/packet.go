@@ -1,9 +1,9 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS wire format
-// RFC: rfc/short/rfc2865.md -- Section 3 packet format and Response Authenticator
-// RFC: rfc/short/rfc2866.md -- Section 3 Accounting-Request Authenticator
-// RFC: rfc/short/rfc2869.md -- Section 5.14 Message-Authenticator on a response
-// RFC: rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator
-// RFC: rfc/short/rfc3579.md -- Section 3.2 Message-Authenticator on an Access-Request
+// RFC: standards/rfc/short/rfc2865.md -- Section 3 packet format and Response Authenticator
+// RFC: standards/rfc/short/rfc2866.md -- Section 3 Accounting-Request Authenticator
+// RFC: standards/rfc/short/rfc2869.md -- Section 5.14 Message-Authenticator on a response
+// RFC: standards/rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator
+// RFC: standards/rfc/short/rfc3579.md -- Section 3.2 Message-Authenticator on an Access-Request
 // Related: dict.go -- packet codes and attribute type constants
 // Related: attr.go -- attribute encode/decode helpers
 

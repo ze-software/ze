@@ -2,8 +2,8 @@
 // route-reflector rules, driven through the general forward rail that really
 // reflects a route (forwardUpdateCore, reactor_api_forward.go).
 //
-// The draft text is rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
-// extracted checklist is rfc/short/draft-ietf-idr-linklocal-capability.md.
+// The draft text is standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
+// extracted checklist is standards/rfc/short/draft-ietf-idr-linklocal-capability.md.
 //
 // The rr plugin (internal/component/bgp/plugins/rr/rr.go) asks the engine to
 // forward a cached UPDATE to every peer and names no next hop; the per-client

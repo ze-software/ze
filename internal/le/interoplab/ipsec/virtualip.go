@@ -1,8 +1,8 @@
 // Design: docs/architecture/testing/interop.md -- the virtual-IP scenarios, Ze leasing inner addresses to strongSwan clients.
 // Related: checkers.go -- the scenario registry these two checkers join.
 // Related: helpers.go -- ESP direction counters, policy pairs and the Ze CLI query.
-// RFC: rfc/short/rfc3948.md -- Section 5.1, locally unique inner addresses for clients behind one NAT.
-// RFC: rfc/short/rfc7296.md -- Section 2.19, the IRAS answering a CFG_REQUEST.
+// RFC: standards/rfc/short/rfc3948.md -- Section 5.1, locally unique inner addresses for clients behind one NAT.
+// RFC: standards/rfc/short/rfc7296.md -- Section 2.19, the IRAS answering a CFG_REQUEST.
 package ipsec
 
 import (

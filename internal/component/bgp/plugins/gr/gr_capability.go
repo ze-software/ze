@@ -1,6 +1,6 @@
 // Design: docs/guide/graceful-restart.md — the Graceful Restart capability Ze sends
-// RFC: rfc/short/rfc4724.md
-// RFC: rfc/short/rfc9494.md
+// RFC: standards/rfc/short/rfc4724.md
+// RFC: standards/rfc/short/rfc9494.md
 // Related: gr.go — plugin event loop, GR capability decode, CLI decode
 // Related: gr_llgr.go — the LLGR capability (code 71) Ze sends beside this one
 //

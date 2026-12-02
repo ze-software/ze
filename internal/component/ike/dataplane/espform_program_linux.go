@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- one Child SA receives both ESP forms
-// RFC: rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
+// RFC: standards/rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
 // Overview: espform.go -- the watched-SPI registry whose entries the fast path's maps mirror
 // Related: override_guard_linux.go -- the other program this package assembles from asm.Instructions
 

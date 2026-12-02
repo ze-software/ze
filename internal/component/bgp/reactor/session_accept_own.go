@@ -1,5 +1,5 @@
 // Design: docs/architecture/route-selection.md
-// RFC: rfc/short/rfc7611.md -- Section 2.2
+// RFC: standards/rfc/short/rfc7611.md -- Section 2.2
 package reactor
 
 import (

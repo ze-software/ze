@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — the peer run loop owns the peer-closed cascade
-// RFC: rfc/short/rfc4760.md — multiprotocol extensions, Section 7 error handling
+// RFC: standards/rfc/short/rfc4760.md — multiprotocol extensions, Section 7 error handling
 // Related: rfc4760_section7_test.go — the same obligation pinned on a bare Session
 //
 // RFC 4760 Section 7: "If a BGP speaker receives from a neighbor an UPDATE message that

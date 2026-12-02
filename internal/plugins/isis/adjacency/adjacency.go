@@ -1,9 +1,9 @@
 // Design: docs/architecture/isis/isis-5-adjacency.md -- IS-IS adjacency record and state.
 // ISO/IEC 10589 section 8.2 (adjacency states).
 //
-// RFC: rfc/short/rfc5303.md -- P2P three-way adjacency (TLV 240), reported state
-// RFC: rfc/short/rfc1195.md -- TLV 129/132 origination, IPv4 next-hop source
-// RFC: rfc/short/rfc5308.md -- TLV 232/236 IPv6 next-hop source (isis-12)
+// RFC: standards/rfc/short/rfc5303.md -- P2P three-way adjacency (TLV 240), reported state
+// RFC: standards/rfc/short/rfc1195.md -- TLV 129/132 origination, IPv4 next-hop source
+// RFC: standards/rfc/short/rfc5308.md -- TLV 232/236 IPv6 next-hop source (isis-12)
 //
 // This package is the pure adjacency finite state machine and per-circuit
 // neighbor table. It performs NO I/O: it imports the IS-IS types and the wire

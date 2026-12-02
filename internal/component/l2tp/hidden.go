@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP hidden AVP cipher
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 4.3 (Hiding of AVP Attribute Values)
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 4.3 (Hiding of AVP Attribute Values)
 // Related: avp.go — AVPs with FlagHidden carry ciphertext decrypted here; skipHiddenAVP
 // Related: errors.go — ErrHiddenLenMismatch, ErrInvalidAVPLen
 // Related: tunnel_fsm.go — handleMessage reveals each delivered message before dispatch

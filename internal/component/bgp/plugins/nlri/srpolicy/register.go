@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- SR-Policy NLRI plugin registration
-// RFC: rfc/short/rfc9830.md -- SAFI 73 (SR-Policy)
+// RFC: standards/rfc/short/rfc9830.md -- SAFI 73 (SR-Policy)
 // Related: types.go -- SRPolicy NLRI type
 // Related: split.go -- NLRI splitter and receive syntax rule
 // Related: engine.go -- plugin engine the daemon starts for SR-Policy families

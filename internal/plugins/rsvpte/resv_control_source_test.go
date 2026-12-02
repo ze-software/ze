@@ -16,7 +16,7 @@
 // address is the unicast address of a next-hop node"), and it states what a
 // ResvTear must match (SESSION, STYLE, FILTER_SPEC and the RSVP_HOP LIH). It
 // states no requirement that a receiver refuse one from another source, so the
-// check proven here is Ze's own guard and no rfc/short/rfc2205.md row names it.
+// check proven here is Ze's own guard and no standards/rfc/short/rfc2205.md row names it.
 package rsvpte
 
 import (

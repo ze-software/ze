@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm.md — the peer run loop owns the connection a prefix-limit Cease ends
 // Related: session_prefix_test.go — checkPrefixLimits on a bare Session
 // Related: rfc4271_opensent_error_peer_test.go — the dial-only harness this file configures
-// RFC: rfc/short/rfc4271.md — Section 6.7, prefix upper bound
+// RFC: standards/rfc/short/rfc4271.md — Section 6.7, prefix upper bound
 
 package reactor
 

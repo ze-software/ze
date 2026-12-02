@@ -1,6 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- route refusal event codes
 // Related: session_aigp.go -- recognized raw origination refuses a peer-own next hop
-// RFC 4271 Section 5.1.3 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.3 -- see standards/rfc/short/rfc4271.md.
 
 package reactor
 

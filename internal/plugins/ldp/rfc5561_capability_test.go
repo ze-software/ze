@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5561.md -- gated MUST coverage for a Capability Parameter ze
+// RFC: standards/rfc/short/rfc5561.md -- gated MUST coverage for a Capability Parameter ze
 // does not support
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP plugin
 // Related: rfc5036_test.go -- rfcTestSession; establishment_rfc5036_test.go --

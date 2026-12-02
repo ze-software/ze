@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- RFC evidence executed by the native lab action.
-// RFC: rfc/short/rfc4456.md -- Section 9, the CLUSTER_LIST length tie-break.
+// RFC: standards/rfc/short/rfc4456.md -- Section 9, the CLUSTER_LIST length tie-break.
 // Related: check_rfc.go -- the other RFC carriers of this package.
 // Related: check_special.go -- the registry that dispatches this checker.
 package bgp

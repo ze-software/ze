@@ -1,8 +1,8 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- final-writer route ownership.
 // Related: forward_initial_sync_order_test.go -- real forwarding pool and recording connection.
-// RFC 4271 Section 9 -- see rfc/short/rfc4271.md.
-// RFC 7911 Section 5 -- see rfc/short/rfc7911.md.
-// RFC 8277 Section 2.4 -- see rfc/short/rfc8277.md.
+// RFC 4271 Section 9 -- see standards/rfc/short/rfc4271.md.
+// RFC 7911 Section 5 -- see standards/rfc/short/rfc7911.md.
+// RFC 8277 Section 2.4 -- see standards/rfc/short/rfc8277.md.
 package reactor
 
 import (

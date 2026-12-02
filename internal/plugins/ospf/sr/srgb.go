@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/ospf.md -- OSPF Segment Routing shared control
 // plane. SRGB index->label arithmetic across ordered ranges (RFC 8665 §3.2,
 // RFC 8666 reuses the same capability semantics). Shared by both address families.
-// RFC: rfc/short/rfc8665.md (§3.2 SID/Label Range, index->label mapping order)
+// RFC: standards/rfc/short/rfc8665.md (§3.2 SID/Label Range, index->label mapping order)
 
 // Package sr holds the address-family-neutral control plane for OSPF Segment
 // Routing (RFC 8665 for the IPv4 family, RFC 8666 for the IPv6 family). The SRGB

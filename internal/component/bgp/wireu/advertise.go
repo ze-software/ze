@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md -- wire UPDATE lazy parsing
-// RFC: rfc/short/rfc4271.md -- Section 4.3, a withdraw-only UPDATE carries no path attributes
-// RFC: rfc/short/rfc4760.md -- Section 3, an advertisement can ride in MP_REACH_NLRI
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.3, a withdraw-only UPDATE carries no path attributes
+// RFC: standards/rfc/short/rfc4760.md -- Section 3, an advertisement can ride in MP_REACH_NLRI
 // Related: aspath_slot.go -- ASPathEdit.Record, the caller this predicate gates
 
 package wireu

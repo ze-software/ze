@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-15-multi-af.md -- RFC 5838 per-AF engine lifecycle.
-// RFC: rfc/short/rfc5838.md (§2 separate LSDB/neighbors per AF instance)
+// RFC: standards/rfc/short/rfc5838.md (§2 separate LSDB/neighbors per AF instance)
 // Related: register.go -- runOSPFEngine drives this set from the plugin config callbacks.
 // Related: multiaf.go -- the AF <-> Instance-ID-range mapping each engine is keyed by.
 // Related: debug_wiring.go -- v3Views, the OSPFv3 views that read the engines selectInstances

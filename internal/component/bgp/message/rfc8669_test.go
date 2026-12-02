@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40)
+// RFC: standards/rfc/short/rfc8669.md — BGP Prefix-SID attribute (code 40)
 // Overview: rfc7606.go — validatePrefixSIDForRoutes judges the attribute's TLVs by route family
 // Related: attr_discard.go — ApplyAttrDiscard removes a discarded attribute from the wire
 //

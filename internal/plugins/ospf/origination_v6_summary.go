@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-af-unify.md -- OSPFv3 (IPv6) ABR inter-area summary origination.
-// RFC: rfc/short/rfc5340.md (App A.4.5/A.4.6, sec 3.5), rfc/short/rfc2328.md (sec 12.4.3)
+// RFC: standards/rfc/short/rfc5340.md (App A.4.5/A.4.6, sec 3.5), standards/rfc/short/rfc2328.md (sec 12.4.3)
 //
 // v6OriginateSummaries is the IPv6 side of RFC 2328 sec 12.4.3 / RFC 5340 sec 3.5: an area
 // border router condenses each attached area's intra-area reachability into the OTHER areas
@@ -21,7 +21,7 @@
 // networks through the shared address-family-neutral spf.ApplyAreaRanges, so a configured
 // prefix collapses its covered networks into one Inter-Area-Prefix-LSA (RFC 2328 sec 12.4.3).
 //
-// RFC: rfc/short/rfc5340.md (App A.4.5/A.4.6, sec 3.5), rfc/short/rfc2328.md (sec 12.4.3)
+// RFC: standards/rfc/short/rfc5340.md (App A.4.5/A.4.6, sec 3.5), standards/rfc/short/rfc2328.md (sec 12.4.3)
 
 package ospf
 

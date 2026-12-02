@@ -1,7 +1,7 @@
 // Design: docs/architecture/update-building.md -- explicit AS_PATH on announce-origin stale replay.
 // Related: reactor_api_batch.go -- sendStaleReadvertiseUnit constructs destination facts.
 // Related: stale_readvertise_chain.go -- runStaleChain admits AS_PATH edits.
-// RFC 4271 Section 5.1.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 5.1.2 -- see standards/rfc/short/rfc4271.md.
 // RFC naming: untagged -- supplementary announce-origin explicit-policy extension coverage, not default learned-route propagation evidence.
 // Session output is recorded by recordingConn, an in-memory transport.
 package reactor

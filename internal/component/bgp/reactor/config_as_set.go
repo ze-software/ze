@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- RFC 9774 Section 3, received AS_SET
-// RFC: rfc/short/rfc9774.md
+// RFC: standards/rfc/short/rfc9774.md
 // Related: session_validation_receive.go -- validateRFC7606Attrs reads AcceptASSet
 
 package reactor

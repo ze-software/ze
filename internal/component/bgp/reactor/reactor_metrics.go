@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — reactor-level Prometheus metrics
-// RFC: rfc/short/rfc1997.md — well-known community egress suppression counter
+// RFC: standards/rfc/short/rfc1997.md — well-known community egress suppression counter
 // Overview: reactor.go — Reactor struct and lifecycle
 // Related: forward_pool.go — overflow depth, pool ratio, source stats polled by metrics loop
 

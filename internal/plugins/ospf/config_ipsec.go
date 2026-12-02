@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-16-ipsec-auth.md -- RFC 4552 manual IPsec (IPv6 family).
 // Related: config.go -- parseInterface calls parseIPsec; validateConfigAF calls the checks.
-// RFC: rfc/short/rfc4552.md -- OSPFv3 IPsec AH/ESP; rfc/short/rfc4303.md -- ESP SPI/keys.
+// RFC: standards/rfc/short/rfc4552.md -- OSPFv3 IPsec AH/ESP; standards/rfc/short/rfc4303.md -- ESP SPI/keys.
 //
 // The RFC 4552 IPsec config surface lives here (not in config.go) so it can be
 // removed with the feature. It is parsed for every OSPF interface but is VALID

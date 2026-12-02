@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS method handler
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3, Section 1 version ceiling
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3, Section 1 version ceiling
 
 // RFC 9190 Section 1 puts a ceiling on the TLS version EAP-TLS runs over,
 // because EAP-TLS couples two state machines and a version nobody integrated

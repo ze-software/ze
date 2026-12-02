@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
+// Design: standards/rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
 // Overview: gtsm.go -- gtsmPeers and publishGTSMKernelState, the code under test
 
 package reactor

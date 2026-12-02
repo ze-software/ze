@@ -2,11 +2,11 @@
 // Overview: bridge_event.go -- the JSON encoder
 // Related: bridge_event_notification.go -- the NOTIFICATION an ExaBGP script reads
 //
-// RFC: rfc/short/rfc4724.md
-// RFC: rfc/short/rfc6793.md
-// RFC: rfc/short/rfc8277.md
-// RFC: rfc/short/rfc8654.md
-// RFC: rfc/short/rfc9234.md
+// RFC: standards/rfc/short/rfc4724.md
+// RFC: standards/rfc/short/rfc6793.md
+// RFC: standards/rfc/short/rfc8277.md
+// RFC: standards/rfc/short/rfc8654.md
+// RFC: standards/rfc/short/rfc9234.md
 
 package bridge
 

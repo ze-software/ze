@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — community filter config parsing
-// RFC: rfc/short/rfc8195.md — Section 3.2, the relation function number leaf
-// RFC: rfc/short/rfc7454.md — Section 11, the scrub and its keep-list leaves
-// RFC: rfc/short/rfc7999.md — Section 3.2, the blackhole propagation leaf
+// RFC: standards/rfc/short/rfc8195.md — Section 3.2, the relation function number leaf
+// RFC: standards/rfc/short/rfc7454.md — Section 11, the scrub and its keep-list leaves
+// RFC: standards/rfc/short/rfc7999.md — Section 3.2, the blackhole propagation leaf
 // Overview: filter_community.go — plugin entry point
 // Related: filter.go — ingress filter logic
 // Related: egress.go — egress filter logic

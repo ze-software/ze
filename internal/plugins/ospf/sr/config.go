@@ -2,7 +2,7 @@
 // plane. Resolved SR config plus SRGB/SRLB range validation (non-overlap with
 // each other and with the LDP/RSVP-TE label space; Range Size > 0; label bounds).
 // Shared by both address families; consumed by the YANG validator and the doctor.
-// RFC: rfc/short/rfc8665.md (§3.2/§3.3 Range Size > 0, non-overlapping ranges)
+// RFC: standards/rfc/short/rfc8665.md (§3.2/§3.3 Range Size > 0, non-overlapping ranges)
 
 package sr
 

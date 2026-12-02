@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 3.g duplicate MP attributes, Section 4 structural errors
+// RFC: standards/rfc/short/rfc7606.md -- Section 3.g duplicate MP attributes, Section 4 structural errors
 // Overview: session_validation.go -- enforceRFC7606, the entry point this drives
 //
 // One test, two defects, both reachable only when the validator's attribute walk is

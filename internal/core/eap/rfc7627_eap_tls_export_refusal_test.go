@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS MSK export
-// RFC: rfc/short/rfc5216.md -- Section 2.3 derives the MSK from ExportKeyingMaterial
+// RFC: standards/rfc/short/rfc5216.md -- Section 2.3 derives the MSK from ExportKeyingMaterial
 //
 // This file drives exportEAPTLSKeys over a real TLS 1.2 connection whose key
 // material export crypto/tls refuses, and asserts that what ze logs tells the

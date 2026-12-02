@@ -3,7 +3,7 @@
 // MINIMUM is NOT a floor on it. The file keeps its rfc1035 name because RFC 1035
 // section 3.3.13 is the requirement it settles, by recording that Ze does not
 // implement it.
-// RFC: rfc/short/rfc2181.md -- TTL bounds and RRSet TTL equality
+// RFC: standards/rfc/short/rfc2181.md -- TTL bounds and RRSet TTL equality
 
 // These tests pin the ABSENCE of the RFC 1035 Section 3.3.13 zone-wide TTL floor.
 // RFC 2308 (Standards Track, "Updates: 1034, 1035") Section 4 deprecates it. They
@@ -62,7 +62,7 @@ func answerA(st *resolverState, name string) *dns.Msg {
 // the last two assertions hold.
 //
 // These tests carry no `RFC requirement:` tag. RFC1035-3.3.13-1 would republish
-// a withdrawn obligation as proven, and RFC 2308 has no summary in rfc/short/
+// a withdrawn obligation as proven, and RFC 2308 has no summary in standards/rfc/short/
 // and is not enrolled, so a tag naming it would resolve to nothing.
 //
 // PREVENTS: the floor being reintroduced by a reader who finds RFC 1035 section

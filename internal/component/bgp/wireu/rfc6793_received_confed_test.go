@@ -1,5 +1,5 @@
 // Design: docs/architecture/edge-cases/as4.md -- the RFC 6793 receive procedure, run once
-// RFC: rfc/short/rfc6793.md -- RFC6793-6-3, confederation segments received in an AS4_PATH
+// RFC: standards/rfc/short/rfc6793.md -- RFC6793-6-3, confederation segments received in an AS4_PATH
 // Related: aspath_collapse.go -- CollapseAS4Family, the ingest rewrite under test
 //
 // These units judge the RECEIVE side of RFC 6793 Section 6: what the ingest

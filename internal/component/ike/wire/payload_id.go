@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Identification payloads (Section 3.5)
+// RFC: standards/rfc/short/rfc7296.md — Identification payloads (Section 3.5)
 package wire
 
 // ID types (RFC 7296 Section 3.5).

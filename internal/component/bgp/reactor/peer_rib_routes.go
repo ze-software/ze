@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — RIB route building for BGP UPDATEs
-// RFC: rfc/short/rfc4271.md — UPDATE format, mandatory attributes, ascending emission order
-// RFC: rfc/short/rfc4760.md — MP_REACH_NLRI for non-IPv4-unicast families
-// RFC: rfc/short/rfc6793.md — AS4_PATH toward a two-octet peer
+// RFC: standards/rfc/short/rfc4271.md — UPDATE format, mandatory attributes, ascending emission order
+// RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI for non-IPv4-unicast families
+// RFC: standards/rfc/short/rfc6793.md — AS4_PATH toward a two-octet peer
 // Overview: peer.go — Peer struct and FSM state machine
 // Related: announce_build.go — announceAttrs, the shared one-pass announce writer this rail plans into
 

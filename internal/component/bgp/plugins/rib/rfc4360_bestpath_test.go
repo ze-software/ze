@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path selection
-// RFC: rfc/short/rfc4360.md -- Section 6, Extended Communities must not alter best-path selection into loops
+// RFC: standards/rfc/short/rfc4360.md -- Section 6, Extended Communities must not alter best-path selection into loops
 // Related: bestpath.go -- comparePair, SelectBest
 
 package rib

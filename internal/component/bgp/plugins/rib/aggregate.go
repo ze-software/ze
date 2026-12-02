@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 4271 Section 9.2.2.2 and RFC 9774 Section 5.2 route aggregation
-// RFC: rfc/short/rfc4271.md -- Section 5.1.7 AGGREGATOR and Section 9.2.2.2 route aggregation
-// RFC: rfc/short/rfc9774.md -- Section 5.2 consistent brief BGP aggregation
+// RFC: standards/rfc/short/rfc4271.md -- Section 5.1.7 AGGREGATOR and Section 9.2.2.2 route aggregation
+// RFC: standards/rfc/short/rfc9774.md -- Section 5.2 consistent brief BGP aggregation
 // Related: config_tx.go -- parses bgp.aggregate configuration and speaker identity
 // Related: rib_bestchange.go -- triggers aggregate recomputation when contributing CIDR prefixes change
 

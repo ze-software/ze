@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/update-syntax.md -- the generic attribute keyword
 // Overview: update_text.go -- parseCommonAttributeText reads the keyword, ParseUpdateText merges it
 // Related: ../../../textparse/rawattr.go -- ParseRawAttribute, the reader the config file shares
-// RFC: rfc/short/rfc4271.md -- the attribute triple, its flags, and a repeated attribute
+// RFC: standards/rfc/short/rfc4271.md -- the attribute triple, its flags, and a repeated attribute
 
 package update
 

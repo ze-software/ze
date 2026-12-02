@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- the FreeRADIUS subscriber suite, radius-subscriber-dns
 // Related: checkers.go -- waitStart, the server's own record of the session
-// RFC 2548 Sections 2.7.6 and 2.7.7, RFC 1877 Section 1.1 -- see rfc/short/rfc2548.md.
+// RFC 2548 Sections 2.7.6 and 2.7.7, RFC 1877 Section 1.1 -- see standards/rfc/short/rfc2548.md.
 package radiussubscriber
 
 import (

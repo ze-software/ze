@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — BGP-LS attribute TLV type codes
-// RFC: rfc/short/rfc7752.md
-// RFC: rfc/short/rfc9085.md
-// RFC: rfc/short/rfc9514.md
+// RFC: standards/rfc/short/rfc7752.md
+// RFC: standards/rfc/short/rfc9085.md
+// RFC: standards/rfc/short/rfc9514.md
 //
 // The BGP-LS plugin registers a decoder for each code it decodes; this file
 // only names the codes.

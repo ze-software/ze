@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/server-harness.md -- authoritative-answer
 // shaping, the single-source-of-truth recursion guard (child-2 R-3)
-// RFC: rfc/short/rfc1035.md -- DNS message structure
+// RFC: standards/rfc/short/rfc1035.md -- DNS message structure
 // Related: metrics.go -- the write-failure counter send() increments
 
 package dnsserver

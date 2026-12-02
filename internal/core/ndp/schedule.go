@@ -1,8 +1,8 @@
-// Design: rfc/full/rfc4861.txt -- Sections 6.2.4 and 6.2.6, the send schedule of an advertising interface.
+// Design: standards/rfc/full/rfc4861.txt -- Sections 6.2.4 and 6.2.6, the send schedule of an advertising interface.
 // Detail: ra.go -- the wire encoding these timers decide when to transmit.
 // Overview: every Router Advertisement sender in Ze shares this arithmetic, so
 // one reading of the RFC governs the LAN sender and the PPP subscriber sender.
-// RFC: rfc/short/rfc4861.md -- Sections 6.2.4, 6.2.6 and 10.
+// RFC: standards/rfc/short/rfc4861.md -- Sections 6.2.4, 6.2.6 and 10.
 
 package ndp
 

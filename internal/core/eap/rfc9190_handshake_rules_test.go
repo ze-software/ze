@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's EAP-TLS method
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's EAP-TLS method
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3 handshake rules (Sections 2.1, 2.1.1, 2.1.4, 2.3)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3 handshake rules (Sections 2.1, 2.1.1, 2.1.4, 2.3)
 //
 // VALIDATES: the TLS 1.3 handshake ze runs inside EAP-TLS keeps to the rules
 // RFC 9190 Section 2.1 adds to it (no early data, no post-handshake

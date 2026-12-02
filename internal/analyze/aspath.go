@@ -1,5 +1,5 @@
 // Design: (none -- research/analysis tool)
-// RFC: rfc/short/rfc6396.md -- per-record-type AS width; rfc/short/rfc6793.md -- AS4_PATH is always 4-octet
+// RFC: standards/rfc/short/rfc6396.md -- per-record-type AS width; standards/rfc/short/rfc6793.md -- AS4_PATH is always 4-octet
 //
 // Analyzes AS_PATH suffix sharing across MRT dumps to determine whether
 // a reversed trie would be effective for AS_PATH dedup.

@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- per-family NLRI split
-// RFC: rfc/short/rfc8955.md -- flow specification NLRI length encoding (Section 4)
+// RFC: standards/rfc/short/rfc8955.md -- flow specification NLRI length encoding (Section 4)
 // Related: register.go -- binds SplitFlowSpec to the flowspec and flow-vpn families
 // Related: nlrisplit.go -- Splitter type and registry this splitter plugs into
 

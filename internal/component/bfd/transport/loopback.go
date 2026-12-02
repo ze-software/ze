@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- in-memory transport for engine tests
+// Design: standards/rfc/short/rfc5880.md -- in-memory transport for engine tests
 // Related: socket.go -- Transport interface
 //
 // Loopback is an in-process Transport pair. Two Loopback transports linked

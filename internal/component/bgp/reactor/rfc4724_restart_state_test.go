@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- what Ze advertises in the GR capability
-// RFC: rfc/short/rfc4724.md -- Sections 4.1 and 4.2, the Restart State bit in the OPEN
+// RFC: standards/rfc/short/rfc4724.md -- Sections 4.1 and 4.2, the Restart State bit in the OPEN
 // Overview: peer.go -- pluginCapabilitySnapshot, the plugin capabilities the OPEN carries
 // Related: peer_gr_flags.go -- restartFlagsFor, the bit edit the restart window gates
 

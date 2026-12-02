@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS certificate revocation
-// RFC: rfc/short/rfc9190.md -- Section 5.4, Certificate Revocation
+// RFC: standards/rfc/short/rfc9190.md -- Section 5.4, Certificate Revocation
 //
 // This file drives the real EAP-TLS authenticator and the real EAP-TLS peer
 // through complete conversations, and asserts what RFC 9190 Section 5.4 makes

@@ -2,7 +2,7 @@
 // Related: session.go -- negotiateLCP and clientLCPPolicy, which bound both MRU
 //   directions by the session's configured MTU
 // Related: rfc1661_lcp_reply_test.go -- the frame log and serverFrame harness
-// RFC: rfc/short/rfc2516.md -- Section 7
+// RFC: standards/rfc/short/rfc2516.md -- Section 7
 //
 // VALIDATES: RFC 2516 Section 7, "The Maximum-Receive-Unit (MRU) option MUST
 // NOT be negotiated to a larger size than 1492." LCP negotiates an MRU in each

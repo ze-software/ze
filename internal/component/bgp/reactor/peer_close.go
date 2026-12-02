@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- why a session left Established
-// RFC: rfc/short/rfc4724.md
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc4724.md
+// RFC: standards/rfc/short/rfc7854.md
 // Related: peer_run.go -- the FSM callback that derives the close from its transition
 // Related: reactor_api.go -- apiStateObserver, which hands the close to the plugins
 

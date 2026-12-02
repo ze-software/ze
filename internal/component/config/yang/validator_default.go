@@ -2,7 +2,7 @@
 // Related: validator_instance.go — the reference walk that reads defaults in use
 // Related: module_default.go — the module notation a default is written in
 // Related: ../schema_defaults.go — ApplyDefaults, the second consumer of CaseInEffect
-// RFC: rfc/short/rfc7950.md -- Sections 7.6.1 and 7.9.3, defaults in use
+// RFC: standards/rfc/short/rfc7950.md -- Sections 7.6.1 and 7.9.3, defaults in use
 
 package yang
 

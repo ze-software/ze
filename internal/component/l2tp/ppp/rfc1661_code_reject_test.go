@@ -1,7 +1,7 @@
 // Design: internal/component/l2tp/ppp/session_run.go -- the Code-Reject writer
 // Related: ncp.go -- sendNCPCodeReject and nextNCPCodeRejectID
 // Related: rfc1661_test.go -- newRFC1661Session, decodeFrames and the frame recorder
-// Related: rfc/short/rfc1661.md -- RFC1661-5.6-2 and RFC1661-5.6-3
+// Related: standards/rfc/short/rfc1661.md -- RFC1661-5.6-2 and RFC1661-5.6-3
 //
 // Drives the LNS Code-Reject through its real entry points, handleLCPPacket
 // for LCP and handleIPCPPacket and handleIPv6CPPacket for the NCPs, and

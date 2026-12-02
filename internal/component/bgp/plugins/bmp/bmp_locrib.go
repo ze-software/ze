@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc9069.md
-// Design: rfc/short/rfc9069.md -- BMP Loc-RIB monitoring (PeerType=3)
+// RFC: standards/rfc/short/rfc9069.md
+// Design: standards/rfc/short/rfc9069.md -- BMP Loc-RIB monitoring (PeerType=3)
 //
 // Related: bmp.go -- plugin lifecycle, sender fan-out, OPEN cache
 // Related: sender.go -- writeRouteMonitoring / writePeerUp / writePeerDown

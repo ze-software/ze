@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/secure-transports.md -- optional DNS-over-TLS
 // (RFC 7858) and DNS-over-HTTPS (RFC 8484) listeners on the shared harness.
-// RFC: rfc/short/rfc7858.md -- DoT transport; rfc/short/rfc8484.md -- DoH transport
+// RFC: standards/rfc/short/rfc7858.md -- DoT transport; standards/rfc/short/rfc8484.md -- DoH transport
 //
 // DoT and DoH reuse the SAME dns.Handler as the cleartext UDP/TCP listeners, so
 // answer policy (as112 allow-from, geodns client-IP selection, the

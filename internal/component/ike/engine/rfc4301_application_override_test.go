@@ -1,6 +1,6 @@
 // Design: docs/guide/ipsec.md -- application override control
 // Related: application_override.go -- applyApplicationOverride, the step these tests drive
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.1-8
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.1-8
 
 package engine
 

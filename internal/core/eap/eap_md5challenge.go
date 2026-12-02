@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP MD5-Challenge method handler
-// RFC: rfc/short/rfc3748.md -- Section 5.4: MD5-Challenge (type 4)
-// RFC: rfc/short/rfc1994.md -- PPP CHAP: the challenge, the response and their fields
+// RFC: standards/rfc/short/rfc3748.md -- Section 5.4: MD5-Challenge (type 4)
+// RFC: standards/rfc/short/rfc1994.md -- PPP CHAP: the challenge, the response and their fields
 // Related: peer.go -- handleMD5ChallengeRequest, the peer half of this exchange
 //
 // MD5-Challenge is CHAP carried inside EAP. RFC 3748 Section 5.4: "The

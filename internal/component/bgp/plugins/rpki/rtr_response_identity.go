@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RTR response identity
-// RFC: rfc/short/rfc8210.md -- Sections 5.1, 5.5, 5.8, and 7
-// RFC: rfc/short/draft-ietf-sidrops-8210bis.md -- Sections 5.12, 7, and 12
+// RFC: standards/rfc/short/rfc8210.md -- Sections 5.1, 5.5, 5.8, and 7
+// RFC: standards/rfc/short/draft-ietf-sidrops-8210bis.md -- Sections 5.12, 7, and 12
 package rpki
 
 import "errors"

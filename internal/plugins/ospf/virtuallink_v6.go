@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-7-virtual-links.md -- OSPFv3 virtual-link endpoint resolution.
 // Related: virtual_link.go -- the AF-neutral manager that consumes this resolver.
-// RFC: rfc/short/rfc5340.md (sec 2.9 routed global src/dst, App A.4.10 Intra-Area-Prefix-LSA)
+// RFC: standards/rfc/short/rfc5340.md (sec 2.9 routed global src/dst, App A.4.10 Intra-Area-Prefix-LSA)
 //
 // RFC 5340 sec 2.9: OSPFv3 virtual-link packets are unicast to the neighbor's GLOBAL IPv6
 // address from a local GLOBAL source, routed through the transit area (hop limit > 1), not

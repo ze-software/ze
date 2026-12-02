@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native IS-IS BGP-LS origination.
-// RFC: rfc/short/rfc9085.md
+// RFC: standards/rfc/short/rfc9085.md
 // Related: bgpls_export.go -- srBlock translates the SRGB into TLV 1034
 //
 // VALIDATES: the SID/Label sub-TLV 1161 Ze originates inside the SR

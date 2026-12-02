@@ -5,7 +5,7 @@
 // adapter wraps ospf/packet and is behavior-identical to the direct calls, so OSPFv2
 // is bit-for-bit unchanged.
 //
-// RFC: rfc/short/rfc2328.md (App A), rfc/short/rfc5340.md (App A)
+// RFC: standards/rfc/short/rfc2328.md (App A), standards/rfc/short/rfc5340.md (App A)
 
 package ospf
 

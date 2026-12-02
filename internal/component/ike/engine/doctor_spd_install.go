@@ -3,7 +3,7 @@
 // Related: spd_policy.go -- installSPDPoliciesAtStart, which records the entries the start could not install
 // Related: spd_policy.go -- spdReconcile, what each reconcile left in the dataplane, selector by selector
 // Related: apply.go -- assertUnmatched, which records a catch-all the start could not install
-// RFC: rfc/short/rfc4301.md -- the SPD management interface (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- the SPD management interface (Section 4.4.1)
 
 package engine
 

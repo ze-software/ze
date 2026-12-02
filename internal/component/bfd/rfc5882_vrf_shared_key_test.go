@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5882.md -- one session per remote system, whatever asks for it
+// Design: standards/rfc/short/rfc5882.md -- one session per remote system, whatever asks for it
 
 package bfd
 

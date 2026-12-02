@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — egress attribute modification on the forward rails
-// RFC: rfc/short/rfc9252.md — SRv6 Service TLVs, Section 2
+// RFC: standards/rfc/short/rfc9252.md — SRv6 Service TLVs, Section 2
 // Related: rfc8669_nexthop_change_defect_test.go — rfc8669Relay, the relay harness these tests drive
 //
 // RFC 9252 Section 2: "If the BGP next hop is unchanged during the advertisement, the SRv6

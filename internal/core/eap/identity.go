@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS certificate identity extraction and authorization
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS peer server-identity verification
-// RFC: rfc/short/rfc5216.md -- Section 5.2 (Peer-Id/Server-Id from subjectAltName), Section 5.3 (identity authorization and RFC 2818 Section 3.1)
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.2 (Peer-Id/Server-Id from subjectAltName), Section 5.3 (identity authorization and RFC 2818 Section 3.1)
 
 package eap
 

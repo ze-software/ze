@@ -3,8 +3,8 @@
 // Related: lsdb_wiring.go -- the LSDB the SPF Source reads and the change points that Trigger SPF
 // Related: internal/plugins/isis/spf -- the graph/Dijkstra/route/install package
 //
-// RFC: rfc/short/rfc1195.md -- TLV 132 neighbor interface address is the SPF next-hop source
-// RFC: rfc/short/rfc5305.md -- TLV 22 edges / TLV 135 prefixes the SPF graph reads
+// RFC: standards/rfc/short/rfc1195.md -- TLV 132 neighbor interface address is the SPF next-hop source
+// RFC: standards/rfc/short/rfc5305.md -- TLV 22 edges / TLV 135 prefixes the SPF graph reads
 //
 // This file is the root-package glue between the LSDB + adjacency runtime and the
 // spf package: it builds the engine's SPF Computer, adapts the LSDB to the SPF

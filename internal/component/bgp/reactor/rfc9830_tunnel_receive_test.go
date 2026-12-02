@@ -1,8 +1,8 @@
 // Design: docs/architecture/wire/attributes.md -- carrier-aware tunnel validation.
 // Related: rfc9012_tunnel_encap_carry_test.go -- reserved-field and propagation fixtures.
 // Related: session_tunnel_encap.go -- receive enforcement under test.
-// RFC 9012 Sections 6 and 13 -- see rfc/short/rfc9012.md.
-// RFC 9830 Sections 2.1, 2.2 and 2.3 -- see rfc/short/rfc9830.md.
+// RFC 9012 Sections 6 and 13 -- see standards/rfc/short/rfc9012.md.
+// RFC 9830 Sections 2.1, 2.2 and 2.3 -- see standards/rfc/short/rfc9830.md.
 
 package reactor
 

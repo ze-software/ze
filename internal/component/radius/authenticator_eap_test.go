@@ -1,7 +1,7 @@
 // Related: authenticator_eap.go -- the challenge loop under test
 // Related: eap.go -- the EAP-Message framing the loop drives
-// RFC: rfc/short/rfc3579.md -- Sections 2.6.3, 2.6.4, 3.1, 3.2
-// RFC: rfc/short/rfc2865.md -- Section 5.24 State
+// RFC: standards/rfc/short/rfc3579.md -- Sections 2.6.3, 2.6.4, 3.1, 3.2
+// RFC: standards/rfc/short/rfc2865.md -- Section 5.24 State
 //
 // VALIDATES: the RADIUS/EAP admin login end to end, against a mock RADIUS
 // server that runs the EAP AUTHENTICATOR half and verifies every

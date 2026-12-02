@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Echo Function (Section 6.4)
+// Design: standards/rfc/short/rfc5880.md -- Echo Function (Section 6.4)
 // Related: loop.go -- express-loop goroutine that drains the echo RX channel
 // Related: ../packet/echo.go -- ZEEC envelope codec
 // Related: ../session/timers.go -- EchoInterval / NextEchoTxDeadline / AdvanceEcho

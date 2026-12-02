@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — BGP-LS prefix attribute TLVs
-// RFC: rfc/short/rfc7752.md — BGP-LS prefix attribute TLV types (Section 3.3.3)
+// RFC: standards/rfc/short/rfc7752.md — BGP-LS prefix attribute TLV types (Section 3.3.3)
 // Overview: attr.go — TLV interface, registration, and iterator
 // Related: attr_node.go — node attribute TLV types
 // Related: attr_link.go — link attribute TLV types

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- Virtual IP pool for road warrior clients
-// RFC: rfc/short/rfc7296.md -- Configuration Payload, INTERNAL_IP6_ADDRESS (Section 2.19)
+// RFC: standards/rfc/short/rfc7296.md -- Configuration Payload, INTERNAL_IP6_ADDRESS (Section 2.19)
 
 package eap
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- labeled unicast NLRI plugin
-// RFC: rfc/short/rfc8277.md -- transmit-side NLRI encoding requirements
+// RFC: standards/rfc/short/rfc8277.md -- transmit-side NLRI encoding requirements
 package labeled
 
 import (

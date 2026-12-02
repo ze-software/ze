@@ -2,11 +2,11 @@
 // Related: consumer.go -- the IPv4 consumer this extends to AFI=2.
 // Related: source.go -- the IPv4 producer this extends to AFI=2.
 //
-// RFC: rfc/short/rfc5308.md sec 2 -- TLV 236 IPv6 Reachability; the external (X)
+// RFC: standards/rfc/short/rfc5308.md sec 2 -- TLV 236 IPv6 Reachability; the external (X)
 //   bit SHALL be set when the prefix was distributed into IS-IS from another
 //   protocol (so a redistributed IPv6 route originates with X set); link-local
 //   prefixes MUST NOT be advertised.
-// RFC: rfc/short/rfc2966.md -- up/down bit CLEAR on first injection (set only on
+// RFC: standards/rfc/short/rfc2966.md -- up/down bit CLEAR on first injection (set only on
 //   a down-level leak, done by SPF, not here).
 //
 // This file is the IPv6 half of IS-IS redistribution. The consumer (InjectRoute /

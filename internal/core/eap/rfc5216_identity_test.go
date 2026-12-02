@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS certificate identity extraction and authorization
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS peer server-identity verification
-// RFC: rfc/short/rfc5216.md -- Sections 5.2 and 5.3 (Peer-Id/Server-Id from SAN, authorization, RFC 2818 Section 3.1)
+// RFC: standards/rfc/short/rfc5216.md -- Sections 5.2 and 5.3 (Peer-Id/Server-Id from SAN, authorization, RFC 2818 Section 3.1)
 //
 // VALIDATES: EAP-TLS extracts Peer-Id and Server-Id from subjectAltName in wire
 // order (never falling back to Subject CN when a SAN extension is present),

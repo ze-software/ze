@@ -1,12 +1,12 @@
 // Design: docs/architecture/testing/ci-format.md — the capability values ze-peer owns
 // Overview: open.go — buildOpen, which reads ze's OPEN and calls into this file
 // Related: peer.go — the Config fields a .ci fills for each owned capability
-// RFC: rfc/short/rfc5492.md — the Capability Code, Length and Value triple
-// RFC: rfc/short/rfc9234.md — the Role capability and its pairing rule
-// RFC: rfc/short/rfc7911.md — the ADD-PATH Send/Receive field
-// RFC: rfc/short/rfc4724.md — the Graceful Restart Restart Time and family tuples
-// RFC: rfc/short/rfc9494.md — the Long-Lived Graceful Restart 7-octet tuple
-// RFC: rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the Max Paths field
+// RFC: standards/rfc/short/rfc5492.md — the Capability Code, Length and Value triple
+// RFC: standards/rfc/short/rfc9234.md — the Role capability and its pairing rule
+// RFC: standards/rfc/short/rfc7911.md — the ADD-PATH Send/Receive field
+// RFC: standards/rfc/short/rfc4724.md — the Graceful Restart Restart Time and family tuples
+// RFC: standards/rfc/short/rfc9494.md — the Long-Lived Graceful Restart 7-octet tuple
+// RFC: standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md — the Max Paths field
 //
 // A capability whose VALUE describes the SENDER is resolved here, once, from the
 // test's own configuration. Every other capability ze sent is mirrored octet for

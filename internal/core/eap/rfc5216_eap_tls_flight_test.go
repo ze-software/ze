@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5216.md -- EAP-TLS fragmentation and the empty-ACK rule (Section 2.1.5)
+// RFC: standards/rfc/short/rfc5216.md -- EAP-TLS fragmentation and the empty-ACK rule (Section 2.1.5)
 //
 // The first EAP-TLS response each side sends must carry that side's opening TLS
 // flight. Both sides used to snapshot the TLS engine's output buffer with no

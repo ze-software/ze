@@ -1,7 +1,7 @@
 // Design: docs/guide/radius.md -- RADIUS admin CHAP credential
 // Related: authenticator.go -- the credential branch that calls this
 // Related: attr.go -- EncodeCHAPPassword, which builds the 17-octet value
-// RFC: rfc/short/rfc2865.md -- CHAP-Password (Section 5.3), CHAP-Challenge (Section 5.40)
+// RFC: standards/rfc/short/rfc2865.md -- CHAP-Password (Section 5.3), CHAP-Challenge (Section 5.40)
 
 package radius
 

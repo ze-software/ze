@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- BFD observability surface
+// Design: standards/rfc/short/rfc5880.md -- BFD observability surface
 // Related: service.go -- Service interface extended with Snapshot/Profiles
 // Related: events.go -- SessionRequest, Key, StateChange used by Snapshot
 //

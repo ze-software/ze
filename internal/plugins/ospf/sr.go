@@ -6,7 +6,7 @@
 // config is held in srWire and consulted per router; an unconfigured router
 // contributes no TLVs (plugin self-containment). Remote capability reception reads
 // RI LSA bodies, which carry no per-TLV callback context.
-// RFC: rfc/short/rfc8665.md (§3 RI TLVs, §5 Prefix-SID, §6 Adj-SID)
+// RFC: standards/rfc/short/rfc8665.md (§3 RI TLVs, §5 Prefix-SID, §6 Adj-SID)
 
 package ospf
 

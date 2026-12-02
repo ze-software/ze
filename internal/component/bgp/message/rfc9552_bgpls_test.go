@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9552.md — unknown Link-State NLRI types are opaque (§5.2)
+// RFC: standards/rfc/short/rfc9552.md — unknown Link-State NLRI types are opaque (§5.2)
 //
 // RFC 9552 Section 5.2 goes further than RFC 7752: an implementation MUST treat
 // an unknown Link-State NLRI type as an opaque object and MUST preserve and

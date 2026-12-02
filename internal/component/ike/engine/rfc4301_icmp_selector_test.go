@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: spd_policy.go -- spdICMPMatches, the operator ICMP selector producer
 // Related: child.go -- icmpSelectorFromIKE, the negotiated ICMP selector producer
-// RFC: rfc/short/rfc4301.md -- the ICMP type and code selector (Sections 4.4.1.1, 6.1)
+// RFC: standards/rfc/short/rfc4301.md -- the ICMP type and code selector (Sections 4.4.1.1, 6.1)
 package engine
 
 import (

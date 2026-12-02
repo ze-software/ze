@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/messages.md — message header validation and the error it reports
 // Related: rfc4271_opensent_error_peer_test.go — the running-Peer harness this file drives
-// RFC: rfc/short/rfc4271.md — Section 6.1, Message Header Error Handling
+// RFC: standards/rfc/short/rfc4271.md — Section 6.1, Message Header Error Handling
 
 package reactor
 

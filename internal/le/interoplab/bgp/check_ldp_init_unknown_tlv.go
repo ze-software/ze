@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- concurrent state validation.
 // Related: check_ldp_keepalive_expiry.go -- the LDP scenario whose transport address, nft table and FRR log reading this one shares.
 // Related: check_special.go -- specialCheckers registry entry.
-// RFC: rfc/short/rfc5036.md
+// RFC: standards/rfc/short/rfc5036.md
 package bgp
 
 import (

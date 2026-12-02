@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the FreeRADIUS subscriber suite
 // Related: radiussubscriber.go -- the topology these checkers observe
-// RFC: rfc/short/rfc5176.md -- RFC5176-2.3-2, the duplicate a retransmission is
-// RFC: rfc/short/rfc2866.md -- RFC2866-5.5-1, the Acct-Session-Id a restart keeps unique
+// RFC: standards/rfc/short/rfc5176.md -- RFC5176-2.3-2, the duplicate a retransmission is
+// RFC: standards/rfc/short/rfc2866.md -- RFC2866-5.5-1, the Acct-Session-Id a restart keeps unique
 //
 // Every scenario reads both sides: FreeRADIUS's own record (the ze_detail file
 // and radclient's output) and ze's (its log, and the CoA datagrams ze's

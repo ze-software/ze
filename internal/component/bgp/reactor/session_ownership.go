@@ -1,5 +1,5 @@
 // Design: docs/architecture/update-building.md -- one final ownership boundary
-// RFC: rfc/short/rfc4271.md -- source-scoped withdrawal and duplicate advertisements
+// RFC: standards/rfc/short/rfc4271.md -- source-scoped withdrawal and duplicate advertisements
 // Related: adj_rib_out.go -- the existing per-recipient table
 // Related: session_write.go -- caller holds writeMu through admission, write and flush
 package reactor

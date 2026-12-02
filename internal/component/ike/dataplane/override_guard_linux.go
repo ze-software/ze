@@ -3,7 +3,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the application override guard
 // Overview: override_guard.go -- the backend seam and the state it reports
 // Related: espform_linux.go -- the one socket policy the guard lets through
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.1-8, the administrator's override control
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.1-8, the administrator's override control
 
 package dataplane
 

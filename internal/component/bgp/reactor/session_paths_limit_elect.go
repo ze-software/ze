@@ -1,5 +1,5 @@
 // Design: docs/guide/add-path.md -- the best paths under the peer's PATHS-LIMIT
-// RFC: rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt -- Sections 1 and 3
+// RFC: standards/rfc/drafts/draft-abraitis-idr-addpath-paths-limit.txt -- Sections 1 and 3
 // Related: session_paths_limit.go -- the send admission that marks a route contested
 // Related: recovery_owed.go -- the worker that asks the RIB for the limited election
 // Related: relay_recovery.go -- the staged admission that writes the election's result

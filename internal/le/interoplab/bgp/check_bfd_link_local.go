@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- BFD over link-local against FRR.
 // Related: check_bfd_profile_edit.go -- frrBFDPeer, decodeFRRBFDPeer, the FRR BFD JSON this reads.
 // Related: prepare.go -- linkLocalAt, the address each container owns.
-// RFC: rfc/short/rfc5881.md Section 3
+// RFC: standards/rfc/short/rfc5881.md Section 3
 package bgp
 
 import (

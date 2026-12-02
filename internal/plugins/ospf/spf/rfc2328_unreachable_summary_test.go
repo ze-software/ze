@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-9-inter-area-abr.md -- Type 3/4 Summary-LSA origination.
-// RFC: rfc/short/rfc2328.md -- Section 12.4.3 (flush a summary whose destination became unreachable).
+// RFC: standards/rfc/short/rfc2328.md -- Section 12.4.3 (flush a summary whose destination became unreachable).
 
 package spf
 

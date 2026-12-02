@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/geodns.md -- the client-subnet option geodns
 // validates and echoes as an RFC 7871 Authoritative Nameserver.
-// RFC: rfc/short/rfc7871.md -- EDNS0 Client Subnet, Section 7.2.1
+// RFC: standards/rfc/short/rfc7871.md -- EDNS0 Client Subnet, Section 7.2.1
 // Related: rfc7871_echo_test.go -- the positives of the rows this file adds
 // the negatives of; storeEchoConfig, ecsQuery, subnet, onWire, replySubnet
 

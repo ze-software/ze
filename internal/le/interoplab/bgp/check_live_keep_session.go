@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- live receive-only attach and BFD opt-in against FRR.
 // Related: check_rpki_reload.go -- applyZeReload, the SIGHUP reload these checkers drive.
 // Related: check_bfd_profile_edit.go -- the FRR BFD peer readers and the continuity check reused here.
-// RFC: rfc/short/rfc2918.md Section 4
+// RFC: standards/rfc/short/rfc2918.md Section 4
 package bgp
 
 import (

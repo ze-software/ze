@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP wire error taxonomy
-// RFC: rfc/short/rfc2661.md — RFC 2661 Sections 3.1, 4.4.3, 5.3
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Sections 3.1, 4.4.3, 5.3
 // Related: header.go — header parser that returns these errors
 // Related: avp.go — AVP iterator that returns these errors
 // Related: hidden.go — hidden AVP decryption errors

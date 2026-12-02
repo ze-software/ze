@@ -4,7 +4,7 @@
 // Related: lsdb_wiring.go -- databaseSnapshot/neighborSnapshot this complements
 // Related: spf_wiring.go -- spfLogSnapshot this exposes via `show isis spf-log`
 //
-// RFC: rfc/short/rfc5301.md -- TLV 137 Dynamic Hostname (display only here; isis-6 advertises)
+// RFC: standards/rfc/short/rfc5301.md -- TLV 137 Dynamic Hostname (display only here; isis-6 advertises)
 //
 // This file is the isis-13 presentation layer: it reads the sibling engine
 // snapshots (adjacency, LSDB, SPF) and renders the remaining `show isis` nouns

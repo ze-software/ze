@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- Adj-RIB-Out replay and refresh
-// RFC: rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route on the RIB rails
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route on the RIB rails
 // Related: rib_replay.go -- collectGroupedRibOutRoutesFiltered, the peer-up and resend rails
 // Related: ribout_entry.go -- collectRibOutRoutes, the ROUTE-REFRESH rail
 // Related: sent_owner.go -- sentSourceState, the one source lookup the rails share

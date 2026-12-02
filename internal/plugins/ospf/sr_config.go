@@ -5,7 +5,7 @@
 // copy budget is fixed): it is parsed from the raw config sections and applied to
 // the process-global srWire keyed by Router ID, which the RI/Extended TLV builders
 // consult. Validation runs in the config verify/configure hooks.
-// RFC: rfc/short/rfc8665.md (§3 SRGB/SRLB/SRMS); rfc/short/rfc8666.md (§4 shared caps)
+// RFC: standards/rfc/short/rfc8665.md (§3 SRGB/SRLB/SRMS); standards/rfc/short/rfc8666.md (§4 shared caps)
 
 package ospf
 

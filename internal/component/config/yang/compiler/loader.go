@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
-// RFC: rfc/short/rfc7950.md -- Sections 5.1 and 6.3.1, extension prefix resolution
+// RFC: standards/rfc/short/rfc7950.md -- Sections 5.1 and 6.3.1, extension prefix resolution
 //
 // Package yang provides YANG schema loading and validation for ze.
 package compiler

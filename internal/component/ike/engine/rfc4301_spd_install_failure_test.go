@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: spd_policy.go -- reconcileSPDPolicies and installSPDPoliciesAtStart, the reconcilers under test
 // Related: doctor_spd_install.go -- the ipsec-spd-install check the start-time refusal feeds
-// RFC: rfc/short/rfc4301.md -- the SPD management interface (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- the SPD management interface (Section 4.4.1)
 
 package engine
 

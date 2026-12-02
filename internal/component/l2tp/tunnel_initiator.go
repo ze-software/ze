@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-implementation-guide.md -- S9 tunnel FSM, initiator half
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 4.4.1 (Message Type AVP first), 4.4.3 (Challenge/Response AVPs), 6.1 (SCCRQ), 6.2 (SCCRP), 6.3 (SCCCN)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 4.4.1 (Message Type AVP first), 4.4.3 (Challenge/Response AVPs), 6.1 (SCCRQ), 6.2 (SCCRP), 6.3 (SCCCN)
 // Related: tunnel_fsm.go -- the answering half (handleSCCRQ / handleSCCCN)
 // Related: reactor.go -- the reactor dial event that drives initiate
 

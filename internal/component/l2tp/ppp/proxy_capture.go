@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/followup-l2tp-call.md -- realm relay, proxy LCP capture at the LAC
-// RFC: rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (Proxy LCP AVPs 26 to 28)
+// RFC: standards/rfc/short/rfc2661.md -- RFC 2661 Section 4.4.5 (Proxy LCP AVPs 26 to 28)
 // Related: session_run.go -- handleLCPPacket, sendConfigureAck and sendConfigureNakOrReject feed it
 // Related: auth.go -- awaitAuthDecision copies it into EventAuthRequest
 

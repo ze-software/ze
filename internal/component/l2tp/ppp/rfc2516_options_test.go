@@ -1,6 +1,6 @@
 // VALIDATES: PPPoE's prohibited LCP options are rejected on the AC wire path,
 // while ordinary PPP negotiation retains its transport-specific behavior.
-// RFC: rfc/short/rfc2516.md
+// RFC: standards/rfc/short/rfc2516.md
 package ppp
 
 import (

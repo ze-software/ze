@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- live Child SA migration.
-// RFC: rfc/short/rfc4555.md -- tunnel endpoint changes, Section 3.5.
+// RFC: standards/rfc/short/rfc4555.md -- tunnel endpoint changes, Section 3.5.
 // Related: espform_linux.go -- inbound ESP continues to accept both wire forms.
 
 //go:build linux

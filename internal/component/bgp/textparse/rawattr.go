@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/update-syntax.md -- the generic attribute keyword
 // Related: keywords.go -- KWAttribute and the keywords attributeKeywordCodes pairs with type codes
-// RFC: rfc/short/rfc4271.md -- Section 4.3, the Attribute Flags octet Ze sends
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.3, the Attribute Flags octet Ze sends
 
 package textparse
 

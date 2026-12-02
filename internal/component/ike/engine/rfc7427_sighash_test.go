@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7427.md -- Section 3 states the Digital Signature method as a
+// RFC: standards/rfc/short/rfc7427.md -- Section 3 states the Digital Signature method as a
 // conditional permission; Section 4 states which algorithm the signer may pick.
 //
 // VALIDATES: Ze emits AUTH method 14 only after a SIGNATURE_HASH_ALGORITHMS notify has

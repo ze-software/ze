@@ -3,7 +3,7 @@
 // Prefix-SIDs, Adj-SIDs, advertised algorithm) for `show ospf segment-routing`
 // and `show ospf ipv6 segment-routing`. It reads the process-global srWire keyed
 // by the engine's Router ID (spec-ospf-ext-5 AC-17).
-// RFC: rfc/short/rfc8665.md (§3 SRGB/SRLB); rfc/short/rfc8666.md (§4)
+// RFC: standards/rfc/short/rfc8665.md (§3 SRGB/SRLB); standards/rfc/short/rfc8666.md (§4)
 
 package ospf
 

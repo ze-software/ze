@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/transaction-protocol.md -- a plugin's verify, apply and rollback of one parsed config
-// RFC: rfc/short/rfc9234.md -- the per-peer role config the Section 5 filters read
+// RFC: standards/rfc/short/rfc9234.md -- the per-peer role config the Section 5 filters read
 // Related: config.go -- extractPeerRoleConfigs, the parse of the role leaves
 // Related: role.go -- the filter state this installs, and the learned-role prune
 

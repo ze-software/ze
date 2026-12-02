@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc6793.md — AS4_PATH / AS4_AGGREGATOR egress construction
+// RFC: standards/rfc/short/rfc6793.md — AS4_PATH / AS4_AGGREGATOR egress construction
 //
 // Requirement-bound tests for RFC 6793 over the two wireu egress rails
 // (ASPathEdit.Record for an EBGP prepend, TranscodeASPath for a narrowing

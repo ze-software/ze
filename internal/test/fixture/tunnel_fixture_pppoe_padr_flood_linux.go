@@ -5,7 +5,7 @@
 // Related: register_pppoe_padr_flood_linux.go -- registers tunnelPPPoEFloodReplay.
 // Related: tunnel_fixture_pppoe_linux.go -- tunnelPPPoEOpen, tunnelPPPoEDiscover,
 // the raw AF_PACKET client this personality reuses.
-// RFC: rfc/short/rfc2516.md -- PPPoE discovery and PADR admission; this file
+// RFC: standards/rfc/short/rfc2516.md -- PPPoE discovery and PADR admission; this file
 // carries no independent enforcement, only a client proving the AC's.
 
 package fixture

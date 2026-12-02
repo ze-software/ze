@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md — revised UPDATE error handling
+// RFC: standards/rfc/short/rfc7606.md — revised UPDATE error handling
 // Overview: session_validation.go — enforceRFC7606, the receive-path walk
 //
 // The eager attribute span index (plan/spec-wire-edit-1-base-index.md) is published as part

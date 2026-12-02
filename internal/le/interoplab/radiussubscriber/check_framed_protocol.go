@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- real FreeRADIUS subscriber authorization.
 // Related: checkers.go -- xl2tpd redial and FreeRADIUS accounting observations.
-// RFC 2865 Section 1.1 -- see rfc/short/rfc2865.md.
+// RFC 2865 Section 1.1 -- see standards/rfc/short/rfc2865.md.
 package radiussubscriber
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc4271.md — UPDATE message format (Section 4.3)
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message format (Section 4.3)
 // Overview: message.go — Message interface and writeHeader
 // Detail: update_build.go — UPDATE builder infrastructure
 // Detail: update_split.go — UPDATE splitting and chunking

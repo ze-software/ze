@@ -1,8 +1,8 @@
 // Design: docs/architecture/testing/interop.md -- the route server keeps a non-ADD-PATH client on the elected route.
 // Related: check_special.go -- registry that dispatches this checker.
 // Related: check_rfc_predicate.go -- requireBIRDASPath, the one-path AS_PATH reading this checker relies on.
-// RFC: rfc/short/rfc4271.md -- Section 9.2, a withdrawn best is replaced by the remaining feasible route.
-// RFC: rfc/short/rfc7947.md -- Section 2.3.2, a non-ADD-PATH client holds the route server's elected route.
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.2, a withdrawn best is replaced by the remaining feasible route.
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.3.2, a non-ADD-PATH client holds the route server's elected route.
 package bgp
 
 import (

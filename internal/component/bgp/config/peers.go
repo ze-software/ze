@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/syntax.md — peer configuration extraction and route expansion
-// RFC: rfc/short/rfc2545.md — Section 3, the leaves that feed the global next-hop slot
-// RFC: rfc/short/rfc4486.md — per-family prefix limits and the teardown they cause
+// RFC: standards/rfc/short/rfc2545.md — Section 3, the leaves that feed the global next-hop slot
+// RFC: standards/rfc/short/rfc4486.md — per-family prefix limits and the teardown they cause
 // Related: loader_prefix.go — prefix expansion for route splitting
 // Related: loader_routes.go — BGP route type conversion
 

@@ -2,8 +2,8 @@
 // ISO/IEC 10589 clause 9.5/9.6 (IIH layout), clause 9.10 (Padding TLV 8),
 // section 8.2 (hold time = hello-interval * hold-multiplier).
 //
-// RFC: rfc/short/rfc1195.md -- TLV 1 (Area Addresses), 129 (Protocols Supported), 132 (IP Interface Address)
-// RFC: rfc/short/rfc5303.md -- TLV 240 (P2P Three-Way Adjacency)
+// RFC: standards/rfc/short/rfc1195.md -- TLV 1 (Area Addresses), 129 (Protocols Supported), 132 (IP Interface Address)
+// RFC: standards/rfc/short/rfc5303.md -- TLV 240 (P2P Three-Way Adjacency)
 //
 // This file is the constructor of the FULL IIH bytes, INCLUDING the Padding TLV
 // (8) sized to the interface MTU. Per the umbrella "Final PDU bytes: padding

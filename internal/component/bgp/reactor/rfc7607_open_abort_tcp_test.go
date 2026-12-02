@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md -- OPEN refusal closes TCP
 // Related: rfc7607_session_open_as_test.go -- existing notification and FSM assertions
 // Related: session_open_as.go -- rejectOpenPeerAS owns notification and socket closure
-// RFC 7607 Section 2 -- see rfc/short/rfc7607.md
+// RFC 7607 Section 2 -- see standards/rfc/short/rfc7607.md
 
 package reactor
 

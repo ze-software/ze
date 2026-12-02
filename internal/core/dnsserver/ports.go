@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/secure-transports.md -- the RFC 7858 port rules for every DNS listener and client
 // Related: secure.go -- ParseSecureLeaves, which refuses DNS over TLS on port 53
-// RFC: rfc/short/rfc7858.md -- RFC7858-3.1-3, RFC7858-3.1-6, RFC7858-3.1-7, RFC7858-3.1-8
+// RFC: standards/rfc/short/rfc7858.md -- RFC7858-3.1-3, RFC7858-3.1-6, RFC7858-3.1-7, RFC7858-3.1-8
 
 package dnsserver
 

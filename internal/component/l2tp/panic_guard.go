@@ -1,5 +1,5 @@
 // Design: docs/guide/monitoring.md -- the l2tp rows of the contained-panic table
-// RFC: rfc/short/rfc2661.md -- the StopCCN a contained control panic sends
+// RFC: standards/rfc/short/rfc2661.md -- the StopCCN a contained control panic sends
 // Related: reactor.go -- handle, the control task's boundary
 // Related: drain.go -- callAuthHandler and callPoolHandler, the handler tasks
 // Related: teardown.go -- teardownTunnel, the path a contained panic ends a tunnel by

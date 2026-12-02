@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- path attribute encoding
-// RFC: rfc/short/rfc9012.md -- Tunnel Encapsulation Attribute (code 23)
+// RFC: standards/rfc/short/rfc9012.md -- Tunnel Encapsulation Attribute (code 23)
 //
 // TunnelEncap implements the Tunnel Encapsulation attribute (RFC 9012).
 //

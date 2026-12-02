@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- multihop virtual-link lifecycle.
-// RFC: rfc/short/rfc2328.md Section 15; rfc/short/rfc5340.md Section 4.2.
+// RFC: standards/rfc/short/rfc2328.md Section 15; standards/rfc/short/rfc5340.md Section 4.2.
 package bgp
 
 import (

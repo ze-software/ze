@@ -1,6 +1,6 @@
 // Design: docs/guide/ospf.md -- Unnumbered point-to-point interfaces
 // Related: interface_addr.go -- interfaceUnnumbered, helloNetworkMask
-// RFC: rfc/short/rfc2328.md (RFC2328-8.1-1)
+// RFC: standards/rfc/short/rfc2328.md (RFC2328-8.1-1)
 
 package ospf
 

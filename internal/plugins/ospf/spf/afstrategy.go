@@ -12,7 +12,7 @@
 // (Intra-Area-Prefix / Link LSAs, supplied by the engine) plugs in without
 // touching the shared Computer or duplicating the FSM/flooding/Dijkstra.
 //
-// RFC: rfc/short/rfc2328.md (sec 16.1), rfc/short/rfc5340.md (App A.4)
+// RFC: standards/rfc/short/rfc2328.md (sec 16.1), standards/rfc/short/rfc5340.md (App A.4)
 
 package spf
 

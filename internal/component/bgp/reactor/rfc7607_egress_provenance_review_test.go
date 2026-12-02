@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- final-writer provenance
 // Related: session_rfc7607.go -- post-policy AS-zero replacement
 // Related: forward_provenance.go -- section identity bound before writer admission
-// RFC: rfc/short/rfc7607.md -- Section 2 forbids propagating AS zero
+// RFC: standards/rfc/short/rfc7607.md -- Section 2 forbids propagating AS zero
 // RFC naming: untagged -- source-ownership regression controls await their own native fault proof before gaining conformance tags.
 
 package reactor

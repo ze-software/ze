@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 5.4 typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4 typed NLRI
 // Overview: session_validation_nlritype.go -- the ingress filter these tests drive
 //
 // RFC 7606 Section 5.4 names three typed address families in its own text: MCAST-VPN

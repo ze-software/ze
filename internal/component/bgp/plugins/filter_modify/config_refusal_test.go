@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/transaction-protocol.md -- no-prepend and import as-path-prepend refusal
-// RFC: rfc/short/rfc7705.md -- Section 3.3 No Prepend Inbound conflicts with active import as-path-prepend
+// RFC: standards/rfc/short/rfc7705.md -- Section 3.3 No Prepend Inbound conflicts with active import as-path-prepend
 
 package filter_modify
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP Skew_Time / Master_Down_Interval math
-// RFC: rfc/short/rfc9568.md (VRRPv3 Algorithms) and rfc/short/rfc3768.md (VRRPv2 Algorithms)
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3 Algorithms) and standards/rfc/short/rfc3768.md (VRRPv2 Algorithms)
 //
 // Timer arithmetic for the VRRP FSM. Unit discipline (spec risk R-2): every
 // interval crossing the FSM boundary is an integer MILLISECOND count; every

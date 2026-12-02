@@ -1,5 +1,5 @@
 // Design: docs/architecture/flowexport/flow-export-0-umbrella.md -- IPFIX UDP sender.
-// RFC: rfc/short/rfc7011.md -- UDP checksum on the sender socket.
+// RFC: standards/rfc/short/rfc7011.md -- UDP checksum on the sender socket.
 
 //go:build integration && linux
 

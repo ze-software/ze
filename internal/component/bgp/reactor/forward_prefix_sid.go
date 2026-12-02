@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- egress attribute modification on the forward rails
-// RFC: rfc/short/rfc8669.md -- the Prefix-SID leaves the SR domain only when configured (Section 8)
+// RFC: standards/rfc/short/rfc8669.md -- the Prefix-SID leaves the SR domain only when configured (Section 8)
 // Related: peer_forward_facts.go -- the sibling applyFacts* egress decisions
 // Related: forward_local_pref.go -- payloadHasAttr, and the same shape for RFC 4271 Section 5.1.5
 // Related: reactor_api_forward.go -- forwardUpdateCore, the general forward rail

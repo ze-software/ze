@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5880.md -- Section 6.7.3 / 6.8.1 (RcvAuthSeq)
+// Design: standards/rfc/short/rfc5880.md -- Section 6.7.3 / 6.8.1 (RcvAuthSeq)
 //
 // Sequence-number replay protection for Keyed and Meticulous Keyed
 // authentication. RFC 5880 Section 6.8.1 describes bfd.RcvAuthSeq as

@@ -1,6 +1,6 @@
 //go:build linux
 
-// RFC: rfc/short/rfc9568.md -- Section 7.3 / errata 7947/7949 (gratuitous ARP)
+// RFC: standards/rfc/short/rfc9568.md -- Section 7.3 / errata 7947/7949 (gratuitous ARP)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- AF_PACKET gratuitous-ARP sender on the macvlan
 //
 // The gratuitous-ARP announce socket is an AF_PACKET/SOCK_RAW socket bound to the

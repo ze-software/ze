@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- one Child SA receives both ESP forms
 // Related: doctor.go -- the sibling ike readiness checks
 // Related: doctor_runtime.go -- engineDoctorChecks, where this runtime check is declared and dispatched
-// RFC: rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
+// RFC: standards/rfc/short/rfc7296.md -- receive both ESP forms at any time (Section 2.23)
 
 package engine
 

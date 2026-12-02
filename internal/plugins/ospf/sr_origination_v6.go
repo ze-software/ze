@@ -8,7 +8,7 @@
 // sr/codec_v6.go. Inter-area propagation (AC-15) lives in sr_interarea_v6.go. The E-LSA
 // types are in v6ManagedSelfTypes so the stale-flush refreshes/withdraws them like every
 // other self-LSA (SR off -> nothing originated -> the flush MaxAges any residue).
-// RFC: rfc/short/rfc8666.md (§6 Prefix-SID, §7 Adj-SID); RFC 8362 §3 (Extended-LSA TLVs)
+// RFC: standards/rfc/short/rfc8666.md (§6 Prefix-SID, §7 Adj-SID); RFC 8362 §3 (Extended-LSA TLVs)
 
 package ospf
 

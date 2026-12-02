@@ -2,7 +2,7 @@
 // Related: filter_chain.go -- decodeFilterRawOverride, the raw answer under test.
 // Related: session_tunnel_encap.go -- applyTunnelEncap, the guard the raw answer reuses.
 // Related: filter_library.go -- runLibraryChain, the library chain's raw answer under test.
-// RFC 9012 Section 13 -- see rfc/short/rfc9012.md.
+// RFC 9012 Section 13 -- see standards/rfc/short/rfc9012.md.
 
 package reactor
 

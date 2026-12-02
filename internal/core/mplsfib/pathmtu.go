@@ -1,7 +1,7 @@
 // Design: docs/architecture/mpls/mpls-kernel.md -- the path MTU floor on a push route
 // Related: events.go -- Entry.PathMTU carries the value this floor bounds
-// RFC: rfc/short/rfc3032.md
-// RFC: rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc3032.md
+// RFC: standards/rfc/short/rfc3209.md
 
 package mplsfib
 

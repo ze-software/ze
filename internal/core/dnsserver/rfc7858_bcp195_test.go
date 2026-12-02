@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/secure-transports.md -- the DoT listener's TLS policy
-// RFC: rfc/short/rfc7858.md -- RFC7858-8-1, BCP 195 (RFC 9325) cipher suites
+// RFC: standards/rfc/short/rfc7858.md -- RFC7858-8-1, BCP 195 (RFC 9325) cipher suites
 
 package dnsserver
 

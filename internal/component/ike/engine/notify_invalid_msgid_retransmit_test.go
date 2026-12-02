@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-13-rekey-wire.md -- RFC 7296 Section 2.3 message-ID handling
-// RFC: rfc/short/rfc7296.md -- retransmission carries the request's own Message ID (Section 2.1)
+// RFC: standards/rfc/short/rfc7296.md -- retransmission carries the request's own Message ID (Section 2.1)
 
 package engine
 

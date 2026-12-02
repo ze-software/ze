@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-DOWN lease lifetime.
 // Related: rib_source_output_test.go -- GR purge and expiry source-output settlement.
-// RFC: rfc/short/rfc4271.md -- Section 6 route invalidation and peer advertisement order.
+// RFC: standards/rfc/short/rfc4271.md -- Section 6 route invalidation and peer advertisement order.
 package rib
 
 import (

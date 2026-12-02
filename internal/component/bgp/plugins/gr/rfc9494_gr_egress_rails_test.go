@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- LLGR egress filter
-// RFC: rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route on every rail
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, a received LLGR_STALE route on every rail
 // Related: gr_egress.go -- LLGREgressFilter and advertisedStaleLevel, the decision under test
 // Related: gr_ingress.go -- llgrStaleFromSource, the predicate the rebuilt-route recovery reuses
 

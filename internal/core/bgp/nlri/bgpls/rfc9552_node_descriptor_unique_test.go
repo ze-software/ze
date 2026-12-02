@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- BGP-LS descriptor TLV encoding
-// RFC: rfc/short/rfc9552.md -- RFC9552-5.2.1.4-1, the sender half
+// RFC: standards/rfc/short/rfc9552.md -- RFC9552-5.2.1.4-1, the sender half
 // Related: types_descriptor.go -- NodeDescriptor.WriteTo, the producer under test
 //
 // VALIDATES: the Node Descriptor encoder writes each sub-TLV type at most once,

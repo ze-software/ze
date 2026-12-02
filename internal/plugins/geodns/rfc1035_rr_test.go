@@ -1,7 +1,7 @@
 // Design: docs/architecture/dns/geodns.md -- geodns stamps every RR header
 // through hdr and bounds every configurable TTL in parseConfig. This file reads
 // the resulting TTL and RDLENGTH off the packed octets of geodns's own reply.
-// RFC: rfc/short/rfc1035.md -- the RR fields of section 4.1.3 and the TTL size
+// RFC: standards/rfc/short/rfc1035.md -- the RR fields of section 4.1.3 and the TTL size
 // limit of section 2.3.4
 
 package geodns

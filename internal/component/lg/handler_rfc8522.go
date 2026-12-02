@@ -2,7 +2,7 @@
 // Overview: server.go -- LG server and route registration
 // Related: handler_api.go -- Birdwatcher REST API handlers
 // Related: prefix_lookup.go -- prefix and address validation for route queries
-// RFC 8522 -- see rfc/short/rfc8522.md
+// RFC 8522 -- see standards/rfc/short/rfc8522.md
 
 package lg
 

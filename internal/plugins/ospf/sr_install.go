@@ -10,8 +10,8 @@
 // an mpls-fib push/swap/pop toward the SPF next-hop. Stale FECs are withdrawn
 // idempotently. Shared logic; only the LSDB carriage the maps are built from differs
 // by address family.
-// RFC: rfc/short/rfc8665.md -- §5 outgoing label
-// RFC: rfc/short/rfc8666.md -- §6 outgoing label
+// RFC: standards/rfc/short/rfc8665.md -- §5 outgoing label
+// RFC: standards/rfc/short/rfc8666.md -- §6 outgoing label
 
 package ospf
 

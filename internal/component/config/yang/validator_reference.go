@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: reference_path.go — schema navigation of a leafref path
 // Related: validator.go — validateLeafValue dispatches the three reference kinds here
-// RFC: rfc/short/rfc7950.md -- Sections 9.9, 9.10 and 9.13
+// RFC: standards/rfc/short/rfc7950.md -- Sections 9.9, 9.10 and 9.13
 
 package yang
 

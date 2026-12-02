@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- RFC 4724 Section 4.1 Restarting Speaker forwarding preservation
 // Related: fibkernel.go -- startupSweep, processEvent, sweepStale, run, waitAndSweepStale
 // Related: register.go -- parseFIBConfig (FlushOnStop default false)
-// RFC 4724 Section 4.1 -- see rfc/short/rfc4724.md
+// RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
 package fibkernel
 

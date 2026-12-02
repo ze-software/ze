@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — labeled unicast NLRI plugin
-// RFC: rfc/short/rfc8277.md
+// RFC: standards/rfc/short/rfc8277.md
 //
 // Package bgp_labeled implements Labeled Unicast NLRI (RFC 8277, SAFI 4).
 package labeled

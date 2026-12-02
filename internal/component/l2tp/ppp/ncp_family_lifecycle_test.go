@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- independent NCP resource lifetimes
 // Related: ncp.go -- handleNCPPacket, performNCPAction and onNCPOpened
-// RFC: rfc/short/rfc1661.md -- Sections 3.6, 3.7 and 4.4
+// RFC: standards/rfc/short/rfc1661.md -- Sections 3.6, 3.7 and 4.4
 
 package ppp
 

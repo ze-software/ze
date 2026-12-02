@@ -1,9 +1,9 @@
 // Design: docs/architecture/ospf/ospf-ext-9-graceful-restart.md -- GR helper (restart-aid) state machine.
 // Related: gr.go (grManager), instance.go (lsdbTopology injects helped neighbors).
-// RFC: rfc/short/rfc3623.md sec 3 (keep advertising X, keep X as DR), sec 3.1 (entry checks),
+// RFC: standards/rfc/short/rfc3623.md sec 3 (keep advertising X, keep X as DR), sec 3.1 (entry checks),
 //
 //	sec 3.2 (exit triggers incl. strict LSA checking + the stub-area exception);
-//	rfc/short/rfc5187.md sec 2 (OSPFv3 keys X by Advertising Router).
+//	standards/rfc/short/rfc5187.md sec 2 (OSPFv3 keys X by Advertising Router).
 package ospf
 
 import (

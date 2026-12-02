@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md -- Fast Reroute tests
-// RFC: rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc4090.md
 //
 // VALIDATES: RFC 4090 Fast Reroute end to end -- FAST_REROUTE/SESSION_ATTRIBUTE
 // codecs and protection flags (AC-1); a transit PLR arming a configured bypass

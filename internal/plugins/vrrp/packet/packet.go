@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc9568.md -- VRRPv3 Advertisement wire format (Section 5.1-5.2)
-// RFC: rfc/short/rfc3768.md -- VRRPv2 Advertisement wire format (Section 5.1-5.3)
+// RFC: standards/rfc/short/rfc9568.md -- VRRPv3 Advertisement wire format (Section 5.1-5.2)
+// RFC: standards/rfc/short/rfc3768.md -- VRRPv2 Advertisement wire format (Section 5.1-5.3)
 // Design: ai/rules/performance.md -- WriteTo(buf, off) int contract
 //
 // Package packet implements the VRRP Advertisement codec for VRRPv3 (RFC 9568,

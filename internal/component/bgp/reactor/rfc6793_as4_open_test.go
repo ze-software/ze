@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc6793.md — four-octet AS capability advertisement and AS_TRANS in OPEN
+// RFC: standards/rfc/short/rfc6793.md — four-octet AS capability advertisement and AS_TRANS in OPEN
 //
 // Drives sendOpen (session_negotiate.go) through a real Accept over net.Pipe and
 // inspects the OPEN this speaker puts on the wire.

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP tunnel authentication (CHAP-MD5)
-// RFC: rfc/short/rfc2661.md — RFC 2661 Section 4.4.3 (Challenge/Response AVPs), Section 5.1.1 (tunnel authentication)
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Section 4.4.3 (Challenge/Response AVPs), Section 5.1.1 (tunnel authentication)
 // Related: avp.go — MsgSCCRP/MsgSCCCN constants drive ChapID{SCCRP,SCCCN}
 
 package l2tp

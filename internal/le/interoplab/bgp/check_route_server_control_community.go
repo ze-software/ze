@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- a route server acts on, then removes, its large control communities.
 // Related: check_special.go -- registry that dispatches this checker.
 // Related: check_rfc_predicate.go -- requireBIRDASPath, the one-path AS_PATH reading this checker relies on.
-// RFC: rfc/short/rfc7947.md -- Section 2.2.2.1, the prepend is applied only on the client's request.
+// RFC: standards/rfc/short/rfc7947.md -- Section 2.2.2.1, the prepend is applied only on the client's request.
 package bgp
 
 import (

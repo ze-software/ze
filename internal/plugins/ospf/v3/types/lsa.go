@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospfv3-1-types.md -- LSType (with embedded flooding scope) + LSAKey.
-// RFC: rfc/short/rfc5340.md (§A.4.2.1 LS type, U/S2/S1 bits and function codes),
-// rfc/short/rfc7770.md (§2.2 Router Information LSA, function code 12, U-bit set)
+// RFC: standards/rfc/short/rfc5340.md (§A.4.2.1 LS type, U/S2/S1 bits and function codes),
+// standards/rfc/short/rfc7770.md (§2.2 Router Information LSA, function code 12, U-bit set)
 //
 // OSPFv3 widens the LS Type to 16 bits and embeds the flooding scope: the top bit is the
 // U-bit (unknown-LSA handling) and the next two bits (S2,S1) select link-local / area /

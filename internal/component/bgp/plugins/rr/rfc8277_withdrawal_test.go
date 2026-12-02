@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- withdrawal framing of a labeled route
-// RFC: rfc/short/rfc8277.md -- RFC8277-2.4-1, the Compatibility field on receipt
+// RFC: standards/rfc/short/rfc8277.md -- RFC8277-2.4-1, the Compatibility field on receipt
 
 package rr
 

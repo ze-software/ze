@@ -6,7 +6,7 @@
 // not PHP at this ABR); a Prefix-SID for a prefix directly attached to the ABR keeps its
 // originated flags. The prefix carriage is the Extended Prefix Range TLV (type 9, Range
 // Size 1), whose value codec is fully shared with the IPv4 range advertisement.
-// RFC: rfc/short/rfc8666.md (§8.2 inter-area propagation, §6 NP/E on propagated prefixes)
+// RFC: standards/rfc/short/rfc8666.md (§8.2 inter-area propagation, §6 NP/E on propagated prefixes)
 
 package ospf
 

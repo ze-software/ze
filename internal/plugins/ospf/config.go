@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-4-component-config.md -- OSPFv2 config resolution
 // Related: yang/ze-ospf-conf.yang -- schema this resolver consumes
-// RFC: rfc/short/rfc3101.md -- NSSA translate-role / stability-interval config
+// RFC: standards/rfc/short/rfc3101.md -- NSSA translate-role / stability-interval config
 //
 // Config flows file -> YANG schema -> validated tree -> SDK ConfigSection as
 // root-wrapped JSON ({"ospf": {...}}). Tree.ToMap renders scalar leaves as

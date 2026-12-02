@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- BGP-LS receive-path fault management
-// RFC: rfc/short/rfc9552.md -- Section 8.2.2, semantic errors are not malformations
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2, semantic errors are not malformations
 // Overview: session_validation.go -- enforceRFC7606 applies the verdict on the receive path
 // Related: rfc9552_nlri_test.go -- the Section 8.2.2 syntactic walk of the Link-State NLRI
 // Related: rfc9552_test.go -- the Section 8.2.2 syntactic walk of the BGP-LS Attribute

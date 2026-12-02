@@ -4,8 +4,8 @@
 // Detail: register_signature_ecdsa.go -- ECDSA with the hash its curve names
 // Detail: register_signature_eddsa.go -- Ed25519 under the Identity hash
 // Detail: register_signature_ed448.go -- Ed448 under the Identity hash
-// RFC: rfc/short/rfc7427.md -- Digital Signature AUTH method 14
-// RFC: rfc/full/rfc8420.txt -- the Identity hash (no summary: no release profile lists RFC 8420)
+// RFC: standards/rfc/short/rfc7427.md -- Digital Signature AUTH method 14
+// RFC: standards/rfc/full/rfc8420.txt -- the Identity hash (no summary: no release profile lists RFC 8420)
 package engine
 
 import (

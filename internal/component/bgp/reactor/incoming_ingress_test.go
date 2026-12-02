@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- validated incoming admission.
 // Related: rfc4271_incoming_listener_test.go -- real listener and useful incumbent.
-// RFC 4271 Sections 6.1, 6.2 and 8.2.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Sections 6.1, 6.2 and 8.2.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

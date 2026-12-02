@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/json-format.md -- one key per family in "nlri"
-// RFC: rfc/short/rfc7606.md -- Section 5.1, NLRI fields in any combination
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.1, NLRI fields in any combination
 
 package format
 

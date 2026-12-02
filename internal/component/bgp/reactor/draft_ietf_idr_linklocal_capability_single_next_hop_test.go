@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- Link-Local-only egress scope
 // Related: next_hop_auto_relay_test.go -- socket fixtures for both forwarding paths
 // Related: forward_next_hop.go -- effective next-hop and off-link withholding
-// RFC: rfc/short/draft-ietf-idr-linklocal-capability.md -- Section 4 item 3
+// RFC: standards/rfc/short/draft-ietf-idr-linklocal-capability.md -- Section 4 item 3
 package reactor
 
 import (

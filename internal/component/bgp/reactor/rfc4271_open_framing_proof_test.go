@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md -- OPEN errors reach the wire
 // Related: rfc4271_session_core4271_test.go -- core4271ReadMessage
 // Related: rfc4271_collision_open_receipt_test.go -- second-connection controls
-// RFC: rfc/short/rfc4271.md -- Section 6.2, including outer parameter framing
+// RFC: standards/rfc/short/rfc4271.md -- Section 6.2, including outer parameter framing
 
 package reactor
 

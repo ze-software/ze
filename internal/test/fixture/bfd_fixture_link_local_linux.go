@@ -1,5 +1,5 @@
 // Design: docs/architecture/bfd.md -- "One session per neighbor": the zone reconciled on receive and on send
-// RFC: rfc/short/rfc5881.md
+// RFC: standards/rfc/short/rfc5881.md
 // Overview: bfd_fixture_link_local.go -- the frame, the capture reading and the session reading this drives
 // Related: register_bfd_linux.go -- registers the three fixtures below
 //

@@ -2,8 +2,8 @@
 // ISO/IEC 10589 section 8.2 (adjacency), section 8.2.3 (hold-timer timeout),
 // clause 9.5/9.6 (IIH decode).
 //
-// RFC: rfc/short/rfc5303.md -- P2P three-way state derived for our TLV 240
-// RFC: rfc/short/rfc1195.md -- TLV 132/232 stored as the SPF next-hop source
+// RFC: standards/rfc/short/rfc5303.md -- P2P three-way state derived for our TLV 240
+// RFC: standards/rfc/short/rfc1195.md -- TLV 132/232 stored as the SPF next-hop source
 //
 // This file is the circuit's runtime glue: it decodes a received IIH with the
 // spec-isis-2 codec, builds the FSM input, drives the pure FSM, emits session

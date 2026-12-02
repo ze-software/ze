@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm-open-sent.md — the OpenSent "any other event" row
 // Related: docs/architecture/behavior/fsm-open-confirm.md — the OpenConfirm "any other event" row
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, OpenSent and OpenConfirm states
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, OpenSent and OpenConfirm states
 
 package reactor
 

@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Child SA creation and teardown
 // Detail: ts_narrow.go -- traffic-selector narrowing, policy, and port encoding
 // Related: redistribute.go -- independent source instance retained across rekey
-// RFC: rfc/short/rfc7296.md -- Child SA keying material (Section 2.17), Traffic Selectors (Section 2.9)
+// RFC: standards/rfc/short/rfc7296.md -- Child SA keying material (Section 2.17), Traffic Selectors (Section 2.9)
 
 package engine
 

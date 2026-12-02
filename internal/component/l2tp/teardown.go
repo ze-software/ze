@@ -1,6 +1,6 @@
 // Design: docs/guide/l2tp.md -- operator-initiated teardown
-// RFC: rfc/short/rfc2661.md -- StopCCN and CDN Result Codes
-// RFC: rfc/short/rfc2866.md -- Acct-Terminate-Cause named by each teardown
+// RFC: standards/rfc/short/rfc2661.md -- StopCCN and CDN Result Codes
+// RFC: standards/rfc/short/rfc2866.md -- Acct-Terminate-Cause named by each teardown
 // Related: reactor.go -- owns tunnelsByLocalID and tunnelsByPeer
 // Related: snapshot.go -- read-side API, sibling to this write-side API
 

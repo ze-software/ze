@@ -1,6 +1,6 @@
 // Design: docs/guide/monitoring.md -- the ike rows of the contained-panic table
 // Detail: docs/architecture/ike/ipsec-7-ikev2-engine.md -- inbound dispatch
-// RFC: rfc/short/rfc7296.md -- the Delete a contained panic in an established SA sends
+// RFC: standards/rfc/short/rfc7296.md -- the Delete a contained panic in an established SA sends
 // Related: register.go -- dispatchInbound and dispatchNATTInbound, which hand each datagram to deliverDatagram
 // Related: established.go -- maintainSA, whose owner loop handles each message through handleOwnedInboundGuarded
 

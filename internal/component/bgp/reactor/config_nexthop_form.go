@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md — peer transport and next-hop configuration
-// RFC: rfc/short/rfc2545.md — Section 3, the first address of the Next Hop field is the global one
+// RFC: standards/rfc/short/rfc2545.md — Section 3, the first address of the Next Hop field is the global one
 // Overview: config.go — parsePeerFromTree, the peer config tree parser
 // Related: link_scope.go — Section 3's inclusion condition, decided against the host interface table
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- AUTH payload of an EAP exchange
-// RFC: rfc/short/rfc7296.md -- Section 2.15: AUTH = prf(prf(Shared Secret, "Key Pad for IKEv2"), signed octets)
-// RFC: rfc/short/rfc7296.md -- Section 2.16: which secret an EAP exchange puts in that formula
+// RFC: standards/rfc/short/rfc7296.md -- Section 2.15: AUTH = prf(prf(Shared Secret, "Key Pad for IKEv2"), signed octets)
+// RFC: standards/rfc/short/rfc7296.md -- Section 2.16: which secret an EAP exchange puts in that formula
 
 package engine
 

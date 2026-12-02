@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: dataplane.go -- SPParams and PolicyInfo, the entries a role names
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
 
 package dataplane
 

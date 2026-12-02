@@ -1,5 +1,5 @@
-// Design: rfc/short/rfc7606.md -- Section 5.4, typed NLRI
-// RFC: rfc/short/rfc7606.md -- Section 5.4; rfc/short/draft-ietf-bess-mup-safi.md -- Sections 3.1, 3.3.3, and 3.3.6
+// Design: standards/rfc/short/rfc7606.md -- Section 5.4, typed NLRI
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4; standards/rfc/short/draft-ietf-bess-mup-safi.md -- Sections 3.1, 3.3.3, and 3.3.6
 // Related: types.go -- MUPRouteType and MUPArchType constants, the set this reports on
 // Related: codes.go -- doctor-bgp-mup-locator-unresolved and doctor-bgp-mup-locator-mismatch
 //

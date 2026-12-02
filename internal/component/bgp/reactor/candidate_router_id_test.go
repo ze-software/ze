@@ -1,7 +1,7 @@
 // Design: docs/guide/configuration.md -- AS-wide identifier claims follow each connection.
 // Related: peer_session_factory.go -- validator attached before either TCP rail.
 // Related: rfc4271_incoming_listener_test.go -- actual listener and Peer lifecycle.
-// RFC 6286 Section 2.1 -- see rfc/short/rfc6286.md.
+// RFC 6286 Section 2.1 -- see standards/rfc/short/rfc6286.md.
 package reactor
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- RIB snapshot MP_REACH_NLRI abbreviation
-// RFC: rfc/short/rfc6396.md -- Section 4.3.4, abbreviated MP_REACH_NLRI in RIB entries
+// RFC: standards/rfc/short/rfc6396.md -- Section 4.3.4, abbreviated MP_REACH_NLRI in RIB entries
 // Related: rib_mrt.go -- reconstructWireAttrs, appendOtherAttrsWireForMRT
 
 package rib

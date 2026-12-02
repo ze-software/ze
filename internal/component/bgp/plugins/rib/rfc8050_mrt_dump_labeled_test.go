@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- RIB snapshot bridge for MRT TABLE_DUMP_V2, the RIB_GENERIC NLRI
-// RFC: rfc/short/rfc8050.md -- Section 4.2, the raw NLRI of RIB_GENERIC and RIB_GENERIC_ADDPATH
+// RFC: standards/rfc/short/rfc8050.md -- Section 4.2, the raw NLRI of RIB_GENERIC and RIB_GENERIC_ADDPATH
 // Related: rib_mrt.go -- dumpRIBForMRT
 // Related: storage/familyrib_wire.go -- FamilyRIB.IterateWire, the walk that rebuilds a labeled NLRI
 // Related: rfc8050_mrt_dump_path_test.go -- dumpRIBThroughMRT, the real path these tests drive

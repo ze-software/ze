@@ -1,6 +1,6 @@
 // Design: docs/architecture/aaa-tacacs.md
 // Related: authen.go, author.go, acct.go -- body codecs using these rules.
-// RFC 8907 Section 3.7 -- see rfc/short/rfc8907.md.
+// RFC 8907 Section 3.7 -- see standards/rfc/short/rfc8907.md.
 // PRECIS: golang.org/x/text v0.41.0, https://go.googlesource.com/text/+/refs/tags/v0.41.0/secure/precis/.
 package tacacs
 
@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ze-software/ze/internal/component/aaa"
-
 	"golang.org/x/text/secure/precis"
+
+	"github.com/ze-software/ze/internal/component/aaa"
 )
 
 // prepareUsername preserves absent optional fields; callers requiring a user

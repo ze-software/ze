@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5882.md -- BFD client contract
+// Design: standards/rfc/short/rfc5882.md -- BFD client contract
 // Related: service.go -- consumer-facing Service interface
 //
 // Public types exposed to BFD clients (BGP, OSPF, static routes, ...).

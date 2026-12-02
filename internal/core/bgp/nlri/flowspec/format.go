@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-flowspec.md — FlowSpec component value rendering
-// RFC: rfc/short/rfc5575.md
+// RFC: standards/rfc/short/rfc5575.md
 // Overview: types.go — core FlowSpec types, constants, and interface
 // Related: json.go — the AppendJSON methods that render through these helpers
 // Related: vocabulary.go — the name tables these helpers reverse

@@ -1,5 +1,5 @@
 // Design: encode.go — FlowSpec UPDATE encoding from a route command
-// RFC: rfc/short/rfc8955.md — traffic filtering actions (Section 7)
+// RFC: standards/rfc/short/rfc8955.md — traffic filtering actions (Section 7)
 
 package flowspec
 

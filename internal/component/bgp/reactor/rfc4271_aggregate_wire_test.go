@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- wire BGP UPDATE encoding of synthesized aggregate routes
 // Related: reactor_api_batch.go -- buildBatchAnnounceUpdate, planBatchAttrs (2-byte/4-byte AGGREGATOR, eBGP AS_PATH prepend, IPv6 MP_REACH_NLRI)
-// RFC 4271 Sections 5.1.7 and 9.2.2.2; RFC 9774 Section 5.2 -- see rfc/short/rfc4271.md and rfc/short/rfc9774.md
+// RFC 4271 Sections 5.1.7 and 9.2.2.2; RFC 9774 Section 5.2 -- see standards/rfc/short/rfc4271.md and standards/rfc/short/rfc9774.md
 
 package reactor
 

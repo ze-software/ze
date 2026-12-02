@@ -1,6 +1,6 @@
 // Design: docs/features/interfaces.md -- DHCPv4 client lifecycle
 // Overview: dhcp_v4_linux.go -- DHCPv4 lease state machine
-// RFC: rfc/short/rfc2131.md
+// RFC: standards/rfc/short/rfc2131.md
 
 //go:build linux
 

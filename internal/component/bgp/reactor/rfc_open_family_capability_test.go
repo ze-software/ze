@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/capabilities.md -- capabilities Ze advertises in its OPEN
-// RFC: rfc/short/rfc4760.md -- Multiprotocol capability per exchanged <AFI, SAFI> (Section 8)
-// RFC: rfc/short/rfc4684.md -- Route Target membership advertised as a Multiprotocol pair (Section 5)
-// RFC: rfc/short/rfc7911.md -- one ADD-PATH capability instance for every AFI/SAFI (Section 4)
+// RFC: standards/rfc/short/rfc4760.md -- Multiprotocol capability per exchanged <AFI, SAFI> (Section 8)
+// RFC: standards/rfc/short/rfc4684.md -- Route Target membership advertised as a Multiprotocol pair (Section 5)
+// RFC: standards/rfc/short/rfc7911.md -- one ADD-PATH capability instance for every AFI/SAFI (Section 4)
 //
 // These tests read the OPEN Ze itself builds from a peer's config
 // (parsePeerFromTree, then Session.buildOpen, then the optional parameters

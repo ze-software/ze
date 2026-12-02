@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the session-resumption leaf
 // Related: config_auth_policy.go -- parseSessionResumption, the producer under test
-// RFC: rfc/short/rfc9190.md -- Sections 2.1.2 and 2.1.3
+// RFC: standards/rfc/short/rfc9190.md -- Sections 2.1.2 and 2.1.3
 //
 // VALIDATES: the session-resumption leaf an operator writes reaches AuthConfig,
 // and a peer that never names it arrives with the YANG default of true.

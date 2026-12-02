@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- RFC 4724 Section 4.2 GR collision override
 // Related: session.go -- detectCollision, peerAdvertisedGRFamilies
 // Related: peer_connection.go -- finishCollisionHandoff
-// RFC 4724 Sections 4.2 and 5 -- see rfc/short/rfc4724.md
+// RFC 4724 Sections 4.2 and 5 -- see standards/rfc/short/rfc4724.md
 
 package reactor
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/dns/server-harness.md -- shapeAuthoritative sets AA
 // on every answer an authoritative Ze DNS server gives.
-// RFC: rfc/short/rfc2181.md -- RFC2181-5.4.1-9, the AA bit set correctly
+// RFC: standards/rfc/short/rfc2181.md -- RFC2181-5.4.1-9, the AA bit set correctly
 
 package dnsserver
 

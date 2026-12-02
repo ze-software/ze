@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS configured intermediate certificates
 // Detail: eap_tls.go -- the authenticator's tls.Config; revocation.go -- the chain check that follows
-// RFC: rfc/short/rfc5216.md -- Section 5.3
+// RFC: standards/rfc/short/rfc5216.md -- Section 5.3
 
 package eap
 

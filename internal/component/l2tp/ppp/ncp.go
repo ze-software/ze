@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- NCP coordinator
-// RFC: rfc/short/rfc1661.md -- RFC 1661 Section 5.4 (Configure-Reject), Section 6 (Configuration Option Length and Data handling)
+// RFC: standards/rfc/short/rfc1661.md -- RFC 1661 Section 5.4 (Configure-Reject), Section 6 (Configuration Option Length and Data handling)
 // Related: ip_events.go -- EventIPRequest + ipResponseMsg (handler boundary)
 // Related: session.go -- pppSession NCP state fields
 // Related: session_run.go -- runAuthPhase hands off to runNCPPhase

@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md — incoming connection ownership.
 // Related: delay_open_test.go — protocol timer clock and wire helpers.
-// RFC: rfc/short/rfc4271.md — Sections 8.2.1 and 8.2.2.
+// RFC: standards/rfc/short/rfc4271.md — Sections 8.2.1 and 8.2.2.
 // The admitted incoming OPEN exchange is tagged below; the other listener
 // cases remain untagged DelayOpen controls.
 

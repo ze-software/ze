@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/capabilities.md — capability negotiation
-// RFC: rfc/short/rfc5492.md — capability negotiation logic
+// RFC: standards/rfc/short/rfc5492.md — capability negotiation logic
 
 package capability
 

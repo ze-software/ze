@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- Accept_Mode dataplane enforcement
-// RFC: rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
 // Related: instance.go -- doInstallVIPs and doRemoveVIPs own this filter's lifetime
 //
 // RFC 9568 Section 6.4.3 states what an Active router does with a packet sent to

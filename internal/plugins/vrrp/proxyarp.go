@@ -1,6 +1,6 @@
 // Design: docs/guide/vrrp.md -- proxy ARP is refused on a VRRP interface
-// RFC: rfc/short/rfc5798.md -- RFC5798-8.1.3-1
-// RFC: rfc/short/rfc9568.md -- RFC9568-8.1.3-1
+// RFC: standards/rfc/short/rfc5798.md -- RFC5798-8.1.3-1
+// RFC: standards/rfc/short/rfc9568.md -- RFC9568-8.1.3-1
 // Related: groups.go -- extractGroupSpecs, the same interface walk
 // Related: register.go -- verifyVRRPConfigSections, parseAndVerify and the sysctl write guard registration
 

@@ -1,6 +1,6 @@
 // Design: docs/guide/l2tp.md -- CoA/DM listener
 //
-// RFC 5176 rows split out of the sign-off walk (rfc/extraction/rfc5176.json):
+// RFC 5176 rows split out of the sign-off walk (standards/rfc/extraction/rfc5176.json):
 // Sections 2.2, 3, 3.3, 3.5, 3.6 (Note 7) and 6.3. Every test drives the
 // Dynamic Authorization Server over a real UDP socket, the entry point a
 // Dynamic Authorization Client reaches, and reads the response it sends.

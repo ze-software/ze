@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- the Section 4.2 result-indication rows
+// RFC: standards/rfc/short/rfc3748.md -- the Section 4.2 result-indication rows
 //
 // RFC 3748 Section 4.2 states when each terminal packet is owed and when it is
 // forbidden. Six obligations are proven here, and all six are driven through one

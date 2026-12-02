@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md — route server plugin
-// RFC: rfc/short/rfc7313.md — BoRR/EoRR arrive on the "refresh" subscription as markers, not refresh requests
-// RFC: rfc/short/rfc5492.md — capability advertisement in OPEN optional parameter type 2 (supersedes RFC 3392)
+// RFC: standards/rfc/short/rfc7313.md — BoRR/EoRR arrive on the "refresh" subscription as markers, not refresh requests
+// RFC: standards/rfc/short/rfc5492.md — capability advertisement in OPEN optional parameter type 2 (supersedes RFC 3392)
 // Detail: worker.go — per-source-peer worker pool with backpressure
 // Detail: peer.go — PeerState tracking (families, up/down)
 // Detail: server_text.go — text event parsing (Event, FamilyOperation, OpenInfo types)

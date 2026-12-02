@@ -1,6 +1,6 @@
 // Design: docs/guide/bgp-role.md -- OTC preservation and the Internet-facing boundary.
 // Related: otc.go -- OTCEgressFilter; otc_filter.go -- both transport readers.
-// RFC 9234 Section 5 -- see rfc/short/rfc9234.md.
+// RFC 9234 Section 5 -- see standards/rfc/short/rfc9234.md.
 
 package role
 

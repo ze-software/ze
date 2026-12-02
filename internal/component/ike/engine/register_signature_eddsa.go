@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- AUTH payload computation
 // Overview: auth_signature_scheme.go -- the Digital Signature algorithm table this family joins
-// RFC: rfc/short/rfc7427.md -- Digital Signature AUTH method 14
-// RFC: rfc/full/rfc8420.txt -- EdDSA in IKEv2 (no summary: no release profile lists RFC 8420)
+// RFC: standards/rfc/short/rfc7427.md -- Digital Signature AUTH method 14
+// RFC: standards/rfc/full/rfc8420.txt -- EdDSA in IKEv2 (no summary: no release profile lists RFC 8420)
 package engine
 
 import (

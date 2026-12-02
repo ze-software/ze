@@ -3,7 +3,7 @@
 // Related: register.go -- OnConfigVerify, where a commit holding such an entry is refused
 // Related: apply.go -- applyConfig, where the start logs such an entry instead
 // Related: doctor_runtime.go -- engineDoctorChecks, where the ipsec-spd-forward-bypass check is declared
-// RFC: rfc/short/rfc4301.md -- stateful fragment checking for a port-scoped BYPASS (Section 7.4)
+// RFC: standards/rfc/short/rfc4301.md -- stateful fragment checking for a port-scoped BYPASS (Section 7.4)
 
 package engine
 

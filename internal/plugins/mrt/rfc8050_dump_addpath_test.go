@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- TABLE_DUMP_V2 ADD-PATH RIB snapshot writer
-// RFC: rfc/short/rfc8050.md -- Section 4.1, RIB Entries with Path Identifier
+// RFC: standards/rfc/short/rfc8050.md -- Section 4.1, RIB Entries with Path Identifier
 // Related: dump.go -- Component.writeTableDumpV2
 
 package mrt

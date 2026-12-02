@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-4-extended-link-prefix.md.
-// RFC 7684 Section 5 -- see rfc/short/rfc7684.md.
+// RFC 7684 Section 5 -- see standards/rfc/short/rfc7684.md.
 // VALIDATES: checksum-valid malformed extended LSAs stop at router ingress before
 // LSDB storage, acknowledgement or flooding, while valid and unknown applications pass.
 package ospf

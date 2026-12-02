@@ -1,12 +1,12 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS peer
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3, protected success result indication (Section 2.5)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3, protected success result indication (Section 2.5)
 //
 // The PEER half of Section 2.5. rfc9190_test.go pins the AUTHENTICATOR half,
 // which SENDS the indication; this file pins the peer that REQUIRES it.
 //
 // NO TEST HERE CARRIES AN `RFC requirement:` TAG, and that is deliberate. RFC
 // 9190 Section 2.5 addresses its procedure to the EAP-TLS server, and
-// rfc/short/rfc9190.md declares three requirement ids for the section:
+// standards/rfc/short/rfc9190.md declares three requirement ids for the section:
 // RFC9190-2.5-1 and RFC9190-2.5-2, both on what the server sends, and
 // RFC9190-2.5-3, a SHOULD about TLS error alerts. None of the three binds a
 // peer. Errata 7577 proposes a peer-side requirement and is in state Reported
@@ -24,7 +24,7 @@
 
 package eap
 
-// RFC naming: untagged -- RFC 9190 Section 2.5 binds the EAP-TLS server, and no requirement in rfc/short/rfc9190.md binds the peer these tests drive.
+// RFC naming: untagged -- RFC 9190 Section 2.5 binds the EAP-TLS server, and no requirement in standards/rfc/short/rfc9190.md binds the peer these tests drive.
 
 import (
 	"crypto/tls"

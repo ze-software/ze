@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the bgp-open-extended-params-boundary-frr scenario.
 // Related: register_open_boundary.go -- specialCheckers registry entry.
 // Related: ../../../core/bgp/capability/optional_params.go -- the one Optional Parameters packer under test.
-// RFC: rfc/short/rfc9072.md -- Section 2, the extended Optional Parameters encoding.
+// RFC: standards/rfc/short/rfc9072.md -- Section 2, the extended Optional Parameters encoding.
 package bgp
 
 import (

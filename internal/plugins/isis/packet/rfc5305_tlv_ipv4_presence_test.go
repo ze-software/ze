@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/isis.md -- TLV 135 encoding.
-// RFC: rfc/short/rfc5305.md -- Section 4.2 (the sub-TLV presence bit of TLV 135).
+// RFC: standards/rfc/short/rfc5305.md -- Section 4.2 (the sub-TLV presence bit of TLV 135).
 package packet
 
 import (

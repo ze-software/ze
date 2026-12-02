@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md — plugin->engine RPC framing
-// RFC: rfc/short/rfc4271.md -- Section 4, the 4096-octet ceiling on one UPDATE
-// RFC: rfc/short/rfc8654.md -- Section 3, the extended 65535-octet ceiling
+// RFC: standards/rfc/short/rfc4271.md -- Section 4, the 4096-octet ceiling on one UPDATE
+// RFC: standards/rfc/short/rfc8654.md -- Section 3, the extended 65535-octet ceiling
 // Overview: rib.go — relayRoutes, which walks a peer-up replay through this chunker
 // Related: rib_commands.go — the replay command whose relay this bounds
 

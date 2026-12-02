@@ -1,5 +1,5 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- priority-decrement tracking
-// RFC: rfc/short/rfc9568.md (VRRPv3) -- Section 5.2.4 priority, Section 8.3.2 priority spacing
+// RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 5.2.4 priority, Section 8.3.2 priority spacing
 // Related: routing_fixture_linux.go -- registers both fixtures below, beside the other VRRP ones
 //
 // The fixtures behind test/vrrp/vrrp-track.ci. They prove against a real kernel

@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- external SDK export-policy carrier.
-// RFC 9252 Section 3.2.1 -- see rfc/short/rfc9252.md.
+// RFC 9252 Section 3.2.1 -- see standards/rfc/short/rfc9252.md.
 // Related: test/plugin/srv6-service-export-control.ci -- per-peer wire assertions.
 package fixture
 

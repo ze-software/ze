@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-4-component-config.md -- OSPFv2 event bus types
 // Related: register.go -- registers the namespace and wires the EventBus
-// RFC: rfc/short/rfc5709.md (Section 3.2 last-key-expiration notification)
+// RFC: standards/rfc/short/rfc5709.md (Section 3.2 last-key-expiration notification)
 package ospf
 
 import (

@@ -1,8 +1,8 @@
 // Design: docs/architecture/config/yang-config-design.md — custom validators
 // Detail: validators_register.go — init registration of validators into registry
 // Related: schema.go — schema types and validation
-// RFC: rfc/short/rfc5301.md -- TLV 137 Dynamic Hostname: the 7-bit ASCII value and the domain-name content (sec 3)
-// RFC: rfc/short/rfc2181.md -- label and full-name length limits behind that domain-name reference (sec 11)
+// RFC: standards/rfc/short/rfc5301.md -- TLV 137 Dynamic Hostname: the 7-bit ASCII value and the domain-name content (sec 3)
+// RFC: standards/rfc/short/rfc2181.md -- label and full-name length limits behind that domain-name reference (sec 11)
 
 package config
 

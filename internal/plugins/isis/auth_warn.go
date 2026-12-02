@@ -1,7 +1,7 @@
 // Design: docs/architecture/isis/isis-10-auth.md -- the logged authentication error event.
 // Related: auth_wiring.go -- verifyFrame, the verify-reject site that calls this
 //
-// RFC: rfc/short/rfc5310.md -- sec 3.5, the error event on an authentication mismatch
+// RFC: standards/rfc/short/rfc5310.md -- sec 3.5, the error event on an authentication mismatch
 
 package isis
 

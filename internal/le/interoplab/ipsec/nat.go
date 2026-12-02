@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the address-translating middlebox of the IPsec lab.
 // Detail: ipsec.go -- the conditional peer this file configures.
 // Related: test/interop-ipsec/Dockerfile.nat -- the image the rules are installed in.
-// RFC: rfc/short/rfc7296.md -- transport mode NAT traversal (Section 2.23.1)
+// RFC: standards/rfc/short/rfc7296.md -- transport mode NAT traversal (Section 2.23.1)
 package ipsec
 
 import (

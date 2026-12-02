@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain: a replay runs export policy over the input it first read
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: reactor_api_batch.go -- announceNLRIBatch and buildBatchAnnounceUpdate, which build from the input
 // Related: sent_prepolicy.go -- capturePrePolicy, which records the input on the first send
 package reactor

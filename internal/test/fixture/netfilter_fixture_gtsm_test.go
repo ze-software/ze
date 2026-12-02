@@ -1,4 +1,4 @@
-// Design: rfc/short/rfc5082.md -- the listen-port floor a GTSM peer owes before the handshake
+// Design: standards/rfc/short/rfc5082.md -- the listen-port floor a GTSM peer owes before the handshake
 // Related: netfilter_fixture_gtsm.go -- checkGTSMRuleset, the related-ICMP judge
 // Related: netfilter_fixture_gtsm_listener.go -- rulePresent, the listener judge
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the Child SA's selectors are the negotiated ones
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.2-2
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.2-2
 
 package engine
 

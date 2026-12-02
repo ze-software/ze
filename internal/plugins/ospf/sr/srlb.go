@@ -2,7 +2,7 @@
 // plane. Bounded SRLB local-label allocator (the LDP nextLabel/MaxLabel bounded
 // 20-bit pool shape, seeded/capped by the configured SRLB range). Shared by both
 // address families; used for Adj-SID and LAN-Adj-SID local labels.
-// RFC: rfc/short/rfc8665.md (§3.3 SR Local Block; Adj-SIDs allocated from the SRLB)
+// RFC: standards/rfc/short/rfc8665.md (§3.3 SR Local Block; Adj-SIDs allocated from the SRLB)
 
 package sr
 

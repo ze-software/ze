@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-8-spf-rib.md -- OSPF route table, preference, and diff.
 // RFC 2328 Section 11 gives the route preference order. The OSPF package
 // resolves that order before publishing one Loc-RIB path set per prefix.
-// RFC: rfc/short/rfc5286.md (Section 3.6 fast-reroute backup protection classes)
+// RFC: standards/rfc/short/rfc5286.md (Section 3.6 fast-reroute backup protection classes)
 
 package spf
 

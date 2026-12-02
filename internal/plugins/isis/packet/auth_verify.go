@@ -1,7 +1,7 @@
 // Design: docs/architecture/isis/isis-10-auth.md -- IS-IS authentication backend (verify side).
 //
-// RFC: rfc/short/rfc5304.md -- IS-IS Cryptographic Authentication (HMAC-MD5, type 54)
-// RFC: rfc/short/rfc5310.md -- IS-IS Generic Cryptographic Authentication (HMAC-SHA, type 3)
+// RFC: standards/rfc/short/rfc5304.md -- IS-IS Cryptographic Authentication (HMAC-MD5, type 54)
+// RFC: standards/rfc/short/rfc5310.md -- IS-IS Generic Cryptographic Authentication (HMAC-SHA, type 3)
 //
 // VerifyPDU and its receive-side helpers. The shared types/algorithm helpers
 // live in auth_types.go; the encode/layout/digest/checksum machinery (shared

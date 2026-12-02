@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/nlri.md -- ADD-PATH presence travels with the NLRI, never in its value
 // Related: plugin_fixture_02.go -- the observer, command and poll helpers this driver uses
-// RFC: rfc/short/rfc7911.md
+// RFC: standards/rfc/short/rfc7911.md
 
 package fixture
 

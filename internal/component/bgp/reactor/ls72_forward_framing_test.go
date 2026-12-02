@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- effective LS-VPN framing
 // Related: docs/architecture/wire/nlri-bgpls.md -- per-address zero RDs and separate NLRI RD
 // Related: ls71_pair_scope_test.go -- real receive/cache and recording Session fixtures
-// RFC 9552 Section 5.5 -- see rfc/short/rfc9552.md
+// RFC 9552 Section 5.5 -- see standards/rfc/short/rfc9552.md
 package reactor
 
 import (

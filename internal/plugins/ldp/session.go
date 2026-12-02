@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5036.md -- Section 2.5 session establishment, Section 3.5.3 Initialization
+// RFC: standards/rfc/short/rfc5036.md -- Section 2.5 session establishment, Section 3.5.3 Initialization
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP session FSM
 // Related: wire.go -- message encoding/decoding
 // Related: discovery.go -- adjacency triggers session initiation

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc4271.md — Section 6.8, the inbound connection an accept must attribute
+// RFC: standards/rfc/short/rfc4271.md — Section 6.8, the inbound connection an accept must attribute
 package reactor
 
 import (

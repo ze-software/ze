@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc2869.md -- RFC2869-5.19-1, one credential type in an Access-Request
+// RFC: standards/rfc/short/rfc2869.md -- RFC2869-5.19-1, one credential type in an Access-Request
 // Related: client.go -- encodeRequest and oneCredentialType, the guard at the socket
 // Related: rfc2865_wire_rules_test.go -- datagramCaptureServer
 

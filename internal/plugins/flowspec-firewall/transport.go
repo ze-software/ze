@@ -64,7 +64,7 @@ func transportProtocols(fs *flowspec.FlowSpec, current []firewall.MatchProtocol)
 }
 
 // tcpFlagsMatch preserves the bitmask operator rather than interpreting it as
-// numeric equality. RFC 8955 Section 4.2.1.2 -- see rfc/short/rfc8955.md.
+// numeric equality. RFC 8955 Section 4.2.1.2 -- see standards/rfc/short/rfc8955.md.
 func tcpFlagsMatch(comp flowspec.FlowComponent) (firewall.MatchTCPFlags, error) {
 	list, ok := comp.(interface{ Matches() []flowspec.FlowMatch })
 	if !ok {

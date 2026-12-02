@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm.md — state determines unexpected-message diagnostics
 // Related: rfc4271_opensent_error_peer_test.go — the running TCP peer harness
 // Related: rfc4271_fsm_teardown_peer_test.go — the OpenConfirm handshake
-// RFC: rfc/short/rfc6608.md — state-specific FSM Error subcodes and message-type data
+// RFC: standards/rfc/short/rfc6608.md — state-specific FSM Error subcodes and message-type data
 
 package reactor
 

@@ -1,7 +1,7 @@
 // Design: docs/architecture/diagnostics/path-mtu.md -- the search
 // Related: mtu.go (the run that calls it), internal/core/probe (the DF socket,
 // the error queue and the kernel's estimate the wire prober is bound to)
-// RFC: rfc/short/rfc792.md -- the ICMP echo every probe is. RFC 1191 (Section 5,
+// RFC: standards/rfc/short/rfc792.md -- the ICMP echo every probe is. RFC 1191 (Section 5,
 // a zero Next-Hop MTU is the search signal), RFC 4821 (Section 7.6.4, a lost
 // probe moves no bound) and RFC 8899 (Section 5.1.2, MAX_PROBES is 3) are
 // quoted above the code that enforces them and are not enrolled (owner

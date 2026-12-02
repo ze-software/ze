@@ -1,6 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS admin AAA config
 // Overview: aaa.go -- backend Build consuming this config
-// RFC: rfc/short/rfc2865.md -- Filter-Id (Section 5.11)
+// RFC: standards/rfc/short/rfc2865.md -- Filter-Id (Section 5.11)
 
 // RADIUS admin-authentication configuration extraction from the YANG tree.
 // Reads system/authentication/radius; separate from the L2TP subscriber

@@ -5,7 +5,7 @@
 // writer of the selected data plane (fib-kernel on the Linux kernel, fib-vpp on
 // VPP); OSPF names no writer. Two distinct Source tags keep the two address
 // families separable in diagnostics.
-// RFC: rfc/short/rfc8665.md (§5 outgoing-label rules); rfc/short/rfc8666.md (§6)
+// RFC: standards/rfc/short/rfc8665.md (§5 outgoing-label rules); standards/rfc/short/rfc8666.md (§6)
 
 package ospf
 

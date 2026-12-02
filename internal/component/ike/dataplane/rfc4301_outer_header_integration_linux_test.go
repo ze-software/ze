@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the outer header DF bit
 // Related: xfrm_linux.go -- xfrmNoPMTUDisc, the projection whose kernel effect this reads
-// RFC: rfc/short/rfc4301.md -- Section 8.1 DF bit, Section 5.1.2.1 tunnel header DSCP
+// RFC: standards/rfc/short/rfc4301.md -- Section 8.1 DF bit, Section 5.1.2.1 tunnel header DSCP
 //
 // VALIDATES: the outer IPv4 header the kernel emits for a tunnel-mode SA installed
 // through the XFRM backend carries the DF treatment the SA asked for, read off the

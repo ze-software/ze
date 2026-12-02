@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- the authenticator's ticket key
 // Detail: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's ticket cache
 // Related: rfc9190_resumption_test.go -- the acceptance half of these pairs
-// RFC: rfc/short/rfc9190.md -- EAP-TLS 1.3 resumption (Sections 2.1.2, 2.1.3, 5.7)
+// RFC: standards/rfc/short/rfc9190.md -- EAP-TLS 1.3 resumption (Sections 2.1.2, 2.1.3, 5.7)
 //
 // Every case here is a REFUSAL: a ticket ze must not redeem, or a check a
 // resumed session must not skip. A gate that refused everything would pass all

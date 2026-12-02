@@ -2,10 +2,10 @@
 // Overview: ifacenetlink.go -- package hub
 // Related: backend_linux.go -- netlinkBackend type and Close()
 // Related: manage_linux.go -- sibling Create* methods (Dummy, Veth, Bridge, VLAN)
-// RFC: rfc/short/rfc2784.md
-// RFC: rfc/short/rfc2890.md
-// RFC: rfc/short/rfc2003.md
-// RFC: rfc/short/rfc2473.md
+// RFC: standards/rfc/short/rfc2784.md
+// RFC: standards/rfc/short/rfc2890.md
+// RFC: standards/rfc/short/rfc2003.md
+// RFC: standards/rfc/short/rfc2473.md
 
 //go:build linux
 

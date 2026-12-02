@@ -1,5 +1,5 @@
 // Design: docs/guide/bfd.md -- the operator surface for BFD strict mode
-// RFC: rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 6 and 8
+// RFC: standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt -- Sections 6 and 8
 // Overview: peers.go -- the peer pipeline this check reads
 // Related: register.go -- the doctor-check registration from init()
 //

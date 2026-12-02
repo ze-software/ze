@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc7606.md — revised error handling for UPDATE messages
+// RFC: standards/rfc/short/rfc7606.md — revised error handling for UPDATE messages
 // Related: rfc7606.go — the RFC 7606 engine and the attrValidators registry
 
 package message

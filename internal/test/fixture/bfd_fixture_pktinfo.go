@@ -1,5 +1,5 @@
 // Design: docs/architecture/bfd.md -- "One session per neighbor" and the first-packet index
-// RFC: rfc/short/rfc5880.md
+// RFC: standards/rfc/short/rfc5880.md
 // Related: bfd_fixture.go -- the observer shape and the session-detail poll this reuses
 //
 // bfd_fixture_pktinfo.go drives the one BFD path a unit test cannot reach: the

@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path to FIB candidate
-// RFC: rfc/short/rfc7999.md -- Sections 3.3, 4 and 6, the honoring decision
+// RFC: standards/rfc/short/rfc7999.md -- Sections 3.3, 4 and 6, the honoring decision
 // Related: rib_bestchange.go -- checkBestPathChange, which asks for the route type
 // Related: rib_blackhole_config.go -- the per-peer leaves this reads
 // Related: yang/ze-rib.yang -- blackhole-honor-fields, the operator surface

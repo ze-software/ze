@@ -1,7 +1,7 @@
 // Design: docs/guide/radius.md -- RADIUS/EAP admin login
 // Related: dict.go -- AttrEAPMessage, the attribute this file frames
 // Related: authenticator.go -- the challenge loop that calls both directions
-// RFC: rfc/short/rfc3579.md -- Section 3.1 EAP-Message, its ordering and its 253-octet split
+// RFC: standards/rfc/short/rfc3579.md -- Section 3.1 EAP-Message, its ordering and its 253-octet split
 
 package radius
 

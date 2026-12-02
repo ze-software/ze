@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-3-ipv6-transport.md -- raw IPv6 socket readiness doctor check
-// RFC: rfc/short/rfc5340.md (§2.9 raw IPv6 proto 89 needs CAP_NET_RAW)
+// RFC: standards/rfc/short/rfc5340.md (§2.9 raw IPv6 proto 89 needs CAP_NET_RAW)
 
 package transport
 

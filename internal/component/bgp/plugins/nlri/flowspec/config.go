@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md -- FlowSpec config route parsing
-// RFC: rfc/short/rfc8955.md -- FlowSpec NLRI + Traffic Filtering Action communities
+// RFC: standards/rfc/short/rfc8955.md -- FlowSpec NLRI + Traffic Filtering Action communities
 // Related: config_builder.go -- buildFlowSpecComponents (match-criteria -> NLRI bytes)
 
 package flowspec

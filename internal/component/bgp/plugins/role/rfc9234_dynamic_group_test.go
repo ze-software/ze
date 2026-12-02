@@ -1,6 +1,6 @@
 // Related: role.go -- getFilterConfig, remoteRoleLocked, setFilterState, applyValidateOpen
 // Related: otc.go -- decideOTCIngress, the RFC 9234 Section 5 ingress gate
-// RFC: rfc/short/rfc9234.md
+// RFC: standards/rfc/short/rfc9234.md
 //
 // Spec: plan/spec-fixit-dynamic-group-peer-config.md (AC-5, AC-9).
 //

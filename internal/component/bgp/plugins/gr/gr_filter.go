@@ -1,5 +1,5 @@
 // Design: docs/guide/graceful-restart.md -- the LLGR procedures this plugin inserts in the peers' filter lists
-// RFC: rfc/short/rfc9494.md -- Section 4.3, Section 4.6
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.3, Section 4.6
 // Overview: gr.go -- GR plugin entry point
 // Related: gr_ingress.go -- LLGRIngressFilter, the ingress decision llgr-ingress answers
 // Related: gr_egress.go -- LLGREgressFilter, the egress decision llgr-egress answers

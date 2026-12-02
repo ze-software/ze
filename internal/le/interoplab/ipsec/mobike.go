@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- live address movement without replacing an IKE or Child SA.
 // Related: test/interop-ipsec/scenarios/mobike-initiator and mobike-responder -- tunnel peers.
-// RFC: rfc/full/rfc4555.txt -- address updates and return routability, Sections 3.5 and 3.7.
+// RFC: standards/rfc/full/rfc4555.txt -- address updates and return routability, Sections 3.5 and 3.7.
 package ipsec
 
 import (

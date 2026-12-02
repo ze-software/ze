@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS transport + peer fixes
-// RFC: rfc/short/rfc5216.md -- EAP-TLS server certificate validation (Section 5.3)
+// RFC: standards/rfc/short/rfc5216.md -- EAP-TLS server certificate validation (Section 5.3)
 //
 // Focused regression tests for four EAP-TLS fixes that the end-to-end handshake
 // harness (rfc5216_eap_tls_handshake_test.go) only exercises indirectly (a dropped

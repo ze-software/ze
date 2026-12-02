@@ -2,8 +2,8 @@
 // that decide whether a route is advertised AT ALL when the next-hop procedures
 // leave no IPv6 next hop address to carry.
 //
-// The draft text is rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
-// extracted checklist is rfc/short/draft-ietf-idr-linklocal-capability.md. The
+// The draft text is standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
+// extracted checklist is standards/rfc/short/draft-ietf-idr-linklocal-capability.md. The
 // next-hop FORM rules of the same section are proven in
 // rfc_draft_linklocal_test.go, over the forwarding facts; these drive the rail
 // that turns a stored route into an UPDATE, because "the route MUST NOT be

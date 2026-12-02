@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path candidate eligibility
-// RFC: rfc/short/rfc4271.md -- a route with this speaker as its next hop is not installed (Section 5.1.3)
+// RFC: standards/rfc/short/rfc4271.md -- a route with this speaker as its next hop is not installed (Section 5.1.3)
 // Related: rib.go -- peerMetadata.LocalAddress, where the address arrives
 // Related: rib_commands.go -- gatherCandidatesLocked, the one caller of the test below
 // Related: rib_bestchange.go -- entryNextHopAddr, which reads the address a route names

@@ -3,7 +3,7 @@
 // Design: docs/architecture/l2tp/bng-5-pppoe.md -- original IPv6 carrier custody
 // Related: native_ipv6_carrier_fixture_integration_linux_test.go -- real PPPoE wire
 // Related: native_ipv6_fragment_readiness_r2_integration_linux_test.go -- FIFO and route readiness
-// RFC 8200 Section 4.5 -- fragment reassembly, text in rfc/full/rfc8200.txt
+// RFC 8200 Section 4.5 -- fragment reassembly, text in standards/rfc/full/rfc8200.txt
 // Additive current-API tests. These tests do not activate a kernel patch.
 package kernel
 

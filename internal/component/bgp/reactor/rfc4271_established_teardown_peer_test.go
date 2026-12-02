@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/fsm.md — the peer run loop owns the connection an Established teardown releases
 // Related: rfc4760_peer_down_link_test.go — the Established harness with the peer-down observer
 // Related: ../plugins/rib/rfc4760_peer_down_test.go — the RIB deleting a neighbor's routes on that peer-down
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, Established state
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, Established state
 
 package reactor
 

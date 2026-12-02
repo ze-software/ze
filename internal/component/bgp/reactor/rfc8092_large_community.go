@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md — LARGE_COMMUNITY (Code 32)
 // Overview: session_validation.go — publishBase, the ingest step that calls this
-// RFC: rfc/short/rfc8092.md — BGP Large Communities
+// RFC: standards/rfc/short/rfc8092.md — BGP Large Communities
 
 package reactor
 

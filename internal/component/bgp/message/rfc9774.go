@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — AS_PATH segment types
-// RFC: rfc/short/rfc9774.md — Deprecation of AS_SET and AS_CONFED_SET in BGP
+// RFC: standards/rfc/short/rfc9774.md — Deprecation of AS_SET and AS_CONFED_SET in BGP
 // Related: rfc7606.go — validateASPathPolicy, the AS_PATH caller of the set scan
 // Related: rfc7607.go — validateAS4PathPolicy, the AS4_PATH caller of the set scan
 //

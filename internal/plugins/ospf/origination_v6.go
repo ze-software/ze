@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-af-unify.md -- OSPFv3 (IPv6) self-origination.
-// RFC: rfc/short/rfc5340.md (App A.4.3 Router-LSA, A.4.4 Network-LSA, A.4.10 Intra-Area-Prefix-LSA)
+// RFC: standards/rfc/short/rfc5340.md (App A.4.3 Router-LSA, A.4.4 Network-LSA, A.4.10 Intra-Area-Prefix-LSA)
 //
 // originateSelfLSAs routes the IPv6 family here instead of the OSPFv2
 // lsdb.OriginateFromTopology path. OSPFv3 LSAs are address-free (RFC 5340 App A.4.3):

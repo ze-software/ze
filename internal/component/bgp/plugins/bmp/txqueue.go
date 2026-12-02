@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 // Design: docs/architecture/core-design.md -- BMP sender transmit queue
 //
 // Related: sender_drain.go -- the producer (enqueueLocked) and the drain (drainLoop)

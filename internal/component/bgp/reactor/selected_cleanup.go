@@ -1,6 +1,6 @@
 // Design: docs/architecture/update-building.md -- engine-owned selected retirement.
 // Related: selected_flush.go -- exact current-slot withdrawals through the writer.
-// RFC 4271 Section 9.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Section 9.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

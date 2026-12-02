@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — route target constraint plugin
-// RFC: rfc/short/rfc4684.md
+// RFC: standards/rfc/short/rfc4684.md
 //
 // Package bgp_rtc implements a Route Target Constraint family plugin for ze.
 // It handles RTC NLRI (RFC 4684, SAFI 132).

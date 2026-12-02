@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- validation-triggered reflection
-// RFC: rfc/short/rfc8955.md -- Section 6, unicast-triggered revalidation
+// RFC: standards/rfc/short/rfc8955.md -- Section 6, unicast-triggered revalidation
 // Related: source_policy.go -- each source-policy phase waits for the worker (settleValidation)
 package rr
 

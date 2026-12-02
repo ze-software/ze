@@ -3,7 +3,7 @@
 // Related: bridge_event_text.go -- the text encoder
 // Related: bridge_event_open.go -- the OPEN an ExaBGP JSON script reads
 //
-// RFC: rfc/short/rfc9003.md
+// RFC: standards/rfc/short/rfc9003.md
 
 package bridge
 

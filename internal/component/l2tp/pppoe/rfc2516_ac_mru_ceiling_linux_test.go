@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/bng-5-pppoe.md -- Access Concentrator PPP start
-// RFC: rfc/short/rfc2516.md
+// RFC: standards/rfc/short/rfc2516.md
 //
 // RFC 2516 Section 7: "The Maximum-Receive-Unit (MRU) option MUST NOT be
 // negotiated to a larger size than 1492."
@@ -23,11 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
-
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 )
 
 // acPPPChannel admits one subscriber through handlePADR, with the production

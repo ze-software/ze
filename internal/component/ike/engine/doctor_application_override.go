@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- the application override guard
 // Related: application_override.go -- the apply that attaches the guard these checks read
 // Related: doctor.go -- the sibling ike readiness checks and their registration
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the administrator's control over application overrides
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the administrator's control over application overrides
 
 package engine
 

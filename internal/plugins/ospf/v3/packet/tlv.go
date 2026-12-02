@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-9-graceful-restart.md -- OSPFv3 Grace-LSA tlv carriage.
-// RFC: rfc/short/rfc5187.md (§2.2 grace-LSA TLVs use the RFC 3630 §2.3.2 format),
-// rfc/short/rfc3630.md (§2.3.2 the 4-octet-aligned Type/Length/Value convention).
+// RFC: standards/rfc/short/rfc5187.md (§2.2 grace-LSA TLVs use the RFC 3630 §2.3.2 format),
+// standards/rfc/short/rfc3630.md (§2.3.2 the 4-octet-aligned Type/Length/Value convention).
 //
 // OSPFv3 has no opaque-LSA carrier, so the Grace-LSA (RFC 5187 §2.2) carries its TLVs
 // natively. The wire shape (2-byte Type, 2-byte Length, value, pad to a 4-byte boundary,

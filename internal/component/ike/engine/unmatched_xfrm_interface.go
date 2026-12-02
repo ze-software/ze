@@ -2,7 +2,7 @@
 // Related: unmatched.go -- the catch-all these entries are ranked above
 // Related: established.go -- resolveIfID, the if_id a bound peer's Child SA policies carry
 // Related: dynamic_wan.go -- the address worker that re-reads the interfaces
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
 
 package engine
 

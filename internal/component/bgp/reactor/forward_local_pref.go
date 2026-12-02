@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- egress attribute modification on the forward rails
-// RFC: rfc/short/rfc4271.md -- LOCAL_PREF is internal-only (Section 5.1.5)
+// RFC: standards/rfc/short/rfc4271.md -- LOCAL_PREF is internal-only (Section 5.1.5)
 // Related: peer_forward_facts.go -- the sibling applyFacts* egress decisions
 // Related: reactor_api_forward.go -- forwardUpdateCore, the general forward rail
 // Related: forward_rs.go -- reactorForwardRS, the route-server forward rail

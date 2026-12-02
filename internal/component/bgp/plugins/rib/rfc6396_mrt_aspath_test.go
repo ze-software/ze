@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- RIB snapshot bridge for MRT TABLE_DUMP_V2
-// RFC: rfc/short/rfc6396.md -- Section 4.3.4, RIB entries carry 4-byte AS numbers
+// RFC: standards/rfc/short/rfc6396.md -- Section 4.3.4, RIB entries carry 4-byte AS numbers
 // Related: rib_mrt.go -- dumpRIBForMRT, the bridge this drives
 
 // VALIDATES: a route received on a session with no 4-byte AS support reaches

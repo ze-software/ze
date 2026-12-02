@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- remote identity policy
 // Related: remote_id.go -- remoteIDMatches and certificateCarriesIdentity, the producers
-// RFC: rfc/short/rfc4301.md -- Peer Authorization Database entry matching (Section 4.4.3.1)
+// RFC: standards/rfc/short/rfc4301.md -- Peer Authorization Database entry matching (Section 4.4.3.1)
 package engine
 
 import (

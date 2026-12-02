@@ -14,7 +14,7 @@ type rfc8032Vector struct {
 }
 
 // rfc8032Ed448Vectors are the "Blank" and "1 octet" vectors of RFC 8032 Section
-// 7.4, copied from rfc/full/rfc8032.txt. Both have an empty context, the only one
+// 7.4, copied from standards/rfc/full/rfc8032.txt. Both have an empty context, the only one
 // IKE uses.
 var rfc8032Ed448Vectors = []rfc8032Vector{
 	{

@@ -1,6 +1,6 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- RSVP-TE signaling engine
-// RFC: rfc/short/rfc3209.md
-// RFC: rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc2205.md
 // Related: transport.go -- Transport seam the engine sends/receives over
 // Related: build.go -- PATH/RESV/PathErr message construction
 // Related: fsm.go -- LSP/LSPTable state this engine drives

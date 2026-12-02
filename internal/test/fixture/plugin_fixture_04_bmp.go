@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7854.md
+// RFC: standards/rfc/short/rfc7854.md
 // Related: internal/component/bgp/plugins/bmp/msg.go -- the encoder whose bytes
 // the collector modes below read back
 //

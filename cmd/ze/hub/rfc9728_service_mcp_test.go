@@ -1,6 +1,6 @@
 //go:build ze_mcp
 
-// RFC: rfc/short/rfc9728.md -- Section 7.1, TLS requirements
+// RFC: standards/rfc/short/rfc9728.md -- Section 7.1, TLS requirements
 // Related: service_mcp.go -- loadMCPTLSConfig, the tls.Config the MCP listener serves
 
 // Goal: prove the MCP listener's TLS material is the tls.Config Ze installs

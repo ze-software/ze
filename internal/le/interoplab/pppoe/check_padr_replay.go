@@ -1,7 +1,7 @@
 // Design: docs/labs/pppoe-interop.md -- pppoe-padr-replay: a replayed PADR gets
 // the existing session id, and a MAC at the per-MAC cap is refused with a
 // wire-level PADS error, both proved against a real pppd client.
-// RFC: rfc/short/rfc2516.md -- Section 5.4: a retransmitted PADR gets the
+// RFC: standards/rfc/short/rfc2516.md -- Section 5.4: a retransmitted PADR gets the
 // existing session id back, and a refusal is a PADS carrying an error tag with
 // SESSION_ID 0x0000, never a dropped frame.
 // Related: check_ac.go -- the general Ze access-concentrator checker this one

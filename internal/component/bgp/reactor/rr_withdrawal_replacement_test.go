@@ -2,7 +2,7 @@
 // Related: rfc7947_rs_withdrawal_replacement_test.go -- the bgp-rs scenarios these mirror.
 // Related: rs_withdrawal_ownership_test.go -- the recipient TCP projection these tests read.
 // Related: recovery_departure_labels_test.go -- the multi-label withdrawal framing.
-// RFC 4456 Section 8 -- see rfc/short/rfc4456.md.
+// RFC 4456 Section 8 -- see standards/rfc/short/rfc4456.md.
 package reactor
 
 import (

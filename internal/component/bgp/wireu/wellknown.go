@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- zero-copy community extraction from UPDATE wire bytes
-// RFC: rfc/short/rfc1997.md -- well-known communities and the egress scope each one names
+// RFC: standards/rfc/short/rfc1997.md -- well-known communities and the egress scope each one names
 // Related: community.go -- the route-server control-community parser, a different concern
 
 package wireu

@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- retained selected attributes.
 // Related: rib_structured.go, rib_advertise_capture.go, rib_selected_dispatch.go.
-// RFC: rfc/short/rfc4271.md -- Section 5, received optional-transitive Partial preservation.
+// RFC: standards/rfc/short/rfc4271.md -- Section 5, received optional-transitive Partial preservation.
 
 package rib
 

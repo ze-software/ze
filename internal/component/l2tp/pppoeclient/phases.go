@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- shared iterative phase owner.
 // Related: session.go -- phase packet handlers; connected_session.go -- restart owner.
-// RFC 1661 Sections 3.4-3.6 -- see rfc/short/rfc1661.md.
+// RFC 1661 Sections 3.4-3.6 -- see standards/rfc/short/rfc1661.md.
 
 package pppoeclient
 

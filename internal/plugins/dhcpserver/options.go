@@ -1,6 +1,6 @@
 // Design: docs/architecture/provisioning/dhcp-server.md -- option overload on receive (RFC 2131 Section 4.1)
 // Related: handler.go -- the option readers built on findOption
-// RFC: rfc/short/rfc2131.md
+// RFC: standards/rfc/short/rfc2131.md
 
 package dhcpserver
 

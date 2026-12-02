@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- CoA/DM listener
-// RFC: rfc/short/rfc5176.md -- Section 3.4, the Message-Authenticator MAY
+// RFC: standards/rfc/short/rfc5176.md -- Section 3.4, the Message-Authenticator MAY
 // Related: coa.go -- coaListener.handlePacket, the only gate on an inbound request
 // Related: yang/ze-l2tp-auth-radius-conf.yang -- leaf coa-require-message-authenticator
 //

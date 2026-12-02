@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-ext-3-router-information.md -- OSPFv3 Router Information LSA origination.
-// RFC: rfc/short/rfc7770.md -- sec 2.2 (OSPFv3 RI LSA = function code 12, U-bit set, per-scope
+// RFC: standards/rfc/short/rfc7770.md -- sec 2.2 (OSPFv3 RI LSA = function code 12, U-bit set, per-scope
 // wire type), sec 2.4 (Informational Capabilities TLV first), sec 2.7 (per-scope flooding).
-// RFC: rfc/short/rfc5340.md -- App A.4.2.1 (U/S2/S1 LS Type), the native self-LSA seam.
+// RFC: standards/rfc/short/rfc5340.md -- App A.4.2.1 (U/S2/S1 LS Type), the native self-LSA seam.
 //
 // The OSPFv3 RI LSA is a NATIVE LSA (not opaque): function code 12 with the U-bit set so a
 // non-supporting router still floods it (RFC 5340 sec 4.4.1). It is originated exactly like

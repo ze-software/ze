@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-2-wire.md -- common 20-byte LSA header and lazy LSA view
 // RFC 2328 Appendix A.4.1: LSA header.
-// RFC: rfc/short/rfc2328.md -- Appendix A.4.1 (LSA header), Section 13 step 2 (unknown LS type).
+// RFC: standards/rfc/short/rfc2328.md -- Appendix A.4.1 (LSA header), Section 13 step 2 (unknown LS type).
 
 package packet
 

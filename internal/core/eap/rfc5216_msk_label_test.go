@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS in-memory handshake harness
-// RFC: rfc/short/rfc5216.md -- EAP-TLS MSK derivation
-// RFC: rfc/short/rfc9190.md -- the TLS 1.3 replacement for that derivation
+// RFC: standards/rfc/short/rfc5216.md -- EAP-TLS MSK derivation
+// RFC: standards/rfc/short/rfc9190.md -- the TLS 1.3 replacement for that derivation
 //
 // VALIDATES: the EAP-TLS MSK is the TLS export the RFC names, under the exporter
 // label the RFC spells, on both the TLS 1.2 and the TLS 1.3 branch.

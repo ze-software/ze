@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- RFC 8097 Origin Validation State boundary handling
-// RFC: rfc/short/rfc8097.md -- Section 2 (EBGP default drop/strip, overrides, Reserved ignored, greatest-value selection, >2 discard + log)
+// RFC: standards/rfc/short/rfc8097.md -- Section 2 (EBGP default drop/strip, overrides, Reserved ignored, greatest-value selection, >2 discard + log)
 // Related: session_read.go -- processValidatedMessage receive pipeline
 // Related: session_write.go -- writeUpdateBody egress pipeline
 // Related: session_egress_normalize.go -- normalizeTransmittedUpdateWith in-place egress strip

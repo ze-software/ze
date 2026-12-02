@@ -5,7 +5,7 @@
 // PREVENTS: a regression where the inter-area computation turns an ASBR summary into a
 // forwarding prefix, which would leak router reachability into BGP as a route.
 // These units carry no RFC tag: RFC4577-4.2.6-5, which they were tagged to, binds the VPN
-// PE role Ze does not implement and was retired (rfc/corrections/rfc4577.md), and no RFC
+// PE role Ze does not implement and was retired (standards/rfc/corrections/rfc4577.md), and no RFC
 // 2328 row states this sec 16.2 split.
 package spf
 

@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native origination contract
-// RFC: rfc/short/rfc9552.md
-// RFC: rfc/short/rfc9086.md
+// RFC: standards/rfc/short/rfc9552.md
+// RFC: standards/rfc/short/rfc9086.md
 
 package ls_export
 

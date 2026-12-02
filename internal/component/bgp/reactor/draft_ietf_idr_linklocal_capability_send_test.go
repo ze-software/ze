@@ -2,8 +2,8 @@
 // the two rules that decide the LENGTH of the MP_REACH Network Address of Next
 // Hop field and which addresses go in it.
 //
-// The draft text is rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
-// extracted checklist is rfc/short/draft-ietf-idr-linklocal-capability.md. The
+// The draft text is standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt and the
+// extracted checklist is standards/rfc/short/draft-ietf-idr-linklocal-capability.md. The
 // Section 4 rules over the same forms are proven in rfc_draft_linklocal_test.go
 // and rfc_draft_linklocal_advertise_test.go.
 //

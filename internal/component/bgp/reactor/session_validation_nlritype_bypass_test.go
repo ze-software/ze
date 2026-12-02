@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7606.md -- Section 5.4 typed NLRI, Section 4 structural errors
+// RFC: standards/rfc/short/rfc7606.md -- Section 5.4 typed NLRI, Section 4 structural errors
 // Overview: session_validation_nlritype.go -- the ingress filter these tests drive
 //
 // Two ways a peer could reach past the Section 5.4 filter with bytes it chooses, both

@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/subscriber-session-model.md -- framed routes through the session interface
-// RFC: rfc/full/rfc2865.txt -- RFC 2865 Section 5.22 (Framed-Route)
-// RFC: rfc/full/rfc3162.txt -- RFC 3162 Section 2.5 (Framed-IPv6-Route)
+// RFC: standards/rfc/full/rfc2865.txt -- RFC 2865 Section 5.22 (Framed-Route)
+// RFC: standards/rfc/full/rfc3162.txt -- RFC 3162 Section 2.5 (Framed-IPv6-Route)
 // Related: session_run.go -- activateNetwork installs once the interface is up
 // Related: ncp.go -- reconcileNCPFamily installs on a reopened IPCP, withdrawNCPFamilyLocked withdraws
 // Related: ipv6_service.go -- the IPv6 service owns the Framed-IPv6-Route receipts

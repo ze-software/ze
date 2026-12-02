@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/syntax.md -- the entry order of a YANG list on the plugin config path
-// RFC: rfc/short/rfc7950.md -- Section 6.2, what a YANG identifier can start with
+// RFC: standards/rfc/short/rfc7950.md -- Section 6.2, what a YANG identifier can start with
 //
 // Package configorder reads a YANG list declared `ordered-by user`, in the
 // order the operator wrote its entries.

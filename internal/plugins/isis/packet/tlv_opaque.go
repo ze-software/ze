@@ -3,7 +3,7 @@
 // verbatim. The codec keeps every TLV (known or not) as an opaque span so the
 // LSDB (isis-6) can re-encode a received LSP byte-for-byte.
 //
-// RFC: rfc/short/rfc5304.md -- TLV 10 (Authentication) MUST be the first TLV (sec 1)
+// RFC: standards/rfc/short/rfc5304.md -- TLV 10 (Authentication) MUST be the first TLV (sec 1)
 
 package packet
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/capabilities.md -- Graceful Restart capability
-// RFC: rfc/short/rfc4724.md -- reserved Restart Flags and Address Family Flags bits (Section 3)
+// RFC: standards/rfc/short/rfc4724.md -- reserved Restart Flags and Address Family Flags bits (Section 3)
 //
 // RFC 4724 Section 3: "The remaining bits are reserved and MUST be set to zero
 // by the sender and ignored by the receiver." The sentence appears twice in

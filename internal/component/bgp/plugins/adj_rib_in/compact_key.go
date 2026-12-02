@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — compact keys for adj-rib-in maps
-// RFC: rfc/short/rfc4364.md -- Section 4.1, the RD as part of a VPN route's identity
-// RFC: rfc/short/rfc8277.md -- Section 2.4, the Compatibility field a withdrawal carries
+// RFC: standards/rfc/short/rfc4364.md -- Section 4.1, the RD as part of a VPN route's identity
+// RFC: standards/rfc/short/rfc8277.md -- Section 2.4, the Compatibility field a withdrawal carries
 
 package adj_rib_in
 

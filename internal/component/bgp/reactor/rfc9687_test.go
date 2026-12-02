@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — BGP session send-side liveness
-// RFC: rfc/short/rfc9687.md — the Send Hold Timer
+// RFC: standards/rfc/short/rfc9687.md — the Send Hold Timer
 // Related: session_write.go — startSendHoldTimer, resetSendHoldTimer, sendHoldTimerExpired
 // Related: config.go — parsePeerFromTree, the Section 4.4 constraint on send-hold-time
 

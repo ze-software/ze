@@ -1,8 +1,8 @@
 // Design: docs/architecture/api/commands.md — runtime BGP peer creation
-// RFC: rfc/short/rfc4724.md — the graceful restart time this speaker advertises
-// RFC: rfc/short/rfc6286.md — the router id leaf is the BGP Identifier
-// RFC: rfc/short/rfc6793.md — the AS number leaves are four octets wide
-// RFC: rfc/short/rfc7607.md — AS 0 is refused
+// RFC: standards/rfc/short/rfc4724.md — the graceful restart time this speaker advertises
+// RFC: standards/rfc/short/rfc6286.md — the router id leaf is the BGP Identifier
+// RFC: standards/rfc/short/rfc6793.md — the AS number leaves are four octets wide
+// RFC: standards/rfc/short/rfc7607.md — AS 0 is refused
 // Overview: peer.go — the BGP peer lifecycle handlers and their registration
 // Related: internal/component/bgp/reactor/reactor_peers.go — AddDynamicPeer, which this handler calls
 

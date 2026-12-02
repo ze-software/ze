@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- receive validation before export
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible routes
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible routes
 // Related: reactor_api_forward.go -- common cached and stored-route egress
 package reactor
 

@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- LS joint-subnet admission
 // Related: docs/architecture/wire/nlri-bgpls.md -- LS72 24/48-octet fields
 // Related: ls72_forward_framing_test.go -- complete received UPDATE and writer oracles
-// RFC 9552 Section 5.5 -- see rfc/short/rfc9552.md
+// RFC 9552 Section 5.5 -- see standards/rfc/short/rfc9552.md
 package reactor
 
 import (

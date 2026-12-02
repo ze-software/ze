@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7427.md -- Section 3: Authentication Data is
+// RFC: standards/rfc/short/rfc7427.md -- Section 3: Authentication Data is
 // ASN.1 Length | AlgorithmIdentifier | Signature
 //
 // VALIDATES: the algorithm field Ze puts in a Digital Signature AUTH payload is a

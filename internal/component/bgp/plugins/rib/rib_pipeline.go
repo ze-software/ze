@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — iterator pipeline for RIB show commands
 // Design: docs/architecture/api/commands.md — the stages come from the declared pipe operations
-// RFC: rfc/short/rfc4271.md -- route attributes surfaced by show pipelines
+// RFC: standards/rfc/short/rfc4271.md -- route attributes surfaced by show pipelines
 // Overview: rib.go — RIB plugin core types and event handlers
 // Related: rib_pipeline_best.go — best-path pipeline (bestSource, bestPipeline, bestPathRows)
 // Related: rib_pipeline_covering.go — the covering and exact walks (receivedWalk) and their refusals

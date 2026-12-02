@@ -1,7 +1,7 @@
 // Design: docs/architecture/exabgp-bridge.md -- the neighbor lifecycle vocabulary
-// RFC: rfc/short/rfc4271.md -- Section 4.5, the NOTIFICATION subcode is one octet
-// RFC: rfc/short/rfc4486.md -- the Cease subcodes a teardown chooses from
-// RFC: rfc/short/rfc9003.md -- the Shutdown Communication a teardown carries, and its 128-octet limit
+// RFC: standards/rfc/short/rfc4271.md -- Section 4.5, the NOTIFICATION subcode is one octet
+// RFC: standards/rfc/short/rfc4486.md -- the Cease subcodes a teardown chooses from
+// RFC: standards/rfc/short/rfc9003.md -- the Shutdown Communication a teardown carries, and its 128-octet limit
 // Overview: bridge_command.go -- the line translator that calls this converter
 // Related: bridge_event.go -- the event encoder, which writes JSON and not text
 //

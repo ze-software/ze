@@ -3,8 +3,8 @@
 // its Sequence Number; the Remaining Lifetime ages it down; the Fletcher
 // checksum (clause 7.3.11) protects it.
 //
-// RFC: rfc/short/rfc3787.md -- the LSP-database-overload (OL) bit (clause 9.8 type block).
-// RFC: rfc/short/rfc3786.md -- the 256-fragment model: LSP number 0..255, fragment 0 is special.
+// RFC: standards/rfc/short/rfc3787.md -- the LSP-database-overload (OL) bit (clause 9.8 type block).
+// RFC: standards/rfc/short/rfc3786.md -- the 256-fragment model: LSP number 0..255, fragment 0 is special.
 //
 // The entry follows Ze's buffer-first / lazy model (ai/rules/performance.md):
 // it stores the verbatim PDU bytes (a single OWNED copy, never an alias of a

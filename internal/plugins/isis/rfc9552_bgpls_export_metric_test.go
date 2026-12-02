@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native IS-IS BGP-LS origination.
-// RFC: rfc/short/rfc9552.md
+// RFC: standards/rfc/short/rfc9552.md
 // Related: bgpls_export.go -- narrowLinks maps TLV 2 into TLV 1095, linkAttribute
 // widens sub-TLV 18 into TLV 1092
 //

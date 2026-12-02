@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- kernel IPv6 control sockets
-// RFC 4861 Sections 6.1.1 and 6.1.2 -- see rfc/short/rfc4861.md
+// RFC 4861 Sections 6.1.1 and 6.1.2 -- see standards/rfc/short/rfc4861.md
 // Related: ipv6.go -- carrier I/O and cancellation ownership
 // Related: created_unit_control_socket.go -- original-unit control socket constructor
 // Linux receive contract: net/ipv6/raw.c rawv6_init_sk enables ICMPv6 checksum

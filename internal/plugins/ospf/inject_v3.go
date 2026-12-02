@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- guarded IPv6 native LSA inject.
-// RFC: rfc/short/rfc5340.md (Section A.4.2.1: scope from S2/S1 bits; reserved=11 rejected),
-// rfc/short/rfc2328.md (Section 14 MaxAge withdraw; Section 9.5 MinLSInterval pacing).
+// RFC: standards/rfc/short/rfc5340.md (Section A.4.2.1: scope from S2/S1 bits; reserved=11 rejected),
+// standards/rfc/short/rfc2328.md (Section 14 MaxAge withdraw; Section 9.5 MinLSInterval pacing).
 //
 // `debug ipv6 ospf inject lsa type <ls-type> id <link-state-id> [scope <link|area|as>]
 // [hex <body> ...] [withdraw] [address-family <af>]` originates a crafted OSPFv3 LSA into

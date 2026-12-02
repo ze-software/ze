@@ -1,6 +1,6 @@
 // Design: docs/labs/l2tp-interop.md -- complete PPP capture and compressed LCP input.
 // Related: pppinject.go -- the existing strict header reader and framed probes.
-// RFC 1661 Section 6.6 -- see rfc/short/rfc1661.md.
+// RFC 1661 Section 6.6 -- see standards/rfc/short/rfc1661.md.
 package main
 
 import (

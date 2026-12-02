@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- defaults in a compiled schema.
-// RFC: rfc/short/rfc7950.md -- Sections 7.6.1 and 7.9.3, defaults in use.
+// RFC: standards/rfc/short/rfc7950.md -- Sections 7.6.1 and 7.9.3, defaults in use.
 
 package yang
 

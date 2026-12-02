@@ -1,7 +1,7 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS attribute dictionary
-// RFC: rfc/short/rfc2865.md -- base packet codes and attribute types
-// RFC: rfc/short/rfc2866.md -- accounting packet codes and attribute types
-// RFC: rfc/short/rfc5176.md -- CoA/Disconnect packet codes and Error-Cause values
+// RFC: standards/rfc/short/rfc2865.md -- base packet codes and attribute types
+// RFC: standards/rfc/short/rfc2866.md -- accounting packet codes and attribute types
+// RFC: standards/rfc/short/rfc5176.md -- CoA/Disconnect packet codes and Error-Cause values
 // Related: packet.go -- packet encode/decode consuming these codes
 // Related: client.go -- client transport using packet codes
 // Related: attr.go -- attribute encode/decode helpers

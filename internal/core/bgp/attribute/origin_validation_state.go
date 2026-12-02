@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md -- RFC 8097 Origin Validation State Extended Community
-// RFC: rfc/short/rfc8097.md -- Section 2 encoding, decoding, EBGP drop, multi-instance resolution, and >2 discard
+// RFC: standards/rfc/short/rfc8097.md -- Section 2 encoding, decoding, EBGP drop, multi-instance resolution, and >2 discard
 // Related: community.go -- ExtendedCommunity, ExtendedCommunities.WriteTo
 // Related: extcomm_hex.go -- ParseExtendedCommunityHex
 // Related: extcomm_keyword.go -- ParseExtendedCommunityKeyword

@@ -1,4 +1,4 @@
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 6.2, the families ASPA verifies
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 6.2, the families ASPA verifies
 // Related: rpki.go -- handleStructuredUpdate, the producer under test
 // Related: aspa_verify.go -- aspaAppliesTo, the family gate it reads
 

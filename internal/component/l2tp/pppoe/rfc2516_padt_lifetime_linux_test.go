@@ -1,6 +1,6 @@
 // VALIDATES: PADT tears down the AC-owned transport descriptor before further
 // PPP use, while other sessions and unrelated discovery frames remain usable.
-// RFC: rfc/short/rfc2516.md
+// RFC: standards/rfc/short/rfc2516.md
 //go:build linux
 
 package pppoe
@@ -11,9 +11,9 @@ import (
 	"net"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/l2tp/ppp"
-
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 )
 
 // newPADTSession gives the table ownership of one real transport descriptor.

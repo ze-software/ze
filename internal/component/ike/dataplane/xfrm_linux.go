@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- XFRM kernel backend
-// RFC: rfc/short/rfc4303.md -- ESP SA parameters
+// RFC: standards/rfc/short/rfc4303.md -- ESP SA parameters
 // Related: policy_owner.go -- who owns a policy selector, since the kernel cannot say
 
 //go:build linux

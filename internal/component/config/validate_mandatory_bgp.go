@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md -- mandatory nodes and ze:required inheritance
 // Related: validate_sections.go -- ValidateCustomSections appends these failures
 // Related: required.go -- hasNestedMapValue, the presence test ze:required uses
-// RFC: rfc/short/rfc7950.md
+// RFC: standards/rfc/short/rfc7950.md
 
 package config
 

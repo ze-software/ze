@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — MUP NLRI wire encoding from route commands
-// RFC: rfc/short/draft-ietf-bess-mup-safi.md — MUP SAFI wire format
+// RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md — MUP SAFI wire format
 // Related: config.go — MUP config route parser (uses EncodeNLRIHex)
 
 package mup

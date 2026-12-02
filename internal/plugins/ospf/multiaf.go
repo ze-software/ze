@@ -7,7 +7,7 @@
 // Options field. This file owns the AF <-> Instance-ID-range mapping (§2.1), the per-AF
 // Loc-RIB install family, the prefix address width, and the AF-bit emission rule (§2.5/§2.6).
 //
-// RFC: rfc/short/rfc5838.md
+// RFC: standards/rfc/short/rfc5838.md
 package ospf
 
 import (

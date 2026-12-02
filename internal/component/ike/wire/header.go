@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — IKEv2 message header (Section 3.1)
+// RFC: standards/rfc/short/rfc7296.md — IKEv2 message header (Section 3.1)
 package wire
 
 import "encoding/binary"

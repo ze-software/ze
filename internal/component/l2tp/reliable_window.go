@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/l2tp.md — L2TP reliable delivery engine
-// RFC: rfc/short/rfc2661.md — RFC 2661 Appendix A (slow start & congestion avoidance)
+// RFC: standards/rfc/short/rfc2661.md — RFC 2661 Appendix A (slow start & congestion avoidance)
 // Related: reliable.go — engine core that holds the window struct per tunnel
 
 package l2tp

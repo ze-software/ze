@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native OSPF BGP-LS origination.
-// RFC: rfc/short/rfc9085.md
+// RFC: standards/rfc/short/rfc9085.md
 // Related: bgpls_export.go -- routerInformation translates the RI SRGB and SRLB
 // Related: bgpls_export.go -- bgplsAdjAttribute, bgplsPrefixAttribute, prefixRange translate the SIDs
 //

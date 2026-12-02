@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SA/SP installation
 // Related: child.go -- childPolicies, the producer of every IKE-installed SPD entry
-// RFC: rfc/short/rfc4301.md -- Security Policy Database ordering (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- Security Policy Database ordering (Section 4.4.1)
 package engine
 
 import (

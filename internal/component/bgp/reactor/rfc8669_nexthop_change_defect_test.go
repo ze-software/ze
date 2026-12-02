@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — egress attribute modification on the forward rails
-// RFC: rfc/short/rfc8669.md — BGP Prefix-SID, Section 3 and Section 5
+// RFC: standards/rfc/short/rfc8669.md — BGP Prefix-SID, Section 3 and Section 5
 // Related: forward_prefix_sid.go — applyEgressPrefixSIDNextHop records the effective next-hop-change edit
 // Related: forward_prefix_sid.go — prefixSIDNextHopHandler, which plans the rewritten attribute
 //

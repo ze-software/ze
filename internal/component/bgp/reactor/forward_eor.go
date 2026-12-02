@@ -1,5 +1,5 @@
 // Design: docs/architecture/forward-congestion-pool.md -- the replay fence, End-of-RIB behind the forwards
-// RFC: rfc/short/rfc4724.md -- End-of-RIB marker (Section 2)
+// RFC: standards/rfc/short/rfc4724.md -- End-of-RIB marker (Section 2)
 // Related: reactor_api_forward.go -- AnnounceEOR queues the marker here
 // Related: forward_pool.go -- fwdBatchHandler writes and settles the marker
 

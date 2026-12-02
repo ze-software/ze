@@ -2,7 +2,7 @@
 // Related: register_signature_ed448.go -- the Ed448 family under the Identity hash
 // Related: auth_eddsa_test.go -- the Ed25519 twin of these tests, and their helpers
 //
-// RFC: rfc/full/rfc8420.txt -- EdDSA in IKEv2 (not enrolled: no release profile lists
+// RFC: standards/rfc/full/rfc8420.txt -- EdDSA in IKEv2 (not enrolled: no release profile lists
 // RFC 8420, so these tests carry no requirement tag).
 //
 // VALIDATES: an Ed448 certificate key signs AUTH method 14 under the Identity hash for

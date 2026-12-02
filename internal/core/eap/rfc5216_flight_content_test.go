@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP-TLS (RFC 5216)
-// RFC: rfc/short/rfc5216.md -- Sections 2.1.1, 2.1.2, 2.1.3, 2.4, 3, 5.3 and 5.4: what each flight carries
+// RFC: standards/rfc/short/rfc5216.md -- Sections 2.1.1, 2.1.2, 2.1.3, 2.4, 3, 5.3 and 5.4: what each flight carries
 // Related: rfc5216_success_flight_test.go -- driveEAPTLSFlight and the record decoder
 // Related: rfc9190_resumption_test.go -- the resumption stores and their peer config
 //

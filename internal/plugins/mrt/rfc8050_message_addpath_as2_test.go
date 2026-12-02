@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md -- MRT BGP4MP 2-byte AS ADD-PATH emission
-// RFC: rfc/short/rfc8050.md -- Section 2 (BGP4MP_MESSAGE_ADDPATH / LOCAL_ADDPATH)
+// RFC: standards/rfc/short/rfc8050.md -- Section 2 (BGP4MP_MESSAGE_ADDPATH / LOCAL_ADDPATH)
 // Related: component.go, dump.go
 
 package mrt

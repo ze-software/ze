@@ -1,6 +1,6 @@
-// RFC: rfc/short/rfc9568.md -- Section 5.2.8 (v3 checksum, IPv4 message-only), Section 7.2 (compute on transmit)
-// RFC: rfc/short/rfc5798.md -- Section 5.2.8 (v3 checksum, IPv4 pseudo-header, the opt-in compatible mode)
-// RFC: rfc/short/rfc3768.md -- Section 5.3.7 (v2 checksum, no pseudo-header)
+// RFC: standards/rfc/short/rfc9568.md -- Section 5.2.8 (v3 checksum, IPv4 message-only), Section 7.2 (compute on transmit)
+// RFC: standards/rfc/short/rfc5798.md -- Section 5.2.8 (v3 checksum, IPv4 pseudo-header, the opt-in compatible mode)
+// RFC: standards/rfc/short/rfc3768.md -- Section 5.3.7 (v2 checksum, no pseudo-header)
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- checksum mode
 //
 // checksum.go implements the RFC 1071 one's-complement checksum used by VRRP,

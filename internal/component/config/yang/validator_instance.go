@@ -2,7 +2,7 @@
 // Related: validator_reference.go — the per-value checks of the reference kinds
 // Related: reference_path.go — schema navigation of a leafref path
 // Related: validator_default.go — which defaults are in use
-// RFC: rfc/short/rfc7950.md -- Sections 9.9, 9.9.3 and 9.13, require-instance
+// RFC: standards/rfc/short/rfc7950.md -- Sections 9.9, 9.9.3 and 9.13, require-instance
 
 package yang
 

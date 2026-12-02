@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — MUP NLRI plugin
-// RFC: rfc/short/draft-ietf-bess-mup-safi.md
+// RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md
 // Related: rfc7606.go -- the RFC 7606 Section 5.4 ruling over the types declared here
 // Related: json.go -- the two JSON writers that read the fields parsed here
 //

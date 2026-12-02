@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- NLRI receive validation, the per-family syntax registry
-// RFC: rfc/short/rfc9552.md -- Section 8.2.2; rfc/short/rfc7432.md -- Section 7.1
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2; standards/rfc/short/rfc7432.md -- Section 7.1
 // Related: rfc7606_bgpls_nlri.go -- the BGP-LS Judge and Retain answers
 // Related: evpn_nlri.go -- the EVPN Retain answer
 //

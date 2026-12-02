@@ -1,10 +1,10 @@
 // Design: docs/architecture/diagnostics/path-mtu.md -- encapsulation overhead, derived per tunnel
-// RFC: rfc/short/rfc4303.md -- the ESP packet layout these octets add up
-// RFC: rfc/short/rfc2784.md -- GRE base header and optional checksum
-// RFC: rfc/short/rfc2890.md -- GRE key and sequence extensions
-// RFC: rfc/short/rfc2473.md -- IPv6 tunneling and the Tunnel Encapsulation Limit header
-// RFC: rfc/short/rfc2003.md -- IPv4-in-IPv4 encapsulation
-// RFC: rfc/short/rfc4213.md -- IPv6-in-IPv4 (SIT) encapsulation
+// RFC: standards/rfc/short/rfc4303.md -- the ESP packet layout these octets add up
+// RFC: standards/rfc/short/rfc2784.md -- GRE base header and optional checksum
+// RFC: standards/rfc/short/rfc2890.md -- GRE key and sequence extensions
+// RFC: standards/rfc/short/rfc2473.md -- IPv6 tunneling and the Tunnel Encapsulation Limit header
+// RFC: standards/rfc/short/rfc2003.md -- IPv4-in-IPv4 encapsulation
+// RFC: standards/rfc/short/rfc4213.md -- IPv6-in-IPv4 (SIT) encapsulation
 // Related: arith.go -- the ceiling, the recommended value and the MSS built on this overhead
 // Related: internal/component/ike/crypto/transform.go -- the transform ids and the ICV lengths
 

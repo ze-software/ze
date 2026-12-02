@@ -1,6 +1,6 @@
 // VALIDATES: discovery remains active during PPP, and only a PADT for the
 // established interface, MAC pair and session stops further PPP writes.
-// RFC: rfc/short/rfc2516.md
+// RFC: standards/rfc/short/rfc2516.md
 package pppoeclient
 
 import (

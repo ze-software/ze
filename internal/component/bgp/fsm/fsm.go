@@ -1,5 +1,5 @@
 // Design: docs/architecture/behavior/fsm.md — BGP finite state machine
-// RFC: rfc/short/rfc4271.md — finite state machine (Section 8)
+// RFC: standards/rfc/short/rfc4271.md — finite state machine (Section 8)
 // Related: connect_retry_counter.go -- RFC 4271 §8.1.1 ConnectRetryCounter, the
 // per-peer session attribute the handlers below increment and reset
 //

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-2-wire.md -- OSPFv3 NSSA-LSA body codec (reuses the external body).
-// RFC: rfc/short/rfc5340.md (§A.4.8 NSSA-LSA)
+// RFC: standards/rfc/short/rfc5340.md (§A.4.8 NSSA-LSA)
 
 package packet
 

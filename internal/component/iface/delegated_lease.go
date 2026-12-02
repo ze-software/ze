@@ -3,7 +3,7 @@
 // Related: delegated_consumer.go -- the worker that fills it from DHCPv6 lease events
 // Related: reconcile_ra.go -- advertises each unit's /64 from it
 //
-// RFC: rfc/short/rfc9915.md
+// RFC: standards/rfc/short/rfc9915.md
 
 package iface
 

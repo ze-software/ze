@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — labeled unicast NLRI plugin
-// RFC: rfc/short/rfc8277.md
+// RFC: standards/rfc/short/rfc8277.md
 
 package labeled
 

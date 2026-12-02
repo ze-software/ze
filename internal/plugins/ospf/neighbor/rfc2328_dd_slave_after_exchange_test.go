@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-6-neighbor-nsm.md -- Database Description exchange
-// RFC: rfc/short/rfc2328.md -- Section 10.8 (the slave keeps its last DD after Exchange).
+// RFC: standards/rfc/short/rfc2328.md -- Section 10.8 (the slave keeps its last DD after Exchange).
 
 package neighbor
 

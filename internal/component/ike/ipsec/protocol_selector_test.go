@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- exact traffic selectors
 // Related: traffic_selector.go -- config validation before a proposal is encoded
-// RFC 7296 Section 3.13.1 -- see rfc/short/rfc7296.md.
+// RFC 7296 Section 3.13.1 -- see standards/rfc/short/rfc7296.md.
 
 package ipsec
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- `show rsvp-te ...` data builders
-// RFC: rfc/short/rfc4090.md
+// RFC: standards/rfc/short/rfc4090.md
 // Related: register.go -- OnExecuteCommand dispatches these
 // Related: cmd_show.go -- the show RPC proxies that front them
 // Related: frr.go -- the RFC 4090 protection state showFastReroute reports

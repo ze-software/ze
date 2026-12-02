@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/isis.md -- TLV 10 (Authentication) structural codec only
-// RFC: rfc/short/rfc5304.md -- TLV 10 structure (sec 1): auth-type byte + value; HMAC-MD5 type 54
-// RFC: rfc/short/rfc5310.md -- generic crypto / HMAC-SHA auth type 3
+// RFC: standards/rfc/short/rfc5304.md -- TLV 10 structure (sec 1): auth-type byte + value; HMAC-MD5 type 54
+// RFC: standards/rfc/short/rfc5310.md -- generic crypto / HMAC-SHA auth type 3
 //
 // This file is a STRUCTURAL codec only. The HMAC sign/verify logic, key store,
 // and per-PDU enforcement live in spec-isis-10-auth. Here TLV 10 only needs to

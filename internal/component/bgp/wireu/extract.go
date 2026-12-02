@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/messages.md — wire UPDATE lazy parsing
-// RFC: rfc/short/rfc4271.md — path attribute extraction from UPDATE
+// RFC: standards/rfc/short/rfc4271.md — path attribute extraction from UPDATE
 // Related: community.go — zero-copy community extraction from UPDATE wire bytes
 
 package wireu

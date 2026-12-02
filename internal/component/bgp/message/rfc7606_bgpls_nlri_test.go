@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
 // Overview: rfc7606_bgpls_nlri.go -- the walk these tests drive
 // Related: ../reactor/rfc9552_nlri_test.go -- the same obligations proved on the receive path
 //

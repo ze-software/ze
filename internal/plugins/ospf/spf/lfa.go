@@ -5,7 +5,7 @@
 // order. TI-LFA (tilfa.go) is the SR-repair fallback when no directly-connected
 // LFA exists. The whole pass reads the delivered SPF result and the ext-5 SR
 // label maps; it never touches the LSDB, flooding or codec.
-// RFC: rfc/short/rfc5286.md (Section 3); rfc/short/rfc8665.md (Section 5/6.1 repair labels)
+// RFC: standards/rfc/short/rfc5286.md (Section 3); standards/rfc/short/rfc8665.md (Section 5/6.1 repair labels)
 
 package spf
 

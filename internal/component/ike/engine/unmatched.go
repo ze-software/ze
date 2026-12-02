@@ -1,7 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: ../dataplane/ike_socket_bypass_linux.go -- BypassIKESocket, the IKE bypass, on Ze's own IKE sockets ahead of every SPD entry
 // Related: spd_policy.go -- the operator's entries, searched between the two
-// RFC: rfc/short/rfc4301.md -- Section 5, the disposition of an unmatched packet
+// RFC: standards/rfc/short/rfc4301.md -- Section 5, the disposition of an unmatched packet
 
 package engine
 

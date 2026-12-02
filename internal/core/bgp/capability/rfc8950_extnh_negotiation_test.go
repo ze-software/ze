@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/capabilities.md -- Extended Next Hop Encoding negotiation
-// RFC: rfc/short/rfc8950.md -- peer support decided per NLRI AFI/SAFI pair (Section 4)
-// RFC: rfc/short/rfc5549.md -- the same obligation in the document RFC 8950 obsoletes (Section 4)
+// RFC: standards/rfc/short/rfc8950.md -- peer support decided per NLRI AFI/SAFI pair (Section 4)
+// RFC: standards/rfc/short/rfc5549.md -- the same obligation in the document RFC 8950 obsoletes (Section 4)
 //
 // RFC 8950 Section 4: "A BGP speaker that wishes to advertise an IPv6 next hop
 // for IPv4 NLRI or for VPN-IPv4 NLRI to a BGP peer as per this specification

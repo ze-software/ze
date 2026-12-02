@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/qualifiers.md -- Which Writer to Call, WriteLabelValues
-// RFC: rfc/short/rfc8277.md -- Sections 2.2 and 2.3, label entry layout on transmission
+// RFC: standards/rfc/short/rfc8277.md -- Sections 2.2 and 2.3, label entry layout on transmission
 // Overview: update_build_labeled.go -- BuildLabeledUnicastNLRIBytes
 // Related: update_build_vpn.go -- buildVPNNLRIBytes
 // Related: multi_label_test.go -- the builders' multi-label round trips

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc6793.md — four-octet AS number capability (code 65)
+// RFC: standards/rfc/short/rfc6793.md — four-octet AS number capability (code 65)
 
 package capability
 

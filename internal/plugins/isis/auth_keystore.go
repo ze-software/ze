@@ -1,7 +1,7 @@
 // Design: docs/architecture/isis/isis-10-auth.md -- IS-IS authentication key store.
 //
-// RFC: rfc/short/rfc5304.md -- area/domain/link-level authentication strings (sec 2)
-// RFC: rfc/short/rfc5310.md -- Security Associations keyed by Key ID, algorithm agility (sec 2)
+// RFC: standards/rfc/short/rfc5304.md -- area/domain/link-level authentication strings (sec 2)
+// RFC: standards/rfc/short/rfc5310.md -- Security Associations keyed by Key ID, algorithm agility (sec 2)
 //
 // The key store turns the resolved YANG key chains (config.go KeyChainConfig,
 // owned by isis-4) into the runtime keys the packet auth backend signs and

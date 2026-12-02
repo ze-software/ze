@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- incoming admission deadlines.
 // Related: incoming_ingress_test.go -- malformed OPEN and ordinary ingress controls.
-// RFC 4271 Sections 8.1.5 and 8.2.2 -- see rfc/short/rfc4271.md.
+// RFC 4271 Sections 8.1.5 and 8.2.2 -- see standards/rfc/short/rfc4271.md.
 package reactor
 
 import (

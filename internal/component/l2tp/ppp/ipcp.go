@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- IPCP codec + options
-// RFC: rfc/short/rfc1332.md -- RFC 1332 Section 3 (IPCP uses the LCP Configuration Option format), Section 3.3 (IP-Address); RFC 1877 Sections 1.1-1.2 (Primary/Secondary DNS)
+// RFC: standards/rfc/short/rfc1332.md -- RFC 1332 Section 3 (IPCP uses the LCP Configuration Option format), Section 3.3 (IP-Address); RFC 1877 Sections 1.1-1.2 (Primary/Secondary DNS)
 // Related: ppp_fsm.go -- shared RFC 1661 FSM driving IPCP
 // Related: lcp.go -- shared packet shape (Code/Identifier/Length/Data)
 

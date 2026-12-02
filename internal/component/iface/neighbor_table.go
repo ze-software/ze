@@ -2,7 +2,7 @@
 // Design: docs/architecture/update-building.md -- the third-party Link-Local BGP takes from the neighbor table
 // Overview: dispatch.go -- ListNeighbors through the active backend
 // Related: register.go -- installs readIPv6Neighbors and watchIPv6Neighbors as the network neighbor table
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 
 package iface
 

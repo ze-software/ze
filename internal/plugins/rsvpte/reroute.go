@@ -1,6 +1,6 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- make-before-break reroute (AC-7)
-// RFC: rfc/short/rfc3209.md
-// RFC: rfc/short/rfc2205.md
+// RFC: standards/rfc/short/rfc3209.md
+// RFC: standards/rfc/short/rfc2205.md
 // Related: engine.go -- sends the new PATH and tears the old LSP once up
 // Related: fsm.go -- LSP.Replaces links the new LSP to the one it supersedes
 //

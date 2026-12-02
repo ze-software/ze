@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — config reload delivers changed peer settings
-// RFC: rfc/short/rfc5492.md — compare capability-specific outcomes of both OPENs
+// RFC: standards/rfc/short/rfc5492.md — compare capability-specific outcomes of both OPENs
 // Related: session_negotiate.go — buildOpen, the ONE producer of ze's OPEN
 // Related: peer_settings_apply.go — the swap-or-restart decision this feeds
 package reactor

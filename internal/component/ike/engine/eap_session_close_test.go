@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc7296.md -- Section 2.12: a closed connection forgets its keys
+// RFC: standards/rfc/short/rfc7296.md -- Section 2.12: a closed connection forgets its keys
 //
 // VALIDATES: SA.forgetKeys closes whichever EAP session the SA carries, for both
 // roles (*eap.Session on the responder, *eap.PeerSession on the initiator), so the

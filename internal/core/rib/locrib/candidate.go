@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- candidate and path model
-// RFC: rfc/short/rfc7999.md -- Section 2, the discard action RouteType carries
+// RFC: standards/rfc/short/rfc7999.md -- Section 2, the discard action RouteType carries
 // Related: entry.go -- Entry holds the per-prefix PathGroup these Paths live in
 // Related: ../routetype/routetype.go -- the forwarding actions RouteType names
 

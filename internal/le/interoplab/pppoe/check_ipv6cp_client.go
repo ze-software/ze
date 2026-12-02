@@ -1,7 +1,7 @@
 // Design: docs/labs/pppoe-interop.md -- pppoe-ipv6cp-ze-client and
 // pppoe-ipv6cp-rejected-ze-client: the Ze PPPoE client's IPv6CP against a
 // real accel-ppp access concentrator.
-// RFC: rfc/short/rfc5072.md -- Section 4.1 Interface-Identifier negotiation
+// RFC: standards/rfc/short/rfc5072.md -- Section 4.1 Interface-Identifier negotiation
 // and the link-local address formed from it.
 // Related: check_client.go -- the shared IPv4 session, CHAP and resolver proof
 // both checkers end with.

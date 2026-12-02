@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- EAP framework (RFC 3748)
-// RFC: rfc/short/rfc3748.md -- Sections 2.2, 4.1, 4.2 and 7.10: clauses the older units left unasserted
+// RFC: standards/rfc/short/rfc3748.md -- Sections 2.2, 4.1, 4.2 and 7.10: clauses the older units left unasserted
 // Related: rfc3748_clause_test.go -- the first pass over the same kind of clause
 // Related: rfc3748_mschapv2_emsk_test.go -- the EAP-MSCHAPv2 EMSK and its exchange helper
 //

@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2 fault management for BGP-LS
 // Overview: session_validation.go -- enforceRFC7606 applies the verdict on the receive path
 // Related: ../message/rfc7606_bgpls_nlri.go -- the Section 8.2.2 Link-State NLRI walk
 // Related: rfc9552_test.go -- the same section's obligations for the BGP-LS Attribute

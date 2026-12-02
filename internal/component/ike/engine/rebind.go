@@ -1,8 +1,8 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- NAT traversal, the rebind
 // Related: mobike.go -- the per-child migration loop both paths share
 // Related: established.go -- serviceChildRekeyTrigger raises the owed rekey
-// RFC: rfc/short/rfc3948.md
-// RFC: rfc/short/rfc7296.md
+// RFC: standards/rfc/short/rfc3948.md
+// RFC: standards/rfc/short/rfc7296.md
 
 package engine
 

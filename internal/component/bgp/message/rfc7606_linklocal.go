@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/capabilities.md — Link-Local Next Hop (Code 77), receive side
-// RFC: rfc/short/draft-ietf-idr-linklocal-capability.md — Link-Local Next Hop capability
+// RFC: standards/rfc/short/draft-ietf-idr-linklocal-capability.md — Link-Local Next Hop capability
 // Related: rfc7606.go — the attribute walk that calls this on a capability-77 session
 
 package message

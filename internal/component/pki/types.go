@@ -1,5 +1,5 @@
 // Design: docs/architecture/pki/pki-store.md -- PKI certificate store types
-// RFC: rfc/short/rfc9190.md -- Section 5.4, why a CA with no revocation list is its own state
+// RFC: standards/rfc/short/rfc9190.md -- Section 5.4, why a CA with no revocation list is its own state
 
 package pki
 

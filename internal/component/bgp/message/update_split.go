@@ -1,8 +1,8 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
-// RFC: rfc/short/rfc4271.md — UPDATE message format and size limit (Section 4.3)
-// RFC: rfc/short/rfc7606.md — Section 5.1 one NLRI-bearing field per UPDATE
-// RFC: rfc/short/rfc8654.md — extended message size
-// RFC: rfc/short/rfc7911.md — ADD-PATH path identifiers in NLRI
+// RFC: standards/rfc/short/rfc4271.md — UPDATE message format and size limit (Section 4.3)
+// RFC: standards/rfc/short/rfc7606.md — Section 5.1 one NLRI-bearing field per UPDATE
+// RFC: standards/rfc/short/rfc8654.md — extended message size
+// RFC: standards/rfc/short/rfc7911.md — ADD-PATH path identifiers in NLRI
 // Overview: update.go — UPDATE message wire representation
 // Related: update_build.go — UPDATE builder infrastructure
 // Related: chunk_mp_nlri.go — MP NLRI chunking for multi-family splitting

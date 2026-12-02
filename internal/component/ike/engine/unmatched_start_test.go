@@ -2,7 +2,7 @@
 // Related: unmatched.go -- installUnmatchedAtStart and unmatchedStartRefusal, under test
 // Related: apply.go -- assertUnmatched, which takes the start and the reload apart
 // Related: doctor_spd_install.go -- the ipsec-spd-install check the start-time refusal feeds
-// RFC: rfc/short/rfc4301.md -- the final SPD entry (Section 4.4.1)
+// RFC: standards/rfc/short/rfc4301.md -- the final SPD entry (Section 4.4.1)
 
 package engine
 

@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-ext-1-opaque-framework.md -- RFC 5250 opaque carrier engine glue.
-// RFC: rfc/short/rfc5250.md -- §3 origination/reception, §5 Type-11 reachability.
+// RFC: standards/rfc/short/rfc5250.md -- §3 origination/reception, §5 Type-11 reachability.
 //
 // This is the seam between the process-global opaque consumer registry
 // (opaque_registry.go) and the scope-aware LSDB carrier (lsdb package): it drives

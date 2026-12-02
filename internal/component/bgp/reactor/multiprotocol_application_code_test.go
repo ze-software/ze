@@ -1,8 +1,8 @@
 // Design: docs/architecture/wire/capabilities.md -- numeric Multiprotocol capability identity
-// RFC: rfc/short/rfc5575.md -- Section 4, FlowSpec uses Capability Code 1
-// RFC: rfc/short/rfc8955.md -- Section 4, current IPv4 FlowSpec capability requirement
-// RFC: rfc/short/rfc7752.md -- Section 3.2, BGP-LS capability advertisement
-// RFC: rfc/short/rfc9552.md -- Section 5.2, current BGP-LS capability requirement
+// RFC: standards/rfc/short/rfc5575.md -- Section 4, FlowSpec uses Capability Code 1
+// RFC: standards/rfc/short/rfc8955.md -- Section 4, current IPv4 FlowSpec capability requirement
+// RFC: standards/rfc/short/rfc7752.md -- Section 3.2, BGP-LS capability advertisement
+// RFC: standards/rfc/short/rfc9552.md -- Section 5.2, current BGP-LS capability requirement
 // Related: rfc5575_capability_wire_test.go, rfc9552_capability_test.go -- negotiated UPDATE output
 
 package reactor

@@ -3,7 +3,7 @@
 // Related: session_prefix_sid.go -- clearLabelIndexTLVs, the Prefix-SID step
 // Related: session_origin_validation.go -- originValidationStateSendAllowedHeld, the RFC 8097 EBGP boundary check
 // Related: rfc8092_large_community.go -- largeCommunityRedundant, the repeat check
-// RFC: rfc/short/rfc4271.md, rfc/short/rfc8092.md, rfc/short/rfc8097.md, rfc/short/rfc8669.md, rfc/short/rfc8277.md
+// RFC: standards/rfc/short/rfc4271.md, standards/rfc/short/rfc8092.md, standards/rfc/short/rfc8097.md, standards/rfc/short/rfc8669.md, standards/rfc/short/rfc8277.md
 
 package reactor
 

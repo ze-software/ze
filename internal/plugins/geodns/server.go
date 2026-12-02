@@ -2,7 +2,7 @@
 // Design: docs/architecture/dns/server-harness.md -- listener lifecycle, client-IP and
 // authoritative-answer shaping moved to internal/core/dnsserver; this file
 // keeps only geodns's answer policy and its thin harness wiring.
-// RFC: rfc/short/rfc7871.md -- EDNS0 client subnet; rfc/short/rfc1035.md -- DNS messages, SOA, NS
+// RFC: standards/rfc/short/rfc7871.md -- EDNS0 client subnet; standards/rfc/short/rfc1035.md -- DNS messages, SOA, NS
 
 package geodns
 

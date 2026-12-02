@@ -1,10 +1,10 @@
 // Design: docs/architecture/core-design.md — BGP CLI commands
 // Overview: the four community attributes rendered for `ze bgp decode`
 // Related: decode_update.go — renderAttributeZe files each one under its JSON key
-// RFC: rfc/short/rfc1997.md — COMMUNITIES, four octets per community (code 8)
-// RFC: rfc/short/rfc4360.md — EXTENDED_COMMUNITIES, eight octets per community (code 16)
-// RFC: rfc/short/rfc5701.md — IPV6_EXTENDED_COMMUNITIES, twenty octets per community (code 25)
-// RFC: rfc/short/rfc8092.md — LARGE_COMMUNITIES, twelve octets and the canonical form (code 32)
+// RFC: standards/rfc/short/rfc1997.md — COMMUNITIES, four octets per community (code 8)
+// RFC: standards/rfc/short/rfc4360.md — EXTENDED_COMMUNITIES, eight octets per community (code 16)
+// RFC: standards/rfc/short/rfc5701.md — IPV6_EXTENDED_COMMUNITIES, twenty octets per community (code 25)
+// RFC: standards/rfc/short/rfc8092.md — LARGE_COMMUNITIES, twelve octets and the canonical form (code 32)
 
 package cli
 

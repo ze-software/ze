@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/buffer-writer.md — buffer-first encoding
-// RFC: rfc/short/rfc7296.md — Key Exchange payload (Section 3.4)
+// RFC: standards/rfc/short/rfc7296.md — Key Exchange payload (Section 3.4)
 package wire
 
 import "encoding/binary"

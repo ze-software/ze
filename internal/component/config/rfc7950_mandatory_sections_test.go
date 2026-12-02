@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md -- mandatory nodes
 // Related: validate_sections.go -- mandatoryFailures, the walk under test
-// RFC: rfc/short/rfc7950.md
+// RFC: standards/rfc/short/rfc7950.md
 
 package config
 

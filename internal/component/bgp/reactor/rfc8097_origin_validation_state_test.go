@@ -5,7 +5,7 @@
 // Related: session_read.go -- processValidatedMessage
 // Related: session_write.go -- writeUpdateBody
 // Related: config.go -- PeersFromTree
-// RFC 8097 Section 2 -- see rfc/short/rfc8097.md
+// RFC 8097 Section 2 -- see standards/rfc/short/rfc8097.md
 
 package reactor
 

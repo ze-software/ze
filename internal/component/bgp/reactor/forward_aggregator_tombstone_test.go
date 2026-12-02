@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md — ATTR_TOMBSTONE over a discarded AGGREGATOR
-// RFC: rfc/short/rfc7606.md — a malformed AGGREGATOR is an attribute discard (Section 7.7)
-// RFC: rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt — the rebuild marker (Section 5.1, Section 5.7)
+// RFC: standards/rfc/short/rfc7606.md — a malformed AGGREGATOR is an attribute discard (Section 7.7)
+// RFC: standards/rfc/drafts/draft-mangin-idr-attr-tombstone-00.txt — the rebuild marker (Section 5.1, Section 5.7)
 
 package reactor
 

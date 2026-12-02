@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md — route target constraint plugin
-// RFC: rfc/short/rfc4684.md
+// RFC: standards/rfc/short/rfc4684.md
 // Related: types.go — the RTC NLRI this encoder builds and writes
 
 package rtc

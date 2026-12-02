@@ -1,8 +1,8 @@
 // Design: docs/architecture/ike/rfcgate-1b-rfc7296-pilot.md -- USE_TRANSPORT_MODE negotiation
 // Related: child.go -- the Child SA install that carries the negotiated mode
 // Related: ts_narrow.go -- the single-address constraint transport mode puts on selectors
-// RFC: rfc/short/rfc7296.md -- USE_TRANSPORT_MODE (Section 1.3.1), transport-mode
-// RFC: rfc/short/rfc7296.md -- traffic selectors (Section 2.23.1)
+// RFC: standards/rfc/short/rfc7296.md -- USE_TRANSPORT_MODE (Section 1.3.1), transport-mode
+// RFC: standards/rfc/short/rfc7296.md -- traffic selectors (Section 2.23.1)
 
 package engine
 

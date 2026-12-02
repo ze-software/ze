@@ -2,7 +2,7 @@
 // Related: origination.go -- fragmentTLVs, the reader of the style
 // Related: encode.go -- narrowISReachEntryBytes, the narrow IS-reachability entry
 //
-// RFC: rfc/short/rfc3787.md -- narrow metrics continue while any device lacks wide metrics (sec 5)
+// RFC: standards/rfc/short/rfc3787.md -- narrow metrics continue while any device lacks wide metrics (sec 5)
 
 package lsdb
 

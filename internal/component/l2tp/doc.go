@@ -9,6 +9,6 @@
 // encoding writes into caller-provided buffers. No append in encoding
 // helpers, no make in hot paths. See .claude/rules/buffer-first.md.
 //
-// Reference: rfc/short/rfc2661.md, docs/research/l2tpv2-implementation-guide.md,
+// Reference: standards/rfc/short/rfc2661.md, docs/research/l2tpv2-implementation-guide.md,
 // docs/research/l2tpv2-ze-integration.md.
 package l2tp

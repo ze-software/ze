@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/attributes.md -- carrier-aware tunnel validation.
 // Related: session_validation.go -- receive enforcement before publication.
-// RFC 9012 Sections 3.1, 6 and 13 -- see rfc/short/rfc9012.md.
-// RFC 9830 Sections 2.2, 2.3 and 4.2.1 -- see rfc/short/rfc9830.md.
+// RFC 9012 Sections 3.1, 6 and 13 -- see standards/rfc/short/rfc9012.md.
+// RFC 9830 Sections 2.2, 2.3 and 4.2.1 -- see standards/rfc/short/rfc9830.md.
 //
 // Attribute value: [Tunnel Type:2][Length:2][sub-TLVs:Length] repeated.
 // Sub-TLV: [Type:1][Length:1 for Type<128, otherwise 2][Value:Length].

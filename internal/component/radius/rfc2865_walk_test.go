@@ -1,5 +1,5 @@
-// RFC: rfc/short/rfc2865.md -- the obligations the extraction walk added
-// Related: rfc/extraction/rfc2865.json -- the walk that bounds that checklist
+// RFC: standards/rfc/short/rfc2865.md -- the obligations the extraction walk added
+// Related: standards/rfc/extraction/rfc2865.json -- the walk that bounds that checklist
 // Related: packet.go, client.go, authenticator.go -- the producers under test
 
 // Tests for the RFC 2865 obligations the extraction sign-off found unmapped.

@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- draft-ietf-bess-mup-safi Section 3.3.6 Direct Segment Discovery against GoBGP v4.11.0.
 // Related: check_special.go -- registry entry for bgp-mup-dsd-gobgp.
 // Related: check_rfc7947_filtered.go -- adjRIBInShowEnvelope decoded for show bgp adj-rib-in.
-// RFC: rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.3.6, Direct Segment Discovery with SRv6 Prefix-SID and unresolved IGP locator keep-and-warn.
+// RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.3.6, Direct Segment Discovery with SRv6 Prefix-SID and unresolved IGP locator keep-and-warn.
 package bgp
 
 import (

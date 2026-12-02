@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-10-as-external-asbr.md -- OSPF redistribution consumer.
 // Related: internal/plugins/isis/redistribute -- the consumer template this mirrors.
-// RFC: rfc/short/rfc2328.md -- sec 12.4.4 AS-External-LSA origination (Type 5)
+// RFC: standards/rfc/short/rfc2328.md -- sec 12.4.4 AS-External-LSA origination (Type 5)
 //
 // The OSPF consumer implements configredist.RedistConsumer ("ospf"). The
 // redistribute-orchestrator calls InjectRoute / WithdrawRoute for routes a

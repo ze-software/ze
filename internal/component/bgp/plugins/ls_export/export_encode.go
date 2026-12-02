@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native routing-state origination
-// RFC: rfc/short/rfc9552.md -- topology identity and opaque provenance
+// RFC: standards/rfc/short/rfc9552.md -- topology identity and opaque provenance
 
 package ls_export
 

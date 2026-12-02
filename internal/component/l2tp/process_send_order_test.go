@@ -1,7 +1,7 @@
 // Design: docs/research/l2tpv2-implementation-guide.md -- Section 11.3 sending
 // Related: tunnel_fsm.go -- Process collects queued and fresh control messages
 // Related: rfc2661_tunnel_test.go -- wire delivery and ownership helpers
-// RFC 2661 Section 5.8 -- see rfc/short/rfc2661.md
+// RFC 2661 Section 5.8 -- see standards/rfc/short/rfc2661.md
 
 package l2tp
 

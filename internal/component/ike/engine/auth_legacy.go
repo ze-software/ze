@@ -1,8 +1,8 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- AUTH payload computation
 // Related: auth.go -- computeX509Auth signs here when the peer sent no SIGNATURE_HASH_ALGORITHMS notify
 // Related: auth_ecdsa.go -- the RFC 4754 ECDSA methods 9, 10 and 11, signed and verified
-// RFC: rfc/short/rfc8247.md -- Section 3.1, RSA Digital Signature (AUTH method 1) is MUST
-// RFC: rfc/short/rfc7296.md -- Section 3.8, RSA Digital Signature with RSASSA-PKCS1-v1_5
+// RFC: standards/rfc/short/rfc8247.md -- Section 3.1, RSA Digital Signature (AUTH method 1) is MUST
+// RFC: standards/rfc/short/rfc7296.md -- Section 3.8, RSA Digital Signature with RSASSA-PKCS1-v1_5
 package engine
 
 import (

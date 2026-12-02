@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- the FreeRADIUS subscriber suite, radius-subscriber-framed-mtu
 // Related: checkers.go -- waitStart, the server's own record of the session
 // Related: check_subscriber_dns.go -- overrideMount, the per-scenario users file
-// RFC 2865 Section 5.12 -- see rfc/short/rfc2865.md.
+// RFC 2865 Section 5.12 -- see standards/rfc/short/rfc2865.md.
 package radiussubscriber
 
 import (

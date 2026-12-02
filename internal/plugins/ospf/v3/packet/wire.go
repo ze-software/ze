@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-2-wire.md -- shared fixed-width big-endian wire helpers.
-// RFC: rfc/short/rfc5340.md (all OSPFv3 wire fields are big-endian)
+// RFC: standards/rfc/short/rfc5340.md (all OSPFv3 wire fields are big-endian)
 
 package packet
 

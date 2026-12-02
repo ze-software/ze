@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — Adj-RIB-In raw hex storage
-// RFC: rfc/short/rfc4271.md -- Adj-RIBs-In stores unprocessed routing information
+// RFC: standards/rfc/short/rfc4271.md -- Adj-RIBs-In stores unprocessed routing information
 // Detail: rib_commands.go — command handlers (status, show, replay, validation)
 // Detail: rib_validation.go — RPKI validation gate (pending routes, timeout, state constants)
 //

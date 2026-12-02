@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-13-rekey-wire.md -- volume-triggered Child SA rekey against strongSwan.
 // Related: checkers.go -- scenarioCheckers registers child-rekey-life-bytes.
-// RFC: rfc/short/rfc4301.md -- Section 4.4.2.1 simultaneous time and volume lifetimes, out-of-sync counters.
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.2.1 simultaneous time and volume lifetimes, out-of-sync counters.
 
 package ipsec
 

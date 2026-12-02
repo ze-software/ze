@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospfv3-1-types.md -- Metric 24-bit OSPFv3 route metric.
-// RFC: rfc/short/rfc5340.md (§A.4.4 Inter-Area-Prefix / §A.4.7 AS-External metric)
+// RFC: standards/rfc/short/rfc5340.md (§A.4.4 Inter-Area-Prefix / §A.4.7 AS-External metric)
 //
 // OSPFv3 carries a 24-bit metric in the prefix and external LSAs (interface cost users may
 // narrow to 16 bits). A valid route metric is 1..0xFFFFFF; 0 is not a usable cost.

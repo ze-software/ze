@@ -1,5 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS client transport
-// RFC: rfc/short/rfc3579.md -- RFC3579-3.3-2, one credential type in an Access-Request
+// RFC: standards/rfc/short/rfc3579.md -- RFC3579-3.3-2, one credential type in an Access-Request
 // Related: client.go -- encodeRequest and oneCredentialType, the guard at the socket
 // Related: rfc2869_credential_types_test.go -- credentialExchange, eapCredentialRequest
 

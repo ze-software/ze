@@ -1,7 +1,7 @@
 // Design: docs/guide/ipsec.md -- application override control
 // Related: apply.go -- applyConfig, which calls applyApplicationOverride after the catch-all
 // Related: doctor_application_override.go -- the doctor checks that read what this records
-// RFC: rfc/short/rfc4301.md -- RFC4301-4.4.1-8, the administrator's override control
+// RFC: standards/rfc/short/rfc4301.md -- RFC4301-4.4.1-8, the administrator's override control
 
 package engine
 

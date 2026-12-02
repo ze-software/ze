@@ -1,7 +1,7 @@
 // Design: docs/architecture/wire/nlri.md -- family extraction + whether a family is all an UPDATE carries
 // Related: config.go -- family-filter instance parsing
-// RFC: rfc/short/rfc4271.md -- UPDATE message body layout (Section 4.3)
-// RFC: rfc/short/rfc4760.md -- MP_REACH/MP_UNREACH NLRI, AFI/SAFI (Section 3, 6)
+// RFC: standards/rfc/short/rfc4271.md -- UPDATE message body layout (Section 4.3)
+// RFC: standards/rfc/short/rfc4760.md -- MP_REACH/MP_UNREACH NLRI, AFI/SAFI (Section 3, 6)
 
 package filter_family
 

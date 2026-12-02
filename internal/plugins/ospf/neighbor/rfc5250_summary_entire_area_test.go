@@ -1,6 +1,6 @@
 // Design: docs/architecture/ospf/ospf-ext-1-opaque-framework.md -- opaque LSAs in the
 // Database summary list.
-// RFC: rfc/short/rfc5250.md -- Section 3.2 (Database Exchange with opaque LSAs).
+// RFC: standards/rfc/short/rfc5250.md -- Section 3.2 (Database Exchange with opaque LSAs).
 //
 // VALIDATES: the Database summary list a neighbor receives at ExStart, built by the
 // production path (Table.databaseSummaryLocked over the real lsdb.LSDB), lists every LSA

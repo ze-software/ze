@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm.md — the peer run loop owns the connection a teardown releases
 // Related: rfc4271_opensent_error_peer_test.go — the OpenSent harness and the shared negative
-// RFC: rfc/short/rfc4271.md — Section 8.2.2, OpenSent and OpenConfirm states
+// RFC: standards/rfc/short/rfc4271.md — Section 8.2.2, OpenSent and OpenConfirm states
 
 package reactor
 

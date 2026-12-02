@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/attributes.md — AS_PATH segment types
-// RFC: rfc/short/rfc9774.md — Deprecation of AS_SET and AS_CONFED_SET in BGP
+// RFC: standards/rfc/short/rfc9774.md — Deprecation of AS_SET and AS_CONFED_SET in BGP
 // Related: session_write.go — writeUpdateBody, the one writer that calls the guard
 // Related: session_aigp.go — the RFC 7311 send guard this mirrors
 //

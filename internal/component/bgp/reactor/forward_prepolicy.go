@@ -1,6 +1,6 @@
 // Design: docs/architecture/buffer-architecture.md -- when a copy is deliberate: a forwarded export input outlives its read buffer
 // Design: docs/architecture/bgp/replay-cursor.md -- what a held forward retains for its refresh
-// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// RFC: standards/rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
 // Related: sent_prepolicy.go -- prePolicyWrite, the input the sent callback reads
 // Related: forward_body.go -- ownOverflowBodies detaches the input with the bodies
 // Related: session_write.go -- writeUpdateBody names a forwarded item's input

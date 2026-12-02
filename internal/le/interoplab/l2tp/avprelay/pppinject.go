@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- Code-Reject, IPCP Terminate and CCP PPP frame injection.
 // Related: main.go -- the relay loop that hands every data datagram here.
-// RFC 1661 Section 5.6 -- see rfc/short/rfc1661.md.
+// RFC 1661 Section 5.6 -- see standards/rfc/short/rfc1661.md.
 package main
 
 import (

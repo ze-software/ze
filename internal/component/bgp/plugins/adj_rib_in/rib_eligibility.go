@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- receive validation gate
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible paths
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible paths
 package adj_rib_in
 
 import (

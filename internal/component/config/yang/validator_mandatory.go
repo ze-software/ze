@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
 // Related: validator.go — walkTree calls the mandatory checks
-// RFC: rfc/short/rfc7950.md
+// RFC: standards/rfc/short/rfc7950.md
 
 package yang
 

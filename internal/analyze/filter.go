@@ -1,5 +1,5 @@
 // Design: docs/architecture/mrt.md — MRT record filtering
-// RFC: rfc/short/rfc6396.md -- per-record-type AS width (Sections 4.2, 4.3.4, 4.4.2, 4.4.3)
+// RFC: standards/rfc/short/rfc6396.md -- per-record-type AS width (Sections 4.2, 4.3.4, 4.4.2, 4.4.3)
 
 package analyze
 

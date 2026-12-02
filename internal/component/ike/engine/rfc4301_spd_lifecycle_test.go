@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: unmatched.go -- the catch-all this file proves first in and last out
-// RFC: rfc/short/rfc4301.md -- Section 4.4.1, the nominal final entry
+// RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the nominal final entry
 
 package engine
 

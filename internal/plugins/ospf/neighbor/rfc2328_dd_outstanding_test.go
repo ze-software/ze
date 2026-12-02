@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-6-neighbor-nsm.md -- Database Description exchange
-// RFC: rfc/short/rfc2328.md -- Section 10.1 (one Database Description outstanding).
+// RFC: standards/rfc/short/rfc2328.md -- Section 10.1 (one Database Description outstanding).
 
 package neighbor
 

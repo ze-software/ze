@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- validation-triggered replay
-// RFC: rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 re-evaluation
+// RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 re-evaluation
 package adj_rib_in
 
 import (

@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md -- native IS-IS SRv6 BGP-LS origination.
-// RFC: rfc/short/rfc9514.md
+// RFC: standards/rfc/short/rfc9514.md
 
 package isis
 

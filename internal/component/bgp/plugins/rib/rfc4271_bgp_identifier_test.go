@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- best-path selection
-// RFC: rfc/short/rfc4271.md -- Section 9.1.2.2, the ordered tie-breaking criteria
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.2, the ordered tie-breaking criteria
 // Related: rib_commands.go -- extractCandidate, which reads the identifier
 // Related: bestpath.go -- comparePair, step f) and step g)
 package rib

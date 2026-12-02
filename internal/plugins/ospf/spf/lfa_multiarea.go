@@ -3,7 +3,7 @@
 // SPF may not reflect the real inter-area / external path. Where the Section 6.3
 // leakage conditions hold, an LFA computed from the local-area SPF can micro-loop,
 // so it is suppressed (the prefix is left unprotected) rather than installed wrong.
-// RFC: rfc/short/rfc5286.md (Section 6.3 a-d)
+// RFC: standards/rfc/short/rfc5286.md (Section 6.3 a-d)
 
 package spf
 

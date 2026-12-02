@@ -1,6 +1,6 @@
 // Design: docs/architecture/wire/attributes.md — the fragment model and the header size class
-// RFC: rfc/short/rfc4271.md — attribute value length cap and the Extended Length header class (Section 4.3)
-// RFC: rfc/short/rfc8654.md — extended message body ceiling, which bounds the size delta
+// RFC: standards/rfc/short/rfc4271.md — attribute value length cap and the Extended Length header class (Section 4.3)
+// RFC: standards/rfc/short/rfc8654.md — extended message body ceiling, which bounds the size delta
 // Overview: filterapi.go — ModAccumulator, the public face of the edit set
 // Related: metrics.go — the spill counter this file feeds
 

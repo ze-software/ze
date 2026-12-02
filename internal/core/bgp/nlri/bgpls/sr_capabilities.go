@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — SR Capabilities TLV 1034, SR label ranges, shared JSON keys
-// RFC: rfc/short/rfc9085.md
+// RFC: standards/rfc/short/rfc9085.md
 // Related: attr_tlv_codes.go — the attribute TLV type codes
 
 package bgpls

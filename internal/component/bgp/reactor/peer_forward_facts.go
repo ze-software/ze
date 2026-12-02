@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md — peer forwarding facts precomputation
-// RFC: rfc/short/rfc2545.md
+// RFC: standards/rfc/short/rfc2545.md
 // Related: peer.go — Peer struct, lifecycle methods
 // Related: reactor_api_forward.go — ForwardUpdate egress pipeline
 // Related: forward_rs.go — reactorForwardRS egress pipeline

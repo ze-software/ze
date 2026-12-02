@@ -1,5 +1,5 @@
 // Design: docs/guide/rpki.md -- mutual TLS cache configuration and authentication
-// RFC: rfc/short/rfc8210.md -- Sections 3 and 9.2, authenticated RTR transport
+// RFC: standards/rfc/short/rfc8210.md -- Sections 3 and 9.2, authenticated RTR transport
 package rpki
 
 import (

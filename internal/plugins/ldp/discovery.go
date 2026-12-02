@@ -1,4 +1,4 @@
-// RFC: rfc/short/rfc5036.md -- Section 3.5.2 Hello Hold Time defaults
+// RFC: standards/rfc/short/rfc5036.md -- Section 3.5.2 Hello Hold Time defaults
 // Design: docs/architecture/ldp/mpls-ldp.md -- LDP discovery (UDP hello)
 // Related: wire.go -- HelloMessage encoding/decoding
 //

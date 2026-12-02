@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/as112.md -- as112 config parse + validation
-// RFC: rfc/short/rfc7534.md -- address-family single-stack option (Section 3.4)
+// RFC: standards/rfc/short/rfc7534.md -- address-family single-stack option (Section 3.4)
 
 package as112
 

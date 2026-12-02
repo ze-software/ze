@@ -2,7 +2,7 @@
 // Overview: bridge_event_text.go -- the text encoder
 // Related: bridge_event_open.go -- the same capabilities, as ExaBGP's JSON
 //
-// RFC: rfc/short/rfc4724.md
+// RFC: standards/rfc/short/rfc4724.md
 
 package bridge
 

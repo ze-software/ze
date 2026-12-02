@@ -5,14 +5,14 @@
 // equal-cost next-hop set (ECMP), then arbitrates a prefix reachable at more
 // than one level / up-down state into a single winning route.
 //
-// RFC: rfc/short/rfc2966.md -- the up/down bit (TLV 135 control octet) is the
+// RFC: standards/rfc/short/rfc2966.md -- the up/down bit (TLV 135 control octet) is the
 //   loop-prevention marker for L1<->L2 leaking: a prefix leaked DOWN (L2 -> L1)
 //   carries up/down set and is NOT re-advertised UP into L2.
-// RFC: rfc/short/rfc5305.md sec 4.1 -- the up/down bit lives in the control
+// RFC: standards/rfc/short/rfc5305.md sec 4.1 -- the up/down bit lives in the control
 //   octet, not the metric; the prefix metric is the full 32-bit field.
-// RFC: rfc/short/rfc2966.md sec 3.2 -- IPv4 internal-metric routes precede
+// RFC: standards/rfc/short/rfc2966.md sec 3.2 -- IPv4 internal-metric routes precede
 //   external-metric routes; each group prefers L1 up, L2, then L1 down.
-// RFC: rfc/short/rfc5308.md sec 5 -- IPv6 uses the four level/up-down classes.
+// RFC: standards/rfc/short/rfc5308.md sec 5 -- IPv6 uses the four level/up-down classes.
 
 package spf
 

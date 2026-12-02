@@ -1,8 +1,8 @@
 // Design: internal/component/bgp/reactor/peer_bfd.go -- the EXEMPLAR BFD client this mirrors.
 // Design: docs/architecture/ospf/bfd-client.md -- nil-safe Service lookup, per-session
 // subscriber worker, stop+done handshake.
-// RFC: rfc/short/rfc5881.md (single-hop UDP 3784, both ends Active, TTL/Hop-Limit 255 GTSM);
-// rfc/short/rfc5880.md (Down/AdminDown detection); rfc/short/rfc5882.md (client model:
+// RFC: standards/rfc/short/rfc5881.md (single-hop UDP 3784, both ends Active, TTL/Hop-Limit 255 GTSM);
+// standards/rfc/short/rfc5880.md (Down/AdminDown detection); standards/rfc/short/rfc5882.md (client model:
 // BFD is a failure detector, not a session driver).
 //
 // BFD-for-OSPF glue on the unified v2/v3 engine. When an OSPF adjacency reaches Full on a
