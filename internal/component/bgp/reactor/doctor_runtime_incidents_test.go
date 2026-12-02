@@ -308,6 +308,80 @@ func TestShowDoctorDistinguishesMalformedDispositionsByConnection(t *testing.T) 
 	assert.Equal(t, wantFix, runtime.Fix)
 }
 
+// VALIDATES: a flapping peer sending malformed UPDATEs across 300 rapid
+// reconnects cannot fill or evict the 256-slot global error report ring,
+// while every message still increments the peer's cumulative counts, unrelated
+// peers retain their own budget, and advancing past the refill window admits a
+// fresh connection event.
+// PREVENTS: a remote peer flooding show doctor and evicting unrelated error
+// events by reconnecting with malformed UPDATEs.
+func TestFlappingPeerMalformedEventsCannotFloodReportRing(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	report.RaiseError("config", "sentinel-error-code", "sentinel-subject", "unrelated subsystem error must survive")
+
+	clk := newTestClock()
+	flapper := NewPeer(NewPeerSettings(netip.MustParseAddr("192.0.2.76"), 65000, 65001, 0x01020301))
+	flapper.SetClock(clk)
+	other := NewPeer(NewPeerSettings(netip.MustParseAddr("192.0.2.77"), 65000, 65002, 0x01020302))
+	other.SetClock(clk)
+
+	const reconnects = 300
+	for i := range reconnects {
+		session := flapper.newSession()
+		flapper.session = session
+		if i%2 == 0 {
+			session.recordMalformedAction(message.RFC7606ActionTreatAsWithdraw)
+		} else {
+			session.recordMalformedAction(message.RFC7606ActionAttributeDiscard)
+		}
+	}
+
+	issues := report.Errors(0)
+	var flapperEvents int
+	var sentinelSurvived bool
+	for _, issue := range issues {
+		if issue.Code == "sentinel-error-code" && issue.Subject == "sentinel-subject" {
+			sentinelSurvived = true
+		}
+		if issue.Code == codeDoctorBGPMalformedFromPeer && strings.HasPrefix(issue.Subject, flapper.addrString+" ") {
+			flapperEvents++
+		}
+	}
+	assert.Equal(t, malformedEventBurst, flapperEvents, "flapping peer must be bounded to its burst cap")
+	assert.True(t, sentinelSurvived, "flapping peer must not evict unrelated error events from the 256-slot ring")
+	assert.Zero(t, report.Losses().ErrorsOverwritten, "flapping peer must not overflow the report ring")
+
+	runtime, found := refusalFinding(flapper, codeDoctorBGPMalformedFromPeer)
+	require.True(t, found)
+	assert.Contains(t, runtime.Message, "recorded 300 refusals.")
+
+	// An unrelated peer keeps its own independent budget.
+	otherSession := other.newSession()
+	other.session = otherSession
+	otherSession.recordMalformedAction(message.RFC7606ActionTreatAsWithdraw)
+	var otherEvents int
+	for _, issue := range report.Errors(0) {
+		if issue.Code == codeDoctorBGPMalformedFromPeer && strings.HasPrefix(issue.Subject, other.addrString+" ") {
+			otherEvents++
+		}
+	}
+	assert.Equal(t, 1, otherEvents, "unrelated peer must still report malformed events immediately")
+
+	// Advancing by one refill interval admits one fresh connection event.
+	clk.Add(malformedEventRefill)
+	fresh := flapper.newSession()
+	flapper.session = fresh
+	fresh.recordMalformedAction(message.RFC7606ActionTreatAsWithdraw)
+	var afterRefill int
+	for _, issue := range report.Errors(0) {
+		if issue.Code == codeDoctorBGPMalformedFromPeer && strings.HasPrefix(issue.Subject, flapper.addrString+" ") {
+			afterRefill++
+		}
+	}
+	assert.Equal(t, malformedEventBurst+1, afterRefill, "advancing past the refill window must admit a new event")
+}
+
 func publishDoctorTestPeer(t *testing.T, peer *Peer) {
 	t.Helper()
 	reactor := &Reactor{peers: map[netip.AddrPort]*Peer{peer.settings.PeerKey(): peer}}

@@ -15,11 +15,7 @@ import (
 // CaptureRestartCompletion prepares an ordinary restart. Only the transport
 // completing the accepted reply releases the captured daemon action.
 func (s *Server) CaptureRestartCompletion(ctx context.Context) (func(), error) {
-	action, err := s.captureRestart(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return s.acceptStop(ctx, stopRestart, "", action)
+	return s.acceptStop(ctx, stopRestart, "")
 }
 
 type stopKind uint8
@@ -36,13 +32,14 @@ type terminalStop struct {
 	complete func()
 }
 
-// CaptureRestoreRestart captures this daemon's installed restart action before
-// reading the backup. The recovery owner calls prepare with the verified stage
-// identity immediately before accepting it. Only an accepted restore may
-// invoke complete, after its response has been written.
+// CaptureRestoreRestart checks that this daemon has an installed restart action
+// before reading the backup. The recovery owner calls prepare with the verified
+// stage identity immediately before accepting it; prepare reads the current
+// restart action alongside restartPreparation under lifecycleMu so a post-start
+// upgrade cannot pair GR preparation with a stale pre-staging action. Only an
+// accepted restore may invoke complete, after its response has been written.
 func (s *Server) CaptureRestoreRestart(ctx context.Context) (prepare func(string) error, complete func(), err error) {
-	action, err := s.captureRestart(ctx)
-	if err != nil {
+	if err := s.checkRestartAvailable(ctx); err != nil {
 		return nil, nil, err
 	}
 	var accepted func()
@@ -51,7 +48,7 @@ func (s *Server) CaptureRestoreRestart(ctx context.Context) (prepare func(string
 				return errors.New("the verified recovery identity is missing")
 			}
 			var prepareErr error
-			accepted, prepareErr = s.acceptStop(ctx, stopRestore, recoveryID, action)
+			accepted, prepareErr = s.acceptStop(ctx, stopRestore, recoveryID)
 			return prepareErr
 		}, func() {
 			if accepted != nil {
@@ -60,7 +57,58 @@ func (s *Server) CaptureRestoreRestart(ctx context.Context) (prepare func(string
 		}, nil
 }
 
-func (s *Server) captureRestart(ctx context.Context) (func(), error) {
+func (s *Server) checkRestartAvailable(ctx context.Context) error {
+	if s == nil {
+		return daemonRestartUnavailableError()
+	}
+	if ctx == nil {
+		return daemonRestartUnavailableError()
+	}
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return opererr.Wrap(err, "daemon restart canceled",
+			"the caller's request ended before restart was accepted", "ze request restart")
+	}
+	if err := s.CheckAdmission(); err != nil {
+		return opererr.Wrap(err, "daemon restart not accepted",
+			"the daemon already entered its terminal shutdown", "ze status")
+	}
+	if s.daemonRestart.Load() == nil {
+		return daemonRestartUnavailableError()
+	}
+	return nil
+}
+
+func (s *Server) currentStopActionLocked(kind stopKind) (func(), error) {
+	switch kind {
+	case stopShutdown:
+		if s.shutdownFunc == nil {
+			return nil, errShutdownNotConfigured
+		}
+		return s.shutdownFunc, nil
+	case stopReboot:
+		if s.rebootFunc == nil {
+			return nil, errRebootFunctionNotConfigured
+		}
+		return s.rebootFunc, nil
+	case stopRestart, stopRestore:
+		action := s.daemonRestart.Load()
+		if action == nil {
+			return nil, daemonRestartUnavailableError()
+		}
+		return *action, nil
+	default:
+		return nil, daemonRestartUnavailableError()
+	}
+}
+
+// acceptStop serializes the last fallible preparation with terminal admission
+// and captures the currently installed stop action under the same lifecycleMu
+// hold as restartPreparation. A second ordinary restart can share the accepted
+// receipt. A different kind of stop cannot replace it while the first
+// transport still owes its reply.
+func (s *Server) acceptStop(ctx context.Context, kind stopKind, recoveryID string) (func(), error) {
 	if s == nil {
 		return nil, daemonRestartUnavailableError()
 	}
@@ -70,30 +118,17 @@ func (s *Server) captureRestart(ctx context.Context) (func(), error) {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return nil, opererr.Wrap(err, "daemon restart canceled",
-			"the caller's request ended before restart was accepted", "ze request restart")
-	}
-	if err := s.CheckAdmission(); err != nil {
-		return nil, opererr.Wrap(err, "daemon restart not accepted",
-			"the daemon already entered its terminal shutdown", "ze status")
-	}
-	action := s.daemonRestart.Load()
-	if action == nil {
-		return nil, daemonRestartUnavailableError()
-	}
-	return *action, nil
-}
-
-// acceptStop serializes the last fallible preparation with terminal admission.
-// A second ordinary restart can share the accepted receipt. A different kind
-// of stop cannot replace it while the first transport still owes its reply.
-func (s *Server) acceptStop(ctx context.Context, kind stopKind, recoveryID string, action func()) (func(), error) {
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if err := ctx.Err(); err != nil {
+		if kind == stopRestart {
+			return nil, opererr.Wrap(err, "daemon restart canceled",
+				"the caller's request ended before restart was accepted", "ze request restart")
+		}
 		return nil, err
 	}
 	if err := s.CheckAdmission(); err != nil {
+		if kind == stopRestart {
+			return nil, opererr.Wrap(err, "daemon restart not accepted",
+				"the daemon already entered its terminal shutdown", "ze status")
+		}
 		return nil, err
 	}
 	if s.stopUnderWay() {
@@ -105,6 +140,10 @@ func (s *Server) acceptStop(ctx context.Context, kind stopKind, recoveryID strin
 		}
 		return nil, opererr.New("another daemon stop was already accepted",
 			"the daemon is completing the earlier request", "ze status")
+	}
+	action, err := s.currentStopActionLocked(kind)
+	if err != nil {
+		return nil, err
 	}
 	if kind != stopShutdown && s.restartPreparation != nil {
 		if err := s.restartPreparation(ctx, recoveryID); err != nil {
@@ -128,6 +167,26 @@ func (s *Server) SetRestartPreparation(prepare func(context.Context, string) err
 	s.restartPreparation = prepare
 }
 
+// SetLifecycleHandlers atomically installs restart preparation, restart, and
+// reboot handlers under lifecycleMu so a concurrent request never observes a
+// mixed generation.
+func (s *Server) SetLifecycleHandlers(prepare func(context.Context, string) error, restart, reboot func()) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.restartPreparation = prepare
+	s.setRestartFuncLocked(restart)
+	s.rebootFunc = reboot
+}
+
+func (s *Server) setRestartFuncLocked(action func()) {
+	if action == nil {
+		s.daemonRestart.Store(nil)
+		return
+	}
+	once := sync.OnceFunc(action)
+	s.daemonRestart.Store(&once)
+}
+
 // SetRestartFunc installs the daemon's in-place restart action. It MUST record
 // the restart cause and prepare the graceful stop; it MUST NOT reboot the host.
 // Command transports MUST complete the accepted response before this action
@@ -135,12 +194,9 @@ func (s *Server) SetRestartPreparation(prepare func(context.Context, string) err
 // use; each installed action runs at most once across accepted requests.
 // A nil function withdraws restart admission without revoking accepted actions.
 func (s *Server) SetRestartFunc(action func()) {
-	if action == nil {
-		s.daemonRestart.Store(nil)
-		return
-	}
-	once := sync.OnceFunc(action)
-	s.daemonRestart.Store(&once)
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.setRestartFuncLocked(action)
 }
 
 // handleDaemonRestart captures the installed action at acceptance. A caller

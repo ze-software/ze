@@ -160,14 +160,21 @@ func handleSystemVersionAPI(_ *CommandContext, _ command.ValidatedArgs) (*plugin
 // send the Cease before the drain could make Ze unattractive
 // (spec-daemon-drain-before-stop AC-8).
 func handleDaemonShutdown(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx.Server == nil || ctx.Server.shutdownFunc == nil {
+	if ctx.Server == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "shutdown not available: no daemon shutdown function configured",
 		}, errShutdownNotConfigured
 	}
-	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "", ctx.Server.shutdownFunc)
+	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "")
 	if err != nil {
+		if errors.Is(err, errShutdownNotConfigured) {
+			opErr := opererr.Wrap(errShutdownNotConfigured,
+				"shutdown not available",
+				"no daemon shutdown function is configured on this server",
+				"ze status")
+			return plugin.OperatorErrorResponse(opErr), opErr
+		}
 		return lifecycleRefusal(err)
 	}
 	return shutdownInitiated(complete), nil
@@ -194,13 +201,7 @@ func handleDaemonReboot(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 			Error:  "reboot not available",
 		}, errRebootFunctionNotConfigured
 	}
-	ctx.Server.lifecycleMu.Lock()
-	reboot := ctx.Server.rebootFunc
-	ctx.Server.lifecycleMu.Unlock()
-	if reboot == nil {
-		return lifecycleRefusal(errRebootFunctionNotConfigured)
-	}
-	complete, err := ctx.Server.acceptStop(ctx.Context(), stopReboot, "", reboot)
+	complete, err := ctx.Server.acceptStop(ctx.Context(), stopReboot, "")
 	if err != nil {
 		return lifecycleRefusal(err)
 	}
@@ -218,6 +219,8 @@ func handleDaemonReboot(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 // daemon wires it (ungated by BGP) to the same signal-based teardown SIGTERM
 // triggers, so `request shutdown` stops a reactorless daemon (OSPF-only, etc.).
 func (s *Server) SetShutdownFunc(fn func()) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	s.shutdownFunc = fn
 }
 
@@ -238,14 +241,21 @@ func handleDaemonQuit(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Res
 	n := runtime.Stack(buf, true)
 	slog.Info("goroutine dump (quit)", "stacks", string(buf[:n]))
 
-	if ctx.Server == nil || ctx.Server.shutdownFunc == nil {
+	if ctx.Server == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "quit not available: no daemon shutdown function configured",
 		}, errShutdownNotConfigured
 	}
-	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "", ctx.Server.shutdownFunc)
+	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "")
 	if err != nil {
+		if errors.Is(err, errShutdownNotConfigured) {
+			opErr := opererr.Wrap(errShutdownNotConfigured,
+				"quit not available",
+				"no daemon shutdown function is configured on this server",
+				"ze status")
+			return plugin.OperatorErrorResponse(opErr), opErr
+		}
 		return lifecycleRefusal(err)
 	}
 	return quitInitiated(complete), nil

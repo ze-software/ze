@@ -165,7 +165,8 @@ environment and command line as well as its config.
 | The `l2tp` or `pppoe` block cannot be served, or its subsystem cannot be registered | That subsystem is not started, and the other BNG subsystem and ze keep running |
 | A management listener (web in insecure mode, MCP, gNMI, or REST/gRPC API) binds a non-loopback address without authentication, or gNMI/MCP binds non-loopback without TLS | Only the exposed listener address is not started; safe (loopback or protected) addresses and other services keep running |
 | A registered service block fails validation or a `ze:reference` check (for example, `environment web certificate` naming an undefined PKI certificate) | Only that service block is dropped from the in-memory tree for this start; the stored config file stays untouched (schema evolution does not write back), other services keep running, and `ze config validate` and reload still refuse the file |
-| A configured feature, FIB writer, secondary backend selector, `--plugin` selection, or `ze:backend` node targets a different data plane than the primary selector (for example, kernel `firewall`, `vpn ipsec`, `fib kernel` alone, `l2tp`, `gtsm`, or `--plugin ze.flowspec-firewall` under `interface backend vpp`) | That feature is left off in memory (never programmed on either data plane) and reported under `doctor-dataplane-mismatch`; the stored config file stays untouched (schema evolution does not write back), `ze` starts on its active data plane, and commit, reload, and `ze config validate` still refuse the mismatch; unreadable selector names or [retired backend names](core-design.md#design-decisions), `fib dummy` beside another FIB writer, and empty-backend host verdicts still refuse start |
+| A configured feature, FIB writer, secondary backend selector, `--plugin` selection, or `ze:backend` node targets a different data plane than the primary selector (for example, `vpn ipsec`, `fib kernel` alone, `l2tp`, `gtsm`, or `--plugin ze.flowspec-firewall` under `interface backend vpp`) | That feature is left off in memory (never programmed on either data plane) and reported under `doctor-dataplane-mismatch`; the stored config file stays untouched (schema evolution does not write back), `ze` starts on its active data plane, and commit, reload, and `ze config validate` still refuse the mismatch; unreadable selector names or [retired backend names](core-design.md#design-decisions), `fib dummy` beside another FIB writer, empty-backend host verdicts, and a mismatch whose exclusion would leave out a plugin that holds the boot or prune a node under its roots (the firewall: kernel `firewall` under `interface backend vpp`, or a kernel-only firewall node under `firewall backend vpp`) still refuse start with the commit verdict and its fix |
+| The `firewall` block fails validation, or the firewall refuses its configuration at Stage 2 (for example, a set element with `timeout` and no `flags-timeout`) | `ze start` refuses to start and exits 1 with the problem and its fix: the firewall is an essential service and holds the boot (`plan/records/ruling-essential-services-hold-boot.md`), so it registers no service block and its refusal fails the start |
 
 A reload that carries the same configuration is refused as a whole.
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, checkServicesNotStarted, serviceNotStartedDiagnostic, dataPlaneExcluded, listenUnreadable, configBlockDisplay, blockUnservable, buildFailed, lgRangesUnused -->
@@ -174,7 +175,8 @@ A reload that carries the same configuration is refused as a whole.
 <!-- source: cmd/ze/hub/api_infra.go -- planAPIListeners, resolveAPIListeners -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig -->
 <!-- source: internal/component/config/service_blocks.go -- RegisterServiceBlock, excludeInvalidServiceBlocks -->
-<!-- source: internal/component/config/dataplane_start_exclude.go -- ExcludedDataPlane, excludeDataPlaneMismatches -->
+<!-- source: internal/component/config/dataplane_start_exclude.go -- ExcludedDataPlane, excludeDataPlaneMismatches, leavesOutBootHolder -->
+<!-- source: internal/component/firewall/engine.go -- configureAtStart -->
 <!-- source: internal/component/config/loader.go -- LoadConfigForStart -->
 <!-- source: cmd/ze/hub/main_evolve.go -- applyEvolutions, unsavedExcludedEvolution -->
 <!-- test: cmd/ze/hub/service_not_started_test.go TestReportServiceNotStartedLogsPrintsAndFeedsDoctor -->
@@ -2312,15 +2314,17 @@ needs no reactor.
 | `doctor-bgp-send-refused` | warning | The bus denied a process permission to send an UPDATE to this peer | Apply the indicated sender or receiver grant and commit |
 | `doctor-bgp-route-not-sent`, `doctor-bgp-forward-suppressed`, `doctor-bgp-aspath-edit-skipped` | warning | The peer's refusal counts by cause, including its latest reason and time | Inspect the route, next hop or destination in the finding |
 | `doctor-bgp-peer-congested` | warning | The destination's forwarding worker could not keep up, a transport write failed, or congestion forced a teardown. The row includes the current overflow depth | Inspect the named peer |
-| `doctor-bgp-malformed-from-peer` | warning | Received messages counted by disposition. The first occurrence of each disposition on each connection also raises a recent event | Inspect the sending peer |
-| `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET | The finding names the peer's `session as-set accept` command |
+| `doctor-bgp-malformed-from-peer` | warning | Received messages counted by disposition. The first occurrence of each disposition on each connection also raises a recent event (bounded by a per-peer burst and refill budget) | Inspect the sending peer |
+| `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET (outbound RFC 9774 Section 3 guard) | Inspect the peer with `ze show bgp peer <addr> detail` and remove the set segment from the route's AS_PATH or AS4_PATH |
 | `doctor-bgp-config-not-in-effect` | error | A reload, rollback, peer filter rebuild or import-policy transaction failed. Each operation keeps its own outcome | Inspect `show config diff`, correct the affected configuration and commit |
 
 A peer keeps its refusal counts for its lifetime in the reactor. A reconnect
-keeps the counts. Each malformed-message disposition gets one recent-event
-row per connection. The row's subject names the peer, connection ID and
-disposition. Each refusal updates its count, time and reason together. A
-doctor read leaves those values intact.
+keeps the counts. Each malformed-message disposition gets at most one
+recent-event row per connection, subject to a per-peer burst and refill budget
+so a flapping peer cannot evict unrelated entries from the global error ring.
+The row's subject names the peer, connection ID and disposition. Each refusal
+updates its count, time and reason together. A doctor read leaves those values
+intact.
 
 <!-- source: internal/component/bgp/reactor/doctor_refusals.go -- Peer.recordRefusal, Peer.refusalFindings -->
 <!-- source: internal/component/bgp/reactor/doctor_refusal_message.go -- Session.recordReceivedDisposition -->
@@ -2329,7 +2333,6 @@ doctor read leaves those values intact.
 <!-- source: internal/component/bgp/reactor/doctor_congestion.go -- fwdPool.forwardCongestionFinding -->
 <!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestConcurrentPeerRefusalRecord -->
 <!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestBGPRuntimeConfigNotInEffect -->
-
 
 When a `send bgp ... update` batch names no next hop, the
 `doctor-bgp-route-not-sent` finding shows the same family-specific text retry
@@ -2372,11 +2375,11 @@ uses `doctor-bgp-capture-directory`.
 <!-- source: internal/component/bgp/reactor/doctor_plugin_readiness.go -- Reactor.pluginReadinessFindings, Peer.noteMarkerReadiness -->
 <!-- source: internal/component/bgp/reactor/doctor_cache_pressure.go -- RecentUpdateCache.pressureFinding -->
 <!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFindings, Reactor.recoveryProviderFix, recoveryGrantFix -->
-<!-- test: internal/component/bgp/config/resolve_test.go TestEditorDisablesInheritedFamilyForOneMember -->
-<!-- test: internal/component/bgp/config/resolve_test.go TestEditorDisablesFamilyWithMissingRegistration -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeListenerDown -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeListenerNeedsLocalAddress -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeFamilyNotNegotiatedKeepsConfiguredKey -->
+<!-- test: internal/component/bgp/config/resolve_test.go TestEditorDisablesInheritedFamilyForOneMember -->
+<!-- test: internal/component/bgp/config/resolve_test.go TestEditorDisablesFamilyWithMissingRegistration -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_resources_test.go TestBGPRuntimePluginsNotReady -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_resources_test.go TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations -->
 <!-- test: internal/component/bgp/reactor/doctor_cache_pressure_test.go TestDoctorCacheNamesOnlyOwedRecipients -->

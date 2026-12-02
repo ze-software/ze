@@ -137,8 +137,9 @@ type refusalSnapshot struct {
 }
 
 type peerRefusals struct {
-	mu   sync.Mutex
-	data *refusalSnapshot
+	mu              sync.Mutex
+	data            *refusalSnapshot
+	malformedEvents malformedEventBudget
 }
 
 // recordRefusal runs only after the producer knows this neighbour lost routes.
@@ -172,7 +173,7 @@ func (p *Peer) refusalFindings(settings *PeerSettings, rows []diagnostic.Diagnos
 		var message textbuf.Buffer
 		message.Str("BGP peer ").Str(p.addrString).Str(" withdrew ").Uint(count).Str(" routes carrying AS_SET or AS_CONFED_SET.")
 		rows = append(rows, liveDiagnostic(codeDoctorBGPASSetWithdrawn, diagnostic.SeverityWarning, message.String(),
-			"set "+peerListenOwner(settings)+" session as-set accept"))
+			peerShowFix(p.addrString)))
 	}
 	p.refusals.mu.Lock()
 	if p.refusals.data == nil {

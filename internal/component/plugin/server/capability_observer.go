@@ -22,6 +22,27 @@ type capabilityPublication struct {
 func (s *Server) SetCapabilityRestartPreparation(reserve func([]plugin.InjectedCapability), prepare func(context.Context, []plugin.InjectedCapability, string) error) {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
+	s.setCapabilityRestartPreparationLocked(reserve, prepare)
+}
+
+// SetCapabilityRestartLifecycle atomically installs the capability-backed
+// restart preparation together with the daemon's restart and reboot actions
+// under lifecycleMu so a concurrent lifecycle request cannot observe the new
+// preparation paired with a stale pre-BGP stop action.
+func (s *Server) SetCapabilityRestartLifecycle(
+	reserve func([]plugin.InjectedCapability),
+	prepare func(context.Context, []plugin.InjectedCapability, string) error,
+	restart func(),
+	reboot func(),
+) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.setCapabilityRestartPreparationLocked(reserve, prepare)
+	s.setRestartFuncLocked(restart)
+	s.rebootFunc = reboot
+}
+
+func (s *Server) setCapabilityRestartPreparationLocked(reserve func([]plugin.InjectedCapability), prepare func(context.Context, []plugin.InjectedCapability, string) error) {
 	publication := &s.capabilityPublication
 	publication.accepted = s.AllPluginCapabilities()
 	publication.reserve = reserve

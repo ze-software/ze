@@ -125,3 +125,125 @@ func TestRestoreRestartRechecksAfterStaging(t *testing.T) {
 	require.ErrorIs(t, prepare("verified-stage"), context.Canceled)
 	require.False(t, server.stopUnderWay())
 }
+
+// VALIDATES: a restore that began staging before SetRestartPreparation and
+// SetRestartFunc (or SetLifecycleHandlers) upgraded the daemon to GR-aware
+// lifecycle handlers invokes the new preparation and the new restart action,
+// never pairing the new GR marker with the stale pre-staging stop action.
+// PREVENTS: RFC 4724 silent-stop breakage when BGP lifecycle handlers are
+// installed after CaptureRestoreRestart begins staging and before prepare runs.
+func TestRestoreRestartUsesUpdatedActionAfterStaging(t *testing.T) {
+	for _, atomicUpdate := range []bool{false, true} {
+		name := "separate-setters"
+		if atomicUpdate {
+			name = "atomic-lifecycle"
+		}
+		t.Run(name, func(t *testing.T) {
+			server, err := NewServer(&ServerConfig{}, &mockReactor{})
+			require.NoError(t, err)
+			t.Cleanup(server.Stop)
+
+			staleRestarts, newRestarts, newPreps := 0, 0, 0
+			server.SetRestartFunc(func() { staleRestarts++ })
+			server.SetRestartPreparation(func(context.Context, string) error {
+				t.Error("stale pre-staging preparation ran after replacement")
+				return nil
+			})
+
+			prepare, complete, err := server.CaptureRestoreRestart(t.Context())
+			require.NoError(t, err)
+
+			newPrep := func(_ context.Context, recoveryID string) error {
+				require.Equal(t, "verified-stage", recoveryID)
+				newPreps++
+				return nil
+			}
+			newRestart := func() { newRestarts++ }
+			if atomicUpdate {
+				server.SetLifecycleHandlers(newPrep, newRestart, nil)
+			} else {
+				server.SetRestartPreparation(newPrep)
+				server.SetRestartFunc(newRestart)
+			}
+
+			require.NoError(t, prepare("verified-stage"))
+			require.Equal(t, 1, newPreps)
+			require.Zero(t, staleRestarts)
+			require.Zero(t, newRestarts)
+
+			complete()
+			complete()
+			require.Zero(t, staleRestarts, "stale pre-staging restart action must not run")
+			require.Equal(t, 1, newRestarts, "updated restart action must run once")
+		})
+	}
+}
+
+// VALIDATES: withdrawing the restart action while a restore is staging causes
+// prepare to refuse admission before running restartPreparation.
+// PREVENTS: writing a GR marker for a restore whose stop action was withdrawn.
+func TestRestoreRestartRefusesWithdrawnActionAfterStaging(t *testing.T) {
+	server, err := NewServer(&ServerConfig{}, &mockReactor{})
+	require.NoError(t, err)
+	t.Cleanup(server.Stop)
+
+	server.SetRestartFunc(func() { t.Error("withdrawn restart action ran") })
+	server.SetRestartPreparation(func(context.Context, string) error {
+		t.Error("restart preparation ran after restart action was withdrawn")
+		return nil
+	})
+
+	prepare, complete, err := server.CaptureRestoreRestart(t.Context())
+	require.NoError(t, err)
+
+	server.SetRestartFunc(nil)
+	require.Error(t, prepare("verified-stage"))
+	complete()
+	require.False(t, server.stopUnderWay())
+}
+
+// VALIDATES: SetCapabilityRestartLifecycle replaces pre-BGP restart and reboot
+// actions atomically with the capability-backed preparation under lifecycleMu.
+// PREVENTS: a concurrent restart or reboot observing the new GR marker writer
+// paired with a stale reactorless stop action.
+func TestSetCapabilityRestartLifecycleReplacesStaleActionsAtomically(t *testing.T) {
+	for _, command := range []string{"request restart", "request reboot"} {
+		t.Run(command, func(t *testing.T) {
+			server, err := NewServer(&ServerConfig{}, &mockReactor{})
+			require.NoError(t, err)
+			t.Cleanup(server.Stop)
+
+			server.SetRestartFunc(func() { t.Error("stale pre-BGP restart action ran") })
+			server.SetRebootFunc(func() { t.Error("stale pre-BGP reboot action ran") })
+
+			reserved, prepared, restarts, reboots := 0, 0, 0, 0
+			server.SetCapabilityRestartLifecycle(
+				func([]plugin.InjectedCapability) { reserved++ },
+				func(context.Context, []plugin.InjectedCapability, string) error {
+					prepared++
+					return nil
+				},
+				func() { restarts++ },
+				func() { reboots++ },
+			)
+			require.Equal(t, 1, reserved)
+
+			d := restartLineDispatcher(t)
+			resp, dispatchErr := d.Dispatch(&CommandContext{Server: server}, command)
+			require.NoError(t, dispatchErr)
+			require.Equal(t, plugin.StatusDone, resp.Status)
+			require.Equal(t, 1, prepared)
+			require.Zero(t, restarts)
+			require.Zero(t, reboots)
+
+			resp.TransportComplete()
+			if command == "request restart" {
+				require.Equal(t, 1, restarts)
+				require.Zero(t, reboots)
+			} else {
+				require.Zero(t, restarts)
+				require.Equal(t, 1, reboots)
+			}
+		})
+	}
+}

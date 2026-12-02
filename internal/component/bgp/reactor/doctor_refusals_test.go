@@ -335,10 +335,11 @@ func TestBGPRuntimeRouteNotSent(t *testing.T) {
 }
 
 // VALIDATES: AC-44. The guarded write with an AS_SET takes a withdrawal for
-// each announced prefix. The runtime row names the configured peer and the
-// specific opt-in command even in a daemon without a metrics collector.
-// PREVENTS: counting the single UPDATE instead of its two routes, or charging
-// the withdrawals to another neighbour.
+// each announced prefix. The runtime row names the peer and directs inspection
+// to peer detail without proposing the inbound-only session as-set accept knob.
+// PREVENTS: counting the single UPDATE instead of its two routes, charging
+// the withdrawals to another neighbor, or recommending an inbound security
+// weakening that cannot stop outbound RFC 9774 Section 3 withdrawals.
 func TestBGPRuntimeASSetWithdrawn(t *testing.T) {
 	const code = "doctor-bgp-as-set-withdrawn"
 	peer, _ := newAnnouncePeer(t, "192.0.2.9")
@@ -353,7 +354,7 @@ func TestBGPRuntimeASSetWithdrawn(t *testing.T) {
 	row, found := refusalFinding(peer, code)
 	require.True(t, found, "the AS_SET write guard withheld both routes for this peer")
 	assert.Regexp(t, `(^|[^.\d])2([^\d.]|$)`, row.Message)
-	assert.Equal(t, "set bgp peer upstream session as-set accept", row.Fix)
+	assert.Equal(t, "ze show bgp peer 192.0.2.9 detail", row.Fix)
 	_, found = refusalFinding(clean, code)
 	assert.False(t, found)
 }

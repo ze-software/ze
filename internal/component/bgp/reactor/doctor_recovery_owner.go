@@ -116,6 +116,7 @@ func recoveryTargetCovered(paths []string, target *pluginserver.CompiledParticip
 // the same path. Enter all returned edits in one transaction.
 func recoveryGrantFix(graph *pluginserver.DeliveryGraph, source *Peer, name string) string {
 	const update = bgpevents.Namespace + ":" + bgpevents.EventUpdate
+	const inspect = "ze show plugin list"
 	srcPath := graph.ParticipantPathForAddr(source.addrString)
 	epPath := plugin.EndpointPath(name)
 	bus := graph.Compiled()
@@ -127,39 +128,48 @@ func recoveryGrantFix(graph *pluginserver.DeliveryGraph, source *Peer, name stri
 	if src != nil {
 		if send := src.SendRules[update]; send != nil {
 			if !send.Allowed {
-				path := recoveryRulePath(send.AllowOrigin, peer) + " send allow"
-				fixes = append(fixes, rsRelayListEdit(path, update, src.AllowedSendMessages, send.AllowOrigin.Origin == pluginserver.BusOriginWritten, src.SendAllowNone && send.AllowOrigin.Origin == pluginserver.BusOriginWritten))
+				written := send.AllowOrigin.Origin == pluginserver.BusOriginWritten
+				fixes = append(fixes, grantListEdits(send.AllowOrigin, peer, " send allow", update, src.AllowedSendMessages, written, written && src.SendAllowNone)...)
 			}
 			if !send.ToAll && !recoveryTargetCovered(send.ToPaths, dst) {
-				path := recoveryRulePath(send.ToOrigin, peer) + " send message " + update + " to"
-				fixes = append(fixes, rsRelayListEdit(path, epPath, send.ToPaths, false, send.ToNone && !src.SendToNone && send.ToOrigin.Origin == pluginserver.BusOriginWritten))
+				written := send.ToOrigin.MessageTargets && send.ToOrigin.Origin == pluginserver.BusOriginWritten
+				fixes = append(fixes, grantListEdits(send.ToOrigin, peer, " send message "+update+" to", epPath, send.ToPaths, written, written && send.ToNone)...)
 			}
 			if vals := send.OutboundTagMap[events.TagDirection]; len(vals) > 0 && !slices.Contains(vals, events.DirectionReceived) && !slices.Contains(vals, events.DirectionBoth) {
-				path := recoveryRulePath(send.TagOrigins[events.TagDirection], peer)
-				fixes = append(fixes, "set "+path+" send message "+update+" tag direction received")
+				tagOrigin := send.TagOrigins[events.TagDirection]
+				if tagOrigin.Origin == pluginserver.BusOriginRegistered {
+					return inspect
+				}
+				written := tagOrigin.Origin == pluginserver.BusOriginWritten
+				fixes = append(fixes, grantListEdits(tagOrigin, peer, " send message "+update+" tag "+events.TagDirection+" value", events.DirectionReceived, vals, written, false)...)
 			}
 		}
 	}
 	if dst != nil {
 		if recv := dst.ReceiveRules[update]; recv != nil {
 			if !recv.Allowed {
-				path := recoveryRulePath(recv.AllowOrigin, endpoint) + " receive allow"
-				fixes = append(fixes, rsRelayListEdit(path, update, dst.AllowedReceiveMessages, recv.AllowOrigin.Origin == pluginserver.BusOriginWritten, dst.ReceiveAllowNone && recv.AllowOrigin.Origin == pluginserver.BusOriginWritten))
+				written := recv.AllowOrigin.Origin == pluginserver.BusOriginWritten
+				fixes = append(fixes, grantListEdits(recv.AllowOrigin, endpoint, " receive allow", update, dst.AllowedReceiveMessages, written, written && dst.ReceiveAllowNone)...)
 			}
 			if !recv.FromAll && !recoveryTargetCovered(recv.FromPaths, src) && srcPath != "" {
-				path := recoveryRulePath(recv.FromOrigin, endpoint) + " receive message " + update + " from"
-				fixes = append(fixes, rsRelayListEdit(path, srcPath, recv.FromPaths, false, recv.FromNone && !dst.ReceiveFromNone && recv.FromOrigin.Origin == pluginserver.BusOriginWritten))
+				written := recv.FromOrigin.MessageTargets && recv.FromOrigin.Origin == pluginserver.BusOriginWritten
+				fixes = append(fixes, grantListEdits(recv.FromOrigin, endpoint, " receive message "+update+" from", srcPath, recv.FromPaths, written, written && recv.FromNone)...)
 			}
 			if recv.Direction == events.DirSent {
-				path := recoveryRulePath(recv.TagOrigins[events.TagDirection], endpoint)
-				fixes = append(fixes, "set "+path+" receive message "+update+" tag direction received")
+				tagOrigin := recv.TagOrigins[events.TagDirection]
+				if tagOrigin.Origin == pluginserver.BusOriginRegistered {
+					return inspect
+				}
+				written := tagOrigin.Origin == pluginserver.BusOriginWritten
+				fixes = append(fixes, grantListEdits(tagOrigin, endpoint, " receive message "+update+" tag "+events.TagDirection+" value", events.DirectionReceived, recv.InboundTagMap[events.TagDirection], written, false)...)
 			}
 		}
 	}
 	if len(fixes) == 0 {
 		// No configured grant rejects the path. The process may lack its
-		// receive declaration or have narrowed its runtime subscription.
-		return "ze show plugin list"
+		// receive declaration, register a sent-only direction filter, or have
+		// narrowed its runtime subscription.
+		return inspect
 	}
 	return strings.Join(fixes, "\n")
 }

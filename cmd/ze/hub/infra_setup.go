@@ -259,20 +259,22 @@ func infraSetup(params infra.HookParams, recorder audit.Recorder, mutations *con
 
 		// The local marker must be durable before the command succeeds. RFC 4724
 		// then requires a silent disconnect so peers can retain the routes.
+		// Install preparation, restart and reboot together under lifecycleMu so a
+		// concurrent request cannot pair the GR marker writer with a pre-BGP stop.
 		if apiSrv := params.APIServer(); apiSrv != nil {
-			apiSrv.SetCapabilityRestartPreparation(func(caps []plugin.InjectedCapability) {
+			apiSrv.SetCapabilityRestartLifecycle(func(caps []plugin.InjectedCapability) {
 				infra.ReserveGRMarker(caps, params.Store)
 			}, func(ctx context.Context, caps []plugin.InjectedCapability, recoveryID string) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
 				return infra.PrepareGRMarker(caps, params.Store, recoveryID)
-			})
-			apiSrv.SetRestartFunc(func() {
+			}, func() {
 				requestRestartStop(rpc.DrainRestartInPlace)
 				r.StopForRestart()
+			}, func() {
+				requestRebootStop(r.StopForRestart)
 			})
-			apiSrv.SetRebootFunc(func() { requestRebootStop(r.StopForRestart) })
 		}
 
 		// LIVE adapters over the atomic bundle slot, never the boot
