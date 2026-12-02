@@ -23,10 +23,14 @@ const gateEventTimeout = 5 * time.Second
 func (r *AdjRIBInManager) handleGateEvent(text string) bool {
 	matched, err := ribevents.ApplyFlowSpecGate(text)
 	if err != nil {
-		logger().Warn("bgp-adj-rib-in: flowspec-gate refused", "error", err)
+		r.recordGateFailure(gateFailureFlowSpecApply, gateNameFlowSpec, gateReaderSelf, err)
+		logger().Warn("bgp-adj-rib-in: flowspec-gate refused",
+			"code", codeDoctorBGPRIBGateUnannounced, "fix", fixShowDoctor, "error", err)
 		return true
 	}
 	if matched {
+		r.clearGateFailure(gateFailureFlowSpecApply)
+		r.clearGateFailure(gateFailureFlowSpecQuery)
 		return true
 	}
 	if !ribevents.IsGateQuery(text) {
@@ -44,8 +48,12 @@ func (r *AdjRIBInManager) handleGateEvent(text string) bool {
 	current := ribevents.ValidationGateState{Enabled: r.validationEnabled, Command: eligibilityCommand}
 	r.mu.RUnlock()
 	if err := r.announceGate(current); err != nil {
-		logger().Error("bgp-adj-rib-in: validation-gate not announced again: a reader that subscribed late may select unvalidated routes", "error", err)
+		r.recordGateFailure(gateFailureValidationAnnounce, gateNameValidation, "late-subscribing BGP readers", err)
+		logger().Error("bgp-adj-rib-in: validation-gate not announced again: a reader that subscribed late may select unvalidated routes",
+			"code", codeDoctorBGPRIBGateUnannounced, "fix", fixShowDoctor, "error", err)
+		return true
 	}
+	r.clearGateFailure(gateFailureValidationAnnounce)
 	return true
 }
 
@@ -56,5 +64,12 @@ func (r *AdjRIBInManager) askGateOwners(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, gateEventTimeout)
 	defer cancel()
 	_, err := r.plugin.EmitEvent(ctx, ribevents.Namespace, ribevents.EventGateQuery, "", "", "{}")
-	return err
+	if err != nil {
+		r.recordGateFailure(gateFailureFlowSpecQuery, gateNameFlowSpec, gateReaderSelf, err)
+		logger().Warn("bgp-adj-rib-in: gate-query not sent: this store may lack the FlowSpec gate from bgp-rib",
+			"code", codeDoctorBGPRIBGateUnannounced, "fix", fixShowDoctor, "error", err)
+		return err
+	}
+	r.clearGateFailure(gateFailureFlowSpecQuery)
+	return nil
 }

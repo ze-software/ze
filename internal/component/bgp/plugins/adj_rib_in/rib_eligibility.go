@@ -254,7 +254,8 @@ func (r *AdjRIBInManager) unlockValidation() {
 	r.mu.Unlock()
 	if err := r.flushValidationChanges(false); err != nil {
 		r.failValidationOwner(err)
-		logger().Error("receive store stopped because validation publication failed; ze must stop its peers before restarting", "error", err)
+		logger().Error("receive store stopped because validation publication failed; ze must stop its peers before restarting",
+			"code", codeDoctorBGPAdjRIBInStopped, "fix", fixRestartDaemon, "error", err)
 	}
 }
 
@@ -500,8 +501,12 @@ func (r *AdjRIBInManager) announcedGateCommand(status string, data any, err erro
 	state := ribevents.ValidationGateState{Enabled: r.validationEnabled, Command: eligibilityCommand}
 	r.mu.RUnlock()
 	if announceErr := r.announceGate(state); announceErr != nil {
+		r.recordGateFailure(gateFailureValidationAnnounce, gateNameValidation, "BGP readers", announceErr)
+		logger().Error("bgp-adj-rib-in: validation-gate not announced: readers in other processes may not enforce validation",
+			"code", codeDoctorBGPRIBGateUnannounced, "fix", fixShowDoctor, "error", announceErr)
 		return statusError, "", announceErr
 	}
+	r.clearGateFailure(gateFailureValidationAnnounce)
 	return status, data, nil
 }
 

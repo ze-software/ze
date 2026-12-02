@@ -155,7 +155,7 @@ func (r *AdjRIBInManager) applyDecision(peer receivedPeer, key compactRouteKey, 
 // sweepExpiredPending promotes pending routes that have exceeded the validation timeout.
 // Caller must hold r.mu write lock.
 func (r *AdjRIBInManager) sweepExpiredPending() {
-	now := time.Now()
+	now := r.now()
 	timeout := r.validationTimeout
 	if timeout == 0 {
 		timeout = defaultValidationTimeout
@@ -167,7 +167,9 @@ func (r *AdjRIBInManager) sweepExpiredPending() {
 				continue
 			}
 			logger().Warn("validation timeout, promoting route (fail-open)",
+				"code", codeDoctorBGPValidationTimeout, "fix", fixShowRPKI,
 				"peer", pr.peerAddr.address, "peer-owner", pr.peerAddr.owner, "family", pr.family, "prefix", pr.prefix)
+			r.recordValidationTimeoutLocked(pr.peerAddr, now)
 			r.promoteToInstalled(pr, ValidationNotValidated)
 			delete(r.pending, key)
 		}

@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	nlriKeyOpInstall  = "install"
-	nlriKeyOpRemove   = "remove"
-	nlriKeyWarnWindow = time.Minute
-	nlriKeyWarnMax    = 1024
+	nlriKeyOpInstall     = "install"
+	nlriKeyOpRemove      = "remove"
+	nlriNoSplitterReason = "family has no registered NLRI splitter"
+	nlriKeyWarnWindow    = time.Minute
+	nlriKeyWarnMax       = 1024
 )
 
 // nlriKeyWarnKey scopes complex NLRI key-derivation rate-limiting to one
@@ -60,8 +61,9 @@ func (r *AdjRIBInManager) installComplexNLRIsWithFilter(peerAddr receivedPeer, f
 	}
 	split := nlrisplit.Get(fam)
 	if split == nil {
-		logger().Warn("received routes not stored: the family has no registered NLRI splitter, so its routes cannot be told apart; register one in nlrisplit",
-			"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam)
+		r.recordNLRIKeyFailureLocked(peerAddr, fam, nlriNoSplitterReason)
+		r.reportComplexSplitErrorLocked(peerAddr, fam, nlriKeyOpInstall,
+			"received routes not stored: the family has no registered NLRI splitter, so its routes cannot be told apart; register one in nlrisplit", nil)
 		return
 	}
 	_, err := split(data, addPath, func(raw []byte) bool {
@@ -97,8 +99,9 @@ func (r *AdjRIBInManager) installComplexNLRIsWithFilter(peerAddr receivedPeer, f
 		return true
 	})
 	if err != nil {
-		logger().Warn("received NLRI section is malformed: the routes after the corruption are not stored",
-			"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam, "error", err)
+		r.recordNLRIKeyFailureLocked(peerAddr, fam, err.Error())
+		r.reportComplexSplitErrorLocked(peerAddr, fam, nlriKeyOpInstall,
+			"received NLRI section is malformed: the routes after the corruption are not stored", err)
 	}
 }
 
@@ -109,8 +112,9 @@ func (r *AdjRIBInManager) installComplexNLRIsWithFilter(peerAddr receivedPeer, f
 func (r *AdjRIBInManager) removeComplexNLRIs(peerAddr receivedPeer, fam family.Family, data []byte, addPath bool, connectionID, msgID uint64) {
 	split := nlrisplit.GetWithdraw(fam)
 	if split == nil {
-		logger().Warn("received withdrawals not applied: the family has no registered NLRI splitter; register one in nlrisplit",
-			"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam)
+		r.recordNLRIKeyFailureLocked(peerAddr, fam, nlriNoSplitterReason)
+		r.reportComplexSplitErrorLocked(peerAddr, fam, nlriKeyOpRemove,
+			"received withdrawals not applied: the family has no registered NLRI splitter; register one in nlrisplit", nil)
 		return
 	}
 	_, err := split(data, addPath, func(raw []byte) bool {
@@ -136,9 +140,64 @@ func (r *AdjRIBInManager) removeComplexNLRIs(peerAddr receivedPeer, fam family.F
 		return true
 	})
 	if err != nil {
-		logger().Warn("withdrawn NLRI section is malformed: the withdrawals after the corruption are not applied",
-			"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam, "error", err)
+		r.recordNLRIKeyFailureLocked(peerAddr, fam, err.Error())
+		r.reportComplexSplitErrorLocked(peerAddr, fam, nlriKeyOpRemove,
+			"withdrawn NLRI section is malformed: the withdrawals after the corruption are not applied", err)
 	}
+}
+
+// reportComplexSplitErrorLocked logs a complex-NLRI split or missing-splitter
+// warning under codeDoctorBGPAdjRIBInNLRIKeyFailed and enqueues a rate-limited
+// report-bus error event naming peer and family. Caller MUST hold r.mu.
+func (r *AdjRIBInManager) reportComplexSplitErrorLocked(peerAddr receivedPeer, fam family.Family, operation, summary string, err error) {
+	peer := peerAddr.address.String()
+	familyName := fam.String()
+	var msgBuf textbuf.Buffer
+	msgBuf.Reset().Str("adj-rib-in: ").Str(summary).Str(" (peer ").Str(peer).Str(", family ").Str(familyName)
+	if err != nil {
+		msgBuf.Str(", error: ").Err(err)
+	}
+	msgBuf.Byte(')')
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+
+	var subjBuf textbuf.Buffer
+	subject := fitReportText(subjBuf.Reset().Str(peer).Byte('/').Str(familyName).Byte('/').Str(operation).String(), rpc.ReportSubjectMax)
+
+	key := nlriKeyWarnKey{peer: peerAddr, family: fam, operation: operation}
+	if r.shouldWarnNLRIKeyLocked(key, r.now()) {
+		reportErr := r.issues.RaiseError(codeDoctorBGPAdjRIBInNLRIKeyFailed, subject, msg, fixShowAdjRIBIn, func(cbErr error) {
+			logger().Warn("adj-rib-in: failed to report complex NLRI split error to daemon",
+				"code", codeDoctorBGPAdjRIBInNLRIKeyFailed,
+				"fix", fixShowAdjRIBIn,
+				"peer", peer,
+				"family", familyName,
+				"operation", operation,
+				"error", cbErr)
+		})
+		if err != nil {
+			logger().Warn(summary,
+				"code", codeDoctorBGPAdjRIBInNLRIKeyFailed, "fix", fixShowAdjRIBIn,
+				"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam, "error", err,
+				issuequeue.Outcome(reportErr))
+			return
+		}
+		logger().Warn(summary,
+			"code", codeDoctorBGPAdjRIBInNLRIKeyFailed, "fix", fixShowAdjRIBIn,
+			"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam,
+			issuequeue.Outcome(reportErr))
+		return
+	}
+	if err != nil {
+		logger().Warn(summary,
+			"code", codeDoctorBGPAdjRIBInNLRIKeyFailed, "fix", fixShowAdjRIBIn,
+			"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam, "error", err,
+			"report", "rate-limited")
+		return
+	}
+	logger().Warn(summary,
+		"code", codeDoctorBGPAdjRIBInNLRIKeyFailed, "fix", fixShowAdjRIBIn,
+		"peer", peerAddr.address, "peer-owner", peerAddr.owner, "family", fam,
+		"report", "rate-limited")
 }
 
 // reportComplexNLRIKeyErrorLocked counts an unkeyable complex NLRI and emits a
@@ -146,8 +205,9 @@ func (r *AdjRIBInManager) removeComplexNLRIs(peerAddr receivedPeer, fam family.F
 // codeDoctorBGPAdjRIBInNLRIKeyFailed. Caller MUST hold r.mu.
 func (r *AdjRIBInManager) reportComplexNLRIKeyErrorLocked(peerAddr receivedPeer, fam family.Family, operation string, err error) {
 	incNLRIKeyErrorMetric(peerAddr.address, fam, operation)
+	r.recordNLRIKeyFailureLocked(peerAddr, fam, err.Error())
 	key := nlriKeyWarnKey{peer: peerAddr, family: fam, operation: operation}
-	if !r.shouldWarnNLRIKeyLocked(key, time.Now()) {
+	if !r.shouldWarnNLRIKeyLocked(key, r.now()) {
 		return
 	}
 	peer := peerAddr.address.String()

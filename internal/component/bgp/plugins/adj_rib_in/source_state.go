@@ -27,11 +27,13 @@ type sourceLive struct {
 func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, owner, connectionID uint64) bool {
 	if owner == 0 {
 		if up {
+			r.clearPeerUpDoctorStateLocked(receivedPeer{address: address})
 			r.peerUp[address] = true
 			return true
 		}
 		r.removeObservedRoutesLocked(address)
 		r.pruneNLRIKeyWarnedPeerLocked(receivedPeer{address: address})
+		r.clearPeerDoctorStateLocked(receivedPeer{address: address})
 		r.peerUp[address] = false
 		for _, live := range r.sourceLive {
 			if live.address == address {
@@ -56,10 +58,12 @@ func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, o
 			if connectionID == current.connectionID {
 				return current.address == address
 			}
+			r.clearPeerDoctorStateLocked(receivedPeer{address: current.address, owner: owner})
 		}
 		if err := r.retentionVerdicts.Begin(owner, connectionID); err != nil {
 			return false
 		}
+		r.clearPeerUpDoctorStateLocked(receivedPeer{address: address, owner: owner})
 		r.sourceLive[owner] = sourceLive{address: address, connectionID: connectionID}
 		r.peerUp[address] = true
 		return true
@@ -81,6 +85,7 @@ func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, o
 	delete(r.sourceLive, owner)
 	r.pruneValidationMetadataLocked(receivedPeer{address: address, owner: owner})
 	r.pruneNLRIKeyWarnedPeerLocked(receivedPeer{address: address, owner: owner})
+	r.clearPeerDoctorStateLocked(receivedPeer{address: address, owner: owner})
 	r.peerUp[address] = false
 	for _, live := range r.sourceLive {
 		if live.address == address {
@@ -183,6 +188,7 @@ func (r *AdjRIBInManager) endSourceOwner(owner uint64) {
 	}
 	r.dropSourcePolicyLocked(owner)
 	r.pruneNLRIKeyWarnedOwnerLocked(owner)
+	r.clearOwnerDoctorStateLocked(owner)
 	current, live := r.sourceLive[owner]
 	if !live {
 		return

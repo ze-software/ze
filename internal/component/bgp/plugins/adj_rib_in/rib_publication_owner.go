@@ -47,7 +47,8 @@ func (r *AdjRIBInManager) failValidationOwner(cause error) {
 	ribevents.RegisterValidationLookup(refuseValidationRoute, refusePresentRoute)
 	if r.plugin != nil {
 		if err := r.plugin.Close(); err != nil {
-			logger().Error("receive store could not close after validation publication failed; restart ze", "error", err)
+			logger().Error("receive store could not close after validation publication failed; restart ze",
+				"code", codeDoctorBGPAdjRIBInStopped, "fix", fixRestartDaemon, "error", err)
 		}
 	}
 }

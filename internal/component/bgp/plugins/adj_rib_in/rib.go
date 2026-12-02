@@ -255,6 +255,18 @@ type AdjRIBInManager struct {
 	// on peer down and peer removal. Guarded by mu.
 	nlriKeyWarned map[nlriKeyWarnKey]time.Time
 
+	// Runtime doctor health records, all guarded by mu.
+	nlriSplitFailures  map[receivedPeer]*nlriSplitFailure
+	validationTimeouts map[receivedPeer]*validationTimeoutRecord
+	gateFailures       [gateFailureCount]gateFailure
+	replayFailures     map[receivedPeer]replayFailureRecord
+	sessionReadyOwed   map[receivedPeer]sessionReadyFailure
+
+	// nowFn overrides time.Now in unit tests for deterministic window checks.
+	nowFn func() time.Time
+	// dispatchSessionReady overrides plugin.DispatchCommand in unit tests.
+	dispatchSessionReady func(ctx context.Context, command string) error
+
 	// routeRelayer, if set, overrides the engine relay call for replay delivery.
 	// Used in tests to verify peer-up triggers replay without an engine.
 	//
@@ -790,7 +802,7 @@ func (r *AdjRIBInManager) installStructuredNLRIsWithFilter(peerAddr receivedPeer
 				prefix:     pfx.String(),
 				routeKey:   rk,
 				route:      route,
-				receivedAt: time.Now(),
+				receivedAt: r.now(),
 				state:      ValidationPending,
 			}
 			if !r.applyEarlyDecision(peerAddr, rk, pr) {
@@ -869,27 +881,80 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 		// handleState's reason: no replay on an attached up.
 		return
 	}
+	peer := receivedPeerOf(peerAddr, se.PeerOwner, se.ConnectionID)
 	// RFC 4271 Section 9.1.3: "A route SHALL NOT be installed in the Adj-Rib-Out
 	// unless the destination, and NEXT_HOP described by this route, may be
 	// forwarded appropriately by the Routing Table."
 	if se.OrdinaryReplayOwned {
 		// The ordinary owner replays current selection, including FlowSpec.
 		// Received input retained here can be ineligible for local forwarding.
-		r.signalSessionReady(se.PeerAddress, initialReplay)
+		r.signalSessionReady(peer, se.PeerAddress, initialReplay)
 		return
 	}
 	if !r.replayDrivenElsewhere(se.UnheldRoles) {
-		// No other plugin drives peer-up replay for THIS peer, so nothing else
-		// tracks a cut and nothing else forwards these routes: replay all of them.
-		routes, _ := r.buildReplayRoutes(peerAddr, 0, unboundedReplay())
-		if err := r.relayRoutesTo(rpc.RelayStoredRouteInput{Destination: se.PeerAddress, DestinationOwner: se.PeerOwner, DestinationSession: initialReplay, Routes: routes}); err != nil {
-			logger().Error("peer-up replay failed", "peer", se.PeerAddress, "routes", len(routes), "error", err)
-		}
-		if err := r.replayFlowSpecsTo(peerAddr, rpc.RelayStoredRouteInput{Destination: se.PeerAddress, DestinationOwner: se.PeerOwner, DestinationSession: initialReplay}); err != nil {
-			logger().Error("FlowSpec peer-up replay failed", "peer", se.PeerAddress, "error", err)
-		}
+		r.runPeerUpReplay(peer, se.PeerAddress, se.PeerOwner, initialReplay)
 	}
-	r.signalSessionReady(se.PeerAddress, initialReplay)
+	r.signalSessionReady(peer, se.PeerAddress, initialReplay)
+}
+
+// runPeerUpReplay replays stored routes and FlowSpec rules to a newly-up peer
+// when no other plugin owns peer-up replay for that peer. Runs outside mu and
+// mutationMu because relay I/O waits on the engine.
+func (r *AdjRIBInManager) runPeerUpReplay(peer receivedPeer, peerAddress string, owner, initialReplay uint64) {
+	r.clearReplayFailure(peer)
+	// No other plugin drives peer-up replay for THIS peer, so nothing else
+	// tracks a cut and nothing else forwards these routes: replay all of them.
+	// buildReplayRoutes takes RLock internally; relayRoutesTo does I/O and
+	// waits on the engine.
+	routes, _ := r.buildReplayRoutes(peer.address, 0, unboundedReplay())
+	if err := r.relayRoutesTo(rpc.RelayStoredRouteInput{Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay, Routes: routes}); err != nil {
+		r.reportPeerUpReplayFailure(peer, peerAddress, "route replay", len(routes), err)
+	}
+	if err := r.replayFlowSpecsTo(peer.address, rpc.RelayStoredRouteInput{Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay}); err != nil {
+		r.reportPeerUpReplayFailure(peer, peerAddress, "FlowSpec replay", -1, err)
+	}
+}
+
+// reportPeerUpReplayFailure records a per-peer replay failure for runtime
+// doctor checks, raises a transient event through issuequeue, and logs at Error
+// under codeDoctorBGPPeerUpReplayIncomplete. Caller MUST NOT hold r.mu.
+func (r *AdjRIBInManager) reportPeerUpReplayFailure(peer receivedPeer, peerAddress, kind string, routeCount int, err error) {
+	var reasonBuf textbuf.Buffer
+	reason := reasonBuf.Reset().Str(kind).Str(" failed: ").Err(err).String()
+	r.recordReplayFailure(peer, reason)
+
+	fix := fixClearBGPPeer(peerAddress)
+	var msgBuf textbuf.Buffer
+	msg := fitReportText(
+		msgBuf.Reset().Str("adj-rib-in: peer-up ").Str(reason).
+			Str(" for peer ").Str(peerAddress).
+			Str("; the peer may be missing routes learned before it came up").String(),
+		rpc.ReportMessageMax,
+	)
+	subject := fitReportText(peerAddress, rpc.ReportSubjectMax)
+	reportErr := r.issues.RaiseError(codeDoctorBGPPeerUpReplayIncomplete, subject, msg, fix, func(cbErr error) {
+		logger().Warn("adj-rib-in: failed to report peer-up replay failure to daemon",
+			"code", codeDoctorBGPPeerUpReplayIncomplete,
+			"fix", fix,
+			"peer", peerAddress,
+			"error", cbErr)
+	})
+	if routeCount >= 0 {
+		logger().Error("peer-up replay failed",
+			"code", codeDoctorBGPPeerUpReplayIncomplete,
+			"fix", fix,
+			"peer", peerAddress,
+			"routes", routeCount,
+			"error", err,
+			issuequeue.Outcome(reportErr))
+		return
+	}
+	logger().Error("FlowSpec peer-up replay failed",
+		"code", codeDoctorBGPPeerUpReplayIncomplete,
+		"fix", fix,
+		"peer", peerAddress,
+		"error", err,
+		issuequeue.Outcome(reportErr))
 }
 
 // signalSessionReady reports completion of this plugin's initial routing update.
@@ -897,13 +962,15 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 // or there are no routes. The engine credits only the captured session; readiness
 // from a reporter that owns a replay fence releases that fence, not End-of-RIB.
 // Callers MUST pass the token captured from the peer-up event, never a current-session lookup.
-func (r *AdjRIBInManager) signalSessionReady(peerAddress string, initialReplay uint64) {
+func (r *AdjRIBInManager) signalSessionReady(peer receivedPeer, peerAddress string, initialReplay uint64) {
 	// runAdjRIBInPlugin always builds the manager with its SDK handle, so a nil
 	// one means a unit test constructed the manager directly. The sibling replay
 	// path needs no such guard: relayRoutes returns before it dereferences the
 	// handle when the peer holds no route, which is every such test.
 	if r.plugin == nil {
-		return
+		if r.dispatchSessionReady == nil {
+			return
+		}
 	}
 	if initialReplay == 0 {
 		return
@@ -911,11 +978,43 @@ func (r *AdjRIBInManager) signalSessionReady(peerAddress string, initialReplay u
 	ctx, cancel := context.WithTimeout(context.Background(), sessionReadyTimeout)
 	defer cancel()
 	var tb textbuf.Buffer
-	command := tb.Str("request peer ").Str(peerAddress).Str(" plugin session ready session ").Uint(initialReplay).String()
-	if _, _, err := r.plugin.DispatchCommand(ctx, command); err != nil {
+	command := tb.Reset().Str("request peer ").Str(peerAddress).Str(" plugin session ready session ").Uint(initialReplay).String()
+	if err := r.sendSessionReady(ctx, command); err != nil {
+		r.recordSessionReadyFailure(peer, initialReplay, err)
+		fix := fixClearBGPPeer(peerAddress)
+		var msgBuf textbuf.Buffer
+		msg := fitReportText(
+			msgBuf.Reset().Str("adj-rib-in: session-ready report for peer ").Str(peerAddress).
+				Str(" failed: ").Err(err).
+				Str("; the peer's live forwards stay fenced and delayed behind replay").String(),
+			rpc.ReportMessageMax,
+		)
+		subject := fitReportText(peerAddress, rpc.ReportSubjectMax)
+		reportErr := r.issues.RaiseError(codeDoctorBGPSessionReadyFailed, subject, msg, fix, func(cbErr error) {
+			logger().Warn("adj-rib-in: failed to report session-ready failure to daemon",
+				"code", codeDoctorBGPSessionReadyFailed,
+				"fix", fix,
+				"peer", peerAddress,
+				"error", cbErr)
+		})
 		logger().Warn("plugin session ready failed",
-			"peer", peerAddress, "error", err)
+			"code", codeDoctorBGPSessionReadyFailed,
+			"fix", fix,
+			"peer", peerAddress,
+			"session", initialReplay,
+			"error", err,
+			issuequeue.Outcome(reportErr))
+		return
 	}
+	r.clearSessionReadyFailure(peer)
+}
+
+func (r *AdjRIBInManager) sendSessionReady(ctx context.Context, command string) error {
+	if r.dispatchSessionReady != nil {
+		return r.dispatchSessionReady(ctx, command)
+	}
+	_, _, err := r.plugin.DispatchCommand(ctx, command)
+	return err
 }
 
 // dispatch routes an event to the appropriate handler.
@@ -1004,7 +1103,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 					if op.Action == routeaction.Del {
 						withdrawn, err := event.GetRawWithdrawnBytes(fam)
 						if err != nil {
-							warnComplexRawUndecodable(source, fam, err)
+							r.warnComplexRawUndecodableLocked(source, fam, err)
 							continue
 						}
 						r.removeComplexNLRIs(source, fam, withdrawn, addPath, event.ConnectionID, event.GetMsgID())
@@ -1012,7 +1111,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 					}
 					nlri, err := event.GetRawNLRIBytes(fam)
 					if err != nil {
-						warnComplexRawUndecodable(source, fam, err)
+						r.warnComplexRawUndecodableLocked(source, fam, err)
 						continue
 					}
 					nextHop := nhopToHex(op.NextHop)
@@ -1104,7 +1203,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 								prefix:     prefix,
 								routeKey:   rk,
 								route:      route,
-								receivedAt: time.Now(),
+								receivedAt: r.now(),
 								state:      ValidationPending,
 							}
 							if !r.applyEarlyDecision(source, rk, pr) {
@@ -1193,28 +1292,18 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 		// this plugin's to replay toward the peer.
 		return
 	}
+	peer := receivedPeerOf(peerAddr, event.PeerOwner, event.ConnectionID)
 	// RFC 4271 Section 9.1.3: apply the quoted forwarding constraint above on
 	// JSON delivery too; retained input must not bypass ordinary selection.
 	if event.OrdinaryReplayOwned {
 		// Match typed delivery without changing explicit replay commands.
-		r.signalSessionReady(event.GetPeerAddress(), initialReplay)
+		r.signalSessionReady(peer, event.GetPeerAddress(), initialReplay)
 		return
 	}
 	if !r.replayDrivenElsewhere(event.UnheldRoles) {
-		// Replay all known routes to the newly-up peer: no other plugin drives
-		// peer-up replay for THIS peer, so nothing else tracks a cut and nothing
-		// else forwards these routes.
-		// buildReplayRoutes takes RLock internally; relayRoutes does I/O and
-		// waits on the engine. Both run outside mutationMu and the write lock.
-		routes, _ := r.buildReplayRoutes(peerAddr, 0, unboundedReplay())
-		if err := r.relayRoutesTo(rpc.RelayStoredRouteInput{Destination: event.GetPeerAddress(), DestinationOwner: event.PeerOwner, DestinationSession: initialReplay, Routes: routes}); err != nil {
-			logger().Error("peer-up replay failed", "peer", event.GetPeerAddress(), "routes", len(routes), "error", err)
-		}
-		if err := r.replayFlowSpecsTo(peerAddr, rpc.RelayStoredRouteInput{Destination: event.GetPeerAddress(), DestinationOwner: event.PeerOwner, DestinationSession: initialReplay}); err != nil {
-			logger().Error("FlowSpec peer-up replay failed", "peer", event.GetPeerAddress(), "error", err)
-		}
+		r.runPeerUpReplay(peer, event.GetPeerAddress(), event.PeerOwner, initialReplay)
 	}
-	r.signalSessionReady(event.GetPeerAddress(), initialReplay)
+	r.signalSessionReady(peer, event.GetPeerAddress(), initialReplay)
 }
 
 // recordPeerState applies one peer's up or down under the mutation owner and
@@ -1405,6 +1494,8 @@ func (r *AdjRIBInManager) relayRoutesTo(input rpc.RelayStoredRouteInput) error {
 		chunk.Routes = routes[start:end]
 		if err := r.relayChunk(ctx, chunk); err != nil {
 			logger().Warn("relay-stored-route failed",
+				"code", codeDoctorBGPPeerUpReplayIncomplete,
+				"fix", fixClearBGPPeer(destination),
 				"peer", destination, "routes", len(routes),
 				"chunk-start", start, "chunk-routes", end-start, "error", err)
 			return err
