@@ -2,7 +2,7 @@
   {
     "rid": "RFC8522-2.3.1-3",
     "polarity": "positive",
-    "unit": "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming",
+    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
     "unit-sha": "abf49d969b59ed7b",
     "claim-sha": "6417ddfac243b3b4",
     "route": "revert",

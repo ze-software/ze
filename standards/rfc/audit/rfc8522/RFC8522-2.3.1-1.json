@@ -2,12 +2,12 @@
   "note": "Re-read after the unit change (b243c9221b changed only the ListenAddrs literal type; requests and assertions unchanged). Positive: recOK (ping 192.0.2.1, 5/5 replies) and recRouteOK (show route found) assert HTTP 200 and the exact status success through assertJSendKeys, so a misspelled or missing success status goes red. Negative, the case just outside the clause: recFail (0 of 5 replies) and recMiss (route absent) are commands that ran and did not succeed and must not claim success; they assert the exact status fail, so a handler that reports every executed command as success goes red. The error cases assert status error. Isolated: each request passes TLS, no Upgrade, the 60 per minute default limiter, GET and query parsing before reaching the handler under test.",
   "requirement_sha": "51a432792cd45d53",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
   },
   "verdict": "enforced"
 }

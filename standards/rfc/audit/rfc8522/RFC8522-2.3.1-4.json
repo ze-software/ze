@@ -2,10 +2,10 @@
   "note": "Re-read after the unit change (only the ListenAddrs literal type changed). The body asserts runtime is a number, >= 0 everywhere, >= 0.01 on recSlow (15 ms dispatch) and >= 0.015 on recTimeout (runtime=0.02 query); these are lower bounds only. An implementation that echoes the requested runtime limit (the query default 30, or 0.02 on the timeout case), reports milliseconds instead of seconds (15 for 15 ms), or writes any constant >= 0.015 passes every assertion, so the test cannot fail on a runtime that is not the wallclock seconds the command used. The tag's claim 'data.runtime measures actual wallclock seconds used to execute the command' and the annotation's 'positive verifies real elapsed wallclock duration' are wider than the body. Owed to raise it: an upper bound, runtime <= the measured request duration plus the 1 ms rounding, on recSlow and recTimeout; the claim change then needs ze-test-judge and ./le rfc record.",
   "requirement_sha": "a0d2a8cea1d16fab",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
   },
   "verdict": "weak"
 }

@@ -2,10 +2,10 @@
   "note": "Re-read after the unit change (only the ListenAddrs literal type changed). The permission is exercised and its content checked: recRouter (502) and recTimeout (504) carry a data object on which assertRequiredDataFields asserts present, UTC RFC 3339 and in-window performed_at and a numeric runtime, plus runtime >= 0.015 on the timeout. {single-polarity} fits a may. The value of runtime is bounded below only, a limit judged under RFC8522-2.3.1-4.",
   "requirement_sha": "d3f6aa4e20c32a07",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
   },
   "verdict": "enforced"
 }
