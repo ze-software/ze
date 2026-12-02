@@ -13,7 +13,7 @@
 | Handoff | - |
 | Updated | 2026-11-26 |
 
-Scope is protocol: this spec keeps its original filename so existing citations in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`, `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md`, `plan/journal/`, and `plan/records/` stay valid. Its sFlow v5 half (D2, `SFLOW-V5-x-11`, and the two multi-homed agent-address `.ci` tests) was split into `spec-sflow-export-rfc-defects` (closed in 2d509d3946) so the flow-export/system-plugins door and the BGP/BMP doors are owned separately (`ai/META-DECISIONS.md`).
+Scope is protocol: this spec keeps its original filename so existing citations in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`, `spec-bmp-locrib-dump-end-of-rib-before-routes`, `plan/journal/`, and `plan/records/` stay valid. Its sFlow v5 half (D2, `SFLOW-V5-x-11`, and the two multi-homed agent-address `.ci` tests) was split into `spec-sflow-export-rfc-defects` (closed in 2d509d3946) so the flow-export/system-plugins door and the BGP/BMP doors are owned separately (`ai/META-DECISIONS.md`).
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -322,7 +322,7 @@ Goal:
 |----------|--------|
 | What breaks if this is wrong? | A BMP collector misattributes why a BGP session closed (local vs remote, or reason 2 instead of 1/3 when `notification` grant is absent) or receives Route Monitoring for an unannounced peer. BGP routing and Graceful Restart retention are unaffected. |
 | How is it reverted? | Single commit revert per phase (reactor close classification, BMP cache removal + Peer Up gate, interop scenario). |
-| Who else touches this path? | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` shares `bmp_events.go` (`recordPeerUp`) and forked `bgp-bmp` delivery; keeping the closing NOTIFICATION on both `StructuredEvent` and JSON/text state events ensures forked `bgp-bmp` works cleanly when that spec lands. `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md` edits `bmp_locrib.go`, disjoint from `peerDownFor` and `handleSenderUpdate`. `spec-sflow-export-rfc-defects` (closed in 2d509d3946) owns the split sFlow D2 work. |
+| Who else touches this path? | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` shares `bmp_events.go` (`recordPeerUp`) and forked `bgp-bmp` delivery; keeping the closing NOTIFICATION on both `StructuredEvent` and JSON/text state events ensures forked `bgp-bmp` works cleanly when that spec lands. `spec-bmp-locrib-dump-end-of-rib-before-routes` (closed) edited `bmp_locrib.go`, disjoint from `peerDownFor` and `handleSenderUpdate`. `spec-sflow-export-rfc-defects` (closed in 2d509d3946) owns the split sFlow D2 work. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -593,7 +593,7 @@ none
 
 ## Known Limitations
 - Late-attached `bgp-bmp` (a peer Established before `bgp-bmp` saw its OPEN exchange) and forked `bgp-bmp` (`OnEvent` JSON rail) are owned by `plan/release/fixes/spec-bmp-late-attach-and-forked.md`.
-- Loc-RIB End-of-RIB ordering is owned by `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md`.
+- Loc-RIB End-of-RIB ordering landed in `spec-bmp-locrib-dump-end-of-rib-before-routes` (documented in `docs/guide/bmp.md`).
 - sFlow v5 `sample_pool` wrap (D2) and the two multi-homed sFlow agent-address `.ci` tests are owned by `spec-sflow-export-rfc-defects` (closed in 2d509d3946).
 
 ## RFC Documentation (Scope: protocol)

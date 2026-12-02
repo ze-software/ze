@@ -7,7 +7,7 @@ Continues plan/handover/2026-11-29-first-release-bgp-bmp-5.md; items keep its nu
 | # | Decision | Recommendation |
 |---|----------|----------------|
 | C-11 (was asked as "question 1") | When a mandatory plugin fails at boot: (a) ze start exits 1, (b) ze runs management-only (CLI/SSH up, no routing). Written into child 1 of the plugin-mandatory set as C-11 (renumbered from C-9) | (a): (b) opens SSH while the firewall is down |
-| 6b | Approve plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md (judge approved, digest 5f9ab602512f; presented in session 6) | Approve |
+| 6b | Approve `spec-bmp-locrib-dump-end-of-rib-before-routes` (judge approved, digest 5f9ab602512f; presented in session 6; closed) | Approve |
 | cache | Did Thomas run go clean -cache at about 04:45Z 2026-11-30? The shared Go cache was emptied whole mid-build; no session transcript holds the command | Ask |
 | Q | Build the amd64 docker-host image (disk now fine: 17G /, 48G cache) | At a quiet moment |
 | feature run | bgp-protocol feature run cannot pass while other sessions break the live tree (L2TP subscriber work broke it twice). Wait for a quiet hour, or move spec-snapshot-builds AC-1 (labs build a snapshot) into the first release | Wait for a quiet hour |

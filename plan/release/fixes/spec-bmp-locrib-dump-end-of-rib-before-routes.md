@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bmp |
@@ -226,9 +226,9 @@ work that wrote this spec. It is corrected back when this spec lands.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The forked RIB's `replay-complete` reaches an engine subscriber after its last `best-change` chunk | `sdkEventBus.Emit` holds `emitMu` and hands each frame to the engine in order before returning | A marker overtakes a chunk | `TestDumpForkedRIBChunksPrecedeCompletion` | unvalidated |
-| A-2 | While `bgp-bmp` currently gates `loc-rib true` on an available EventBus (`locrib_runtime.go`), forked `bgp-bmp` over the RPC/event rail is a supported placement per the 2026-11-24 DQ-3 ruling in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`; this spec's wire contract (`best-change` `replay-id` JSON member, `bgp-rib:replay-complete`, and `ribBusSends()`) carries no in-process-only assumption so forked `bgp-bmp` can consume the same events once `spec-bmp-late-attach-and-forked.md` wires `OnEvent` and external subscriptions | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` DQ-3 (2026-11-24); `internal/component/bgp/plugins/bmp/locrib_runtime.go`; `ai/doors/bgp-plugins.md` | An in-process-only correlation hook or undeclared event would break when `spec-bmp-late-attach-and-forked.md` enables forked `bgp-bmp` | `TestBestChangeBatchTokenSurvivesJSON`, `TestDumpForkedRIBChunksPrecedeCompletion`, and `ribBusSends()` / `events.RegisterNamespace` coverage for `EventReplayComplete` | unvalidated |
-| A-3 | When `ReplayRequest.Emit` returns 0 plugin-process subscribers, no RIB subscriber is present to answer, so closing the dump immediately is safe (including during Stage 2 startup before `bgp-rib` finishes Stage 5, because `StartPeers` runs in `OnPostStartup` after Stage 5 so no BGP routes exist yet and BMP's live `BestChange` subscription is already installed) | `internal/component/plugin/server/engine_event.go` `EmitEngineEvent`; `docs/architecture/api/process-protocol.md` "5-Stage Startup Protocol" (`StartPeers`) | A dump closes early when a RIB subscriber is attached and holding routes | `TestDumpWithNoRIBClosesAtOnce` and `test/plugin/bmp-locrib.ci` | unvalidated |
+| A-1 | The forked RIB's `replay-complete` reaches an engine subscriber after its last `best-change` chunk | `sdkEventBus.Emit` holds `emitMu` and hands each frame to the engine in order before returning | A marker overtakes a chunk | `TestDumpForkedRIBChunksPrecedeCompletion` (`internal/component/bgp/plugins/rib/rib_event_sdk_test.go:32`) + `test/plugin/bmp-locrib-forked-rib.ci` (80/80 under load) | confirmed |
+| A-2 | While `bgp-bmp` currently gates `loc-rib true` on an available EventBus (`locrib_runtime.go`), forked `bgp-bmp` over the RPC/event rail is a supported placement per the 2026-11-24 DQ-3 ruling in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`; this spec's wire contract (`best-change` `replay-id` JSON member, `bgp-rib:replay-complete`, and `ribBusSends()`) carries no in-process-only assumption so forked `bgp-bmp` can consume the same events once `spec-bmp-late-attach-and-forked.md` wires `OnEvent` and external subscriptions | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` DQ-3 (2026-11-24); `internal/component/bgp/plugins/bmp/locrib_runtime.go`; `ai/doors/bgp-plugins.md` | An in-process-only correlation hook or undeclared event would break when `spec-bmp-late-attach-and-forked.md` enables forked `bgp-bmp` | `TestBestChangeBatchTokenSurvivesJSON` (`ribevents_test.go:56`), `TestDumpForkedRIBChunksPrecedeCompletion` (`rib_event_sdk_test.go:32`), `TestReplayBestPathsEmitsCompletionAfterBatches` (`rib_bestchange_test.go:81`, checks `ribBusSends()`), and `register.go:29,92` | confirmed |
+| A-3 | When `ReplayRequest.Emit` returns 0 plugin-process subscribers, no RIB subscriber is present to answer, so closing the dump immediately is safe (including during Stage 2 startup before `bgp-rib` finishes Stage 5, because `StartPeers` runs in `OnPostStartup` after Stage 5 so no BGP routes exist yet and BMP's live `BestChange` subscription is already installed) | `internal/component/plugin/server/engine_event.go` `EmitEngineEvent`; `docs/architecture/api/process-protocol.md` "5-Stage Startup Protocol" (`StartPeers`) | A dump closes early when a RIB subscriber is attached and holding routes | `TestDumpWithNoRIBClosesAtOnce` (`rfc7854_bmp_locrib_dump_test.go:568`), `test/plugin/bmp-locrib.ci` (PASS 1.6s), and `test/plugin/bmp-locrib-dump-order.ci` (PASS 2.5s; 80/80 under load) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -573,3 +573,212 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. The 
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Event contract & JSON codec (`20a0e696f8`):**
+  - Added `ribevents.EventReplayComplete` (`"replay-complete"`) and typed handle `ribevents.ReplayComplete` in `internal/core/bgp/ribevents/ribevents.go:48,295`.
+  - Updated `BestChangeBatch.MarshalJSON` and `BestChangeBatch.UnmarshalJSON` (`ribevents.go:245-278`) to serialize and deserialize `"replay-id"` alongside the preserved `"replay"` boolean (falling back to `replay.Broadcast` when an external writer sends `"replay":true` without `"replay-id"` and clearing `ReplayID` to 0 on incremental batches).
+  - Declared `bgp-rib:replay-complete` in `ribBusSends()` (`internal/component/bgp/plugins/rib/register.go:29`) and registered `ribevents.EventReplayComplete` in `events.RegisterNamespace` (`register.go:92`).
+  - Added `bestChangeEmitMu` (`internal/component/bgp/plugins/rib/rib_bestchange.go:2074`) mirroring `redistEmitMu`: `RIBManager.replayBestPaths` (`rib_bestchange.go:1854-1892`) holds `bestChangeEmitMu.Lock()` from `collectBestPaths()` through all `BestChange.Emit` calls and `ReplayComplete.Emit`, while `publishBestChangesWithIssues` (`rib_bestchange.go:2098-2120`) holds `bestChangeEmitMu.RLock()` around `ribevents.BestChange.Emit`. On any failed `BestChange.Emit` during a replay, `replayBestPaths` logs a coded warning naming `replay-id` and `family` and withholds `ReplayComplete` (AC-13).
+- **BMP Loc-RIB dump scopes, completion & idle deadline (`36a16e559c`):**
+  - Replaced `BMPPlugin`'s synchronous `dumpScope` emit window and per-batch End-of-RIB marker with a token-keyed, connection-bound scope table (`locRIBDumpTarget`, `locRIBDumpScope`, `dumpScopes`, `dumpMu`, `locRIBCompleteUnsub`, `dumpIdleTimeout`, `dumpWakeCh`, `dumpStopCh`, `dumpDoneCh` in `internal/component/bgp/plugins/bmp/bmp.go:173-184,260-261,308-313`).
+  - Implemented `startDumpWorker`, `stopDumpWorker`, `runDumpDeadlineWorker`, `collectExpiredDumpScopes`, `resetExpiredDumpTargets`, `emitReplayRequest`, `claimDumpScope`, `takeDumpScope`, `handleReplayComplete`, `closeDumpFamilies`, `ensureLocRIBPeerUpTargets`, `sendLocRIBEndOfRIBTargets`, and updated `startLocRIB`, `stopLocRIB`, `handleBestChange`, and `requestLocRIBDump` in `internal/component/bgp/plugins/bmp/bmp_locrib.go:544-1356`.
+  - Generalized `senderSession.overflowConn` to `resetConn` (`wasResetConn`) and added `currentConn`, `matchesConnLocked`, `resetSession`, and `writeRouteMonitoringOnConn` in `internal/component/bgp/plugins/bmp/sender.go:100,315,397-441,836-843` and `sender_drain.go:70,170,199-203`, ensuring dump-timeout resets report once without `drainLoop` double-reporting and never leak onto successor connections.
+- **Tests, fixtures, RFC records & interop (`20a0e696f8`, `36a16e559c`, `626a4527c7`, `1fabe88e43`, `c73447579e`, `c947979933`):**
+  - Added unit tests in `internal/core/bgp/ribevents/ribevents_test.go`, `internal/component/bgp/plugins/rib/rib_bestchange_test.go`, `internal/component/bgp/plugins/rib/rib_event_sdk_test.go`, and `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go` (relocated from `bmp_locrib_dump_test.go` via `./le rfc move`), and updated BMP stand-in RIBs (`bmp_reconnect_test.go`, `rfc9069_bmp_locrib_test.go`, `rfc9069_verdict_test.go`) to queued async delivery emitting `ReplayComplete`.
+  - Added Loc-RIB dump-order collector & reload observer fixtures in `internal/test/fixture/plugin_fixture_04_bmp_locrib_order.go`, `plugin_fixture_04.go`, `plugin_fixture_04_bmp.go`, `plugin_fixture_04_test.go`, and promoted `test/plugin/bmp-locrib-dump-order.ci` and `test/plugin/bmp-locrib-forked-rib.ci`.
+  - Extended `bmp-locrib-pmacct` interop scenario (`test/interop/scenarios/bmp-locrib-pmacct/ze.conf`, `ze-reload.conf`, `internal/le/interoplab/bgp/check_bmp_locrib_pmacct.go`, `check_bmp_locrib_pmacct_test.go`, `register_bmp_locrib_pmacct.go`, `checkers.go`) to prove strict wire `seq` order on real `pmacct` v1.8.0.
+  - Recorded `RFC7854-3.3-1` discrimination proof (`1fabe88e43`), refreshed RFC 9069 discrimination & audit verdicts (`c947979933`), and stamped `standards/rfc/audit/rfc7854/RFC7854-3.3-1.json` as `enforced` by independent `ze-rfc-audit`.
+
+### Bugs Found/Fixed
+- **RIB log attribute & wording alignment (`c947979933`):** `reportEventNotEmitted` and `reportForwardRefused` in `internal/component/bgp/plugins/rib/doctor_runtime.go:388-409,474-506` and `rib_bestchange.go:1879-1890` were adjusted to carry structured `replay-id` / `family` attrs and preserve `update-route failed` wording alongside doctor coverage; covered by `TestReplayBestPathsWithholdsCompletionAfterFailedEmit`, `TestPeerUpReplayRunsOnReestablishedSession`, and `TestDoctorForwardRefused`.
+- **Closure Step 4 doc gap:** `features/bmp-delivery.md` line 23 still carried the 2026-11-29 pre-fix limitation text claiming Loc-RIB End-of-RIB markers arrive before routes. Repaired in closure Commit A alongside updating `Real-path tests` to include `bmp-locrib-dump-order.ci` and `bmp-locrib-forked-rib.ci`.
+
+### Documentation Updates
+- `docs/guide/bmp.md` (`9085b734f1`): replaced the 2026-11-06 limit note with the corrected RFC 7854 Section 5 Loc-RIB dump order and 30s idle-deadline reset; anchored to `bmp_locrib.go -- emitReplayRequest, handleBestChange, handleReplayComplete, closeDumpFamilies, locRIBDumpIdleTimeout, claimDumpScope, resetExpiredDumpTargets, requestLocRIBDump, sendLocRIBEndOfRIBTargets`, `rib_bestchange.go -- RIBManager.replayBestPaths`, `sender.go -- senderSession.resetSession`.
+- `docs/architecture/core-design.md` (`9085b734f1`, approved departure): updated `Redistribute Late-Join Replay` so `bgp-rib` describes both `replay.Broadcast` and targeted correlation tokens with `bgp-rib/replay-complete` and `bestChangeEmitMu`; anchored to `ribevents.go -- BestChangeBatch.MarshalJSON, ReplayRequest, ReplayComplete` and `rib_bestchange.go -- RIBManager.replayBestPaths, bestChangeEmitMu, redistEmitMu`.
+- `docs/architecture/api/process-protocol.md` (`9085b734f1`): documented `"replay-id"` on `bgp-rib/best-change`, fallback to `replay.Broadcast`, chunk header preservation, and `bgp-rib/replay-complete` authorization/withholding; anchored to `ribevents.go`, `rib_event_sdk.go`, `rib/register.go`, `rib_bestchange.go`.
+- `docs/architecture/plugin/rib-storage-design.md` (`9085b734f1`): added `bgp-rib/replay-complete` and `bestChangeEmitMu` replay ordering; anchored to `rib_bestchange.go -- RIBManager.replayBestPaths, publishBestChanges, bestChangeEmitMu` and `ribevents.go -- EventReplayComplete, ReplayComplete`.
+- `docs/architecture/plugin/plugin-relationships.md` (`9085b734f1`): added `bgp-bmp` -> `bgp-rib/replay-complete` row to "Cross-Plugin Bus Dependencies"; anchored to `bmp_locrib.go -- BMPPlugin.startLocRIB, BMPPlugin.handleReplayComplete` and `rib/register.go -- ribBusSends`.
+- `features/bmp-delivery.md` (Commit A): updated `Description`, `Doc review`, and `Real-path tests` to reflect `bgp-rib/replay-complete` completion and 30s idle deadline; anchored to `bmp_locrib.go -- emitReplayRequest, handleReplayComplete, closeDumpFamilies, locRIBDumpIdleTimeout`.
+- `./le doc check all`: 0 issues on any page or anchor added/modified by this spec (two reported failures — `docs/guide/dataplane-features.md` and `internal/le/cli/catalog/catalog.go` — and one pre-existing `CLAIM:` on `docs/guide/bmp.md:261` from `8a20a5d4d8` belong to unrelated work/concurrent sessions).
+
+### Deviations from Plan
+- `internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go` was renamed to `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go` via `./le rfc move` in `c947979933` to match the RFC-tagged test file naming convention required by `./le rfc check`.
+- `test/plugin/rfc4271-prospective-next-hop-kernel.ci` and `test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci` require `option=netns-link` (`./le test qemu netns`, which cannot run on non-root Linux `claude` without `sudo`). Their reader (`internal/test/fixture/rfc4271_prospective_capture.go:59,72`) was verified directly against source to decode `ribevents.BestChangeBatch` and check only `batch.IsReplay()`, which is preserved identically by `TestBestChangeBatchTokenSurvivesJSON` (`ribevents_test.go:56`).
+- `docs/plugin-overview.md` was checked (`rg "bgp-rib|replay-request|best-change|replay-complete" docs/plugin-overview.md`) and lists only high-level plugin roles, not `bgp-rib` event types, so no edit was needed there.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 5 (`9085b734f1`) updated the 5 pages named in `Files to Modify` but missed `features/bmp-delivery.md` line 23, which still described Loc-RIB End-of-RIB markers arriving before routes. | `features/bmp-delivery.md` repeated the pre-fix limitation from its 2026-11-29 Doc review. | Closure Step 4 documentation review (`rg "cannot yet read a marker" features/`). | Repaired `features/bmp-delivery.md` in Commit A (`Description`, `Doc review`, `Real-path tests`). |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| End-of-RIB markers sent only after RIB finishes dump | Done | `internal/component/bgp/plugins/bmp/bmp_locrib.go:791-821,914-965`; `internal/component/bgp/plugins/rib/rib_bestchange.go:1854-1892` | Closed only on `bgp-rib/replay-complete` (or `delivered == 0` subscribers); per-batch marker removed |
+| Collector gets only the dump it asked for (in-process & forked) | Done | `internal/core/bgp/ribevents/ribevents.go:245-278`; `internal/component/bgp/plugins/bmp/bmp_locrib.go:826-837,1003-1082` | `replay-id` survives JSON; unknown non-broadcast tokens dropped with WARN; scopes bound to `(session, conn)` |
+| Never retain a route withdrawn concurrently during dump | Done | `internal/component/bgp/plugins/rib/rib_bestchange.go:1864-1865,2074,2109-2111` | `bestChangeEmitMu` serializes `replayBestPaths` against `publishBestChangesWithIssues` |
+| Collector not left waiting forever if RIB dies or withholds completion | Done | `internal/component/bgp/plugins/bmp/bmp_locrib.go:544,616-776`; `internal/component/bgp/plugins/bmp/sender.go:422-441` | Single long-lived `runDumpDeadlineWorker` resets timed-out targets via `resetSession` after `30s` silence with no EOR/Termination |
+| `docs/guide/bmp.md` corrected back | Done | `docs/guide/bmp.md:451-485` (`9085b734f1`) | Replaced 2026-11-06 limit text with corrected order and 30s idle-deadline reset |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB`, `test/plugin/bmp-locrib-dump-order.ci`, `bmp-locrib-pmacct` | Peer Up -> routes -> IPv4 & IPv6 EORs verified in unit, functional (80/80 load + red/green revert), and pmacct interop |
+| AC-2 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpEmptyFamilyClosedOnCompletion` (`ipv6-only-closes-both-after-route`), `bmp-locrib-dump-order.ci`, `bmp-locrib-pmacct` | Empty family receives its End-of-RIB after populated family routes on `replay-complete` |
+| AC-3 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpEmptyFamilyClosedOnCompletion` (`empty-table-closes-both-after-peer-up`), `rib_bestchange_test.go::TestReplayBestPathsEmitsCompletionAfterBatches` (`empty-table`) | Empty table emits `replay-complete`; BMP emits Peer Up then both EORs |
+| AC-4 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpScopeNarrowsToItsCollector` | Two concurrent collector dumps stay isolated while incremental routes fan out to both |
+| AC-5 | Done | `rfc7854_bmp_locrib_dump_test.go::TestForeignReplayClosesNoFamilyDuringDump`, `rfc9069_bmp_locrib_test.go::TestForeignReplayIsNotClaimedAsOurDump` | `replay.Broadcast` fans out without closing any family; BMP dump still closes on its own `replay-complete` |
+| AC-6 | Done | `rib_event_sdk_test.go::TestDumpForkedRIBChunksPrecedeCompletion`, `ribevents_test.go::TestBestChangeBatchTokenSurvivesJSON`, `test/plugin/bmp-locrib-forked-rib.ci` | Forked `bgp-rib` chunks preserve `"replay":true` and `"replay-id"` and precede `replay-complete` (80/80 under load) |
+| AC-7 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpDeadlineResetsSessionWithoutMarker` | Idle deadline resets collector session with WARN naming collector & timeout, zero EOR/Termination, late batch dropped with WARN |
+| AC-8 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpDeadlineRestartsOnBatch` | Each claimed batch restarts deadline (`claimDumpScope`); slow progressing dump completes normally |
+| AC-9 | Done | `rib_bestchange_test.go::TestReplayBestPathsOrdersAgainstIncrementalWithdraw` | `bestChangeEmitMu` holds concurrent incremental withdraw until `ReplayComplete.Emit` finishes |
+| AC-10 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpScopeBoundToItsConnection` | Stale connection's dump routes/EORs counted silently as `disconnected` with zero warning; new connection receives only its own dump |
+| AC-11 | Done | `rfc7854_bmp_locrib_dump_test.go::TestStartDumpSkipsUnconnectedCollector` | `startLocRIB` dumps only connected sessions; later-connecting session gets its own dump via `requestLocRIBDump` |
+| AC-12 | Done | `rfc7854_bmp_locrib_dump_test.go::TestDumpDeadlineResetReportedOnce` | `resetConn` suppresses duplicate `drainLoop` write-error log, metric, and doctor report |
+| AC-13 | Done | `rib_bestchange_test.go::TestReplayBestPathsWithholdsCompletionAfterFailedEmit` | Failed `BestChange.Emit` logs coded warning naming `replay-id` and withholds `ReplayComplete` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDumpMarkersFollowRoutesWithQueuedRIB` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:73` | Relocated via `./le rfc move`; RFC7854-3.3-1 positive |
+| `TestDumpEmptyFamilyClosedOnCompletion` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:153` | Covers AC-2 and AC-3 |
+| `TestDumpScopeNarrowsToItsCollector` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:249` | Covers AC-4 |
+| `TestForeignReplayClosesNoFamilyDuringDump` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:337` | Covers AC-5 |
+| `TestDumpDeadlineResetsSessionWithoutMarker` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:434` | Covers AC-7 and R-3 |
+| `TestDumpDeadlineRestartsOnBatch` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:508` | Covers AC-8 |
+| `TestDumpWithNoRIBClosesAtOnce` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:568` | Covers A-3 |
+| `TestDumpScopeBoundToItsConnection` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:614` | Covers AC-10 |
+| `TestStartDumpSkipsUnconnectedCollector` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:724` | Covers AC-11 |
+| `TestDumpDeadlineResetReportedOnce` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:794` | Covers AC-12 |
+| `TestDumpTokenAllocationSkipsSentinels`, `TestDumpIdleTimeoutFallback` | Done | `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go:846,862` | Boundary tests for token range and `dumpIdleTimeout` |
+| `TestReplayBestPathsEmitsCompletionAfterBatches` | Done | `internal/component/bgp/plugins/rib/rib_bestchange_test.go:81` | Non-empty, empty, nil-request, and `ribBusSends()` |
+| `TestReplayBestPathsWithholdsCompletionAfterFailedEmit` | Done | `internal/component/bgp/plugins/rib/rib_bestchange_test.go:178` | Covers AC-13 |
+| `TestReplayBestPathsOrdersAgainstIncrementalWithdraw` | Done | `internal/component/bgp/plugins/rib/rib_bestchange_test.go:248` | Covers AC-9 / R-4 |
+| `TestDumpForkedRIBChunksPrecedeCompletion` | Done | `internal/component/bgp/plugins/rib/rib_event_sdk_test.go:32` | Covers AC-6 |
+| `TestBestChangeBatchTokenSurvivesJSON` | Done | `internal/core/bgp/ribevents/ribevents_test.go:56` | Targeted, `MaxUint64-1`, broadcast, incremental, legacy |
+| `bmp-locrib-dump-order`, `bmp-locrib-forked-rib`, `bmp-locrib` | Done | `test/plugin/bmp-locrib-dump-order.ci`, `test/plugin/bmp-locrib-forked-rib.ci`, `test/plugin/bmp-locrib.ci` | Promoted and proven 80/80 under load |
+| `bmp-locrib-pmacct` | Done | `test/interop/scenarios/bmp-locrib-pmacct/`, `internal/le/interoplab/bgp/check_bmp_locrib_pmacct.go` | Verified PASS on pmacct v1.8.0 + `TestRequireBMPLocRIBDumpOrder` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/plugins/bmp/bmp_locrib.go` | Done | Scope table, `handleReplayComplete`, single deadline worker, connection-bound delivery |
+| `internal/component/bgp/plugins/bmp/bmp.go` | Done | `locRIBDumpTarget`, `locRIBDumpScope`, `dumpScopes`, `locRIBCompleteUnsub`, worker fields |
+| `internal/component/bgp/plugins/bmp/sender.go`, `sender_drain.go` | Done | `resetConn`, `wasResetConn`, `currentConn`, `matchesConnLocked`, `resetSession`, `writeRouteMonitoringOnConn` |
+| `internal/component/bgp/plugins/rib/rib_bestchange.go` | Done | `bestChangeEmitMu`, `ReplayComplete.Emit`, AC-13 withholding |
+| `internal/component/bgp/plugins/rib/register.go` | Done | `EventReplayComplete` in `ribBusSends()` and `events.RegisterNamespace` |
+| `internal/core/bgp/ribevents/ribevents.go` | Done | `EventReplayComplete`, `ReplayComplete`, JSON `replay-id` codec |
+| `internal/component/bgp/plugins/bmp/bmp_reconnect_test.go`, `rfc9069_bmp_locrib_test.go`, `rfc9069_verdict_test.go` | Done | Queued stand-in RIB emitting `ReplayComplete` |
+| `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go` | Changed | Relocated from planned `bmp_locrib_dump_test.go` via `./le rfc move` |
+| `test/plugin/bmp-locrib-dump-order.ci`, `test/plugin/bmp-locrib-forked-rib.ci` | Done | Added with `internal/test/fixture/plugin_fixture_04_bmp_locrib_order.go` |
+| `docs/guide/bmp.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/core-design.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/plugin/plugin-relationships.md`, `features/bmp-delivery.md` | Done | All 5 planned docs updated in `9085b734f1`, plus `features/bmp-delivery.md` repaired in Commit A |
+
+### Audit Summary
+- **Total items:** 53 (5 task requirements + 13 ACs + 18 TDD test rows + 17 file entries)
+- **Done:** 52
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`bmp_locrib_dump_test.go` relocated to `rfc7854_bmp_locrib_dump_test.go` per `./le rfc move`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Collector gets its End-of-RIB markers only after the RIB finishes its dump (in-process & forked, including empty families) | Functional + Interop + Unit + Red/Green Revert | `bmp-locrib-dump-order.ci` PASS 2.5s (80/80 under `stress-repro any-failure` 64 burners); red/green revert of `bmp_locrib.go:815` (`delivered == 0` -> `delivered >= 0`) failed with `ZE-OBSERVER-FAIL: IPv4 unicast End-of-RIB arrived before route 10.20.30.0/24` (exit 1) and restored to PASS 2.4s; `bmp-locrib-forked-rib.ci` PASS 4.5s (80/80 under load); `INTEROP_SCENARIO=bmp-locrib-pmacct ./le test integration interop` PASS 8m19s on pmacct v1.8.0 (`seq 13` Loc-RIB Peer Up -> `seq 14` `10.44.0.0/24` -> `seq 15` IPv4 EOR -> `seq 16` IPv6 EOR -> `seq 18` Peer Down reason 6 -> `seq 19` Termination); `TestDumpMarkersFollowRoutesWithQueuedRIB`, `TestDumpEmptyFamilyClosedOnCompletion`, `TestDumpForkedRIBChunksPrecedeCompletion` PASS under `-race` |
+| Collector gets only the dump it asked for (isolated across collectors and connections, preserving broadcast replays) | Unit + Functional | `TestDumpScopeNarrowsToItsCollector`, `TestForeignReplayClosesNoFamilyDuringDump`, `TestDumpScopeBoundToItsConnection`, `TestStartDumpSkipsUnconnectedCollector`, `TestBestChangeBatchTokenSurvivesJSON` PASS under `-race -tags 'ze_bgp ze_bmp'`; `bmp-locrib.ci` PASS 1.6s |
+| Never retains a route withdrawn concurrently during the dump | Unit (`-race`) | `TestReplayBestPathsOrdersAgainstIncrementalWithdraw` (`rib_bestchange_test.go:248`) PASS under `-race`: proves `bestChangeEmitMu` holds concurrent incremental withdrawal until `ReplayComplete.Emit` completes, emitting Add -> ReplayComplete -> Withdraw |
+| Not left waiting forever if the RIB dies or withholds completion, with single-reported reset | Unit (`-race`) | `TestDumpDeadlineResetsSessionWithoutMarker`, `TestDumpDeadlineRestartsOnBatch`, `TestDumpWithNoRIBClosesAtOnce`, `TestDumpDeadlineResetReportedOnce`, `TestReplayBestPathsWithholdsCompletionAfterFailedEmit` PASS under `-race` |
+| `docs/guide/bmp.md` and `features/bmp-delivery.md` reflect the corrected behavior | Doc inspection + `./le doc check all` | `docs/guide/bmp.md:451-485` (`9085b734f1`) and `features/bmp-delivery.md:13-23` (Commit A) updated with verified source anchors; `./le doc check all` reports 0 issues on any spec-touched doc |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Forked `bgp-bmp` (`OnEvent` / RPC rail and removing `locrib_runtime.go` EventBus gate) | Explicitly out of scope per Known Limitations and 2026-11-24 DQ-3 ruling; this spec keeps the wire contract transport-agnostic so forked `bgp-bmp` plugs directly into `handleBestChange` / `handleReplayComplete` | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bmp-locrib-dump-end-of-rib-before-routes-7dbe3c4f-15eb-4c74-a323-35f9ad42b37e.md` |
+| `./le spec review check` | clean (`review_gate: OK (33 code files, clean, hashes match ...)`) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, performance+rfc+design-docs+go-style (full `/ze-review` + `/ze-review-spec` inline in independent closing agent) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE (doc gap, Step 4) | `features/bmp-delivery.md:23` still carried the 2026-11-29 pre-fix text claiming Loc-RIB End-of-RIB markers arrive before routes. | `features/bmp-delivery.md:13-23` | Updated `features/bmp-delivery.md` in Commit A (`Description`, `Doc review`, `Real-path tests`). |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 31714 2 Dec 22:35 internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go` |
+| `internal/component/bgp/plugins/rib/rib_bestchange_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 12412 2 Dec 15:41 internal/component/bgp/plugins/rib/rib_bestchange_test.go` |
+| `internal/component/bgp/plugins/rib/rib_event_sdk_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 4055 2 Dec 15:38 internal/component/bgp/plugins/rib/rib_event_sdk_test.go` |
+| `internal/test/fixture/plugin_fixture_04_bmp_locrib_order.go` | Yes | `-rw-r--r--@ 1 thomas staff 10995 2 Dec 16:35 internal/test/fixture/plugin_fixture_04_bmp_locrib_order.go` |
+| `internal/le/interoplab/bgp/check_bmp_locrib_pmacct.go` | Yes | `-rw-r--r--@ 1 thomas staff 9166 2 Dec 22:08 internal/le/interoplab/bgp/check_bmp_locrib_pmacct.go` |
+| `internal/le/interoplab/bgp/check_bmp_locrib_pmacct_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3452 2 Dec 22:03 internal/le/interoplab/bgp/check_bmp_locrib_pmacct_test.go` |
+| `internal/le/interoplab/bgp/register_bmp_locrib_pmacct.go` | Yes | `-rw-r--r--@ 1 thomas staff 189 2 Dec 22:03 internal/le/interoplab/bgp/register_bmp_locrib_pmacct.go` |
+| `test/interop/scenarios/bmp-locrib-pmacct/ze-reload.conf` | Yes | `-rw-r--r--@ 1 thomas staff 1444 2 Dec 22:04 test/interop/scenarios/bmp-locrib-pmacct/ze-reload.conf` |
+| `test/plugin/bmp-locrib-dump-order.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6791 2 Dec 16:25 test/plugin/bmp-locrib-dump-order.ci` |
+| `test/plugin/bmp-locrib-forked-rib.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6932 2 Dec 16:25 test/plugin/bmp-locrib-forked-rib.ci` |
+| `test/plugin/bmp-locrib.ci` | Yes | `-rw-r--r--@ 1 thomas staff 5506 30 Nov 15:20 test/plugin/bmp-locrib.ci` |
+| `standards/rfc/audit/rfc7854/RFC7854-3.3-1.json` | Yes | `-rw-r--r--@ 1 thomas staff 2493 2 Dec 23:01 standards/rfc/audit/rfc7854/RFC7854-3.3-1.json` |
+| `website/changes/fragments/bmp-locrib-dump-end-of-rib-before-routes.md` | Yes | Created in Commit A (6 fixed headings, `topic: BMP`, `feature: bmp-delivery`, `found-by: review`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Peer Up -> routes -> IPv4 & IPv6 EORs on real queued RIB | `bmp_locrib.go:791-821,914-965` (`emitReplayRequest`, `handleReplayComplete`, `closeDumpFamilies`); `TestDumpMarkersFollowRoutesWithQueuedRIB` PASS (`-race`); `bmp-locrib-dump-order.ci` PASS 2.5s (80/80 load, red/green revert verified); `bmp-locrib-pmacct` PASS 8m19s (`seq 13 < 14 < 15 < 16`) |
+| AC-2 | Empty IPv4 family closed after IPv6 route on completion | `bmp_locrib.go:887,939-965` (`dumpFamilies`, `closeDumpFamilies`); `TestDumpEmptyFamilyClosedOnCompletion` (`ipv6-only-closes-both-after-route`) PASS (`-race`) |
+| AC-3 | Empty table emits `replay-complete` and both EORs after Peer Up | `rib_bestchange.go:1867-1891`; `TestReplayBestPathsEmitsCompletionAfterBatches` (`empty-table`) and `TestDumpEmptyFamilyClosedOnCompletion` (`empty-table-closes-both-after-peer-up`) PASS (`-race`) |
+| AC-4 | Concurrent collector dumps stay isolated; incremental fans out | `bmp_locrib.go:826-837,1011-1081` (`claimDumpScope`, `handleBestChange`); `TestDumpScopeNarrowsToItsCollector` PASS (`-race`) |
+| AC-5 | `replay.Broadcast` fans out without closing families | `bmp_locrib.go:1014,918-921`; `TestForeignReplayClosesNoFamilyDuringDump` PASS (`-race`) |
+| AC-6 | Forked `bgp-rib` chunks keep `replay-id` and precede `replay-complete` | `ribevents.go:245-278`; `rib/register.go:29,92`; `TestDumpForkedRIBChunksPrecedeCompletion` PASS (`-race`); `bmp-locrib-forked-rib.ci` PASS 4.5s (80/80 load) |
+| AC-7 | Idle deadline resets silent collector without EOR/Termination; late batch dropped | `bmp_locrib.go:544,659-776,1024-1031`; `sender.go:422-441`; `TestDumpDeadlineResetsSessionWithoutMarker` PASS (`-race`) |
+| AC-8 | Slow progressing dump restarts deadline on each claimed batch | `bmp_locrib.go:834-835` (`claimDumpScope`); `TestDumpDeadlineRestartsOnBatch` PASS (`-race`) |
+| AC-9 | Concurrent withdraw cannot overtake replay Add | `rib_bestchange.go:1864-1865,2074,2109-2111` (`bestChangeEmitMu`); `TestReplayBestPathsOrdersAgainstIncrementalWithdraw` PASS (`-race`) |
+| AC-10 | Dump bound to requesting connection; stale drops silent & counted `disconnected` | `bmp.go:173-176`; `sender.go:397-415,836-843`; `bmp_locrib.go:1084-1093,1191-1243,1296-1303`; `TestDumpScopeBoundToItsConnection` PASS (`-race`) |
+| AC-11 | `startLocRIB` skips unconnected collectors; connect triggers own dump | `bmp_locrib.go:578-588,1333-1356`; `TestStartDumpSkipsUnconnectedCollector` PASS (`-race`) |
+| AC-12 | Dump timeout reset reported once without `drainLoop` double-report | `sender.go:100,315,434`; `sender_drain.go:70,170,199-203`; `TestDumpDeadlineResetReportedOnce` PASS (`-race`) |
+| AC-13 | Failed `BestChange.Emit` logs token and withholds `ReplayComplete` | `rib_bestchange.go:1875-1885`; `doctor_runtime.go:388-409`; `TestReplayBestPathsWithholdsCompletionAfterFailedEmit` PASS (`-race`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| SIGHUP reload flipping `loc-rib false` -> `loc-rib true` with connected collector and elected `10.20.30.0/24` (internal `bgp-rib`) | `test/plugin/bmp-locrib-dump-order.ci` | Read lines 1-215: drives `plugin/bmp-locrib-dump-order config2.conf internal` + `plugin/bmp-locrib-dump-order-collector`, verifies `bgp-rib` internal placement, collector connection, best path, SIGHUP reload, and strict Peer Up -> `10.20.30.0/24` -> IPv4 & IPv6 EOR order. PASS 2.5s (80/80 under load; red/green revert verified). |
+| Same with forked `bgp-rib` (`process separate; encoding json;`) | `test/plugin/bmp-locrib-forked-rib.ci` | Read lines 1-220: drives `plugin/bmp-locrib-dump-order config2.conf forked` + `plugin/bmp-locrib-dump-order-collector`, verifies 1 child PID, JSON `replay-id` and `bgp-rib/replay-complete` over RPC, and strict dump order. PASS 4.5s (80/80 under load). |
+| Unchanged route-delivery test | `test/plugin/bmp-locrib.ci` | Exists, unmodified, PASS 1.6s on Linux. |
+| Real `pmacct` collector reload dump order | `test/interop/scenarios/bmp-locrib-pmacct/` (`check_bmp_locrib_pmacct.go`) | Read `ze.conf`, `ze-reload.conf`, and `check_bmp_locrib_pmacct.go:61-232`: reloads `loc-rib true` after FRR elects `10.44.0.0/24`, asserts `peer_up < 10.44.0.0/24 < IPv4 EOR` and `< IPv6 EOR` + Peer Down reason 6. PASS 8m19s on pmacct v1.8.0. |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestDumpForkedRIBChunksPrecedeCompletion` (`rib_event_sdk_test.go:32`) verifies every chunk precedes `replay-complete` under `sdkEventBus.emitMu`, and `test/plugin/bmp-locrib-forked-rib.ci` passed 80/80 under load on Linux. |
+| A-2 | confirmed | `TestBestChangeBatchTokenSurvivesJSON` (`ribevents_test.go:56`), `TestDumpForkedRIBChunksPrecedeCompletion` (`rib_event_sdk_test.go:32`), and `rib/register.go:29,92` (`ribBusSends()` + `events.RegisterNamespace`) confirm the entire dump protocol rides on JSON EventBus events with no in-process-only assumption. |
+| A-3 | confirmed | `TestDumpWithNoRIBClosesAtOnce` (`rfc7854_bmp_locrib_dump_test.go:568`) verifies `delivered == 0` closes immediately, and `bmp-locrib.ci` (PASS 1.6s) + `bmp-locrib-dump-order.ci` (PASS 2.5s, 80/80 under load) confirm Stage 2/5 startup safety. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/bmp.md` (Loc-RIB dump order & 30s idle deadline) | `bmp_locrib.go:544,791-837,914-965,1003-1082`; `sender.go:422-441`; `rib_bestchange.go:1854-1892` (`9085b734f1`) | Yes |
+| `docs/architecture/core-design.md` (`Redistribute Late-Join Replay`, approved departure) | `ribevents.go:245-295`; `rib_bestchange.go:1854-1892,2074-2084` (`9085b734f1`) | Yes |
+| `docs/architecture/api/process-protocol.md` (`replay-id` & `bgp-rib/replay-complete`) | `ribevents.go:48,245-295`; `rib/register.go:29,92`; `rib_bestchange.go:1854-1892` (`9085b734f1`) | Yes |
+| `docs/architecture/plugin/rib-storage-design.md` (`replay-complete` & `bestChangeEmitMu`) | `rib_bestchange.go:1854-1892,2074,2109-2111` (`9085b734f1`) | Yes |
+| `docs/architecture/plugin/plugin-relationships.md` (`bgp-bmp` -> `bgp-rib/replay-complete`) | `bmp_locrib.go:574,914`; `rib/register.go:29` (`9085b734f1`) | Yes |
+| `features/bmp-delivery.md` (`Description`, `Doc review`, `Real-path tests`) | `bmp_locrib.go:544,791-821,914-965`; `test/plugin/bmp-locrib-dump-order.ci`, `bmp-locrib-forked-rib.ci` (Commit A) | Yes |
+| `docs/plugin-overview.md` (Category 15) | `rg "bgp-rib\|replay-request\|best-change\|replay-complete" docs/plugin-overview.md` shows plugin roles only, no event-type list | Yes (No update needed) |
+| Config / CLI / Wire format / Metrics / Comparison (Categories 2, 3, 7, 11, 13, 14, 17) | No YANG leaves, CLI verbs, BMP wire bytes, or Prometheus counters added (`git show --stat` across all 7 commits) | Yes (No update needed) |
+| RFC compliance (`standards/rfc/short/rfc7854.md`, `rfc9069.md`, discrimination & audit records) | `RFC7854-3.3-1` discrimination (`1fabe88e43`) + audit `enforced` (`standards/rfc/audit/rfc7854/RFC7854-3.3-1.json`), RFC 9069 re-audits (`c947979933`), `./le rfc check` 0 issues | Yes |
