@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-02 |
 
 Scope is protocol: the wire change is the order of BMP messages to a collector.
 The End-to-End section applies; no config or CLI surface changes.
