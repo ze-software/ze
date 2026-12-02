@@ -351,6 +351,7 @@ func (bp *BMPPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 		ss.onPrimed = func() { bp.primeSender(ss) }
 		ss.onConnected = func() { bp.requestLocRIBDump(ss) }
 		ss.reportWriteFailure = bp.reportSenderWriteFailure
+		ss.reportCollectorSlow = bp.reportCollectorSlow
 		live = append(live, ss)
 		bp.sessions.Go(ss.run)
 		// The bound is on the line because it is the one session fact nothing
@@ -365,6 +366,7 @@ func (bp *BMPPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 	for _, ss := range stale {
 		ss.stop()
 		bp.pruneSenderDeliveryWarn(ss.name)
+		bp.clearSnapshotAborted(ss.name)
 		logger().Info("bmp: sender stopped", "collector", ss.name, "reason", "collector no longer configured at this address")
 	}
 
@@ -397,6 +399,7 @@ func (bp *BMPPlugin) stopSenders() {
 	bp.mu.Lock()
 	senders := bp.senders
 	bp.senders = nil
+	clear(bp.snapshotAborted)
 	bp.mu.Unlock()
 
 	for _, ss := range senders {

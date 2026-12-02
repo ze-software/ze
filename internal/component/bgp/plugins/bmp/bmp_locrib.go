@@ -28,16 +28,17 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
-	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -225,6 +226,46 @@ func fabricateLocRIBOpen(id localIdentity) ([]byte, error) {
 
 	buf := make([]byte, open.Len(nil))
 	return buf[:open.WriteTo(buf, 0, nil)], nil
+}
+
+// locRIBOpenBuilder builds the fabricated Loc-RIB OPEN PDU. It is a variable so
+// a unit test can exercise the OPEN-build failure path; nothing else assigns it.
+var locRIBOpenBuilder = fabricateLocRIBOpen
+
+func (bp *BMPPlugin) setLocRIBInert(reason string) {
+	bp.mu.Lock()
+	bp.locRIBInertReason = reason
+	bp.mu.Unlock()
+}
+
+func (bp *BMPPlugin) clearLocRIBInert() {
+	bp.mu.RLock()
+	has := bp.locRIBInertReason != ""
+	bp.mu.RUnlock()
+	if !has {
+		return
+	}
+	bp.mu.Lock()
+	bp.locRIBInertReason = ""
+	bp.mu.Unlock()
+}
+
+func (bp *BMPPlugin) recordLocRIBOpenBuildFailed(collector string, err error) {
+	bp.setLocRIBInert("Loc-RIB OPEN could not be built: " + err.Error())
+	if collector != "" {
+		logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built",
+			"code", codeDoctorBMPLocRIBInert,
+			"collector", collector,
+			"error", err,
+			"fix", fixShowBMPCollectors,
+		)
+		return
+	}
+	logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built",
+		"code", codeDoctorBMPLocRIBInert,
+		"error", err,
+		"fix", fixShowBMPCollectors,
+	)
 }
 
 // encodeNLRIPrefix encodes a prefix as RFC 4271 Section 4.3 NLRI:
@@ -512,6 +553,7 @@ const locRIBDumpIdleTimeout = 30 * time.Second
 func (bp *BMPPlugin) startLocRIB() {
 	bus := getEventBus()
 	if bus == nil {
+		bp.setLocRIBInert("the BGP RIB event bus is unavailable in this process")
 		logger().Warn("bmp: loc-rib monitoring enabled but no event bus is available",
 			"code", codeDoctorBMPLocRIBInert,
 			"fix", fixShowBMPCollectors,
@@ -524,6 +566,7 @@ func (bp *BMPPlugin) startLocRIB() {
 		bp.mu.Unlock()
 		return
 	}
+	bp.locRIBInertReason = ""
 	bp.startDumpWorker()
 	// Subscribe to ReplayComplete before emitting any ReplayRequest so even a
 	// synchronous completion cannot arrive before the handler is installed.
@@ -540,11 +583,7 @@ func (bp *BMPPlugin) startLocRIB() {
 	}
 	if len(targets) > 0 {
 		if err := bp.emitReplayRequest(bus, targets); err != nil {
-			logger().Warn("bmp: loc-rib replay-request emit failed",
-				"code", codeDoctorBMPLocRIBInert,
-				"error", err,
-				"fix", fixShowBMPCollectors,
-			)
+			bp.reportReplayRequestEmitFailure("", err)
 		}
 	}
 	logger().Info("bmp: loc-rib monitoring started (RFC 9069 PeerType=3)")
@@ -711,11 +750,27 @@ func (bp *BMPPlugin) resetExpiredDumpTargets(targets []locRIBDumpTarget, timeout
 		if bp.isStopping() {
 			continue
 		}
+		var msgBuf textbuf.Buffer
+		msgBuf.Str("BMP Loc-RIB initial dump for collector ").Str(target.session.name).
+			Str(" timed out after ").Str(timeout.String()).
+			Str(" waiting for bgp-rib; resetting collector session.")
+		subj := fitReportText(target.session.name, rpc.ReportSubjectMax)
+		msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+		failed := func(reportErr error) {
+			logger().Warn("BMP sender could not deliver Loc-RIB dump timeout report to the daemon; check daemon health",
+				"code", codeDoctorBMPLocRIBInert,
+				"collector", target.session.name,
+				"error", reportErr,
+				"fix", fixShowBMPCollectors,
+			)
+		}
+		reportErr := bp.issueQueue().RaiseError(codeDoctorBMPLocRIBInert, subj, msg, fixShowBMPCollectors, failed)
 		logger().Warn("bmp: Loc-RIB dump timed out waiting for bgp-rib; resetting collector session",
 			"code", codeDoctorBMPLocRIBInert,
 			"collector", target.session.name,
 			"idle-timeout", timeout,
 			"fix", fixShowBMPCollectors,
+			issuequeue.Outcome(reportErr),
 		)
 	}
 }
@@ -889,8 +944,8 @@ func (bp *BMPPlugin) closeDumpFamilies(targets []locRIBDumpTarget) {
 	id, ok := bp.localIdentity()
 	if !ok {
 		logger().Warn("bmp: loc-rib dump not closed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
-			"code", codeDoctorBMPLocRIBInert,
-			"fix", fixShowBMPCollectors,
+			"code", codeDoctorBMPLocRIBNoIdentity,
+			"fix", fixSetBGPRouterID,
 		)
 		return
 	}
@@ -917,6 +972,7 @@ func (bp *BMPPlugin) stopLocRIB() {
 	completeUnsub := bp.locRIBCompleteUnsub
 	bp.locRIBUnsub = nil
 	bp.locRIBCompleteUnsub = nil
+	bp.locRIBInertReason = ""
 	bp.mu.Unlock()
 	if unsub != nil {
 		unsub()
@@ -999,8 +1055,8 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 	id, ok := bp.localIdentity()
 	if !ok {
 		logger().Warn("bmp: loc-rib route monitoring suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
-			"code", codeDoctorBMPLocRIBInert,
-			"fix", fixShowBMPCollectors,
+			"code", codeDoctorBMPLocRIBNoIdentity,
+			"fix", fixSetBGPRouterID,
 		)
 		return
 	}
@@ -1008,9 +1064,7 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 	for i := range batch.Changes {
 		body, err := buildLocRIBUpdateBody(batch.Family, &batch.Changes[i])
 		if err != nil {
-			logger().Warn("bmp: loc-rib route monitoring for one best change not sent; run `ze show bgp rib best` to read the route",
-				"code", codeDoctorBMPLocRIBInert,
-				"family", batch.Family.String(), "prefix", batch.Changes[i].Prefix, "error", err)
+			bp.reportLocRIBEncodeFailure(batch.Family, batch.Changes[i].Prefix, err)
 			continue
 		}
 		if targets != nil {
@@ -1039,9 +1093,23 @@ func (bp *BMPPlugin) reportLocRIBRouteWrite(ss *senderSession, err error) {
 	}
 	failure := opererr.Wrap(err, "BMP Loc-RIB update was not sent to collector "+ss.name,
 		"The collector's route view may be incomplete", fixShowBMPCollectors)
+	subj := fitReportText(ss.name, rpc.ReportSubjectMax)
+	msg := fitReportText(failure.Error(), rpc.ReportMessageMax)
+	failed := func(reportErr error) {
+		logger().Warn("BMP sender could not deliver Loc-RIB write failure report to the daemon; check daemon health",
+			"code", codeDoctorBMPLocRIBInert,
+			"collector", ss.name,
+			"error", reportErr,
+			"fix", fixShowBMPCollectors,
+		)
+	}
+	reportErr := bp.issueQueue().RaiseError(codeDoctorBMPLocRIBInert, subj, msg, fixShowBMPCollectors, failed)
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
-		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("collector", ss.name))...)
-	report.RaiseError("bgp-bmp", diagnostic.CodeDoctorRecentEvents, ss.name, failure.Error())
+		failure.LogAttrs(
+			slog.String("code", codeDoctorBMPLocRIBInert),
+			slog.String("collector", ss.name),
+			issuequeue.Outcome(reportErr),
+		)...)
 }
 
 // ensureLocRIBPeerUp sends the RFC 9069 Loc-RIB Peer Up before the first Route
@@ -1061,16 +1129,20 @@ func (bp *BMPPlugin) reportLocRIBRouteWrite(ss *senderSession, err error) {
 func (bp *BMPPlugin) ensureLocRIBPeerUp(senders []*senderSession) {
 	id, ok := bp.localIdentity()
 	if !ok {
-		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`")
+		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
+			"code", codeDoctorBMPLocRIBNoIdentity,
+			"fix", fixSetBGPRouterID,
+		)
 		return
 	}
 	// Zero Timestamp: a Peer Up encapsulates no route (RFC 9069 Section 5.1).
 	peer := locRIBPeerHeader(id, time.Time{})
-	open, err := fabricateLocRIBOpen(id)
+	open, err := locRIBOpenBuilder(id)
 	if err != nil {
-		logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built", "error", err)
+		bp.recordLocRIBOpenBuildFailed("", err)
 		return
 	}
+	bp.clearLocRIBInert()
 	tlvs := []TLV{locRIBTableNameTLV()}
 	var zeroAddr [16]byte
 	announced := false
@@ -1120,21 +1192,18 @@ func (bp *BMPPlugin) ensureLocRIBPeerUpTargets(targets []locRIBDumpTarget) {
 	id, ok := bp.localIdentity()
 	if !ok {
 		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
-			"code", codeDoctorBMPLocRIBInert,
-			"fix", fixShowBMPCollectors,
+			"code", codeDoctorBMPLocRIBNoIdentity,
+			"fix", fixSetBGPRouterID,
 		)
 		return
 	}
 	peer := locRIBPeerHeader(id, time.Time{})
-	open, err := fabricateLocRIBOpen(id)
+	open, err := locRIBOpenBuilder(id)
 	if err != nil {
-		logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built",
-			"code", codeDoctorBMPLocRIBInert,
-			"error", err,
-			"fix", fixShowBMPCollectors,
-		)
+		bp.recordLocRIBOpenBuildFailed("", err)
 		return
 	}
+	bp.clearLocRIBInert()
 	tlvs := []TLV{locRIBTableNameTLV()}
 	var zeroAddr [16]byte
 	announced := false
@@ -1194,16 +1263,19 @@ func (bp *BMPPlugin) primeLocRIBPeerUp(ss *senderSession) {
 		// to try again once the configuration has arrived.
 		ss.locRIBUpSent.Store(false)
 		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
-			"collector", ss.name)
+			"code", codeDoctorBMPLocRIBNoIdentity,
+			"collector", ss.name,
+			"fix", fixSetBGPRouterID,
+		)
 		return
 	}
-	open, err := fabricateLocRIBOpen(id)
+	open, err := locRIBOpenBuilder(id)
 	if err != nil {
 		ss.locRIBUpSent.Store(false) // nothing reached the collector; let the next batch retry
-		logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built",
-			"collector", ss.name, "error", err)
+		bp.recordLocRIBOpenBuildFailed(ss.name, err)
 		return
 	}
+	bp.clearLocRIBInert()
 	var zeroAddr [16]byte
 	peer := locRIBPeerHeader(id, time.Time{}) // a Peer Up encapsulates no route
 	if err := ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, open, []TLV{locRIBTableNameTLV()}); err != nil {
@@ -1277,12 +1349,7 @@ func (bp *BMPPlugin) requestLocRIBDump(ss *senderSession) {
 	}
 
 	if err := bp.emitReplayRequest(bus, []locRIBDumpTarget{{session: ss, conn: conn}}); err != nil {
-		logger().Warn("bmp: loc-rib replay-request emit failed",
-			"code", codeDoctorBMPLocRIBInert,
-			"collector", ss.name,
-			"error", err,
-			"fix", fixShowBMPCollectors,
-		)
+		bp.reportReplayRequestEmitFailure(ss.name, err)
 		return
 	}
 	logger().Info("bmp: loc-rib dump requested for collector session", "collector", ss.name)
@@ -1321,7 +1388,10 @@ func (bp *BMPPlugin) sendLocRIBPeerDown() {
 	// carries it too.
 	id, ok := bp.localIdentity()
 	if !ok {
-		logger().Warn("bmp: loc-rib peer down suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`")
+		logger().Warn("bmp: loc-rib peer down suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
+			"code", codeDoctorBMPLocRIBNoIdentity,
+			"fix", fixSetBGPRouterID,
+		)
 		return
 	}
 	peer := locRIBPeerHeader(id, time.Time{})

@@ -12,7 +12,10 @@
 package bmp
 
 import (
+	"encoding/binary"
 	"net"
+	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -46,7 +49,7 @@ var bmpDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "bgp-bmp-collectors",
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        2210,
-	Component:    "bgp-bmp",
+	Component:    bmpPluginName,
 	Dependencies: []string{"bmp-collector"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codeBMPUnreachable},
@@ -103,4 +106,100 @@ func checkBMPCollectors(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured BMP collectors are reachable",
 	}}
+}
+
+// bmpLocRIBIdentityDoctorCheck checks that Loc-RIB monitoring has the local BGP
+// router-id and ASN required by RFC 9069 Section 5.1 (AC-31).
+var bmpLocRIBIdentityDoctorCheck = diagnostic.DoctorCheck{
+	Name:      "bgp-bmp-loc-rib-identity",
+	Phase:     diagnostic.DoctorPhasePostConfig,
+	Order:     2215,
+	Component: bmpPluginName,
+	Platforms: []string{diagnostic.DoctorPlatformAny},
+	Codes:     []string{codeDoctorBMPLocRIBNoIdentity},
+	Check:     checkBMPLocRIBIdentity,
+}
+
+// checkBMPLocRIBIdentity warns when bgp/bmp/sender/loc-rib is true while
+// bgp/router-id or bgp/session/asn/local is missing or unusable, because no
+// Loc-RIB Peer Up, Route Monitoring, or Peer Down can be sent without them.
+func checkBMPLocRIBIdentity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	tree, ok := ctx.Tree.(*config.Tree)
+	// refuse-by-default: guards bmpLocRIBIdentityDoctorCheck -- post-config check has no tree in missing-config phase and produces no identity finding
+	if !ok {
+		return nil
+	}
+	if tree == nil {
+		return nil
+	}
+	bgp := tree.GetContainer(configRootBGP)
+	if bgp == nil {
+		return nil
+	}
+	bmp := bgp.GetContainer(protocolBMP)
+	if bmp == nil {
+		return nil
+	}
+	sender := bmp.GetContainer("sender")
+	if sender == nil {
+		return nil
+	}
+	locRIB, hasLocRIB := sender.Get("loc-rib")
+	// refuse-by-default: guards bmpLocRIBIdentityDoctorCheck -- unset loc-rib defaults to false, so no Loc-RIB identity is required
+	if !hasLocRIB {
+		return nil
+	}
+	if locRIB != yangTrue {
+		return nil
+	}
+
+	var diags []diagnostic.Diagnostic
+	rid, hasRID := bgp.Get("router-id")
+	if !hasRID || !validLocRIBRouterID(rid) {
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     codeDoctorBMPLocRIBNoIdentity,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "BMP Loc-RIB monitoring is enabled, but bgp router-id is missing, so no Loc-RIB Peer Up, Route Monitoring, or Peer Down message is sent.",
+			Fix:      fixSetBGPRouterID,
+		})
+	}
+
+	var localASN string
+	if session := bgp.GetContainer("session"); session != nil {
+		if asn := session.GetContainer("asn"); asn != nil {
+			localASN, _ = asn.Get("local")
+		}
+	}
+	if !validLocRIBLocalASN(localASN) {
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     codeDoctorBMPLocRIBNoIdentity,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "BMP Loc-RIB monitoring is enabled, but bgp session asn local is missing, so no Loc-RIB Peer Up, Route Monitoring, or Peer Down message is sent.",
+			Fix:      fixSetBGPLocalASN,
+		})
+	}
+	return diags
+}
+
+func validLocRIBRouterID(s string) bool {
+	if s == "" {
+		return false
+	}
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return false
+	}
+	if !addr.Is4() {
+		return false
+	}
+	octets := addr.As4()
+	return binary.BigEndian.Uint32(octets[:]) != 0
+}
+
+func validLocRIBLocalASN(s string) bool {
+	if s == "" {
+		return false
+	}
+	asn, err := strconv.ParseUint(s, 10, 32)
+	return err == nil && asn != 0
 }

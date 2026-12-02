@@ -6,11 +6,13 @@ package bmp
 
 import (
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -18,6 +20,7 @@ import (
 const (
 	bmpWarnWindow         = time.Minute
 	receiverInjectWarnCap = 1024
+	malformedWarnCap      = 1024
 	senderWarnCap         = 256
 
 	bmpMsgKindPeerUp          = "peer-up"
@@ -39,6 +42,11 @@ const (
 type senderWarnKey struct {
 	collector string
 	message   string
+}
+
+type malformedWarnKey struct {
+	remote string
+	kind   string
 }
 
 // countSenderDrop counts one message a collector session did not take, and
@@ -244,6 +252,186 @@ func (bp *BMPPlugin) reportReceiverSessionError(remote string, msgType uint8, er
 		"msg-type", msgType,
 		"error", err,
 		"fix", fixShowBMPSessions,
+		issuequeue.Outcome(reportErr),
+	)
+}
+
+func (bp *BMPPlugin) allowMalformedWarn(remote, kind string) bool {
+	bp.warnMu.Lock()
+	defer bp.warnMu.Unlock()
+	if bp.malformedWarned == nil {
+		bp.malformedWarned = make(map[malformedWarnKey]time.Time)
+	}
+	return allowBoundedWarn(bp.malformedWarned, malformedWarnKey{remote: remote, kind: kind}, malformedWarnCap, time.Now())
+}
+
+func (bp *BMPPlugin) pruneMalformedWarnRouter(remote string) {
+	bp.warnMu.Lock()
+	for k := range bp.malformedWarned {
+		if k.remote == remote {
+			delete(bp.malformedWarned, k)
+		}
+	}
+	bp.warnMu.Unlock()
+}
+
+func (bp *BMPPlugin) reportMalformedMessage(remote, kind, detail string) {
+	if bp.isStopping() {
+		return
+	}
+	if !bp.allowMalformedWarn(remote, kind) {
+		return
+	}
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("Monitored router ").Str(remote).Str(" sent malformed BMP data (").Str(detail).
+		Str("); the message was dropped.")
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+	subj := fitReportText(remote, rpc.ReportSubjectMax)
+
+	failed := func(reportErr error) {
+		logger().Warn("BMP receiver could not deliver malformed-message report to the daemon; check daemon health",
+			"code", codeDoctorBMPMalformedMessage,
+			"remote", remote,
+			"error", reportErr,
+			"fix", fixShowBMPSessions,
+		)
+	}
+	reportErr := bp.issueQueue().RaiseError(codeDoctorBMPMalformedMessage, subj, msg, fixShowBMPSessions, failed)
+	logger().Warn("bmp: malformed message from monitored router",
+		"code", codeDoctorBMPMalformedMessage,
+		"remote", remote,
+		"detail", detail,
+		"fix", fixShowBMPSessions,
+		issuequeue.Outcome(reportErr),
+	)
+}
+
+func (bp *BMPPlugin) reportCollectorSlow(collector string, queuedBytes, limitBytes, messageBytes int) {
+	if bp.isStopping() {
+		return
+	}
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("BMP collector ").Str(collector).
+		Str(" is not reading its stream fast enough (").Int(int64(queuedBytes)).Str(" bytes queued against ").
+		Int(int64(limitBytes)).Str("-byte limit, next message ").Int(int64(messageBytes)).
+		Str(" bytes); resetting collector session for a full re-dump.")
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+	subj := fitReportText(collector, rpc.ReportSubjectMax)
+
+	failed := func(reportErr error) {
+		logger().Warn("BMP sender could not deliver slow-collector report to the daemon; check daemon health",
+			"code", codeDoctorBMPCollectorSlow,
+			"collector", collector,
+			"error", reportErr,
+			"fix", fixShowBMPCollectors,
+		)
+	}
+	reportErr := bp.issueQueue().RaiseError(codeDoctorBMPCollectorSlow, subj, msg, fixShowBMPCollectors, failed)
+	logger().Error("bmp: collector connection stalled, resetting session",
+		"code", codeDoctorBMPCollectorSlow,
+		"collector", collector,
+		"queued-bytes", queuedBytes,
+		"limit-bytes", limitBytes,
+		"message-bytes", messageBytes,
+		"fix", fixShowBMPCollectors,
+		issuequeue.Outcome(reportErr),
+	)
+}
+
+func (bp *BMPPlugin) reportLocRIBEncodeFailure(fam family.Family, prefix netip.Prefix, err error) {
+	if bp.isStopping() {
+		return
+	}
+	prefixText := prefix.String()
+	var subjBuf textbuf.Buffer
+	subjBuf.Str(fam.String()).Byte('/').Str(prefixText)
+	subj := fitReportText(subjBuf.String(), rpc.ReportSubjectMax)
+
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("BMP Loc-RIB route monitoring for ").Str(fam.String()).Byte(' ').Str(prefixText).
+		Str(" was not sent because the best change could not be encoded: ").Str(err.Error())
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+
+	failed := func(reportErr error) {
+		logger().Warn("BMP sender could not deliver Loc-RIB encode failure report to the daemon; check daemon health",
+			"code", codeDoctorBMPLocRIBInert,
+			"family", fam.String(),
+			"prefix", prefixText,
+			"error", reportErr,
+			"fix", fixShowBGPRIBBest,
+		)
+	}
+	reportErr := bp.issueQueue().RaiseError(codeDoctorBMPLocRIBInert, subj, msg, fixShowBGPRIBBest, failed)
+	logger().Warn("bmp: loc-rib route monitoring for one best change not sent; run `ze show bgp rib best` to read the route",
+		"code", codeDoctorBMPLocRIBInert,
+		"family", fam.String(),
+		"prefix", prefix,
+		"error", err,
+		"fix", fixShowBGPRIBBest,
+		issuequeue.Outcome(reportErr),
+	)
+}
+
+func (bp *BMPPlugin) reportReplayRequestEmitFailure(collector string, err error) {
+	if bp.isStopping() {
+		return
+	}
+	subject := collector
+	if subject == "" {
+		subject = "loc-rib"
+	}
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("BMP could not emit replay-request event to bgp-rib")
+	if collector != "" {
+		msgBuf.Str(" for collector ").Str(collector)
+	}
+	msgBuf.Str(", so BMP Loc-RIB collectors may diverge from the BGP RIB until reconnect. Cause: ").Str(err.Error())
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+	subj := fitReportText(subject, rpc.ReportSubjectMax)
+
+	failed := func(reportErr error) {
+		logger().Warn("BMP sender could not deliver replay-request emit failure report to the daemon; check daemon health",
+			"code", codeDoctorBGPRIBEventNotEmitted,
+			"collector", subject,
+			"error", reportErr,
+			"fix", fixShowBMPCollectors,
+		)
+	}
+	reportErr := bp.issueQueue().RaiseError(codeDoctorBGPRIBEventNotEmitted, subj, msg, fixShowBMPCollectors, failed)
+	logger().Warn("bmp: loc-rib replay-request emit failed",
+		"code", codeDoctorBGPRIBEventNotEmitted,
+		"collector", subject,
+		"error", err,
+		"fix", fixShowBMPCollectors,
+		issuequeue.Outcome(reportErr),
+	)
+}
+
+func (bp *BMPPlugin) reportPeerNotReported(peer, what, reason string) {
+	if bp.isStopping() {
+		return
+	}
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("BMP ").Str(what).Str(" was not sent for Established BGP peer ").Str(peer).
+		Str(" (").Str(reason).Str("), so collectors lack complete monitoring state for this peer.")
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+	subj := fitReportText(peer, rpc.ReportSubjectMax)
+
+	failed := func(reportErr error) {
+		logger().Warn("BMP sender could not deliver peer-not-reported issue to the daemon; check daemon health",
+			"code", codeDoctorBMPPeerNotReported,
+			"peer", peer,
+			"error", reportErr,
+			"fix", fixShowBMPPeers,
+		)
+	}
+	reportErr := bp.issueQueue().RaiseError(codeDoctorBMPPeerNotReported, subj, msg, fixShowBMPPeers, failed)
+	logger().Warn("bmp: peer not reported to collectors",
+		"code", codeDoctorBMPPeerNotReported,
+		"peer", peer,
+		"message", what,
+		"reason", reason,
+		"fix", fixShowBMPPeers,
 		issuequeue.Outcome(reportErr),
 	)
 }

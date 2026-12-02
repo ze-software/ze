@@ -44,13 +44,20 @@ func (ss *senderSession) enqueueLocked(data []byte) error {
 	// the RIB. Reset the session instead: the reconnect re-sends Initiation,
 	// every Peer Up and a full fresh dump, which is the only resynchronization
 	// BMP offers. Same policy as BIRD (proto/bmp/bmp.c:1197-1215).
-	logger().Error("bmp: collector connection stalled, resetting session",
-		"collector", ss.name,
-		"queued-bytes", q.bytesPending(),
-		"limit-bytes", q.limit,
-		"message-bytes", len(data),
-		"remedy", "collector is not reading its TCP stream; check the collector or reduce monitored churn",
-	)
+	queued := q.bytesPending()
+	if ss.reportCollectorSlow != nil {
+		ss.reportCollectorSlow(ss.name, queued, q.limit, len(data))
+	} else {
+		logger().Error("bmp: collector connection stalled, resetting session",
+			"code", codeDoctorBMPCollectorSlow,
+			"collector", ss.name,
+			"queued-bytes", queued,
+			"limit-bytes", q.limit,
+			"message-bytes", len(data),
+			"fix", fixShowBMPCollectors,
+			"remedy", "collector is not reading its TCP stream; check the collector or reduce monitored churn",
+		)
+	}
 	// Bare TCP close, deliberately NO Termination message: RFC 7854 Section 4.5
 	// Termination says why the ROUTER is closing the session, and BIRD defines
 	// BMP_TERM_REASON_OOR but never sends it (proto/bmp/bmp.c:159,981). Writing

@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
@@ -225,9 +226,13 @@ type BMPPlugin struct {
 	// (net.JoinHostPort of the `ip` and `port` leaves), not by what the socket
 	// reports back: the key has to match the configuration a reload is compared
 	// against, and a wildcard bind answers `[::]:11019` for `0.0.0.0:11019`.
-	// Protected by mu.
-	listeners map[string]net.Listener
-	sessions  sync.WaitGroup
+	// listenerErrors tracks bind and unexpected accept-loop failures per
+	// configured address (AC-25); receiverRefused tracks connections rejected at
+	// max-sessions per listen address (AC-26). All three are protected by mu.
+	listeners       map[string]net.Listener
+	listenerErrors  map[string]listenerHealthError
+	receiverRefused map[string]uint64
+	sessions        sync.WaitGroup
 
 	// maxSessions is the `max-sessions` leaf, read by acceptLoop on each
 	// accept so a reload changes the cap without rebinding a socket. Atomic
@@ -255,6 +260,10 @@ type BMPPlugin struct {
 	locRIBUnsub         func()
 	locRIBCompleteUnsub func()
 	locRIBUp            bool
+	// locRIBInertReason records why Loc-RIB monitoring is inert (no event bus or
+	// Loc-RIB OPEN could not be built). Cleared when startLocRIB or OPEN build
+	// succeeds or when Loc-RIB monitoring stops (AC-32). Protected by mu.
+	locRIBInertReason string
 
 	// identity is the router's own ASN and router-id, read from the `bgp`
 	// config section (parseSenderConfig, installed by applySenderConfig). It is
@@ -306,8 +315,12 @@ type BMPPlugin struct {
 	// peerUps holds the Peer Up state of every currently established BGP peer,
 	// keyed by peer address. Written on peer up/down, read when a collector
 	// connects so the new BMP session is told about the peers that came up
-	// before it. Protected by mu.
-	peerUps map[string]*peerUpState
+	// before it. unreportedPeers holds established BGP peers missing from
+	// peerUps because Peer Up could not be built (AC-33); snapshotAborted holds
+	// per-collector aborted Adj-RIB snapshot peers (AC-30). Protected by mu.
+	peerUps         map[string]*peerUpState
+	unreportedPeers map[string]string
+	snapshotAborted map[string]map[string]string
 
 	// dedupState holds, per peer address, the dedupKey of the previous body of
 	// each Route Monitoring stream the peer feeds, so a body that repeats the
@@ -350,10 +363,11 @@ type BMPPlugin struct {
 	stopCh chan struct{}
 
 	// warnMu guards the bounded per-key rate-limit maps for receiver route
-	// inject failures and sender delivery failures. Leaf lock: never nested
-	// with mu, eventMu, or sender writeMu.
+	// inject failures, malformed messages, and sender delivery failures. Leaf
+	// lock: never nested with mu, eventMu, or sender writeMu.
 	warnMu               sync.Mutex
 	receiverInjectWarned map[string]time.Time
+	malformedWarned      map[malformedWarnKey]time.Time
 	senderDeliveryWarned map[senderWarnKey]time.Time
 }
 
@@ -415,7 +429,7 @@ func forgetStream(seen map[uint64]struct{}, stream dedupStream) {
 func runBMPPlugin(conn net.Conn) int {
 	logger().Debug("bgp-bmp plugin starting")
 
-	p := sdk.NewWithConn("bgp-bmp", conn)
+	p := sdk.NewWithConn(bmpPluginName, conn)
 	defer closeLog(p, "plugin")
 
 	issues := issuequeue.Start(p)
@@ -554,7 +568,7 @@ func (bp *BMPPlugin) registerCallbacks() {
 			case configRootEnvironment:
 				rcv, err := parseReceiverConfig(section.Data)
 				if err != nil {
-					logger().Error("bmp: receiver config parse failed", "error", err)
+					logger().Error("bmp: receiver config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 					return err
 				}
 				if err := bp.applyReceiverConfig(rcv); err != nil {
@@ -564,7 +578,7 @@ func (bp *BMPPlugin) registerCallbacks() {
 			case configRootBGP:
 				snd, err := parseSenderConfig(section.Data)
 				if err != nil {
-					logger().Error("bmp: sender config parse failed", "error", err)
+					logger().Error("bmp: sender config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 					return err
 				}
 				bp.applySenderConfig(currentSender, snd)
@@ -615,14 +629,14 @@ func (bp *BMPPlugin) registerCallbacks() {
 			case configRootBGP:
 				snd, err := parseSenderConfig(section.Data)
 				if err != nil {
-					logger().Error("bmp: sender config parse failed", "error", err)
+					logger().Error("bmp: sender config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 					return err
 				}
 				pendingSender = snd
 			case configRootEnvironment:
 				rcv, err := parseReceiverConfig(section.Data)
 				if err != nil {
-					logger().Error("bmp: receiver config parse failed", "error", err)
+					logger().Error("bmp: receiver config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 					return err
 				}
 				pendingReceiver = rcv
@@ -738,6 +752,7 @@ func (bp *BMPPlugin) handleSession(conn net.Conn) {
 	defer func() {
 		bp.state.removeRouter(remote)
 		bp.pruneReceiverInjectWarnRouter(remote)
+		bp.pruneMalformedWarnRouter(remote)
 	}()
 	defer func() {
 		if bp.plugin == nil || terminated {
@@ -772,18 +787,22 @@ func (bp *BMPPlugin) handleSession(conn net.Conn) {
 
 		ch, _, err := decodeCommonHeader(headerBuf, 0)
 		if err != nil {
-			logger().Warn("bmp: bad header", "remote", remote, "error", err)
+			bp.reportMalformedMessage(remote, "common-header", "bad BMP common header: "+err.Error())
 			return
 		}
 		inFlight = msgInFlight{msgType: ch.Type, decoded: true}
 
 		msgLen := int(ch.Length)
 		if msgLen < CommonHeaderSize {
-			logger().Warn("bmp: invalid length", "remote", remote, "length", msgLen)
+			var detail textbuf.Buffer
+			detail.Str("invalid BMP message length ").Int(int64(msgLen))
+			bp.reportMalformedMessage(remote, "invalid-length", detail.String())
 			return
 		}
 		if msgLen > maxBMPMsgSize {
-			logger().Warn("bmp: message too large", "remote", remote, "length", msgLen, "max", maxBMPMsgSize)
+			var detail textbuf.Buffer
+			detail.Str("BMP message length ").Int(int64(msgLen)).Str(" exceeds maximum ").Int(maxBMPMsgSize)
+			bp.reportMalformedMessage(remote, "message-too-large", detail.String())
 			return
 		}
 
@@ -810,7 +829,7 @@ func (bp *BMPPlugin) handleSession(conn net.Conn) {
 				logger().Debug("bmp: ignoring unrecognized message type", "remote", remote, "type", ch.Type)
 				continue
 			}
-			logger().Warn("bmp: decode failed", "remote", remote, "error", err)
+			bp.reportMalformedMessage(remote, "decode-failed", "BMP message decode failed: "+err.Error())
 			return
 		}
 
@@ -1069,11 +1088,14 @@ func (bp *BMPPlugin) processPeerDown(remote string, m *PeerDown) {
 }
 
 func (bp *BMPPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
-	if bp.plugin == nil {
+	if len(m.BGPUpdate) < bgpHeaderSize {
+		var detail textbuf.Buffer
+		detail.Str("route monitoring BGP UPDATE too short (").Int(int64(len(m.BGPUpdate))).
+			Str(" bytes, minimum ").Int(bgpHeaderSize).Byte(')')
+		bp.reportMalformedMessage(remote, "short-update", detail.String())
 		return
 	}
-	if len(m.BGPUpdate) < bgpHeaderSize {
-		logger().Debug("bmp: route monitoring UPDATE too short", "remote", remote, "len", len(m.BGPUpdate))
+	if bp.plugin == nil {
 		return
 	}
 

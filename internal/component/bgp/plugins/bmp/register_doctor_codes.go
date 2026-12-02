@@ -43,9 +43,20 @@ const (
 	// be sent for an Established BGP peer.
 	codeDoctorBMPPeerNotReported = "doctor-bmp-peer-not-reported"
 
+	// Shared doctor codes owned and registered by sibling packages (bgp-rib and
+	// plugin/doctor). Declared here so log lines and issuequeue raises reuse one
+	// spelling without registering the code twice.
+	codeDoctorBGPRIBEventNotEmitted = "doctor-bgp-rib-event-not-emitted"
+	codeDoctorPluginSetupFailed     = "doctor-plugin-setup-failed"
+
 	fixShowBMPPeers      = "ze show bmp peers"
 	fixShowBMPSessions   = "ze show bmp sessions"
 	fixShowBMPCollectors = "ze show bmp collectors"
+	fixShowBGPRIBBest    = "ze show bgp rib best"
+	fixShowPluginList    = "ze show plugin list"
+	fixSetBMPMaxSessions = "set environment bmp max-sessions <count>"
+	fixSetBGPRouterID    = "set bgp router-id <ipv4-address>"
+	fixSetBGPLocalASN    = "set bgp session asn local <asn>"
 
 	exampleDoctorJSON     = "ze doctor --json"
 	exampleShowErrors     = "ze show errors"

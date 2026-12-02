@@ -267,6 +267,8 @@ func (bp *BMPPlugin) clearPeerState(se *rpc.StructuredEvent) peerDownCause {
 	delete(bp.notifyCache, se.PeerAddress)
 	delete(bp.dedupState, se.PeerAddress)
 	delete(bp.dedupCount, se.PeerAddress)
+	delete(bp.unreportedPeers, se.PeerAddress)
+	bp.clearSnapshotAbortedForPeerLocked(se.PeerAddress)
 	bp.forgetAdjRoutes(st)
 	delete(bp.peerUps, se.PeerAddress)
 	bp.mu.Unlock()
@@ -316,6 +318,25 @@ func peerDownFor(notify *notifyPDU, reason string, fsmEvent uint16) peerDownCaus
 	return peerDownCause{reason: PeerDownLocalNoNotify, data: fsmEventData(fsmEvent)}
 }
 
+// reasonOpenCacheMiss names the Peer Up suppression reason recorded when either
+// sent or received OPEN PDU is absent from openCache (AC-33).
+const (
+	reasonOpenCacheMiss      = "OPEN PDU missing from cache"
+	peerHeaderBuildErrPrefix = "peer header could not be built: "
+)
+
+func (bp *BMPPlugin) recordUnreportedPeer(peer, reason string) {
+	if peer == "" {
+		return
+	}
+	bp.mu.Lock()
+	if bp.unreportedPeers == nil {
+		bp.unreportedPeers = make(map[string]string)
+	}
+	bp.unreportedPeers[peer] = reason
+	bp.mu.Unlock()
+}
+
 // recordPeerUp captures the Peer Up state of a peer that has just reached
 // Established, so it can be emitted to any collector that is connected now and
 // re-emitted to any collector that connects later. Records nothing when either
@@ -335,11 +356,14 @@ func (bp *BMPPlugin) recordPeerUp(se *rpc.StructuredEvent) {
 	bp.mu.RUnlock()
 
 	if sentOpen == nil || recvOpen == nil {
+		bp.recordUnreportedPeer(se.PeerAddress, reasonOpenCacheMiss)
 		return
 	}
 	peer, err := peerHeaderFromEvent(se)
 	if err != nil {
-		logger().Warn("bmp: peer up not recorded", "peer", se.PeerAddress, "error", err)
+		reason := peerHeaderBuildErrPrefix + err.Error()
+		bp.recordUnreportedPeer(se.PeerAddress, reason)
+		bp.reportPeerNotReported(se.PeerAddress, "Peer Up", reason)
 		return
 	}
 
@@ -360,6 +384,7 @@ func (bp *BMPPlugin) recordPeerUp(se *rpc.StructuredEvent) {
 	}
 	bp.forgetAdjRoutes(bp.peerUps[se.PeerAddress])
 	bp.peerUps[se.PeerAddress] = st
+	delete(bp.unreportedPeers, se.PeerAddress)
 	bp.mu.Unlock()
 }
 
@@ -381,22 +406,23 @@ func (bp *BMPPlugin) primeSender(ss *senderSession) {
 	// run holds eventMu before writeMu. No peer transition or UPDATE can
 	// interleave with the snapshot, even between storing state and fan-out.
 	bp.mu.RLock()
-	for _, st := range bp.peerUps {
+	for peerAddr, st := range bp.peerUps {
 		if err := ss.writePeerUpLocked(st.peer, st.localAddr, st.localPort, st.remotePort, st.sentOpen, st.recvOpen, nil); err != nil {
 			bp.mu.RUnlock()
-			ss.abortAdjReplay(err)
+			bp.abortSenderAdjReplay(ss, peerAddr, err)
 			return
 		}
 	}
-	for _, st := range bp.peerUps {
+	for peerAddr, st := range bp.peerUps {
 		if err := bp.replayPeerLocked(ss, st, bp.routeMonitorPolicy, bp.adjRIBOutPrePolicy); err != nil {
 			bp.mu.RUnlock()
-			ss.abortAdjReplay(err)
+			bp.abortSenderAdjReplay(ss, peerAddr, err)
 			return
 		}
 	}
 	locRIB := bp.locRIBUnsub != nil
 	bp.mu.RUnlock()
+	bp.clearSnapshotAborted(ss.name)
 	if locRIB {
 		bp.primeLocRIBPeerUp(ss)
 	}
@@ -442,10 +468,15 @@ func (bp *BMPPlugin) bounceMonitoredPeers(senders []*senderSession) {
 		return
 	}
 
+	type bouncePeer struct {
+		addr string
+		st   *peerUpState
+	}
+
 	bp.mu.Lock()
-	states := make([]*peerUpState, 0, len(bp.peerUps))
+	states := make([]bouncePeer, 0, len(bp.peerUps))
 	for address, st := range bp.peerUps {
-		states = append(states, st)
+		states = append(states, bouncePeer{addr: address, st: st})
 		delete(bp.dedupState, address)
 		delete(bp.dedupCount, address)
 	}
@@ -461,28 +492,36 @@ func (bp *BMPPlugin) bounceMonitoredPeers(senders []*senderSession) {
 		// One critical section for the whole sequence: every other producer
 		// takes writeMu before it can enqueue, so none can put a Route
 		// Monitoring message between a peer's Peer Down and its Peer Up.
+		aborted := false
 		ss.writeMu.Lock()
-		for _, st := range states {
+		for _, item := range states {
+			st := item.st
 			if err := ss.writePeerDownLocked(st.peer, PeerDownDeconfigured, nil); err != nil {
 				// A session with no connection has no replay to abort, and
 				// reportSenderWriteFailure counts that drop without a warning.
 				if !errors.Is(err, errNotConnected) {
-					ss.abortAdjReplay(err)
+					bp.abortSenderAdjReplay(ss, item.addr, err)
 				}
 				bp.reportSenderWriteFailure(ss.name, bmpMsgKindPeerDown, err)
+				aborted = true
 				break
 			}
 			if err := ss.writePeerUpLocked(st.peer, st.localAddr, st.localPort, st.remotePort, st.sentOpen, st.recvOpen, nil); err != nil {
 				logger().Debug("bmp: peer bounce up failed", "collector", ss.name, "error", err)
-				ss.abortAdjReplay(err)
+				bp.abortSenderAdjReplay(ss, item.addr, err)
+				aborted = true
 				break
 			}
 			if err := bp.replayPeerLocked(ss, st, policy, prePolicyOut); err != nil {
-				ss.abortAdjReplay(err)
+				bp.abortSenderAdjReplay(ss, item.addr, err)
+				aborted = true
 				break
 			}
 		}
 		ss.writeMu.Unlock()
+		if !aborted {
+			bp.clearSnapshotAborted(ss.name)
+		}
 
 		logger().Info("bmp: bounced peers after a sender configuration change",
 			"collector", ss.name, "peers", len(states))
@@ -503,11 +542,14 @@ func (bp *BMPPlugin) handleSenderState(se *rpc.StructuredEvent, senders []*sende
 		// when either OPEN is missing.
 		bp.mu.RLock()
 		st := bp.peerUps[se.PeerAddress]
+		unreportedReason := bp.unreportedPeers[se.PeerAddress]
 		policy := bp.routeMonitorPolicy
 		prePolicyOut := bp.adjRIBOutPrePolicy
 		bp.mu.RUnlock()
 		if st == nil {
-			logger().Warn("bmp: OPEN cache miss for peer, skipping Peer Up", "peer", se.PeerAddress)
+			if unreportedReason == "" || unreportedReason == reasonOpenCacheMiss {
+				bp.reportPeerNotReported(se.PeerAddress, "Peer Up", reasonOpenCacheMiss)
+			}
 			return
 		}
 
@@ -515,10 +557,14 @@ func (bp *BMPPlugin) handleSenderState(se *rpc.StructuredEvent, senders []*sende
 			ss.writeMu.Lock()
 			if err := ss.writePeerUpLocked(st.peer, st.localAddr, st.localPort, st.remotePort, st.sentOpen, st.recvOpen, nil); err != nil {
 				bp.reportSenderWriteFailure(ss.name, bmpMsgKindPeerUp, err)
+				ss.writeMu.Unlock()
 			} else if err := bp.replayPeerLocked(ss, st, policy, prePolicyOut); err != nil {
-				ss.abortAdjReplay(err)
+				bp.abortSenderAdjReplay(ss, se.PeerAddress, err)
+				ss.writeMu.Unlock()
+			} else {
+				ss.writeMu.Unlock()
+				bp.clearSnapshotAbortedPeer(ss.name, se.PeerAddress)
 			}
-			ss.writeMu.Unlock()
 		}
 	case rpc.SessionStateDown:
 		// RFC 7854 Section 3.3: "If any BGP peers for which Peer Up messages
@@ -634,7 +680,7 @@ func (bp *BMPPlugin) handleSenderUpdate(se *rpc.StructuredEvent, senders []*send
 	// under AS 0.
 	peer, err := peerHeaderFromEvent(se)
 	if err != nil {
-		logger().Warn("bmp: route monitoring not sent", "peer", se.PeerAddress, "error", err)
+		bp.reportPeerNotReported(se.PeerAddress, "Route Monitoring", peerHeaderBuildErrPrefix+err.Error())
 		return
 	}
 	for _, ss := range senders {
@@ -666,12 +712,13 @@ func (bp *BMPPlugin) handleSenderPrePolicyOut(se *rpc.StructuredEvent, senders [
 	peer, err := peerHeaderFromEvent(se)
 	if err != nil {
 		bp.prePolicyOutDropped.Add(1)
+		bp.reportPeerNotReported(se.PeerAddress, "pre-policy Adj-RIB-Out Route Monitoring", peerHeaderBuildErrPrefix+err.Error())
 		return
 	}
 	for _, ss := range senders {
 		if err := ss.writeRouteMonitoring(peer, msg.Type, body); err != nil {
 			bp.prePolicyOutDropped.Add(1)
-			logger().Warn("bmp: sender pre-policy adj-rib-out failed", "code", codeBMPUnreachable, "collector", ss.name, "error", err)
+			bp.reportSenderWriteFailure(ss.name, bmpMsgKindRouteMonitoring, err)
 		}
 	}
 }

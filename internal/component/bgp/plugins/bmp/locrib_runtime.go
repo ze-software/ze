@@ -5,6 +5,7 @@ package bmp
 import (
 	"errors"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -21,6 +22,7 @@ func validateLocRIBRuntimeConfig(sections []sdk.ConfigSection) error {
 		}
 		cfg, err := parseSenderConfig(section.Data)
 		if err != nil {
+			logger().Error("bmp: sender config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 			return err
 		}
 		if cfg.LocRIB == yangTrue && getEventBus() == nil {

@@ -402,16 +402,81 @@ func (ss *senderSession) abortAdjReplay(err error) {
 	ss.conn = nil
 	ss.connMu.Unlock()
 	if conn != nil {
-		logger().Error("bmp: initial Adj-RIB snapshot unavailable", "collector", ss.name, "error", err)
+		logger().Error("bmp: initial Adj-RIB snapshot unavailable",
+			"code", codeDoctorBMPSnapshotAborted,
+			"collector", ss.name,
+			"error", err,
+			"fix", fixShowBMPCollectors,
+		)
 		closeLog(conn, "incomplete-adj-replay")
 	}
 	ss.resetQueue()
 }
 
+// abortSenderAdjReplay aborts ss's incomplete Adj-RIB snapshot and records the
+// affected peer for runtime doctor reporting (AC-30). Caller MUST hold
+// ss.writeMu and MUST NOT hold bp.mu.
+func (bp *BMPPlugin) abortSenderAdjReplay(ss *senderSession, peer string, err error) {
+	ss.abortAdjReplay(err)
+	bp.recordSnapshotAborted(ss.name, peer, err)
+}
+
+func (bp *BMPPlugin) recordSnapshotAborted(collector, peer string, err error) {
+	if collector == "" {
+		return
+	}
+	if peer == "" {
+		return
+	}
+	if err == nil {
+		return
+	}
+	bp.mu.Lock()
+	if bp.snapshotAborted == nil {
+		bp.snapshotAborted = make(map[string]map[string]string)
+	}
+	peers := bp.snapshotAborted[collector]
+	if peers == nil {
+		peers = make(map[string]string)
+		bp.snapshotAborted[collector] = peers
+	}
+	peers[peer] = err.Error()
+	bp.mu.Unlock()
+}
+
+func (bp *BMPPlugin) clearSnapshotAborted(collector string) {
+	bp.mu.Lock()
+	delete(bp.snapshotAborted, collector)
+	bp.mu.Unlock()
+}
+
+func (bp *BMPPlugin) clearSnapshotAbortedPeer(collector, peer string) {
+	bp.mu.Lock()
+	if peers := bp.snapshotAborted[collector]; peers != nil {
+		delete(peers, peer)
+		if len(peers) == 0 {
+			delete(bp.snapshotAborted, collector)
+		}
+	}
+	bp.mu.Unlock()
+}
+
+// clearSnapshotAbortedForPeerLocked removes peer from every collector's aborted
+// snapshot set. Caller MUST hold bp.mu for writing.
+func (bp *BMPPlugin) clearSnapshotAbortedForPeerLocked(peer string) {
+	for collector, peers := range bp.snapshotAborted {
+		delete(peers, peer)
+		if len(peers) == 0 {
+			delete(bp.snapshotAborted, collector)
+		}
+	}
+}
+
 func (bp *BMPPlugin) replayFailure(se *rpc.StructuredEvent, err error, senders []*senderSession) {
+	wrapped := fmt.Errorf("peer %s: %w", se.PeerAddress, err)
 	for _, ss := range senders {
 		ss.writeMu.Lock()
-		ss.abortAdjReplay(fmt.Errorf("peer %s: %w", se.PeerAddress, err))
+		bp.abortSenderAdjReplay(ss, se.PeerAddress, wrapped)
 		ss.writeMu.Unlock()
 	}
 }

@@ -22,6 +22,27 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+const (
+	listenerPhaseBind   = "bind"
+	listenerPhaseAccept = "accept"
+)
+
+// listenerHealthError records a bind failure or unexpected accept-loop exit for
+// one configured receiver listen address (AC-25).
+type listenerHealthError struct {
+	serverName string
+	phase      string // listenerPhaseBind or listenerPhaseAccept
+	err        string
+}
+
+// listenerBindFailure carries the address, server name, and raw bind error when
+// bindReceiverListeners fails.
+type listenerBindFailure struct {
+	address    string
+	serverName string
+	err        error
+}
+
 // parseReceiverConfig extracts BMP receiver config from the environment section JSON.
 // The JSON is {"environment": {"bmp": {...}}} (wrapped by ExtractConfigSubtree).
 func parseReceiverConfig(data string) (*receiverConfig, error) {
@@ -77,17 +98,39 @@ func (bp *BMPPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 
-	staged, err := bindReceiverListeners(wanted, bp.listeners)
+	staged, bindFail, err := bindReceiverListeners(wanted, bp.listeners)
 	if err != nil {
+		if bindFail != nil {
+			if bp.listenerErrors == nil {
+				bp.listenerErrors = make(map[string]listenerHealthError)
+			}
+			bp.listenerErrors[bindFail.address] = listenerHealthError{
+				serverName: bindFail.serverName,
+				phase:      listenerPhaseBind,
+				err:        bindFail.err.Error(),
+			}
+		}
 		return err
 	}
 	if cfg != nil {
-		bp.maxSessions.Store(uint32(parseUint16(cfg.MaxSessions, 100)))
+		newCap := uint32(parseUint16(cfg.MaxSessions, 100))
+		if prevCap := bp.maxSessions.Swap(newCap); prevCap > 0 && newCap > prevCap {
+			clear(bp.receiverRefused)
+		}
 	}
 	if bp.listeners == nil {
 		bp.listeners = make(map[string]net.Listener, len(staged))
 	}
 	maps.Copy(bp.listeners, staged)
+	for addr := range bp.listenerErrors {
+		if _, keep := wanted[addr]; !keep {
+			delete(bp.listenerErrors, addr)
+			continue
+		}
+		if _, bound := bp.listeners[addr]; bound {
+			delete(bp.listenerErrors, addr)
+		}
+	}
 	for addr, ln := range bp.listeners {
 		if _, keep := wanted[addr]; keep {
 			continue
@@ -95,6 +138,7 @@ func (bp *BMPPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 		// Removed from the map BEFORE the close, because that is what tells
 		// acceptLoop the close was deliberate (listenerIsCurrent).
 		delete(bp.listeners, addr)
+		delete(bp.receiverRefused, addr)
 		closeLog(ln, "listener")
 		logger().Info("bmp: receiver stopped listening", "address", addr)
 	}
@@ -113,7 +157,7 @@ func (bp *BMPPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 // none of these sockets has been published or started an accept task.
 //
 // The caller MUST hold bp.mu while passing its current listener map.
-func bindReceiverListeners(wanted map[string]string, current map[string]net.Listener) (map[string]net.Listener, error) {
+func bindReceiverListeners(wanted map[string]string, current map[string]net.Listener) (map[string]net.Listener, *listenerBindFailure, error) {
 	added := make([]string, 0, len(wanted))
 	for addr := range wanted {
 		if _, kept := current[addr]; !kept {
@@ -129,14 +173,26 @@ func bindReceiverListeners(wanted map[string]string, current map[string]net.List
 			for _, bound := range staged {
 				closeLog(bound, "staged-listener")
 			}
-			return nil, opererr.Wrap(err,
+			fix := "delete environment bmp server " + configtext.QuoteCommandWord(wanted[addr])
+			logger().Error("bmp: receiver bind failed",
+				"code", codeDoctorBMPReceiverNotListening,
+				"server", wanted[addr],
+				"address", addr,
+				"error", err,
+				"fix", fix,
+			)
+			return nil, &listenerBindFailure{
+				address:    addr,
+				serverName: wanted[addr],
+				err:        err,
+			}, opererr.Wrap(err,
 				fmt.Sprintf("BMP receiver server %q cannot listen on %s", wanted[addr], addr),
 				"Every requested listener must bind; the listeners active before this attempt remain unchanged",
-				"delete environment bmp server "+configtext.QuoteCommandWord(wanted[addr]))
+				fix)
 		}
 		staged[addr] = ln
 	}
-	return staged, nil
+	return staged, nil, nil
 }
 
 // stopListeners closes all receiver listeners.
@@ -151,6 +207,41 @@ func (bp *BMPPlugin) stopListeners() {
 		}
 	}
 	bp.listeners = nil
+	bp.listenerErrors = nil
+	bp.receiverRefused = nil
+}
+
+// recordAcceptLoopExit records an unexpected accept-loop exit for addr when ln
+// is still the current listener for addr, removing the dead listener so a
+// subsequent reload can rebind it. Returns false when a reload or shutdown
+// already closed ln deliberately.
+func (bp *BMPPlugin) recordAcceptLoopExit(addr string, ln net.Listener, err error) bool {
+	bp.mu.Lock()
+	defer bp.mu.Unlock()
+	if bp.listeners[addr] != ln {
+		return false
+	}
+	delete(bp.listeners, addr)
+	if bp.listenerErrors == nil {
+		bp.listenerErrors = make(map[string]listenerHealthError)
+	}
+	bp.listenerErrors[addr] = listenerHealthError{
+		phase: listenerPhaseAccept,
+		err:   err.Error(),
+	}
+	return true
+}
+
+// recordReceiverRefused increments and returns the refused connection count for
+// addr when active sessions hit max-sessions (AC-26).
+func (bp *BMPPlugin) recordReceiverRefused(addr string) uint64 {
+	bp.mu.Lock()
+	defer bp.mu.Unlock()
+	if bp.receiverRefused == nil {
+		bp.receiverRefused = make(map[string]uint64)
+	}
+	bp.receiverRefused[addr]++
+	return bp.receiverRefused[addr]
 }
 
 // listenerIsCurrent reports whether ln is still the listener bound at addr.
@@ -185,14 +276,32 @@ func (bp *BMPPlugin) acceptLoop(addr string, ln net.Listener) {
 				// commit that moves a port.
 				return
 			}
-			logger().Warn("bmp: accept failed", "address", addr, "error", err)
+			if !bp.recordAcceptLoopExit(addr, ln, err) {
+				return
+			}
+			logger().Warn("bmp: accept failed",
+				"code", codeDoctorBMPReceiverNotListening,
+				"address", addr,
+				"error", err,
+				"fix", fixShowBMPSessions,
+			)
+			closeLog(ln, "accept-failed-listener")
 			return
 		}
 
 		// Increment before goroutine spawn to avoid TOCTOU race at the limit.
-		if active.Add(1) > int32(bp.maxSessions.Load()) { //nolint:gosec // max-sessions is a YANG range of 1..1000
+		capSessions := bp.maxSessions.Load()
+		if active.Add(1) > int32(capSessions) { //nolint:gosec // max-sessions is a YANG range of 1..1000
 			active.Add(-1)
-			logger().Warn("bmp: max sessions reached, rejecting", "remote", conn.RemoteAddr())
+			refused := bp.recordReceiverRefused(addr)
+			logger().Warn("bmp: max sessions reached, rejecting",
+				"code", codeDoctorBMPReceiverFull,
+				"address", addr,
+				"max-sessions", capSessions,
+				"refused", refused,
+				"remote", conn.RemoteAddr(),
+				"fix", fixSetBMPMaxSessions,
+			)
 			closeLog(conn, "rejected-conn")
 			continue
 		}

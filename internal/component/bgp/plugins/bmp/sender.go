@@ -98,6 +98,11 @@ type senderSession struct {
 	// for exactly this connection. A write that fails on any other connection
 	// (collector disconnect, write deadline) still reports.
 	resetConn net.Conn
+	// downErr records the last connect or Initiation error while this collector
+	// session is down and retrying with backoff. Empty during the initial
+	// connect attempt and cleared once connected and Initiation succeeds (AC-28).
+	// Guarded by connMu.
+	downErr string
 
 	stopCh  chan struct{}
 	stopCtx context.Context
@@ -159,6 +164,11 @@ type senderSession struct {
 	// owning BMPPlugin for metric counting, rate-limited WARN logging, and
 	// doctor event reporting. Nil in standalone unit tests without a plugin.
 	reportWriteFailure func(collector, message string, err error)
+
+	// reportCollectorSlow reports a transmit-queue overflow reset back to the
+	// owning BMPPlugin for doctor event reporting (AC-29). Nil in standalone
+	// unit tests without a plugin.
+	reportCollectorSlow func(collector string, queuedBytes, limitBytes, messageBytes int)
 
 	// locRIBUpSent records whether the RFC 9069 Loc-RIB Peer Up has been sent on
 	// the CURRENT connection. Cleared when the connection ends, because a new
@@ -224,14 +234,25 @@ func (ss *senderSession) run() {
 		if err := dialer.SetSourceAddress(ss.sourceAddress); err != nil {
 			// Unreachable via YANG-validated config; fall back to OS-selected
 			// source rather than never connecting.
-			logger().Warn("bmp: invalid source-address, using OS default", "collector", ss.name, "error", err)
+			logger().Warn("bmp: invalid source-address, using OS default",
+				"code", codeDoctorBMPCollectorDown,
+				"collector", ss.name,
+				"error", err,
+				"fix", fixShowBMPCollectors,
+			)
 		}
 		conn, err := dialer.DialContext(ss.stopCtx, "tcp", addr)
 		if err != nil {
 			if ss.isStopping() {
 				return
 			}
-			logger().Warn("bmp: sender connect failed", "collector", ss.name, "error", err)
+			ss.recordDown("connect failed: " + err.Error())
+			logger().Warn("bmp: sender connect failed",
+				"code", codeDoctorBMPCollectorDown,
+				"collector", ss.name,
+				"error", err,
+				"fix", fixShowBMPCollectors,
+			)
 			if ss.waitOrStop(reconnectWait) {
 				return
 			}
@@ -259,7 +280,13 @@ func (ss *senderSession) run() {
 		// Also note stop() cannot abort an in-flight Initiation: it closes
 		// ss.conn, which is still nil for this window.
 		if err := ss.sendInitiation(conn); err != nil {
-			logger().Warn("bmp: sender initiation failed", "collector", ss.name, "error", err)
+			ss.recordDown("initiation failed: " + err.Error())
+			logger().Warn("bmp: sender initiation failed",
+				"code", codeDoctorBMPCollectorDown,
+				"collector", ss.name,
+				"error", err,
+				"fix", fixShowBMPCollectors,
+			)
 			closeLog(conn, "sender-init-fail")
 			// Back off before redialing. Without this a collector that accepts the
 			// TCP connection and then rejects the Initiation produces a tight
@@ -286,6 +313,7 @@ func (ss *senderSession) run() {
 		ss.connMu.Lock()
 		ss.conn = conn
 		ss.resetConn = nil
+		ss.downErr = ""
 		ss.connMu.Unlock()
 		if ss.onPrimed != nil {
 			ss.onPrimed()
@@ -338,6 +366,22 @@ func (ss *senderSession) retryBase() time.Duration {
 		return reconnectMin
 	}
 	return ss.retryWait
+}
+
+// recordDown records why this collector session failed to connect or send
+// Initiation (AC-28).
+func (ss *senderSession) recordDown(reason string) {
+	ss.connMu.Lock()
+	ss.downErr = reason
+	ss.connMu.Unlock()
+}
+
+// downReason returns the last connect or Initiation failure while this
+// collector session is down, or "" when up or on its initial connect attempt.
+func (ss *senderSession) downReason() string {
+	ss.connMu.Lock()
+	defer ss.connMu.Unlock()
+	return ss.downErr
 }
 
 // clearConn sets the conn field to nil under lock.

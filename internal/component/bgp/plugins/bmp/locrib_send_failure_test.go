@@ -11,17 +11,21 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestLocRIBSendFailureWarnsAndKeepsHealthyCollector drives a valid best change
 // through a connected sender whose transmit queue overflows and a healthy
 // sender. A WARN-level logger must expose the failed collector and original
-// error while the other collector receives the route. No test replaces
-// writeRouteMonitoring or enqueueLocked. A sender that is not connected yet is
-// counted and stays silent (TestBMPSenderUnconnectedCollectorCountsWithoutReporting).
+// error while the other collector receives the route. The transient failure
+// must be raised through issuequeue (never internal/core/report) under
+// codeDoctorBMPLocRIBInert. No test replaces writeRouteMonitoring or
+// enqueueLocked. A sender that is not connected yet is counted and stays silent
+// (TestBMPSenderUnconnectedCollectorCountsWithoutReporting).
 func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	// This package's tests are serial, so no other test produces report-bus
 	// events while this fixture owns the bus. Callers MUST NOT add t.Parallel.
@@ -32,6 +36,10 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	previous := logger()
 	setLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	t.Cleanup(func() { setLogger(previous) })
+
+	pub := &bmpTestPublisher{}
+	q := issuequeue.Start(pub)
+	t.Cleanup(q.Stop)
 
 	failed := newTestSession(t, "failed-locrib-collector", newRecordingConn())
 	// Smaller than one Route Monitoring message: the collector is connected and
@@ -44,12 +52,15 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	failed.locRIBUpSent.Store(true)
 	healthy.locRIBUpSent.Store(true)
 	bp := &BMPPlugin{
+		issues:   q,
 		senders:  []*senderSession{failed, healthy},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
+		stopCh:   make(chan struct{}),
 	}
 
 	bp.handleBestChange(locRIBBatch(1, false))
 	waitQueueDrained(t, healthy)
+	q.Flush()
 
 	messages := decodeBMPStream(t, conn.written())
 	if len(messages) != 1 {
@@ -87,8 +98,8 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 		t.Fatalf("got %d WARN lines, want one for the Loc-RIB send failure: %q", len(warns), out)
 	}
 	warn := warns[0]
-	if !strings.Contains(warn, "code="+diagnostic.CodeDoctorRecentEvents) {
-		t.Fatalf("warning does not name the actual recent-events doctor check: %q", warn)
+	if !strings.Contains(warn, "code="+codeDoctorBMPLocRIBInert) {
+		t.Fatalf("warning does not name %s: %q", codeDoctorBMPLocRIBInert, warn)
 	}
 	if !strings.Contains(warn, "collector=failed-locrib-collector") {
 		t.Fatalf("warning does not name the failed collector: %q", warn)
@@ -96,34 +107,43 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	if !strings.Contains(warn, errQueueOverflow.Error()) {
 		t.Fatalf("warning lost the original sender error %q: %q", errQueueOverflow, warn)
 	}
-	if !strings.Contains(warn, "ze show bmp collectors") {
+	if !strings.Contains(warn, fixShowBMPCollectors) {
 		t.Fatalf("warning names no collector diagnosis command: %q", warn)
+	}
+	if !strings.Contains(warn, "report=queued") {
+		t.Fatalf("warning did not queue issue report: %q", warn)
 	}
 	if strings.Contains(out, "collector=healthy-locrib-collector") {
 		t.Fatalf("healthy collector was reported as failed: %q", out)
 	}
 
-	issues := report.Errors(0)
-	if len(issues) != 1 {
-		t.Fatalf("report bus has %d errors, want only the failed collector's event: %+v", len(issues), issues)
+	if direct := report.Errors(0); len(direct) != 0 {
+		t.Fatalf("direct process-local report bus must stay empty, got %+v", direct)
 	}
-	issue := issues[0]
-	if issue.Source != "bgp-bmp" {
-		t.Fatalf("report source = %q, want bgp-bmp", issue.Source)
+
+	pub.mu.Lock()
+	raises := append([]sdk.Issue(nil), pub.raises...)
+	pub.mu.Unlock()
+	if len(raises) != 1 {
+		t.Fatalf("issuequeue has %d errors, want only the failed collector's event: %+v", len(raises), raises)
 	}
-	if issue.Code != diagnostic.CodeDoctorRecentEvents {
-		t.Fatalf("report code = %q, want %q", issue.Code, diagnostic.CodeDoctorRecentEvents)
+	issue := raises[0]
+	if issue.Code != codeDoctorBMPLocRIBInert {
+		t.Fatalf("report code = %q, want %q", issue.Code, codeDoctorBMPLocRIBInert)
 	}
 	if issue.Subject != failed.name {
 		t.Fatalf("report subject = %q, want failed collector %q", issue.Subject, failed.name)
 	}
-	if issue.Severity != report.SeverityError {
-		t.Fatalf("report severity = %v, want an error event", issue.Severity)
+	if issue.Severity != rpc.ReportError {
+		t.Fatalf("report severity = %v, want %v", issue.Severity, rpc.ReportError)
+	}
+	if issue.Fix != fixShowBMPCollectors {
+		t.Fatalf("report fix = %q, want %q", issue.Fix, fixShowBMPCollectors)
 	}
 	if !strings.Contains(issue.Message, errQueueOverflow.Error()) {
 		t.Fatalf("report event lost the original sender error: %q", issue.Message)
 	}
-	if !strings.Contains(issue.Message, "ze show bmp collectors") {
+	if !strings.Contains(issue.Message, fixShowBMPCollectors) {
 		t.Fatalf("report event names no collector diagnosis command: %q", issue.Message)
 	}
 }

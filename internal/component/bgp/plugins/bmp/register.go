@@ -48,9 +48,11 @@ func bmpBusReceives() []rpc.MessageReceiveDecl {
 	}
 }
 
+const bmpPluginName = "bgp-bmp"
+
 func init() {
 	reg := registry.Registration{
-		Name:        "bgp-bmp",
+		Name:        bmpPluginName,
 		Description: "BMP receiver and sender (RFC 7854, 8671)",
 		RFCs:        []string{"7854", "8671"},
 		Features:    "yang",
@@ -88,12 +90,39 @@ func init() {
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
-		panic("BUG: bgp-bmp: registration failed: " + err.Error())
+		registry.RecordSetup(reg.Name, registry.SetupFailedHard,
+			"plugin registration failed: "+err.Error()+"; "+fixShowPluginList)
+		logger().Error("bgp-bmp: registration failed",
+			"code", codeDoctorPluginSetupFailed,
+			"error", err,
+			"fix", fixShowPluginList,
+		)
+		return
 	}
 
 	// This plugin connects to the collectors the config names, so it owns the
 	// readiness check that asks whether any of them can be reached (doctor.go).
 	if err := diagnostic.RegisterDoctorCheck(bmpDoctorCheck); err != nil {
-		panic("BUG: bgp-bmp: doctor check registration failed: " + err.Error())
+		registry.RecordSetup(reg.Name, registry.SetupFailedSoft,
+			"doctor check registration failed: "+err.Error()+"; "+fixShowPluginList)
+		logger().Warn("bgp-bmp: doctor check registration failed",
+			"code", codeDoctorPluginSetupFailed,
+			"check", bmpDoctorCheck.Name,
+			"error", err,
+			"fix", fixShowPluginList,
+		)
+		return
+	}
+
+	if err := diagnostic.RegisterDoctorCheck(bmpLocRIBIdentityDoctorCheck); err != nil {
+		registry.RecordSetup(reg.Name, registry.SetupFailedSoft,
+			"doctor check registration failed: "+err.Error()+"; "+fixShowPluginList)
+		logger().Warn("bgp-bmp: doctor check registration failed",
+			"code", codeDoctorPluginSetupFailed,
+			"check", bmpLocRIBIdentityDoctorCheck.Name,
+			"error", err,
+			"fix", fixShowPluginList,
+		)
+		return
 	}
 }
