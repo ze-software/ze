@@ -792,6 +792,64 @@ modules tree is `7.3.0-ze`. A pin with three components builds itself.
 <!-- source: internal/appliance/kernelbuilder/recipe.go -- Request.Root -->
 <!-- source: internal/appliance/kernelreg_test.go -- TestRegisteredKernelProfilesShippedSet -->
 
+## Facts
+
+What the built runtime kernel holds was read in the configuration the build
+emits, which the kernel cache keeps beside each kernel
+(`~/.cache/ze/runtime-kernel/<key>/config`). A cache path is outside the
+repository, so each row names the files that produce the value: the runtime
+fragment, and the builder, which runs `make defconfig` before it merges the
+fragments. The quota rows give the kernel's quota options as its Kconfig
+declares them, then as the emitted configurations of the cached arm64 and
+amd64 runtime kernels resolve them. The last three rows give the MMC options
+as Kconfig declares them, then as the arm64 and the amd64 runtime kernels
+resolve them.
+
+Runtime kernel provenance. The arm64 runtime kernel read on the Mac is
+`~/.cache/ze/runtime-kernel/7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651/`:
+its `kernel.version` names version 7.3, target and profile `runtime`, the
+`qemu` builder, and its `config` was written on 2026-11-20 at 02:48 UTC. Its
+cache lock is dated 2026-11-20 00:57, so the build may have started then. It
+is not the kernel today's inputs build. Since 2026-11-20 00:00, the inputs of
+the runtime kernel changed in these commits:
+- 40cf3cfaec and 4663a5e15e change `gokrazy/kernel/patches/0003-xfrm-state-scope.patch`
+  (xfrm, ICMP), and 5ab4769de0 changes `0013b-ppp-control-ipv6-receive.patch`
+  (UDP and IPv6 sockets).
+- 6aeb10a122 and a3996aa542 add `IPV6_SEG6_FORWARD_TTL` and
+  `IPV6_SEG6_FORWARD_FRAG`, by patches to `net/ipv6/Kconfig`, to
+  `runtime.config` and to `runtime.require`.
+- 02319e2f91 adds `CONFIG_NF_TABLES_NETDEV=y` and 73c896e0c5 adds
+  `CONFIG_SQUASHFS_XATTR=y` to `kernel.config` and `kernel.require`.
+- 1f82b2727d rewords comments of `kernel.config` and changes two test files
+  of `internal/appliance/kernelbuilder`.
+
+The layers `RuntimeKernelLayers` resolves are `kernel.config`,
+`runtime.config`, the include `tools/kernel-builder/common/efi-console.config`,
+and their manifests. The include did not change, and no non-test file of
+`internal/appliance/kernelbuilder` or `tools/kernel-builder` changed. No
+change names a driver symbol or touches a driver's Kconfig, and the kernel
+source is the same 7.3 tarball (the SHA-256 its `kernel.version` records is
+the one `internal/appliance/kernelbuilder/worker.go` pins), so a build of today's inputs resolves the
+disk, NIC and MMC driver symbols these rows give as the kernel read does. The
+second hash of a cache key (`5d7f6651` here, `7b397530` on the newest amd64
+kernel) covers the builder's files and every Ze package they import
+(`kernelBuilderSources`, `internal/appliance/cache.go`), so it moves when an
+imported package changes. The amd64 row's kernels under both hashes, the
+newest written on 2026-11-27, hold the same disk and NIC values.
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The emitted configuration of the runtime kernel holds `CONFIG_SATA_AHCI=y` and `CONFIG_BLK_DEV_SD=y` on arm64 and on amd64, though no runtime fragment names either symbol: both come from the `defconfig` the build starts from. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); a search of `gokrazy/kernel` and `tools/kernel-builder` on 2026-11-29 finds neither symbol | 2026-11-29 |
+| The emitted configuration of the runtime kernel holds `CONFIG_BLK_DEV_NVME=y` and `CONFIG_IGC=m` on arm64 and on amd64, as `runtime.config` sets them. | gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); the fragment's two lines read | 2026-11-29 |
+| The emitted configuration of the runtime kernel records `# CONFIG_IXGBE is not set` on arm64 and on amd64, and no runtime fragment names the symbol. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: arm64 read by grep on 2026-11-29 by the agent that wrote this row, in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, the one arm64 runtime kernel the Mac's cache holds (the "Runtime kernel provenance" paragraph above); amd64 read on the Linux server by the main session on 2026-11-28 in five cached runtime kernels, key `53c57c37` among them (the amd64 row below); this row first named key `53c57c37` for the arm64 read too, and the Mac's cache now holds only the lock file of that key, so that read cannot be repeated and this row no longer rests on it; the inputs changed since 2026-11-20 name no driver symbol (same paragraph); a search of `gokrazy/kernel` and `tools/kernel-builder` on 2026-11-29 finds no `IXGBE` | 2026-11-29 |
+| The runtime fragment sets `CONFIG_IGB=m`, so the runtime kernel is asked to build the `igb` driver as a module, and the installer's `hardware` fragment sets `CONFIG_IGB=y`. | gokrazy/kernel/runtime.config, tools/installer-kernel/hardware.config | verified: both lines read in the fragments on 2026-11-28; the emitted configuration of the runtime kernel was not read for this symbol | 2026-11-28 |
+| The kernel's `config QUOTA` is a bool that selects `QUOTACTL`; `config QFMT_V2` is a tristate that depends on `QUOTA` and selects `QUOTA_TREE`; `config QUOTACTL` is a bool with no prompt and `default n`, so it is set only when an option selects it. | https://github.com/torvalds/linux v7.3 fs/quota/Kconfig | verified: the file fetched at that tag on 2026-11-28 and read through an extract of the fetched text that quotes the three entries, not the whole file | 2026-11-28 |
+| The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_BLK_DEV_LOOP=y`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: the four lines read on 2026-11-28 in the `config` of the one kernel the Mac's cache then held, `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651`, written on 2026-11-20, after faa6297d78 (2026-11-16) set `CONFIG_QUOTA=y` and `CONFIG_QFMT_V2=y` in `gokrazy/kernel/kernel.config`; no fragment under `gokrazy/kernel` names `CONFIG_BLK_DEV_LOOP` or `CONFIG_QUOTACTL`; the amd64 runtime kernel's emitted configuration is the next row, and the installer kernel's was not read | 2026-11-28 |
+| The emitted configuration of the amd64 runtime kernel cached on the Linux server holds `CONFIG_BLK_DEV_LOOP=y`, `CONFIG_BLK_DEV_NVME=y`, `CONFIG_BLK_DEV_SD=y`, `CONFIG_SATA_AHCI=y`, `CONFIG_IGC=m`, `CONFIG_EXT4_FS=y`, `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_CRC32=y`, and records `# CONFIG_IXGBE is not set`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep by the main session on 2026-11-28 on the Linux server, in the `config` of each of the five amd64 7.3 runtime kernels its cache then held, `~/.cache/ze/runtime-kernel/7.3-runtime-amd64-runtime-docker-<key>/config`, with the keys `77b841ae-5d7f6651` (written 2026-11-19 11:54), `1562c4ae-5d7f6651` (2026-11-19 15:01), `53c57c37-5d7f6651` (2026-11-20 10:58), `6db1b4aa-5d7f6651` (2026-11-22 17:53) and `002dedad-7b397530` (2026-11-27 21:57, the newest); four keys show every line named; for `77b841ae-5d7f6651` the grep output kept stops at `CONFIG_IGC=m`, so its `CONFIG_EXT4_FS`, `CONFIG_QUOTA`, `CONFIG_QFMT_V2`, `CONFIG_QUOTACTL` and `CONFIG_CRC32` lines were not seen; the installer kernel's emitted configuration was not read | 2026-11-28 |
+| In the kernel's Kconfig, `config MMC_SDHCI_PCI` is a tristate that depends on `MMC_SDHCI && PCI`, and `config MMC_SDHCI` is a tristate that depends on `HAS_DMA`, both in `drivers/mmc/host/Kconfig`; `config MMC_BLOCK`, the MMC block device driver, which its help says is used to mount the file system, is a tristate with `default y` that depends on `BLOCK`, in `drivers/mmc/core/Kconfig`; `drivers/mmc/Kconfig` sources both files inside `if MMC`, so each of the three needs `MMC`, and `MMC_SDHCI_PCI` does not depend on `MMC_BLOCK`. | https://github.com/torvalds/linux v7.3 drivers/mmc/Kconfig, https://github.com/torvalds/linux v7.3 drivers/mmc/host/Kconfig, https://github.com/torvalds/linux v7.3 drivers/mmc/core/Kconfig | verified: the three files fetched at that tag on 2026-11-29 from raw.githubusercontent.com and the entries read | 2026-11-29 |
+| The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_MMC=y`, `CONFIG_MMC_BLOCK=y`, `CONFIG_MMC_SDHCI=y` and `CONFIG_MMC_SDHCI_PLTFM=y`, and records `# CONFIG_MMC_SDHCI_PCI is not set`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep on 2026-11-29 in the `config` of `7.3-runtime-arm64-runtime-qemu-c860ed8b-5d7f6651` (the "Runtime kernel provenance" paragraph above); no file under `gokrazy/kernel` or `tools/kernel-builder` names an MMC symbol, so the values come from the arm64 `defconfig`; the amd64 runtime kernel's emitted configuration is the next row | 2026-11-29 |
+| The emitted configuration of the amd64 runtime kernel cached on the Linux server records `# CONFIG_MMC is not set`, so it builds none of `MMC`, `MMC_BLOCK`, `MMC_SDHCI` and `MMC_SDHCI_PCI`. | gokrazy/kernel/kernel.config, gokrazy/kernel/runtime.config, internal/appliance/kernelbuilder/worker.go RunWorker | verified: read by grep on 2026-11-29 on the Linux server in the `config` of `7.3-runtime-amd64-runtime-docker-002dedad-7b397530`, written on 2026-11-27 at 21:57 UTC, the newest amd64 runtime kernel its cache holds: the file holds the line `# CONFIG_MMC is not set` and no line for a symbol declared under `drivers/mmc` (the other lines that hold `MMC` are `CONFIG_PCI_MMCONFIG`, `CONFIG_MMCONF_FAM10H` and `# CONFIG_PHY_INTEL_LGM_EMMC is not set`), because `drivers/mmc/Kconfig` declares the other three inside `if MMC` (the Kconfig row above); the `config` of each of the other twelve amd64 runtime kernels the cache holds records the same line; no file under `gokrazy/kernel` or `tools/kernel-builder` names an MMC symbol, so the value comes from the amd64 `defconfig` | 2026-11-29 |
+
 ## Related
 
 - `build-artifacts.md` for how a built or downloaded kernel is resolved

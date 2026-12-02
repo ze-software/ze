@@ -33,6 +33,10 @@ survive. The initrd reconstructs no partitions.
 - UEFI boot goes through `grub-mkstandalone` and `xorriso`, not a custom EFI
   stub. GRUB owns the firmware handoff and xorriso emits standards-compliant
   ISO 9660.
+- The ISO boots under UEFI only. The builder gives xorriso one El Torito boot
+  image, the EFI image `EFI/BOOT/efiboot.img`, and no BIOS boot image, and both
+  GRUB targets it builds for are EFI targets (`x86_64-efi`, `arm64-efi`).
+  <!-- source: internal/appliance/cmd_iso.go -- runISOBuilder, isoGRUBTargetAMD64, isoGRUBTargetARM64 -->
 - `--target` embeds an explicit `ze.target=/dev/vda` in the GRUB kernel command
   line, which locks the install target at ISO creation time for unattended
   deployment.

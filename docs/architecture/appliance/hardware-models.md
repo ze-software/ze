@@ -1,0 +1,87 @@
+# Hardware models
+
+**Planned, not built.** The appliance builder has no hardware-model input
+yet. This page holds what is already settled about it: Thomas's decisions and
+what was observed of the hardware a first model describes. The design is in
+`plan/post-release/features/spec-onie-1-hardware-model.md`, and the page gains
+the description of the code when that spec is implemented.
+
+A hardware model names a box to the builder. It carries the facts that depend
+on the hardware (architecture, installer kernel profile, serial console,
+firmware mode, the drivers the box needs, and for a switch the ONIE platform
+strings its installer accepts), so that an operator names the box and does not
+spell those facts out. The firmware modes a model states are the modes the
+box's firmware can start a boot program in, legacy BIOS, UEFI or both. The
+one place the builder branches on them is the ISO build, which refuses a
+model that states modes and does not list UEFI, because the ISO starts under
+UEFI only. The mode a switch's
+ONIE booted in is not a model value: the ONIE installer reads it on the
+switch. A model may leave the serial console unstated: the
+image then keeps the console of the checked-in gokrazy config and the ISO
+installer its per-architecture console, as for an appliance with no model.
+The first models planned are `generic`, the model of the captured board
+(the one N100 board Thomas uses, "Design decisions"), `dell-s4048-on` and
+`dell-s5232f-on`. The captured board's model states no console: the kernel
+command line of the captured board's unit names none and its active console
+is `tty0` ("Facts").
+
+What was observed of the two Dell switches is on `onie-installer.md`, "Facts",
+because it was read from ONIE's and SONiC's files about them. What the
+runtime kernel builds for a model's devices is on `kernel-profiles.md`,
+"Facts".
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The appliance builder takes the hardware model as an input, and the same input covers the Intel N100 mini PC. In Thomas's words (voice-transcribed): "We should be able to pass the model to the builder (same for N100)". | A builder where the operator of a box that has a model must spell out its per-hardware facts, and a model input that serves the switches and leaves the N100 out. | plan/post-release/features/spec-onie-0-umbrella.md | 2026-11-28 |
+| The n100 model is the one board Thomas uses, the one captured in the fixture n100-4x-igc. Its name is a label chosen after its CPU and may change: no code, option, test or page depends on the spelling n100, and renaming the model changes only its own declaration. The board's business product name is not written in the repository. The fixture is `internal/component/host/testdata/n100-4x-igc` (BIOS `BKHD1264NP4LV11R007A`), and the drivers the model names are the board's own. In Thomas's words (voice-transcribed), on 2026-11-28: "yes, use the captured board for n100", and on 2026-11-29: "The N100 is one board we use. It's a name we give it, so that's a short name. We may change the name later, so make sure that if it's an option, it's not tied to that name. We have a product name for it in the business. I may not want to expose it to the repo, so n100 is what I call it now Because it is the CPU used". | Code, a CLI option, a test or a page keyed to the literal name n100 other than the model's own declaration; the product name in the repository; treating any other N100 board as this model; and an n100 model that names no driver, or drivers other than the board's own. | plan/post-release/features/spec-onie-1-hardware-model.md, plan/post-release/features/spec-onie-0-umbrella.md | 2026-11-29 |
+| The n100 model names `IGC` for its four network ports, `BLK_DEV_NVME` for its NVMe controller, and `SATA_AHCI` with `BLK_DEV_SD` for the board's own SATA controller, so a SATA disk added to any unit works. The SATA disk on the unit that was read is an extra drive fitted to that unit and is not part of the board. Thomas was asked: the SATA disk on the checked unit is an extra drive, not part of the board; (a) the n100 model keeps naming `SATA_AHCI` and `BLK_DEV_SD` as the board's own SATA controller (the N100 SoC's AHCI controller 8086:54d3, on every unit), so a SATA disk added to any unit works, or (b) drop them as the extra drive's. His answer (voice-transcribed): "a". | An n100 model without `SATA_AHCI` and `BLK_DEV_SD`, and a design that treats the extra SATA disk, its model or its size as part of the board. | plan/post-release/features/spec-onie-0-umbrella.md | 2026-11-29 |
+
+## Facts
+
+The N100 hardware evidence is of two kinds. The fixture
+`internal/component/host/testdata/n100-4x-igc` is a `/proc` and `/sys` tree the
+host inventory tests read, and each row that names the fixture says what it
+holds. Thomas's unit of the captured board, the captured board's unit below,
+was read on 2026-11-29, read-only and at his order, and each row that names
+the captured board's unit says what that read showed. The unit carries the
+fixture's BIOS version; whether the fixture was captured on that same unit was
+not read. The Source of a unit row is
+`plan/records/captured-board-unit-read-2026-11-29.md`, which holds the values
+as the session that ran the read transcribed them; the raw output of the read
+was not kept. The last three
+rows are about the installer: which profile the installer-kernel README gives
+a headless box, what it says of the N100's screen, and the firmware mode of
+the unit.
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The fixture `n100-4x-igc` is a `/proc` and `/sys` tree of one machine with an Intel N100 CPU that ran Ubuntu's 6.8.0-110 kernel, edited for tests: its `proc/cmdline` holds `root=UUID=xxx`. | internal/component/host/testdata/n100-4x-igc/proc/cpuinfo, internal/component/host/testdata/n100-4x-igc/proc/version, internal/component/host/testdata/n100-4x-igc/proc/cmdline, 37108e9d5e | verified: the three files read; commit 37108e9d5e added the tree | 2026-11-28 |
+| The fixture's `proc/version` names an amd64 kernel build: the compiler is `x86_64-linux-gnu-gcc-13` and the build host `lcy02-amd64-001`. | internal/component/host/testdata/n100-4x-igc/proc/version | verified: the file read | 2026-11-28 |
+| The fixture's BIOS version is `BKHD1264NP4LV11R007A`, and its DMI product name and board name are both `Default string`. | internal/component/host/testdata/n100-4x-igc/sys/class/dmi/id/bios_version, internal/component/host/testdata/n100-4x-igc/sys/class/dmi/id/product_name, internal/component/host/testdata/n100-4x-igc/sys/class/dmi/id/board_name | verified: the three files read | 2026-11-28 |
+| The fixture's `sys/class/dmi/id` holds twelve files: `bios_date` is `11/20/2023`, `bios_revision` is `5.26`, `bios_vendor` is `American Megatrends International, LLC.`, `bios_version` is `BKHD1264NP4LV11R007A`, `chassis_type` is `3` and `product_uuid` is `03000200-0400-0500-0006-000700080009`, and `board_name`, `board_vendor`, `chassis_vendor`, `product_name`, `product_version` and `sys_vendor` are each `Default string`. | internal/component/host/testdata/n100-4x-igc/sys/class/dmi/id | verified: the directory listed and each of its twelve files read | 2026-11-29 |
+| The fixture holds four network ports on the `igc` driver, `enp1s0` to `enp4s0`, each with PCI ID `8086:125C`. | internal/component/host/testdata/n100-4x-igc/sys/class/net | verified: the `device/uevent` file of each port read | 2026-11-28 |
+| The fixture's `sys/class/net` holds seven entries: `docker0`, `lo` and the five `enp` interfaces `enp1s0` to `enp5s0`. | internal/component/host/testdata/n100-4x-igc/sys/class/net | verified: the directory listed | 2026-11-28 |
+| The fixture's fifth `enp` interface, `enp5s0`, has no carrier and is the down interface of the NIC test; its `device/uevent` holds two lines where that of `enp1s0` holds six. | internal/component/host/testdata/n100-4x-igc/sys/class/net/enp5s0/device/uevent, internal/component/host/nic_linux_test.go | verified: the two uevent files, the `carrier` file and the test read | 2026-11-28 |
+| The fixture's partitions, `nvme0n1p1` and `nvme0n1p2`, are on its NVMe disk `nvme0n1`, model `BKHD NVME-128G`. | internal/component/host/testdata/n100-4x-igc/sys/class/block | verified: the directory listed and the model file read | 2026-11-28 |
+| The fixture's second disk, `sda`, has the model `ST1000LM048-2E71` and no partition. | internal/component/host/testdata/n100-4x-igc/sys/class/block/sda/device/model, internal/component/host/testdata/n100-4x-igc/sys/class/block | verified: the model file read and the directory listed | 2026-11-28 |
+| The fixture's `sda` is a SATA disk behind an AHCI controller. | internal/component/host/testdata/n100-4x-igc/sys/class/block/sda/device/model, plan/records/captured-board-unit-read-2026-11-29.md | unverified: SATA is read from the disk's model number alone, and the board's SATA controller, read on the captured board's unit on 2026-11-29, is an AHCI controller (the unit row below), but the fixture holds no driver line for the controller `sda` sits behind, and whether the fixture was captured on that unit was not read. `readlink -f /sys/class/block/sda` on the unit the fixture was captured on, which names the PCI device the disk sits behind, settles it | 2026-11-29 |
+| The fixture's `proc/cmdline` is `BOOT_IMAGE=/boot/vmlinuz-6.8.0-110-generic root=UUID=xxx ro quiet splash` and holds no `console=` argument. | internal/component/host/testdata/n100-4x-igc/proc/cmdline | verified: the file read | 2026-11-28 |
+| The BIOS version of the captured board's unit is `BKHD1264NP4LV11R007A`, the fixture's. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the value, and the raw output was not kept | 2026-11-29 |
+| The kernel command line of the captured board's unit holds no `console=` argument, and its active console is `tty0`. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept; whether the unit has a serial port was not read | 2026-11-29 |
+| The captured board's unit has a SATA controller with PCI ID `8086:54d3` and class `0x010601`, bound to the `ahci` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept | 2026-11-29 |
+| The captured board's unit has four network ports with PCI ID `8086:125c`, on the `igc` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept | 2026-11-29 |
+| The captured board's unit has an NVMe controller with PCI ID `126f:2263`. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the value, and the raw output was not kept | 2026-11-29 |
+| The captured board's unit has an SD and eMMC host controller with PCI ID `8086:54c4`, on the `sdhci-pci` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept; the drivers the captured board's model names ("Design decisions") do not include it, and whether they should is not decided | 2026-11-29 |
+| The SATA disk on the captured board's unit is an extra drive fitted to that one unit and is not part of the board. | plan/records/captured-board-unit-read-2026-11-29.md | verified: Thomas's statement on 2026-11-29, held in the record as the session understood it; the D-14 row of "Design decisions" restates it | 2026-11-29 |
+| The installer-kernel README gives `hardware` as the profile for a bare-metal PXE or ISO install on a headless box with a serial console, `hardware-kms` as the one for bare metal where a working monitor is needed, and `qemu` as the one for QEMU tests. | tools/installer-kernel/README.md | verified: the table of the README section "Profiles" read | 2026-11-28 |
+| The installer-kernel README says that on Intel Alder Lake-N and Twin Lake iGPUs, the N100 among them, the firmware drops display output at EFI ExitBootServices(): the `hardware` profile boots on serial with a black monitor, and `hardware-kms` is the profile for operators who need monitor output. | tools/installer-kernel/README.md | verified: the README section "Monitor output on Intel Alder Lake-N and newer" read | 2026-11-28 |
+| The captured board's unit boots under UEFI. | plan/records/captured-board-unit-read-2026-11-29.md | verified: `/sys/firmware/efi` is present on the captured board's unit, read on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed it, and the raw output was not kept; whether its firmware also offers a legacy BIOS boot was not read | 2026-11-29 |
+
+## Related
+
+- `kernel-profiles.md` for the installer kernel profile a model names and for
+  how a driver is built in or loaded
+- `builder.md` for the appliance config a model supplies defaults to
+- `onie-installer.md` for the two switch models' upstream facts
