@@ -1017,3 +1017,175 @@ func TestSlotReuseStaleIndexEntry(t *testing.T) {
 	require.Equal(t, original, data,
 		"dedup must not return stale handle that reads wrong data")
 }
+
+// TestDormantShardInternDuringCompactionBySlot verifies that interning into a
+// dormant shard after StartCompaction marks the appended slot migrated so
+// GetBySlot, ReleaseBySlot, and MigrateBatch all operate on the current buffer.
+//
+// VALIDATES: Dormant shard compaction does not panic on GetBySlot or underflow
+// oldBuf.refCount on ReleaseBySlot.
+//
+// PREVENTS: Slice bounds panic on nil old buffer and permanent PoolCompacting
+// deadlock caused by appended slots leaving migrated=false.
+func TestDormantShardInternDuringCompactionBySlot(t *testing.T) {
+	p := New(1024)
+
+	p.StartCompaction()
+	require.Equal(t, PoolCompacting, p.State())
+
+	data := []byte("dormant-shard-during-compaction")
+	h := mustIntern(t, p, data)
+	s := &p.shards[h.shardID()]
+	oldBit := 1 - s.currentBit
+
+	// GetBySlot must read from the current buffer rather than the nil old buffer.
+	var got []byte
+	var err error
+	require.NotPanics(t, func() {
+		got, err = p.GetBySlot(h.Slot())
+	})
+	require.NoError(t, err)
+	require.Equal(t, data, got)
+
+	// ReleaseBySlot must decrement the current buffer's refCount, leaving oldBuf
+	// at zero (not -1) and retiring the slot + index entry cleanly.
+	require.NoError(t, p.ReleaseBySlot(h.Slot()))
+	require.Equal(t, int32(0), s.buffers[oldBit].refCount.Load(), "old buffer refCount must stay 0")
+	require.Equal(t, int32(0), s.buffers[s.currentBit].refCount.Load(), "current buffer refCount must reach 0")
+
+	_, err = p.GetBySlot(h.Slot())
+	require.ErrorIs(t, err, ErrSlotDead)
+	require.ErrorIs(t, p.ReleaseBySlot(h.Slot()), ErrSlotDead, "double ReleaseBySlot must return ErrSlotDead")
+
+	// MigrateBatch finishes compaction cleanly and returns the pool to PoolNormal.
+	require.True(t, p.MigrateBatch(1))
+	require.Equal(t, PoolNormal, p.State())
+
+	// Pool remains usable after compaction completes.
+	h2 := mustIntern(t, p, data)
+	got2, err := p.GetBySlot(h2.Slot())
+	require.NoError(t, err)
+	require.Equal(t, data, got2)
+}
+
+// TestAppendedSlotDuringCompactionBySlotAndRebuildIndex verifies that appending
+// a new slot to a populated shard while compaction remains active (old handles
+// still held after MigrateBatch) keeps GetBySlot accurate, retains the slot
+// across ensureCapacity/rebuildIndex, and completes compaction cleanly when old
+// and new handles are released via ReleaseBySlot.
+//
+// VALIDATES: Newly appended slots during PoolCompacting have migrated=true and
+// per-buffer refcounts allow ReleaseBySlot to drain both buffers accurately.
+//
+// PREVENTS: Corrupt old-buffer reads on GetBySlot, dropped index entries after
+// buffer growth, and leaked old-buffer refcounts wedging the shard in
+// PoolCompacting.
+func TestAppendedSlotDuringCompactionBySlotAndRebuildIndex(t *testing.T) {
+	// Single shard with minimal initial capacity so every entry lands in shard 0
+	// and buffer growth deterministically triggers rebuildIndex.
+	p, err := NewWithShards(0, 64, 1)
+	require.NoError(t, err)
+	s := &p.shards[0]
+
+	oldData := []byte("old-before-compact")
+	hOld := mustIntern(t, p, oldData)
+	require.Equal(t, uint32(0), hOld.shardSlot())
+
+	p.StartCompaction()
+	require.Equal(t, PoolCompacting, p.State())
+
+	// Migrate all pre-compaction slots; hOld stays held so compaction stays active.
+	require.True(t, p.MigrateBatch(100))
+	require.Equal(t, PoolCompacting, p.State(), "old handle keeps shard in PoolCompacting")
+
+	// Append a brand-new slot (slot 1 >= compactCursor) longer than oldData.
+	newData := []byte("new-appended-during-compaction-longer-than-old-buffer")
+	hNew := mustIntern(t, p, newData)
+	require.Equal(t, uint32(1), hNew.shardSlot())
+
+	// GetBySlot must return newData from the current buffer, not corrupt oldBuf bytes.
+	gotNew, err := p.GetBySlot(hNew.Slot())
+	require.NoError(t, err)
+	require.Equal(t, newData, gotNew)
+
+	gotOld, err := p.GetBySlot(hOld.Slot())
+	require.NoError(t, err)
+	require.Equal(t, oldData, gotOld)
+
+	// Force current buffer growth (ensureCapacity -> rebuildIndex) while still compacting.
+	capBefore := cap(s.buffers[s.currentBit].data)
+	var filler []Handle
+	for i := 0; cap(s.buffers[s.currentBit].data) == capBefore && i < 64; i++ {
+		fh := mustIntern(t, p, fmt.Appendf(nil, "growth-filler-%02d-padding-bytes", i))
+		filler = append(filler, fh)
+	}
+	require.Greater(t, cap(s.buffers[s.currentBit].data), capBefore,
+		"precondition: current buffer must grow to exercise rebuildIndex")
+	require.Equal(t, PoolCompacting, p.State())
+
+	// rebuildIndex must retain newData in the index so re-interning deduplicates.
+	hNewDup := mustIntern(t, p, newData)
+	require.Equal(t, hNew, hNewDup, "re-interning appended slot after rebuildIndex must return same handle")
+
+	// Release old, new (twice for original + dedup), and filler handles via ReleaseBySlot.
+	require.NoError(t, p.ReleaseBySlot(hOld.Slot()))
+	require.NoError(t, p.ReleaseBySlot(hNew.Slot()))
+	require.NoError(t, p.ReleaseBySlot(hNewDup.Slot()))
+	for _, fh := range filler {
+		require.NoError(t, p.ReleaseBySlot(fh.Slot()))
+	}
+
+	require.Equal(t, int32(0), s.buffers[0].refCount.Load(), "buffer 0 refCount must drain to 0")
+	require.Equal(t, int32(0), s.buffers[1].refCount.Load(), "buffer 1 refCount must drain to 0")
+
+	p.CheckOldBufferRelease()
+	require.Equal(t, PoolNormal, p.State(), "compaction must complete once all handles drain")
+}
+
+// TestReleaseBySlotDrainsBothBuffersOnMigratedSlot verifies that when a migrated
+// slot holds both a pre-compaction old-buffer reference and a post-migration
+// current-buffer dedup reference, ReleaseBySlot drains the old buffer first so
+// compaction can finish while the current-buffer reference remains live.
+//
+// VALIDATES: Per-buffer refcount tracking on normalized slot releases.
+//
+// PREVENTS: Old-buffer refcount leaks when normalized slots outlive MigrateBatch.
+func TestReleaseBySlotDrainsBothBuffersOnMigratedSlot(t *testing.T) {
+	p, err := NewWithShards(0, 1024, 1)
+	require.NoError(t, err)
+	s := &p.shards[0]
+
+	payload := []byte("shared-across-compaction")
+	hOld := mustIntern(t, p, payload)
+
+	p.StartCompaction()
+	require.True(t, p.MigrateBatch(100))
+	require.Equal(t, PoolCompacting, p.State())
+
+	// Dedup hit after migration takes a reference on the current (new) buffer.
+	hNew := mustIntern(t, p, payload)
+	require.Equal(t, hOld.Slot(), hNew.Slot())
+	require.NotEqual(t, hOld.BufferBit(), hNew.BufferBit())
+
+	// First ReleaseBySlot drains the old-buffer reference; slot stays live.
+	require.NoError(t, p.ReleaseBySlot(hOld.Slot()))
+	got, err := p.GetBySlot(hNew.Slot())
+	require.NoError(t, err)
+	require.Equal(t, payload, got)
+
+	// Old buffer is now drained so compaction finishes cleanly.
+	p.CheckOldBufferRelease()
+	require.Equal(t, PoolNormal, p.State())
+
+	// Surviving current-buffer reference remains readable in PoolNormal.
+	got, err = p.GetBySlot(hNew.Slot())
+	require.NoError(t, err)
+	require.Equal(t, payload, got)
+
+	// Second ReleaseBySlot drains the current-buffer reference and retires the slot.
+	require.NoError(t, p.ReleaseBySlot(hNew.Slot()))
+	_, err = p.GetBySlot(hNew.Slot())
+	require.ErrorIs(t, err, ErrSlotDead)
+	require.Equal(t, int32(0), s.buffers[0].refCount.Load())
+	require.Equal(t, int32(0), s.buffers[1].refCount.Load())
+}

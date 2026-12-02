@@ -90,17 +90,23 @@ type buffer struct {
 
 // slot tracks a single interned entry.
 type slot struct {
-	offsets  [2]uint32 // offset in EACH buffer (both valid during compaction)
-	length   uint16    // data length
-	refCount int32     // reference count
-	dead     bool      // marked for removal
+	offsets [2]uint32 // offset in EACH buffer (both valid during compaction)
+	bufRefs [2]int32  // per-buffer reference counts (sum is total refCount)
+	length  uint16    // data length
+	dead    bool      // marked for removal
 	// migrated marks a slot whose live bytes already reside in the current
-	// (new) buffer during an active compaction, so migrateBatch must not copy
-	// it from a stale old-buffer offset. Set when a free-list slot is reused by
-	// intern mid-compaction; only meaningful while state == PoolCompacting and
-	// cleared at the start of each compaction. Fits the slot's existing padding
-	// (no per-slot memory cost).
+	// (new) buffer during an active compaction, so getBySlot, migrateBatch,
+	// and rebuildIndex target the current buffer rather than the old buffer.
+	// Set when intern reuses a free-list slot or appends a new slot
+	// mid-compaction; only meaningful while state == PoolCompacting and
+	// cleared at the start of each compaction. Fits the slot's existing
+	// padding (no per-slot memory cost).
 	migrated bool
+}
+
+// refCount returns the total reference count across both double-buffer sides.
+func (sl *slot) refCount() int32 {
+	return sl.bufRefs[0] + sl.bufRefs[1]
 }
 
 // shard is one independent sub-pool. It holds the full per-pool state (lock,
@@ -315,9 +321,10 @@ func (s *shard) intern(data []byte) (Handle, error) {
 	// Index always contains handles with currentBit
 	if h, ok := s.index[lookupKey]; ok {
 		sl := &s.slots[h.shardSlot()]
-		if !sl.dead && sl.refCount > 0 {
-			sl.refCount++
-			s.buffers[h.BufferBit()].refCount.Add(1)
+		if !sl.dead && sl.refCount() > 0 {
+			hBuf := h.BufferBit()
+			sl.bufRefs[hBuf]++
+			s.buffers[hBuf].refCount.Add(1)
 			s.internHits.Add(1) // Deduplication hit
 			return h, nil
 		}
@@ -362,8 +369,9 @@ func (s *shard) intern(data []byte) (Handle, error) {
 		s.freeSlots = s.freeSlots[:len(s.freeSlots)-1]
 		sl := &s.slots[slotIdx]
 		sl.offsets[bufIdx] = offset
+		sl.bufRefs = [2]int32{}
+		sl.bufRefs[bufIdx] = 1
 		sl.length = uint16(len(data))
-		sl.refCount = 1
 		sl.dead = false
 		// During compaction the reused slot's bytes are written into the new
 		// (current) buffer; its old-buffer offset is stale from the previous
@@ -373,11 +381,18 @@ func (s *shard) intern(data []byte) (Handle, error) {
 	} else {
 		slotIdx = uint32(len(s.slots))
 		newSlot := slot{
-			length:   uint16(len(data)),
-			refCount: 1,
-			dead:     false,
+			length: uint16(len(data)),
+			dead:   false,
+			// During compaction the appended slot's bytes live in the new
+			// (current) buffer rather than the old buffer. Mark it migrated so
+			// getBySlot and rebuildIndex target the current buffer even when
+			// slotIdx >= compactCursor (including after migration finishes while
+			// old-buffer handles are still held, or on a dormant shard whose
+			// compactCursor is 0).
+			migrated: s.state == PoolCompacting,
 		}
 		newSlot.offsets[bufIdx] = offset
+		newSlot.bufRefs[bufIdx] = 1
 		s.slots = append(s.slots, newSlot)
 	}
 
@@ -465,10 +480,10 @@ func (s *shard) release(h Handle) error {
 	slotIdx := h.shardSlot()
 	sl := &s.slots[slotIdx]
 
-	sl.refCount--
+	sl.bufRefs[bufIdx]--
 	s.buffers[bufIdx].refCount.Add(-1)
 
-	if sl.refCount <= 0 {
+	if sl.refCount() <= 0 {
 		s.retireSlot(sl, slotIdx, bufIdx)
 	}
 
@@ -541,7 +556,7 @@ func (s *shard) addRef(h Handle) error {
 	slotIdx := h.shardSlot()
 	sl := &s.slots[slotIdx]
 
-	sl.refCount++
+	sl.bufRefs[bufIdx]++
 	s.buffers[bufIdx].refCount.Add(1)
 
 	return nil
@@ -570,13 +585,16 @@ func (s *shard) getBySlot(localSlot uint32) ([]byte, error) {
 	}
 
 	sl := &s.slots[localSlot]
-	if sl.dead || sl.refCount <= 0 {
+	if sl.dead {
+		return nil, ErrSlotDead
+	}
+	if sl.refCount() <= 0 {
 		return nil, ErrSlotDead
 	}
 
-	// Determine correct buffer. A slot reused by intern during compaction
-	// (sl.migrated) already lives in the current buffer even though the cursor
-	// has not reached it, so it must not be read from the old buffer.
+	// Determine correct buffer. Slots reused or appended by intern during
+	// compaction (sl.migrated) already live in the current buffer even when
+	// localSlot >= compactCursor, so they must not be read from the old buffer.
 	bufIdx := s.currentBit
 	if s.state == PoolCompacting && localSlot >= s.compactCursor && !sl.migrated {
 		// Slot not yet migrated, use old buffer
@@ -607,19 +625,31 @@ func (s *shard) releaseBySlot(localSlot uint32) error {
 	}
 
 	sl := &s.slots[localSlot]
-
-	// Determine correct buffer. A slot reused by intern during compaction
-	// (sl.migrated) already lives in the current buffer, so its buffer
-	// reference is the current buffer's, not the old one's.
-	bufIdx := s.currentBit
-	if s.state == PoolCompacting && localSlot >= s.compactCursor && !sl.migrated {
-		bufIdx = 1 - s.currentBit
+	if sl.dead {
+		return ErrSlotDead
+	}
+	if sl.refCount() <= 0 {
+		return ErrSlotDead
 	}
 
-	sl.refCount--
+	// Choose which buffer's reference count to decrement. During compaction a
+	// slot can still hold old-buffer references even after MigrateBatch has
+	// copied its bytes into the current buffer, whereas a slot reused or
+	// appended mid-compaction only holds references on the current buffer.
+	// Drain old-buffer references first so oldBuf.refCount reaches zero when
+	// callers release via normalized slots, then decrement the current buffer.
+	bufIdx := s.currentBit
+	if s.state == PoolCompacting {
+		oldBit := 1 - s.currentBit
+		if sl.bufRefs[oldBit] > 0 {
+			bufIdx = oldBit
+		}
+	}
+
+	sl.bufRefs[bufIdx]--
 	s.buffers[bufIdx].refCount.Add(-1)
 
-	if sl.refCount <= 0 {
+	if sl.refCount() <= 0 {
 		s.retireSlot(sl, localSlot, bufIdx)
 	}
 
@@ -670,7 +700,7 @@ func (s *shard) deadRatioExceeds(threshold float64) bool {
 	dead := 0
 	for i := range s.slots {
 		sl := &s.slots[i]
-		if (sl.dead || sl.refCount <= 0) && sl.length > 0 {
+		if (sl.dead || sl.refCount() <= 0) && sl.length > 0 {
 			dead++
 		}
 	}
@@ -704,7 +734,7 @@ func (s *shard) startCompaction() {
 	for i := range s.slots {
 		sl := &s.slots[i]
 		sl.migrated = false
-		if !sl.dead && sl.refCount > 0 {
+		if !sl.dead && sl.refCount() > 0 {
 			liveBytes += int64(sl.length)
 		}
 	}
@@ -759,7 +789,7 @@ func (s *shard) migrateBatch(batchSize int) bool {
 		sl := &s.slots[s.compactCursor]
 
 		switch {
-		case sl.dead || sl.refCount <= 0:
+		case sl.dead || sl.refCount() <= 0:
 			// Clear dead slot data reference (so Metrics doesn't count as dead)
 			sl.offsets[oldBit] = 0
 			sl.offsets[newBit] = 0
@@ -830,6 +860,9 @@ func (s *shard) checkOldBufferRelease() {
 	if s.state != PoolCompacting {
 		return
 	}
+	if s.compactCursor < s.compactSlotCount {
+		return
+	}
 
 	oldBit := 1 - s.currentBit
 	if s.buffers[oldBit].refCount.Load() == 0 {
@@ -884,11 +917,12 @@ func (s *shard) rebuildIndex() {
 	// Rebuild entries for current buffer
 	for i := range s.slots {
 		sl := &s.slots[i]
-		if !sl.dead && sl.refCount > 0 {
+		if !sl.dead && sl.refCount() > 0 {
 			// During compaction, skip unmigrated slots - they're already
-			// in preserved entries pointing to old buffer. A slot reused by
-			// intern mid-compaction (sl.migrated) already lives in the current
-			// buffer, so it must be re-indexed here, not skipped.
+			// in preserved entries pointing to old buffer. Slots reused or
+			// appended by intern mid-compaction (sl.migrated) already live
+			// in the current buffer, so they must be re-indexed here, not
+			// skipped.
 			if s.state == PoolCompacting && uint32(i) >= s.compactCursor && !sl.migrated {
 				continue
 			}
@@ -956,7 +990,7 @@ func (s *shard) accumulateMetrics(m *Metrics) {
 
 	for i := range s.slots {
 		sl := &s.slots[i]
-		if !sl.dead && sl.refCount > 0 {
+		if !sl.dead && sl.refCount() > 0 {
 			m.LiveSlots++
 			m.LiveBytes += int64(sl.length)
 		} else if sl.length > 0 {
@@ -994,7 +1028,7 @@ func (s *shard) compact() {
 	var liveBytes int
 	for i := range s.slots {
 		sl := &s.slots[i]
-		if !sl.dead && sl.refCount > 0 {
+		if !sl.dead && sl.refCount() > 0 {
 			liveBytes += int(sl.length)
 		}
 	}
@@ -1011,7 +1045,7 @@ func (s *shard) compact() {
 	// Copy live data to new buffer, update slot offsets
 	for i := range s.slots {
 		sl := &s.slots[i]
-		if !sl.dead && sl.refCount > 0 {
+		if !sl.dead && sl.refCount() > 0 {
 			// Copy data to new buffer
 			oldData := buf.data[sl.offsets[bufIdx] : sl.offsets[bufIdx]+uint32(sl.length)]
 			newOffset := uint32(newPos)
