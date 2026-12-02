@@ -14,6 +14,7 @@ How a Ze appliance image is built, installed, and updated. Code lives in
 | `iso-installer.md` | the bootable ISO transport |
 | `onie-installer.md` | the ONIE installer for whitebox switches (planned): its decisions and what was observed of ONIE and of the two switches |
 | `hardware-models.md` | the hardware-model input of the builder (planned): its decisions and what was observed of the N100 fixture and of the captured board's unit |
+| `release-build.md` | the release build and packaging (planned): upstream packaging, build, archive, signing, and platform facts |
 | `gokrazy-build-pins.md` | why a derived parent instance must carry the builddir |
 | `docker-host.md` | the docker-host image: the second gokrazy instance, the Lima guest boot, the systemctl shim |
 | `ota-push.md` | pushing an image to a running device |
