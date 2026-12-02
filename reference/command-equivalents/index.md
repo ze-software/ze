@@ -1,6 +1,6 @@
 # Command Equivalents
 
-653 live Ze commands. 49 have vendor CLI today. 101 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+654 live Ze commands. 49 have vendor CLI today. 101 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -302,6 +302,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request peer refresh` | Daemon | `clear bgp neighbor <peer> soft-inbound` | `clear bgp ipv4 unicast <peer> soft in` | - | `reset bgp <peer> soft in` | [details](request-peer-refresh/) |
 | `request peer resume` | Daemon | - | - | - | - | [details](request-peer-resume/) |
 | `request peer teardown` | Daemon | `clear bgp neighbor <peer>` | `clear bgp ipv4 unicast <peer>` | - | `reset bgp <peer>` | [details](request-peer-teardown/) |
+| `request plugin conformance` | Daemon | - | - | - | - | [details](request-plugin-conformance/) |
 | `request plugin restart` | Daemon | - | - | - | - | [details](request-plugin-restart/) |
 | `request quiesce` | Daemon | - | - | - | - | [details](request-quiesce/) |
 | `request reboot` | Daemon | - | - | - | `reboot` | [details](request-reboot/) |

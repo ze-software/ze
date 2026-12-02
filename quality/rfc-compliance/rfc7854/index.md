@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 39 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 39 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 39 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 80 | 80 of 100 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 81 | 81 of 100 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Neutral
 
@@ -73,7 +73,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 100 |
 | Tests linked to requirements | 100 |
 | Recorded audit verdicts | 43 |
-| Fault test records | 80 |
+| Fault test records | 81 |
 | Summary | `standards/rfc/short/rfc7854.md` |
 | Requirement table | `standards/rfc/requirements/rfc7854.md` |
 | RFC text | `standards/rfc/full/rfc7854.txt` |
@@ -451,7 +451,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 |---|---|---|---|
 | negative | [`TestRFC7854AdjReplayCompletionIsSessionScoped`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L95) | unit/verify | not verified |
 | negative | [`TestRFC7854IncompleteAdjReplayCannotClaimCompletion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L198) | unit/verify | mutant, verified |
-| positive | [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go#L69) | unit/verify | not verified |
+| positive | [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go#L69) | unit/verify | revert, verified |
 | positive | [`TestRFC7854AdjReplayEndsEachFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.1-1`](#rfc7854-4.1-1)

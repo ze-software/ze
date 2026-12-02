@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "82794815173c834218e99d08ca1e86f4c9bd558a30625d109a168fa0950eda2c"
+      "sha256": "8912f496553023ba8e79dfe66893ddb631fc4fc96f4f6ad0b96593f4dce818ab"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "eec4860c54b5b5941107db07cf791bfd8458fe0e2f5c88f795b4ca6d5bd2741b",
-      "revision": "36fae90596188992aa387647bd5a8edabcab3b92"
+      "sha256": "a947c387b85b7defbb47aead1fb707e13db29b86593015ed4c5b9cd5b5e9e4cc",
+      "revision": "b9f46a41ca42fa32a141a7864bb5133851e6d84d"
     },
     {
       "label": "Proposed release layers",
@@ -74737,7 +74737,7 @@
         "gated": true,
         "text": "There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs. (§6.1.1)",
         "section": "6.1.1",
-        "status": "proof-pending",
+        "status": "ze-proven",
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
@@ -74750,7 +74750,7 @@
         "gated": true,
         "text": "Received OPEN Message: Repeat of the same sent OPEN message. (§5.2)",
         "section": "5.2",
-        "status": "proof-pending",
+        "status": "ze-proven",
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
@@ -74763,7 +74763,7 @@
         "gated": true,
         "text": "Route Monitoring messages are used for initial synchronization of the Loc-RIB. (§5.4, Route Monitoring)",
         "section": "5.4",
-        "status": "proof-pending",
+        "status": "ze-proven",
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
@@ -89853,5 +89853,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "36fae90596188992aa387647bd5a8edabcab3b92"
+  "roadmap-revision": "b9f46a41ca42fa32a141a7864bb5133851e6d84d"
 }

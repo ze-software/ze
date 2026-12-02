@@ -97,7 +97,7 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 | RFC 8522 | Looking Glass command set API | 18 of 18 MUST proven | unit 18 | RFC8522-2.3.3-3 |
 | RFC 7854 | BMP v3 | 39 of 39 MUST proven | unit 39 | - |
 | RFC 8671 | BMP Adj-RIB-Out | 11 of 11 MUST proven | unit 11 | - |
-| RFC 9069 | BMP Loc-RIB monitoring | 13 of 16 MUST proven | unit 13 | - |
+| RFC 9069 | BMP Loc-RIB monitoring | 16 of 16 MUST proven | unit 16 | - |
 
 ## BGP session operations: graceful restart, shutdown, route reflection, route servers, and AS migration
 

@@ -468,10 +468,15 @@ zero hold uses the configured BFD <code>hold-time</code> instead.</p>
 <p>The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS speaker sends AS_TRANS (23456) in My AS, so every such peer used to claim in one shared bucket, and two peers in genuinely different 4-byte ASes that share an identifier collided. Section 2.1 scopes uniqueness per AS and licenses no such rejection.</p>
 <h2 id="verify-the-session">Verify the session</h2>
 <pre><code class="language-console">ze cli -c "show bgp"
+ze cli -c "show bgp family ipv4 unicast | summary"
 ze cli -c "show bgp peer transit-a detail"
 ze cli -c "show bgp peer transit-a capabilities"
 ze cli -c "show bgp rib status"
+ze cli -c "show bgp adj-rib-in pre-policy | peer transit-a"
 </code></pre>
+<p>Use <code>show bgp family &lt;afi&gt; &lt;safi&gt;</code> to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use <code>request bgp reset all</code>, <code>request bgp reset external &lt;afi&gt; &lt;safi&gt;</code>, or <code>request bgp reset peer-group hard|soft in|out|both &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>.</p>
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show > bgp > family -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
 <p>Check that:</p>
 <ol>
 <li>The session is Established.</li>
@@ -541,7 +546,7 @@ cleared.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
                 </div>
             </div>
         </footer>
