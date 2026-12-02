@@ -1023,35 +1023,10 @@ var scenarioOperations = map[string][]operation{
 	// A router that overrides neither has one identity, so a Loc-RIB header
 	// built from a cached sent OPEN and one built from configuration carry the
 	// same two numbers and no assertion can tell them apart.
-	scenarioLocRIBPMACCT: {
-		{kind: opFRRSession, argument: zeLabAddress},
-		{kind: opWaitContains, peer: peerPMACCT, command: []string{cmdCat, pmacctMsgLogPath},
-			contains: []string{
-				pmacctPeerTypeLocRIB, pmacctPeerTypeLocRIBStr,
-				pmacctLocRIBPeerAS, pmacctLocRIBBGPID, pmacctTableNameGlobal,
-			},
-			timeout: 90 * time.Second},
-		// The absence is the discrimination, and it is not an absence a missing
-		// mechanism satisfies: the proof needles above are the same two fields
-		// carrying their configured values, so a run that sent no Peer Up at all
-		// fails the proof rather than passing this row. The two absent strings
-		// are what pmacct printed against the daemon before the identity came
-		// from configuration.
-		{kind: opRequireAbsent, peer: peerPMACCT, command: []string{cmdCat, pmacctMsgLogPath},
-			absent: []string{
-				pmacctSessionPeerAS, pmacctSessionBGPID,
-				pmacctUnknownPeerAS, pmacctUnknownBGPID,
-			},
-			proof: []string{pmacctLocRIBPeerAS, pmacctLocRIBBGPID}},
-		// The teardown. RFC 9069 Section 5.3: "The Peer Down notification MUST
-		// use reason code 6." ze sends it from the shutdown path before the
-		// collector sessions close (BMPPlugin.Stop, bmp.go), so a TERM is what
-		// puts it on the wire, and pmacct decodes the reason itself.
-		{kind: opSignal, peer: "ze", argument: signalTERM},
-		{kind: opWaitContains, peer: peerPMACCT, command: []string{cmdCat, pmacctMsgLogPath},
-			contains: []string{pmacctPeerDownReasonSix},
-			timeout:  60 * time.Second},
-	},
+	// scenarioLocRIBPMACCT ("bmp-locrib-pmacct") runs through
+	// checkBMPLocRIBPMACCT in check_bmp_locrib_pmacct.go (registered in
+	// register_bmp_locrib_pmacct.go), which checks both RFC 9069 identity/
+	// teardown and RFC 7854 Section 5 Loc-RIB dump order on pmacct.
 	// RFC 9069 Loc-RIB monitoring, RECEIVER side. FRR's bmpd sends a Loc-RIB
 	// feed at ze's BMP listener, so what ze parses is a third party's fabricated
 	// OPEN rather than its own.

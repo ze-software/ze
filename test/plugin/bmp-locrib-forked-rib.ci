@@ -1,0 +1,220 @@
+# Test: BMP sender delivers Loc-RIB dump routes before End-of-RIB markers when bgp-rib runs forked.
+#
+# Question: when bgp-rib runs as a separate forked process (`process separate`)
+# and a live reload enables `loc-rib true` while a BMP collector is connected
+# and 10.20.30.0/24 is already best in bgp-rib, do `replay-id` on JSON
+# `bgp-rib/best-change` and `bgp-rib/replay-complete` over RPC deliver Loc-RIB
+# Peer Up, then 10.20.30.0/24, and only then End-of-RIB for IPv4 and IPv6?
+# Why a unit test cannot decide it: unit tests exercise sdkEventBus on a test
+# pipe; only a live daemon with a real forked `ze plugin bgp-rib` subprocess
+# proves Stage 1 send authorization (`bgp-rib:replay-complete` in ribBusSends),
+# JSON `replay-id` round-tripping across TLS RPC, and BMP closing dumpFamilies
+# only after the forked RIB's completion frame arrives.
+#
+# RFC requirement: RFC7854-3.3-1 positive -- "Once it has sent all the routes for
+# a given peer, it MUST send an End-of-RIB message for that peer."
+#
+# VALIDATES: spec-bmp-locrib-dump-end-of-rib-before-routes AC-6, R-5, and
+#            End-to-End User Story 3 with bgp-rib running as a separate process.
+# PREVENTS:  a forked bgp-rib failing to emit `bgp-rib/replay-complete` (missing
+#            ribBusSends authorization) or dropping `replay-id` over JSON so BMP
+#            closes early or leaves the collector waiting without End-of-RIB.
+#
+# Flow:
+# 1. Start the order-verifying BMP collector fixture on $PORT2.
+# 2. Start ze with forked bgp-rib (`process separate; encoding json;`) and
+#    `loc-rib false`, peered with ze-peer.
+# 3. ze-peer announces 10.20.30.0/24 with next hop 101.1.101.1, resolved by the
+#    static cover 101.1.101.0/24 on `lo`.
+# 4. The observer verifies bgp-rib runs forked (1 child PID), waits for
+#    test-collector to connect (`show bmp collectors`), waits for 10.20.30.0/24
+#    in `show bgp rib best`, and waits for ze's initial-sync EOR to ze-peer.
+# 5. The observer reloads config2.conf (identical except `loc-rib true;`), which
+#    keeps the forked bgp-rib and test-collector's TCP session alive and drives
+#    startLocRIB to dump the populated table over the forked RPC rail.
+# 6. The collector requires Peer Type 3 Peer Up -> Route Monitoring carrying
+#    10.20.30.0/24 -> IPv4 unicast End-of-RIB and IPv6 unicast End-of-RIB,
+#    failing immediately if any End-of-RIB precedes 10.20.30.0/24 or if either
+#    marker is missing.
+
+# Linux-only: `interface { backend kernel }` and `static` (`next interface lo`) require Linux netlink sockets and loopback interface `lo`.
+option=needs-linux
+option=env:var=ze.log.bgp.bmp:value=info
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+option=update:value=send-route:prefix=10.20.30.0/24:origin-as=65001:next-hop=101.1.101.1
+# ze replies with EOR after the initial RIB exchange
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bgp {
+    filter {
+        import { final accept; }
+        export { final accept; }
+    }
+    router-id 1.2.3.5;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    bmp {
+        sender {
+            collector test-collector {
+                address 127.0.0.1;
+                port $PORT2;
+            }
+            loc-rib false;
+        }
+    }
+    peer test-peer {
+        connection {
+            remote {
+                ip 127.0.0.1
+            }
+            local {
+                ip 127.0.0.1
+                accept false
+            }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+            router-id 1.2.3.5;
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+            }
+        }
+        behavior {
+            group-updates disable;
+        }
+    }
+}
+interface {
+    backend kernel
+}
+static {
+    table default {
+        route 101.1.101.0/24 { next { interface lo { } } }
+    }
+}
+bus {
+    endpoint bgp-rib {
+        internal bgp-rib;
+        process separate;
+        encoding json;
+    }
+    endpoint rib {
+        internal rib;
+    }
+    endpoint static {
+        internal static;
+    }
+    endpoint bmp-dump-order {
+        external {
+            run "le test fixture plugin/bmp-locrib-dump-order config2.conf forked";
+        }
+        encoding json;
+    }
+}
+EOF_CONF
+
+# Reload config: only `loc-rib false` -> `loc-rib true` changes. The bus block
+# is byte-identical so the forked bgp-rib and observer survive SIGHUP intact.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bgp {
+    filter {
+        import { final accept; }
+        export { final accept; }
+    }
+    router-id 1.2.3.5;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    bmp {
+        sender {
+            collector test-collector {
+                address 127.0.0.1;
+                port $PORT2;
+            }
+            loc-rib true;
+        }
+    }
+    peer test-peer {
+        connection {
+            remote {
+                ip 127.0.0.1
+            }
+            local {
+                ip 127.0.0.1
+                accept false
+            }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+            router-id 1.2.3.5;
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+            }
+        }
+        behavior {
+            group-updates disable;
+        }
+    }
+}
+interface {
+    backend kernel
+}
+static {
+    table default {
+        route 101.1.101.0/24 { next { interface lo { } } }
+    }
+}
+bus {
+    endpoint bgp-rib {
+        internal bgp-rib;
+        process separate;
+        encoding json;
+    }
+    endpoint rib {
+        internal rib;
+    }
+    endpoint static {
+        internal static;
+    }
+    endpoint bmp-dump-order {
+        external {
+            run "le test fixture plugin/bmp-locrib-dump-order config2.conf forked";
+        }
+        encoding json;
+    }
+}
+EOF_CONF2
+
+cmd=background:seq=1:exec=le test fixture plugin/bmp-locrib-dump-order-collector $PORT2:ready=BMP-COLLECTOR: listening on
+expect=stderr:pattern=BMP-COLLECTOR: listening on
+expect=stderr:pattern=BMP-COLLECTOR: locrib-peer-up
+expect=stderr:pattern=BMP-COLLECTOR: valid-locrib-route-monitoring
+expect=stderr:pattern=BMP-COLLECTOR: valid-locrib-dump-order
+expect=stderr:pattern=BMP-COLLECTOR: done
+reject=stderr:pattern=BMP-COLLECTOR: invalid-pdu
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=3:exec=ze --plugin ze.bgp-bmp -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: bgp-rib placement forked, running owner and child count 1
+expect=stderr:contains=OK: bmp loc-rib dump order verified
+reject=stderr:pattern=BMP-COLLECTOR: invalid-pdu
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
