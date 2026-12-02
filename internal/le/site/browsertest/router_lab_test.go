@@ -154,6 +154,22 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 				t.Fatalf("Start lab scrolled out of the expanded size card at width %d: %v", width, err)
 			}
 		}
+		labBaseline, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
+			document.querySelector('.lab-guide-tabs').scrollIntoView({block: 'center'});
+			const explanation = document.querySelector('#hero-lab-explanation').getBoundingClientRect();
+			const tabs = document.querySelector('.lab-guide-tabs').getBoundingClientRect();
+			const nextRow = document.querySelector('.hero-action-row').getBoundingClientRect();
+			return JSON.stringify({
+				explanationHeight: explanation.height,
+				tabsTop: tabs.top + window.scrollY,
+				nextRowTop: nextRow.top + window.scrollY,
+				scrollHeight: document.documentElement.scrollHeight,
+				scrollY: window.scrollY,
+			});
+		})()`))
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, tab := range []struct{ name, content string }{
 			{"network", "127.0.0.1:2200"}, {"peers", "show bgp peer 127.0.0.2 detail"},
 			{"routes", "show bgp rib | advertised"}, {"access", "127.0.0.1:2222"}, {"host", "vm.connect(2200)"},
@@ -162,14 +178,54 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 				t.Fatal(err)
 			}
 			active, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+				const base = `+labBaseline+`;
 				const active = document.querySelector('#hero-lab-explanation [role=tab][aria-selected=true]');
 				const panels = document.querySelectorAll('#hero-lab-explanation [role=tabpanel]:not([hidden])');
-				return active.id === 'lab-tab-`+tab.name+`' && panels.length === 1 &&
+				const explanation = document.querySelector('#hero-lab-explanation').getBoundingClientRect();
+				const tabs = document.querySelector('.lab-guide-tabs').getBoundingClientRect();
+				const nextRow = document.querySelector('.hero-action-row').getBoundingClientRect();
+				const stable = Math.abs(explanation.height - base.explanationHeight) < 1 &&
+					Math.abs((tabs.top + window.scrollY) - base.tabsTop) < 1 &&
+					Math.abs((nextRow.top + window.scrollY) - base.nextRowTop) < 1 &&
+					Math.abs(document.documentElement.scrollHeight - base.scrollHeight) < 1 &&
+					Math.abs(window.scrollY - base.scrollY) < 1;
+				return stable && active.id === 'lab-tab-`+tab.name+`' && panels.length === 1 &&
 					panels[0].id === active.getAttribute('aria-controls') &&
 					panels[0].innerText.includes('`+tab.content+`');
 			})()`))
 			if err != nil || !active {
 				t.Fatalf("lab tab %s at width %d: active=%v, err=%v", tab.name, width, active, err)
+			}
+		}
+		showcaseBaseline, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
+			document.querySelector('.why-demo .screen-tabs').scrollIntoView({block: 'center'});
+			const showcase = document.querySelector('.why-demo .showcase').getBoundingClientRect();
+			const tabs = document.querySelector('.why-demo .screen-tabs').getBoundingClientRect();
+			return JSON.stringify({
+				showcaseHeight: showcase.height,
+				tabsTop: tabs.top + window.scrollY,
+				scrollHeight: document.documentElement.scrollHeight,
+				scrollY: window.scrollY,
+			});
+		})()`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, panelID := range []string{"product-terminal", "ssh-walkthrough", "product-routes", "product-web", "product-editor", "product-dashboard"} {
+			if _, err := chromedp.Run(ctx, chromedp.Click(chromedp.CSS(`[data-product-target="`+panelID+`"]`))); err != nil {
+				t.Fatal(err)
+			}
+			stable, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+				const base = `+showcaseBaseline+`;
+				const showcase = document.querySelector('.why-demo .showcase').getBoundingClientRect();
+				const tabs = document.querySelector('.why-demo .screen-tabs').getBoundingClientRect();
+				return Math.abs(showcase.height - base.showcaseHeight) < 1 &&
+					Math.abs((tabs.top + window.scrollY) - base.tabsTop) < 1 &&
+					Math.abs(document.documentElement.scrollHeight - base.scrollHeight) < 1 &&
+					Math.abs(window.scrollY - base.scrollY) < 1;
+			})()`))
+			if err != nil || !stable {
+				t.Fatalf("showcase tab %s shifted layout at width %d: stable=%v, err=%v", panelID, width, stable, err)
 			}
 		}
 		for _, recording := range []struct{ panel, introduction, explanation string }{

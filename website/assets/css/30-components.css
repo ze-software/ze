@@ -863,11 +863,15 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .site-home .hero-lab-preface p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; }
 .site-home .hero-lab-explanation { grid-area: lab-explanation; align-self: start; margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; }
 .site-home .hero-lab-explanation p { margin: 0; }
-.lab-guide-tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; border-bottom: 1px solid var(--line); }
+/* Owner ruling (website/AI.md, "Owner rulings"): switching router-lab guide tabs
+   must never change layout height or make the page jump. Stack every tabpanel
+   in the same grid cell so the container keeps the tallest panel's height. */
+#hero-lab-explanation { display: grid; grid-template-columns: minmax(0, 1fr); }
+.lab-guide-tabs { grid-row: 1; grid-column: 1; display: flex; flex-wrap: wrap; gap: 0.2rem; border-bottom: 1px solid var(--line); }
 .lab-guide-tabs button { font: inherit; font-weight: 600; padding: 0.45rem 0.6rem; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
 .lab-guide-tabs [aria-selected="true"] { border-color: var(--blue); color: var(--text); }
-#hero-lab-explanation [role="tabpanel"] { padding: 0.65rem 0; }
-#hero-lab-explanation [role="tabpanel"][hidden] { display: none; }
+#hero-lab-explanation [role="tabpanel"] { grid-row: 2; grid-column: 1; min-width: 0; padding: 0.65rem 0; }
+#hero-lab-explanation [role="tabpanel"][hidden] { display: block; visibility: hidden; pointer-events: none; }
 #hero-lab-explanation table { width: 100%; margin-top: 0.5rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #hero-lab-explanation :is(td, th) { padding: 0.2rem 0.25rem; text-align: left; border-bottom: 1px solid var(--line); }
 #hero-lab-explanation ol { margin: 0; padding-left: 1.4rem; }
@@ -969,7 +973,6 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .site-home .showcase[data-enhanced="true"] .product-screen { grid-column: 1; grid-row: 1 / span 4; display: grid; grid-template-rows: subgrid; min-width: 0; }
 .site-home .showcase[data-enhanced="true"] .screen-tabs { grid-area: 3 / 1; z-index: 1; }
 .site-home .showcase[data-enhanced="true"] .screen-description { grid-row: 4; }
-.site-home .product-screen[aria-hidden="true"] :is(.screen-description, .screen-preface, .why-demo-steps, #hero-demo-title) { display: none; }
 .site-home .screen-toolbar :is(.screen-preface, .why-demo-steps, #hero-demo-title) { flex-basis: 100%; margin: 0; font-size: 0.85rem; line-height: 1.5; color: var(--text); }
 .site-home .product-screen[aria-hidden="true"] { visibility: hidden; pointer-events: none; }
 .site-home .screen-tabs {
