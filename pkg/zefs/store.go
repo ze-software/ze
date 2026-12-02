@@ -450,16 +450,7 @@ func (s *BlobStore) Import(r io.Reader) error {
 		return err
 	}
 
-	if err := s.unload(); err != nil {
-		return fmt.Errorf("zefs: import unload: %w", err)
-	}
-
-	s.root = tmpRoot
-	s.keys = tmpKeys
-	s.slots = tmpSlots
-	s.resetDirty()
-
-	return s.flushFullEntries(entriesSize)
+	return s.publishFull(encodeEntries(tmpRoot, tmpKeys, tmpSlots, entriesSize))
 }
 
 // slot returns the slotInfo for a key (used by tests).
@@ -538,7 +529,7 @@ func (s *BlobStore) unload() error {
 // encode serializes the store to a new byte buffer using single-allocation WriteTo.
 // Safe to call while backed by mmap: data is copied out during writing.
 func (s *BlobStore) encode() []byte {
-	return s.encodeEntries(encodedEntriesSize(s.root, s.keys, s.slots))
+	return encodeEntries(s.root, s.keys, s.slots, encodedEntriesSize(s.root, s.keys, s.slots))
 }
 
 // encodedEntriesSize counts the padded entry slots and the container's last
@@ -568,7 +559,7 @@ func checkEncodedImageSize(entriesSize int) error {
 	return fmt.Errorf("zefs: publication would be %d bytes, over the %d-byte artifact limit", imageBytes, maxImportSize)
 }
 
-func (s *BlobStore) encodeEntries(entriesSize int) []byte {
+func encodeEntries(root *node, keys []string, slots map[string]slotInfo, entriesSize int) []byte {
 	containerCap := entriesSize
 
 	result := make([]byte, encodedImageSize(containerCap))
@@ -580,12 +571,12 @@ func (s *BlobStore) encodeEntries(entriesSize int) []byte {
 	containerDataOff := off
 
 	// Entries: key-value pairs written directly into the container data region
-	for _, key := range s.keys {
-		data, ok := s.root.get(key)
+	for _, key := range keys {
+		data, ok := root.get(key)
 		if !ok {
 			continue
 		}
-		sl := s.slots[key]
+		sl := slots[key]
 		off += writeNetcapstring(result, off, []byte(key), sl.name.capacity)
 		off += writeNetcapstring(result, off, data, sl.data.capacity)
 	}
@@ -732,6 +723,10 @@ func (s *BlobStore) flushFull() error {
 
 // flushFullEntries MUST receive a validated layout before it changes backing.
 func (s *BlobStore) flushFullEntries(entriesSize int) error {
+	return s.publishFull(encodeEntries(s.root, s.keys, s.slots, entriesSize))
+}
+
+func (s *BlobStore) publishFull(encoded []byte) error {
 	var oldEncoded []byte
 	// An initial Create has no loaded state to recover after a failed write.
 	if s.backing != nil {
@@ -740,9 +735,10 @@ func (s *BlobStore) flushFullEntries(entriesSize int) error {
 		if snapshotErr != nil && !errors.Is(snapshotErr, fs.ErrNotExist) {
 			return snapshotErr
 		}
+		if len(oldEncoded) == 0 && len(s.backing) > 0 {
+			oldEncoded = append([]byte(nil), s.backing...)
+		}
 	}
-
-	encoded := s.encodeEntries(entriesSize)
 
 	if err := s.unload(); err != nil {
 		return fmt.Errorf("zefs: flush unload: %w", err)
@@ -789,6 +785,10 @@ func (e *renameSyncError) Error() string { return e.cause.Error() }
 func (e *renameSyncError) Unwrap() error { return e.cause }
 
 func (s *BlobStore) recoverRenamed(receipt *renameSyncError) error {
+	// Never retry dirFd.Sync() on a fresh descriptor: Linux's errseq_t consumes
+	// writeback errors on the first fsync and can report 0 on a newly opened fd
+	// after EIO, masking a lost rename. Fence the handle so a caller must
+	// reconcile from a fresh open.
 	installed, err := s.openBacking()
 	if err != nil {
 		return s.fencePublication(errors.Join(receipt, err))
@@ -800,15 +800,7 @@ func (s *BlobStore) recoverRenamed(receipt *renameSyncError) error {
 	if !os.SameFile(info, receipt.inode) {
 		return s.fencePublication(errors.Join(receipt, errors.New("another inode occupies the published name"), installed.Close()))
 	}
-	syncErr := errors.Join(s.closeAlias(), s.syncPublishDir())
-	if err := s.loadWritten(installed); err != nil {
-		return s.fencePublication(errors.Join(receipt, syncErr, err))
-	}
-	s.resetDirty()
-	if syncErr != nil {
-		return s.fencePublication(errors.Join(receipt, syncErr))
-	}
-	return nil
+	return s.fencePublication(errors.Join(receipt, s.closeAlias(), installed.Close()))
 }
 
 func (s *BlobStore) fencePublication(err error) error {

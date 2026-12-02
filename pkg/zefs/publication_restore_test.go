@@ -14,8 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// VALIDATES: a post-rename error retries the directory barrier for the observed inode.
-// PREVENTS: reporting a definite rejection based on old in-process bytes after rename.
+// VALIDATES: a post-rename directory barrier error checks the installed inode
+// and fences the handle without retrying Sync on a fresh descriptor.
+// PREVENTS: clearing an EIO renameSyncError via Linux errseq_t reporting 0 on a
+// newly opened directory fd, or reporting a rejection from old in-process bytes.
 func TestAtomicPublicationRechecksRenamedImage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.zefs")
 	store, err := Create(path, Spare(0))
@@ -35,15 +37,24 @@ func TestAtomicPublicationRechecksRenamedImage(t *testing.T) {
 		if attempts == 1 {
 			return barrierFault
 		}
+		// Simulate Linux errseq_t returning 0 on a freshly opened fd after EIO.
 		return dir.Sync()
 	}
 
 	held, err := store.Lock()
 	require.NoError(t, err)
 	require.NoError(t, held.WriteFile(key, []byte("new"), 0))
-	require.NoError(t, held.ReleaseAtomic())
-	assert.Equal(t, 2, attempts)
-	current, err := store.ReadFile(key)
+	err = held.ReleaseAtomic()
+	require.ErrorIs(t, err, ErrAtomicPublicationUncertain)
+	require.ErrorIs(t, err, barrierFault)
+	assert.Equal(t, 1, attempts, "directory sync must not be retried on a fresh descriptor")
+	_, err = store.ReadFile(key)
+	require.ErrorIs(t, err, ErrAtomicPublicationUncertain)
+
+	reopened, err := Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	current, err := reopened.ReadFile(key)
 	require.NoError(t, err)
 	assert.Equal(t, "new", string(current))
 }
@@ -161,4 +172,59 @@ func TestAtomicPublicationRefusesOversizedImage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "old", string(data))
 	assert.False(t, store.Has(extra), "the discarded key must leave the in-memory store too")
+}
+
+// VALIDATES: A pre-rename write failure during Import restores the previous
+// in-memory store state rather than installing the unpersisted import payload.
+// PREVENTS: In-memory store diverging from on-disk data when Import fails before rename.
+func TestImportPreRenameFailurePreservesPreviousState(t *testing.T) {
+	dir := t.TempDir()
+	realPath := filepath.Join(dir, "real.zefs")
+	initial, err := Create(realPath, Spare(0))
+	require.NoError(t, err)
+	const sharedKey = "meta/test/record"
+	const oldOnlyKey = "meta/test/only-old"
+	const newOnlyKey = "meta/test/only-new"
+	require.NoError(t, initial.WriteFile(sharedKey, []byte("old"), 0))
+	require.NoError(t, initial.WriteFile(oldOnlyKey, []byte("keep"), 0))
+	require.NoError(t, initial.Close())
+
+	linkPath := filepath.Join(dir, "link.zefs")
+	require.NoError(t, os.Symlink(realPath, linkPath))
+	store, err := Open(linkPath, Spare(0))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	srcPath := filepath.Join(t.TempDir(), "import.zefs")
+	src, err := Create(srcPath, Spare(0))
+	require.NoError(t, err)
+	require.NoError(t, src.WriteFile(sharedKey, []byte("imported"), 0))
+	require.NoError(t, src.WriteFile(newOnlyKey, []byte("drop"), 0))
+	var payload bytes.Buffer
+	require.NoError(t, src.Export(&payload))
+	require.NoError(t, src.Close())
+
+	// Replace the symlink publication name with a directory so readBacking
+	// still reads the resolved alias target while atomicWrite's Rename onto
+	// linkPath fails deterministically with EISDIR even when running as root.
+	require.NoError(t, os.Remove(linkPath))
+	require.NoError(t, os.Mkdir(linkPath, 0o700))
+
+	err = store.Import(bytes.NewReader(payload.Bytes()))
+	require.Error(t, err, "Rename onto a directory must fail before publication")
+
+	got, err := store.ReadFile(sharedKey)
+	require.NoError(t, err)
+	assert.Equal(t, "old", string(got), "failed Import must restore the previous value")
+	gotOld, err := store.ReadFile(oldOnlyKey)
+	require.NoError(t, err)
+	assert.Equal(t, "keep", string(gotOld), "failed Import must retain previous-only keys")
+	assert.False(t, store.Has(newOnlyKey), "failed Import must not install unpersisted import keys")
+
+	reopened, err := Open(realPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	onDisk, err := reopened.ReadFile(sharedKey)
+	require.NoError(t, err)
+	assert.Equal(t, "old", string(onDisk))
 }

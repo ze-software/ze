@@ -477,8 +477,11 @@ After pwrite, the backing mmap is released and re-acquired so the read path sees
 A selected configuration restore releases its batch through `ReleaseAtomic`.
 ZeFS writes a complete private image, syncs the file, renames it onto the
 canonical name and syncs the parent. If that last barrier fails, the writer
-checks the inode currently at that name and retries the directory sync.
-Further failure makes the handle refuse reads and writes until it is reopened.
+checks the inode currently at that name and fences the handle with
+`ErrAtomicPublicationUncertain` rather than retrying `fsync` on a fresh
+directory descriptor (Linux `errseq_t` can report 0 on a newly opened
+descriptor after `EIO`). The fenced handle refuses reads and writes until
+a fresh open reconciles the installed artifact.
 Before encoding, ZeFS checks the full image size, including padding and frames,
 against the reader's 256 MiB ceiling. An oversized batch leaves the existing
 artifact in place.
