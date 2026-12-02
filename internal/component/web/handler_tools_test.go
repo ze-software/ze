@@ -195,7 +195,65 @@ func TestHandleRelatedToolRun_ConfirmRequired(t *testing.T) {
 	handler.ServeHTTP(rec2, toolsRequest(t, "/tools/related/run", form, "alice"))
 
 	assert.Equal(t, http.StatusOK, rec2.Code)
-	assert.Equal(t, "request peer 10.0.0.1 teardown", disp.command)
+	assert.Equal(t, "request peer 10.0.0.1 teardown 4", disp.command)
+}
+
+// TestHandleRelatedToolRun_PeerTeardownIncludesCeaseSubcode verifies that
+// both standalone and grouped peer-teardown shortcuts include RFC 4486
+// Administrative Reset subcode 4, satisfying the mandatory cease-subcode leaf
+// in ze-peer-cmd.yang.
+//
+// VALIDATES: standalone bgp/peer and grouped bgp/group/.../peer teardown tools
+// dispatch "request peer <selector> teardown 4".
+// PREVENTS: web teardown shortcuts failing at dispatch with missing
+// cease-subcode.
+func TestHandleRelatedToolRun_PeerTeardownIncludesCeaseSubcode(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	renderer := testRenderer(t)
+
+	cases := []struct {
+		name        string
+		tree        *config.Tree
+		contextPath string
+		wantCommand string
+	}{
+		{
+			name:        "standalone peer",
+			tree:        buildPeerTree(t, "thomas", "10.0.0.1"),
+			contextPath: "bgp/peer/thomas",
+			wantCommand: "request peer 10.0.0.1 teardown 4",
+		},
+		{
+			name:        "grouped peer with own ip",
+			tree:        buildGroupPeerTree(t, "transit", "london", "10.0.0.9", "10.0.0.2"),
+			contextPath: "bgp/group/transit/peer/london",
+			wantCommand: "request peer 10.0.0.2 teardown 4",
+		},
+		{
+			name:        "grouped peer inheriting group ip",
+			tree:        buildGroupPeerTree(t, "transit", "paris", "10.0.0.9", ""),
+			contextPath: "bgp/group/transit/peer/paris",
+			wantCommand: "request peer 10.0.0.9 teardown 4",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			disp := &fakeDispatcher{response: "torn down"}
+			handler := HandleRelatedToolRun(renderer, schema, tc.tree, nil, disp.dispatch())
+			form := url.Values{
+				"tool_id":      {"peer-teardown"},
+				"context_path": {tc.contextPath},
+				"confirm":      {"true"},
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, toolsRequest(t, "/tools/related/run", form, "alice"))
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, tc.wantCommand, disp.command)
+		})
+	}
 }
 
 // TestHandleRelatedToolRun_StripsANSI verifies that ANSI escape sequences

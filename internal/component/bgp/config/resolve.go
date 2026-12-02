@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -70,11 +71,14 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 	delete(result, "peer")
 
 	// BGP-level defaults (Layer 1: lowest precedence for every peer).
-	// After removing group/peer lists, result contains all BGP-level fields.
-	// These serve as defaults for every peer -- groups and peer-level values
-	// override them via deepMergeMaps. No field whitelist needed: unknown
-	// fields are harmlessly ignored by PeersFromTree downstream.
+	// Exclude registered child-plugin sub-roots under "bgp/<child>" (such as
+	// bgp/epe, bgp/ls-export, bgp/pre-policy-rib) from peer inheritance while
+	// keeping them in the top-level result so config diff still sees edits to
+	// those containers.
 	bgpDefaults := deepCopyMap(result)
+	for _, child := range registry.ChildConfigRoots("bgp") {
+		delete(bgpDefaults, child)
+	}
 	peerSchema := peerSchemaNode()
 
 	peerMap := make(map[string]any)

@@ -394,6 +394,19 @@ type Registration struct {
 	// internal/component/plugin/server/startup.go).
 	FatalOnConfigError bool
 
+	// HoldsBoot declares that ze never starts without this plugin's
+	// configuration: a data-plane mismatch that would leave the plugin out at
+	// daemon start, or prune any node under its ConfigRoots, refuses the start
+	// with the same error commit and `ze config validate` give, where the
+	// start-time exclusion (excludeDataPlaneMismatches,
+	// internal/component/config/dataplane_start_exclude.go) leaves other
+	// mismatched features off. The firewall sets it: the essential services
+	// hold the boot (plan/records/ruling-essential-services-hold-boot.md). It
+	// does not make a Stage 2 refusal fatal; a plugin the config names already
+	// fails the start when it refuses its configuration
+	// (internal/component/plugin/server/startup_optional.go, requiredRoots).
+	HoldsBoot bool
+
 	// PreservesForwardingState answers whether the routes this plugin installs
 	// stay in the forwarding plane after ze stops. It is handed the whole
 	// lowered configuration and reads its OWN config root out of it, because
@@ -1258,6 +1271,41 @@ func ConfigRootsMap() map[string][]string {
 		}
 	}
 	return m
+}
+
+// ChildConfigRoots returns the sorted, deduplicated direct child segment names
+// of every registered ConfigRoot nested under parent (for example, "epe" and
+// "ls-export" for parent "bgp" when plugins own "bgp/epe" and "bgp/ls-export").
+// A parent's own plugin reads this to exclude sub-trees owned by child plugins
+// instead of hardcoding their names.
+func ChildConfigRoots(parent string) []string {
+	if parent == "" {
+		return nil
+	}
+	prefix := parent + "/"
+	mu.RLock()
+	defer mu.RUnlock()
+
+	seen := make(map[string]bool)
+	for _, reg := range plugins {
+		for _, root := range reg.ConfigRoots {
+			rest, ok := strings.CutPrefix(root, prefix)
+			if !ok {
+				continue
+			}
+			if rest == "" {
+				continue
+			}
+			child, _, _ := strings.Cut(rest, "/")
+			if child != "" {
+				seen[child] = true
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // ConfigSectionRootsMap returns a map from plugin name to every root the plugin

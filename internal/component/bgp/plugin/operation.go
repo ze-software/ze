@@ -369,11 +369,24 @@ func bgpResidualOperation(activeRoot, candidateRoot map[string]any, ops []config
 	}}, nil
 }
 
+// stripBGPChildPluginRoots deletes top-level keys of a cloned bgp map that are
+// owned by nested child plugins registered under "bgp/<child>" (for example
+// bgp/epe, bgp/ls-export, bgp/pre-policy-rib). Those plugins own their own
+// config roots and transaction paths; keeping their containers in bgp's
+// skeleton or effective-peer view would make a child-plugin edit look like a
+// bgp global change affecting every peer.
+func stripBGPChildPluginRoots(m map[string]any) {
+	for _, child := range registry.ChildConfigRoots(configRootBGP) {
+		delete(m, child)
+	}
+}
+
 // bgpPeerlessSkeletonChanged reports whether the bgp root differs on the two
-// sides once every static peer body is taken out: the bgp-level leaves, each
-// group's own leaves (a dynamic group's template and ranges among them), and
-// the set and order of the groups. A change there is applied by the reconcile
-// (globals, dynamic groups), never by a peer operation.
+// sides once every static peer body and registered child-plugin sub-root is
+// taken out: the bgp-level leaves, each group's own leaves (a dynamic group's
+// template and ranges among them), and the set and order of the groups. A
+// change there is applied by the reconcile (globals, dynamic groups), never by
+// a peer operation.
 func bgpPeerlessSkeletonChanged(activeRoot, candidateRoot map[string]any) (bool, error) {
 	active, err := bgpPeerlessSkeleton(activeRoot)
 	if err != nil {
@@ -386,12 +399,14 @@ func bgpPeerlessSkeletonChanged(activeRoot, candidateRoot map[string]any) (bool,
 	return active != candidate, nil
 }
 
-// bgpPeerlessSkeleton marshals root with the static peer lists removed, at the
-// bgp level and in every group. encoding/json sorts map keys, so two equal
-// skeletons marshal to the same string.
+// bgpPeerlessSkeleton marshals root with the static peer lists (at the bgp
+// level and in every group) and registered child-plugin sub-roots removed.
+// encoding/json sorts map keys, so two equal skeletons marshal to the same
+// string.
 func bgpPeerlessSkeleton(root map[string]any) (string, error) {
 	skeleton := maps.Clone(root)
 	delete(skeleton, "peer")
+	stripBGPChildPluginRoots(skeleton)
 	if groups, ok := root["group"].(map[string]any); ok {
 		levels := make(map[string]any, len(groups))
 		for name, body := range groups {
@@ -419,13 +434,15 @@ type bgpEffectivePeer struct {
 }
 
 // collectBGPEffectivePeers maps every peer, top-level or grouped, to the
-// config its settings resolve from: the bgp level's own leaves, its group's
-// name and own leaves, and its body (config.PeersFromTree layers them in that
-// order). Two sides that map a peer to the same string resolve it alike.
+// config its settings resolve from: the bgp level's own leaves (excluding
+// registered child-plugin sub-roots), its group's name and own leaves, and its
+// body (config.PeersFromTree layers them in that order). Two sides that map a
+// peer to the same string resolve it alike.
 func collectBGPEffectivePeers(root map[string]any) (map[string]bgpEffectivePeer, error) {
 	level := maps.Clone(root)
 	delete(level, "peer")
 	delete(level, "group")
+	stripBGPChildPluginRoots(level)
 	peers := make(map[string]bgpEffectivePeer)
 	add := func(layer map[string]any, group string, groupLevel map[string]any) error {
 		peerMap, err := bgpSubtree(layer, "peer")

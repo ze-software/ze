@@ -573,6 +573,46 @@ func TestConfigRootsMap(t *testing.T) {
 	}
 }
 
+// TestChildConfigRoots verifies that ChildConfigRoots derives direct child
+// segment names of registered nested ConfigRoots under a parent root.
+//
+// VALIDATES: ChildConfigRoots returns sorted deduplicated direct children for
+// nested roots while ignoring exact parent matches and sibling prefixes.
+// PREVENTS: parent plugins hardcoding child plugin container names.
+func TestChildConfigRoots(t *testing.T) {
+	t.Cleanup(func() { Reset() })
+
+	regBGP := validReg("bgp-parent")
+	regBGP.ConfigRoots = []string{"bgp"}
+	regEPE := validReg("bgp-epe-child")
+	regEPE.ConfigRoots = []string{"bgp/epe"}
+	regLS := validReg("bgp-ls-child")
+	regLS.ConfigRoots = []string{"bgp/ls-export", "bgp/epe/extra"}
+	regOther := validReg("other-prefix")
+	regOther.ConfigRoots = []string{"bgp2/ignored", "environment/bmp"}
+
+	for _, reg := range []Registration{regBGP, regEPE, regLS, regOther} {
+		if err := Register(reg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := ChildConfigRoots("bgp")
+	want := []string{"epe", "ls-export"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ChildConfigRoots(\"bgp\") = %v, want %v", got, want)
+	}
+	if got := ChildConfigRoots("environment"); !slices.Equal(got, []string{"bmp"}) {
+		t.Errorf("ChildConfigRoots(\"environment\") = %v, want [bmp]", got)
+	}
+	if got := ChildConfigRoots("none"); got != nil {
+		t.Errorf("ChildConfigRoots(\"none\") = %v, want nil", got)
+	}
+	if got := ChildConfigRoots(""); got != nil {
+		t.Errorf("ChildConfigRoots(\"\") = %v, want nil", got)
+	}
+}
+
 // TestPluginForFamily verifies family lookup returns correct plugin.
 //
 // VALIDATES: PluginForFamily returns the plugin handling a family.

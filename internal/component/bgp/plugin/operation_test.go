@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	tx "github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -377,4 +379,49 @@ func TestBGPOperationDecomposerRefusesADiffItCannotParse(t *testing.T) {
 	require.Error(t, err, "a diff section that will not parse must not be answered as no peer change")
 	assert.Contains(t, err.Error(), "decompose diff")
 	assert.Nil(t, ops)
+}
+
+// TestBGPOperationDecomposerIgnoresChildPluginSubRoots verifies that editing
+// nested child-plugin config roots (such as bgp/epe and bgp/ls-export) beside
+// a peer edit neither marks untouched peers residual nor emits a spurious
+// bgp-reconcile-peers operation.
+//
+// VALIDATES: bgpPeerlessSkeleton and collectBGPEffectivePeers exclude every
+// registered "bgp/<child>" ConfigRoot derived from the plugin registry.
+// PREVENTS: a bgp/epe or bgp/ls-export change leaking into bgp's residual peer
+// and skeleton checks when a peer changes in the same transaction.
+func TestBGPOperationDecomposerIgnoresChildPluginSubRoots(t *testing.T) {
+	snap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	for _, child := range []struct{ name, root string }{
+		{"test-bgp-epe-child", "bgp/epe"},
+		{"test-bgp-ls-export-child", "bgp/ls-export"},
+	} {
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        child.name,
+			Description: "test child plugin under bgp",
+			ConfigRoots: []string{child.root},
+			RunEngine:   func(net.Conn) int { return 0 },
+			CLIHandler:  func([]string) int { return 0 },
+		}))
+	}
+
+	active := `{"bgp":{"router-id":"1.1.1.1","session":{"asn":{"local":"65000"}},"epe":{"node-sid":"100"},"ls-export":{"domain":{"d1":{"source":"isis"}}},"peer":{"edge":{"connection":{"remote":{"ip":"203.0.113.1"},"local":{"ip":"192.0.2.1"}},"session":{"asn":{"remote":"65001"}}},"untouched":{"connection":{"remote":{"ip":"203.0.113.2"},"local":{"ip":"192.0.2.2"}},"session":{"asn":{"remote":"65002"}}}}}}`
+	candidate := `{"bgp":{"router-id":"1.1.1.1","session":{"asn":{"local":"65000"}},"epe":{"node-sid":"200"},"ls-export":{"domain":{"d1":{"source":"ospf"}}},"peer":{"edge":{"connection":{"remote":{"ip":"203.0.113.1"},"local":{"ip":"192.0.2.1"}},"session":{"asn":{"remote":"65003"}}},"untouched":{"connection":{"remote":{"ip":"203.0.113.2"},"local":{"ip":"192.0.2.2"}},"session":{"asn":{"remote":"65002"}}}}}}`
+
+	ops, err := decomposeBGPOperations(context.Background(), tx.DecomposeRequest{
+		TransactionID: "tx-bgp-child-roots",
+		Root:          configRootBGP,
+		ActiveRoot:    active,
+		CandidateRoot: candidate,
+		Diff: tx.DiffSection{
+			Root:    configRootBGP,
+			Changed: `{"bgp/peer/edge/session/asn/remote":{"old":"65001","new":"65003"},"bgp/epe/node-sid":{"old":"100","new":"200"},"bgp/ls-export/domain/d1/source":{"old":"isis","new":"ospf"}}`,
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, ops, 1, "only the modified peer should emit an operation; child-plugin edits must not trigger bgp-reconcile-peers")
+	assert.Equal(t, configop.ModifyPeer, ops[0].Type)
+	assert.Equal(t, "edge", ops[0].Params.Peer)
 }

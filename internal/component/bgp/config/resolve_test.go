@@ -2,6 +2,7 @@ package bgpconfig
 
 import (
 	"bytes"
+	"net"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	configcli "github.com/ze-software/ze/internal/component/config/cli"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -1925,4 +1927,75 @@ func testSchema(t *testing.T) *config.Schema {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
 	return schema
+}
+
+// TestResolveBGPTreeExcludesChildPluginSubRootsFromPeerDefaults verifies that
+// registered nested child-plugin containers under "bgp/<child>" stay at the
+// top level of the resolved map for diffing without being copied into every
+// peer or dynamic group template.
+//
+// VALIDATES: ResolveBGPTree strips registry.ChildConfigRoots("bgp") from
+// bgpDefaults while retaining them at the bgp root.
+// PREVENTS: bgp/epe or bgp/ls-export leaking into every resolved peer body.
+func TestResolveBGPTreeExcludesChildPluginSubRootsFromPeerDefaults(t *testing.T) {
+	snap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	for _, child := range []struct{ name, root string }{
+		{"test-resolve-bgp-epe", "bgp/epe"},
+		{"test-resolve-bgp-ls-export", "bgp/ls-export"},
+	} {
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        child.name,
+			Description: "test child plugin under bgp",
+			ConfigRoots: []string{child.root},
+			RunEngine:   func(net.Conn) int { return 0 },
+			CLIHandler:  func([]string) int { return 0 },
+		}))
+	}
+
+	tree := config.NewTree()
+	bgp := config.NewTree()
+	bgp.Set("router-id", "1.2.3.4")
+	epe := config.NewTree()
+	epe.Set("node-sid", "100")
+	bgp.SetContainer("epe", epe)
+	lsExport := config.NewTree()
+	lsExport.Set("enabled", "true")
+	bgp.SetContainer("ls-export", lsExport)
+
+	peerTree := config.NewTree()
+	peerRemote := config.NewTree()
+	peerRemote.Set("ip", "10.0.0.1")
+	peerTree.SetContainer("remote", peerRemote)
+	bgp.AddListEntry("peer", "edge", peerTree)
+
+	dynGroup := config.NewTree()
+	dynConn := config.NewTree()
+	dynRemote := config.NewTree()
+	dynRemote.Set("ip", "dynamic")
+	dynRemote.Set("connect", "false")
+	dynRemote.AppendValue("range", "192.0.2.0/24")
+	dynConn.SetContainer("remote", dynRemote)
+	dynGroup.SetContainer("connection", dynConn)
+	bgp.AddListEntry("group", "dyn", dynGroup)
+
+	tree.SetContainer("bgp", bgp)
+
+	result, err := ResolveBGPTree(tree)
+	require.NoError(t, err)
+
+	assert.Contains(t, result, "epe", "top-level bgp result must retain child-plugin container for config diff")
+	assert.Contains(t, result, "ls-export", "top-level bgp result must retain child-plugin container for config diff")
+
+	peer := resolvedPeer(t, result, "edge")
+	assert.Equal(t, "1.2.3.4", peer["router-id"], "BGP-owned globals must still flow to peers")
+	assert.NotContains(t, peer, "epe", "child-plugin container must not leak into resolved peers")
+	assert.NotContains(t, peer, "ls-export", "child-plugin container must not leak into resolved peers")
+
+	dynGroups, ok := result["dynamic-groups"].([]DynamicGroupTemplate)
+	require.True(t, ok)
+	require.Len(t, dynGroups, 1)
+	assert.NotContains(t, dynGroups[0].Template, "epe", "child-plugin container must not leak into dynamic group templates")
+	assert.NotContains(t, dynGroups[0].Template, "ls-export", "child-plugin container must not leak into dynamic group templates")
 }
