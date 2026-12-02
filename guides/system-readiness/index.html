@@ -55,8 +55,10 @@
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#offline-ze-doctor">Offline: ze doctor</a>
 <ol>
+<li><a href="#daemon-route-and-plugin-concurrency">Daemon Route and Plugin Concurrency</a></li>
 <li><a href="#checks">Checks</a></li>
 </ol></li>
+<li><a href="#support-archive-ze-request-support-archive">Support Archive: ze request support archive</a></li>
 <li><a href="#runtime-show-health">Runtime: show health</a>
 <ol>
 <li><a href="#registered-components">Registered Components</a></li>
@@ -96,7 +98,10 @@ the message (JSON carries it under <code>fix</code>):</p>
 <pre><code>ERROR [doctor-fixture-down] fixture is down
       fix: ze start
 </code></pre>
-<p>Use <code>ze show diagnostic &lt;code&gt;</code> for remediation guidance.</p>
+<p>Use <code>ze show diagnostic &lt;code&gt;</code> for remediation guidance. Packages register their own diagnostic codes at initialization. If <code>ze show diagnostic</code> reports an unknown code, that code can belong to an optional feature not compiled into this binary.</p>
+<h3 id="daemon-route-and-plugin-concurrency">Daemon Route and Plugin Concurrency</h3>
+<p>Inside the daemon, <code>show doctor</code> runs plugin checks concurrently across plugins. Each plugin runs its own checks serially in declared order. Each individual check has a 5-second timeout (<code>perCheckTimeout</code>). Each live plugin generation has a doctor worker with a queue depth of 16 requests and a 5-second queue-wait limit (<code>doctorQueueWait</code>). Findings from all plugins are sorted deterministically by check order, plugin name, and check name. A failed, timed-out, or queue-expired plugin check emits <code>doctor-plugin-unreachable</code>.</p>
+<p>Local <code>ze doctor</code> queries the running daemon over SSH first under a 22-second cap (<code>daemonDoctorTimeout</code>). When no daemon answers within that cap, <code>ze doctor</code> runs local checks in-process and adds <code>doctor-runtime-not-checked</code>.</p>
 <h3 id="checks">Checks</h3>
 <table>
 <thead>
@@ -145,6 +150,34 @@ the message (JSON carries it under <code>fix</code>):</p>
 <tr>
 <td><code>doctor-bgp-neighbor-table</code></td>
 <td>BGP cannot read the IPv6 neighbor table to obtain a next hop's link-local address. The message identifies the missing component or kernel backend. After correcting it, check the table with <code>ze show neighbor ipv6</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-learned-export-no-policy</code></td>
+<td>An internal BGP peer has a selecting owner and no export policy. Ze withholds learned routes and allows local announcements. Add an export policy and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-op-queue-full</code></td>
+<td>A peer's route operation queue filled and Ze dropped an announcement, withdrawal, teardown, or route-refresh marker. The fix names the live-reloadable <code>behavior { op-queue-size }</code> setting to raise the limit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-gr-marker</code></td>
+<td>BGP failed to reserve, prepare, or consume its local Graceful Restart marker. Failed preparation refuses restart, reboot, or restore and keeps Ze running. Failed consumption starts BGP without restart flags.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-atomic-aggregate-policy</code></td>
+<td>A BGP import or export policy changed a marked route's destinations or stripped <code>ATOMIC_AGGREGATE</code>, so Ze refused the policy result. Edit the filter to keep the marker and original routes, then commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-srv6-sid-unresolvable</code></td>
+<td>One or more Adj-RIB-In routes carry an SRv6 Service SID with no covering IPv6 locator route in Loc-RIB. Ze excludes them from best-path selection until resolved (RFC 9252).</td>
+</tr>
+<tr>
+<td><code>doctor-srv6-forward-frag-unavailable</code> / <code>doctor-srv6-forward-frag-unknown</code></td>
+<td>Warning: the kernel FIB does not fragment oversized DF-clear IPv4 packets before SRv6 seg6 encapsulation (<code>CONFIG_IPV6_SEG6_FORWARD_FRAG</code>), or the probe failed to determine support.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-mup-locator-mismatch</code> / <code>doctor-bgp-mup-locator-unresolved</code></td>
+<td>A received BGP-MUP DSD or ISD route failed IS-IS locator-originator validation (<code>mismatch</code>, treated as withdrawn). Or the IGP locator originator was not resolved (<code>unresolved</code>, kept unverified).</td>
 </tr>
 <tr>
 <td><code>doctor-tls-*</code></td>
@@ -228,7 +261,27 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-plugin-delivery-failed</code></td>
-<td>Inside the daemon only: in the last five minutes, event batches failed with no caller waiting, or took over 500 ms. A warning naming the counts, the slowest batch and the last error</td>
+<td>Inside the daemon only: in the last five minutes, event batches failed with no caller waiting, took over 500 ms, or caused queue-ceiling backpressure waits. A warning names the counts, slowest batch, backpressure waits, and last error</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-unreachable</code></td>
+<td>Inside the daemon only: a running plugin's doctor check callback failed, exceeded its 5-second per-check timeout, or expired in the 16-slot worker queue after 5 seconds. Fix: <code>ze request plugin restart &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>doctor-dataplane-drift</code></td>
+<td>Inside the daemon only: a registered dataplane drift checker (<code>firewall</code>, <code>fib-kernel</code>, or <code>interface</code>) detected intent-versus-actual divergence or failed to read live dataplane state. Fix: <code>ze show system drift</code></td>
+</tr>
+<tr>
+<td><code>doctor-command-handler-hung</code></td>
+<td>Inside the daemon only: a built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines mode blocked</code></td>
+</tr>
+<tr>
+<td><code>doctor-daemon-stall-detected</code></td>
+<td>Inside the daemon only: the always-on liveness watchdog detected scheduler wake-up drift past 5 seconds or a stalled subsystem probe (such as <code>config-tx-lock</code> held past 45 seconds or active hung command handlers). Fix: <code>ze show system watchdog</code></td>
+</tr>
+<tr>
+<td><code>doctor-internal-defect</code></td>
+<td>Inside the daemon only: a network-input task boundary (<code>taskguard</code>) recovered a panic, or an internal BGP buffer or encoder defect occurred. The affected unit ends while Ze keeps running. Inspect with <code>ze show crashes</code> or <code>ze show errors</code>.</td>
 </tr>
 <tr>
 <td><code>doctor-plugin-enricher-unavailable</code></td>
@@ -244,11 +297,11 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-managed-chain-drift</code></td>
-<td>Inside the daemon (<code>show doctor</code>): a managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (<code>managed-chain-drift</code> on the hub, <code>managed-client-chain-drift</code> on the client)</td>
+<td>Fleet (Experimental). Inside the daemon (<code>show doctor</code>): a managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (<code>managed-chain-drift</code> on the hub, <code>managed-client-chain-drift</code> on the client)</td>
 </tr>
 <tr>
 <td><code>doctor-managed-chain-unreadable</code></td>
-<td>A persisted managed configuration hash chain key (<code>meta/managed/chain-state</code> on a client via post-config <code>managed-chain</code>, or <code>meta/managed/client/&lt;name&gt;/chain</code> on a hub via runtime <code>managed-chain-unreadable</code>) failed storage read, write, or strict JSON decode; healed on the next confirmed full replay</td>
+<td>Fleet (Experimental). A persisted managed configuration hash chain key (<code>meta/managed/chain-state</code> on a client via post-config <code>managed-chain</code>, or <code>meta/managed/client/&lt;name&gt;/chain</code> on a hub via runtime <code>managed-chain-unreadable</code>) failed storage read, write, or strict JSON decode; healed on the next confirmed full replay</td>
 </tr>
 <tr>
 <td><code>doctor-service-executable</code></td>
@@ -316,11 +369,11 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-vpp-unreachable</code></td>
-<td>VPP API socket (Linux)</td>
+<td>VPP API socket (Linux, post-release)</td>
 </tr>
 <tr>
 <td><code>doctor-vpp-version</code></td>
-<td>VPP version compatibility (Linux)</td>
+<td>VPP version compatibility (Linux, post-release)</td>
 </tr>
 <tr>
 <td><code>doctor-module-missing</code></td>
@@ -344,7 +397,17 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 </tbody>
 </table>
-<p>Exit code 0 means ready; exit code 1 means at least one error-severity issue.</p>
+<p>Exit code 0 means ready. Exit code 1 means at least one error-severity issue.</p>
+<h2 id="support-archive-ze-request-support-archive">Support Archive: <code>ze request support archive</code></h2>
+<p><code>ze request support archive</code> collects logs, configuration, state, and diagnostics into one <code>tar.gz</code> archive without external shell tools. It runs 20 static collection modules plus 10 live runtime modules (<code>log-ring</code>, <code>report</code>, <code>health</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>goroutines</code>, <code>event-ring</code>, <code>plugins</code>, and <code>reload-history</code>).</p>
+<pre><code>ze request support archive
+ze request support archive --module config,routes,log-ring,watchdog
+ze request support archive --exclude crashes
+ze request support archive --since 1h
+ze request support archive --sensitive --reason "ticket-1234"
+ze request support archive --json
+</code></pre>
+<p>Secrets stay out by default unless <code>--sensitive</code> is passed. Local runs write <code>ze-support-&lt;hostname&gt;-&lt;timestamp&gt;.tar.gz</code> to disk and report <code>archive-path</code>. Remote runs over SSH, MCP, REST, or gRPC save the archive in the daemon store and return <code>archive-key</code>. Operators read the stored archive with <code>show data cat &lt;key&gt;</code>.</p>
 <h2 id="runtime-show-health">Runtime: <code>show health</code></h2>
 <p>The health registry aggregates component status from the running daemon.</p>
 <pre><code>show health
@@ -383,7 +446,7 @@ when any component is <code>down</code>.</p>
 </tr>
 <tr>
 <td><code>vpp</code></td>
-<td>Present only while <code>interface { backend vpp; }</code> is the loaded backend. Down, with the socket path and <code>ze doctor</code> as the next step, when the vpp component is not running, the configured <code>vpp { api-socket }</code> does not exist, or it refuses connections</td>
+<td>Post-release (not supported in the first release). Present only while <code>interface { backend vpp; }</code> is the loaded backend. Down, with the socket path and <code>ze doctor</code> as the next step, when the vpp component is not running, the configured <code>vpp { api-socket }</code> does not exist, or it refuses connections</td>
 </tr>
 <tr>
 <td><code>ipsec</code></td>
@@ -482,6 +545,30 @@ show warnings source bgp
 <td>bgp</td>
 <td>warning</td>
 <td>Prefix data &gt;180 days old</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-op-queue-full</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>Peer operation queue filled and dropped an operation. Fix names live-reloadable <code>behavior { op-queue-size }</code></td>
+</tr>
+<tr>
+<td><code>doctor-bgp-atomic-aggregate-policy</code></td>
+<td>bgp</td>
+<td>error</td>
+<td>Import or export policy altered a marked route's destinations or stripped <code>ATOMIC_AGGREGATE</code></td>
+</tr>
+<tr>
+<td><code>doctor-bgp-mup-locator-unresolved</code></td>
+<td>bgp-nlri-mup</td>
+<td>warning</td>
+<td>Received BGP-MUP DSD or ISD route kept unverified because its Prefix-SID locator originator was not resolved from IGP</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-mup-locator-mismatch</code></td>
+<td>bgp-nlri-mup</td>
+<td>error</td>
+<td>Received BGP-MUP DSD or ISD route treated as withdrawn because its next hop or ISD address did not match the proven IS-IS locator originator</td>
 </tr>
 <tr>
 <td><code>fib-sync-failure</code></td>
@@ -631,7 +718,25 @@ show warnings source bgp
 <td><code>doctor-managed-chain-drift</code></td>
 <td>managed</td>
 <td>warning</td>
-<td>A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject <code>chain</code> with fix <code>ze show fleet status</code> and cleared automatically when a later resync or reconnect converges (<code>persistChainState</code>)</td>
+<td>Fleet (Experimental). A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject <code>chain</code> with fix <code>ze show fleet status</code> and cleared automatically when a later resync or reconnect converges (<code>persistChainState</code>)</td>
+</tr>
+<tr>
+<td><code>doctor-daemon-stall-detected</code></td>
+<td>watchdog</td>
+<td>error</td>
+<td>The liveness watchdog detected scheduler drift past 5 seconds or a stalled subsystem probe (<code>config-tx-lock</code> past 45 seconds or active hung command handlers). Fix: <code>ze show system watchdog</code></td>
+</tr>
+<tr>
+<td><code>doctor-command-handler-hung</code></td>
+<td>command</td>
+<td>error</td>
+<td>A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines mode blocked</code></td>
+</tr>
+<tr>
+<td><code>doctor-internal-defect</code></td>
+<td><code>&lt;component&gt;</code></td>
+<td>error</td>
+<td>A network-input task boundary (<code>taskguard</code>) recovered a panic, or an internal BGP buffer or encoder defect occurred. Fix names <code>ze show crashes name &lt;record&gt;</code> or <code>ze show log recent level err</code></td>
 </tr>
 <tr>
 <td><code>iface-errors</code></td>
@@ -803,7 +908,7 @@ is present and emits the registered code.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

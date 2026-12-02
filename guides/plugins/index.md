@@ -8,7 +8,7 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 | Use case | Plugins | Why |
 |----------|---------|-----|
 | Announce your own routes to upstream | `bgp-rib` | Stores routes and elects the route to advertise, including admitted local origins |
-| Pass routes between peers (transit) | `bgp-rib`, explicitly attached to source and destination peers | Advertises the elected route through the destination's export policy. Source peers grant `receive [ update-received state ]`; destinations grant `receive [ state refresh update-sent ]` and `send [ update ]` to that same process. Each learned-route recipient needs an export policy. [Configuration](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#without-route-reflection) |
+| Pass routes between peers (transit) | `bgp-rib` (auto-loaded with `bgp {}`, optional explicit `bus { endpoint ... }`) | Advertises the elected route through the destination export policy. By default `bgp-rib` receives `bgp:update`, `bgp:state`, and `bgp:refresh` and sends `bgp:update` across all BGP peers. Custom peer `bus { receive ... send ... }` overrides must preserve `bgp:update-received` and `bgp:state` from sources and `bgp:state`, `bgp:refresh`, `bgp:update-sent`, and send `bgp:update` on destinations. Each learned-route recipient needs an export policy. [Configuration](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#without-route-reflection) |
 | Route server (IXP) | `bgp-rib` + `bgp-rs` + `bgp-adj-rib-in` | Forward routes between clients, replay on reconnect |
 | With RPKI validation | Add `bgp-rpki` + `bgp-adj-rib-in` | Validate origin AS against ROA cache |
 | With merged RPKI events | Add `bgp-rpki-decorator` (+ above) | Receive UPDATE events pre-merged with RPKI state |
@@ -147,8 +147,8 @@ External endpoint declarations and their YANG modules are fixed until `ze` resta
 <!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema -->
 <!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorPluginSchemaChanged, CodeDoctorPluginSchemaRefused, CodeDoctorPluginSchemaUndeclared -->
 
-When no `ze` daemon is running, offline commands never start external plugin programs. `ze config validate`, `fmt`, `dump`, `diff`, and `graph` ask a running `ze` daemon first when a configuration declares an external plugin; if no daemon answers, sections defined only by external plugins are reported as unavailable with `ze start` as the fix. Similarly, running an external plugin's command from the shell (`ze show ...`) forwards to the running daemon and reports the command unavailable when no daemon is running. See [YANG Schema Authoring](../../developers/plugins/schema/index.md) and [Adding Commands](../../developers/plugins/commands/index.md) for module examples and rules.
-<!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins, ParseRefusal -->
+When no `ze` daemon answers, offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) use `PublishDeclaredSchemas` to start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) so Ze publishes their YANG schemas and bus declarations before it parses the config. Offline inspection commands (`doctor`, `support`, and `show plugin declarations`) use best-effort declaration queries so missing or non-executable external binaries can still be diagnosed. Running an external plugin command from the shell (`ze show ...`) forwards to the running daemon and reports the command unavailable when no daemon is running. See [YANG Schema Authoring](../../developers/plugins/schema/index.md) and [Adding Commands](../../developers/plugins/commands/index.md) for module examples and rules.
+<!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins, PublishDeclaredSchemas, PublishDeclaredSchemasForInspection, queryExternalDeclarations -->
 <!-- source: internal/component/config/cli/daemon_route.go -- suppliedQuestion -->
 <!-- source: cmd/ze/internal/cmdutil/unheld.go -- unheld path routing -->
 
@@ -638,13 +638,13 @@ A reason string reaches CLI output as data, so never put a secret in one.
 
 ### Storage and Policy
 
-| Plugin | Purpose | Typical Binding |
-|--------|---------|----------------|
-| `bgp-rib` | Mandatory Route Information Base with in-memory sent-history replay on reconnect | `receive [ update state refresh ] send [ update refresh ]` |
-| `bgp-adj-rib-in` | Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for `rs-client true` peers) | `receive [ update-received update-filtered-received state ]` |
-| `bgp-rs` | Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the `bgp-rib`-elected route when sources contest a prefix | `receive [ update-received state open-received refresh ] send [ update ]` |
-| `bgp-rr` | Route reflector (RFC 4456) | `receive [ update-received state open-received ]` |
-| `bgp-watchdog` | Deferred route announcement | `receive [ state ] send [ update ]` |
+| Plugin | Purpose | Registered Bus Defaults |
+|--------|---------|-------------------------|
+| `bgp-rib` | Mandatory Route Information Base with in-memory sent-history replay on reconnect | Receives `bgp:update`, `bgp:state`, `bgp:refresh`, and sends `bgp:update`, `bgp:refresh` (auto-loaded with `bgp {}`) |
+| `bgp-adj-rib-in` | Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for `rs-client true` peers) | Receives `bgp:update-received`, `bgp:update-filtered-received`, `bgp:state` (declared via `bus { endpoint ... }`) |
+| `bgp-rs` | Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the `bgp-rib`-elected route when sources contest a prefix | Receives `bgp:update-received`, `bgp:state`, `bgp:open-received`, `bgp:refresh`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
+| `bgp-rr` | Route reflector (RFC 4456) | Receives `bgp:update-received`, `bgp:state`, `bgp:open-received`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
+| `bgp-watchdog` | Deferred route announcement | Receives `bgp:state` and sends `bgp:update` (declared via `bus { endpoint ... }`) |
 <!-- source: internal/component/bgp/plugins/rib/register.go -- bgp-rib registration -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/register.go -- bgp-adj-rib-in registration -->
 <!-- source: internal/component/bgp/plugins/rs/register.go -- bgp-rs registration -->
@@ -695,17 +695,17 @@ address. A session whose events named it nothing is selected by no name.
 
 ### Protocol
 
-| Plugin | Purpose | Typical Binding |
-|--------|---------|----------------|
-| `bgp-gr` | Graceful Restart (RFC 4724) and Long-Lived GR (RFC 9494) | `receive [ open-received state eor ] send [ update ]` |
-| `bgp-rpki` | RPKI origin validation (RFC 6811) | `receive [ update-received state ]` |
-| `bgp-rpki-decorator` | Merged UPDATE+RPKI events | `receive [ update-received rpki ]` |
-| `bgp-route-refresh` | Route Refresh (RFC 2918) | `send [ refresh ]` |
-| `bgp-role` | BGP Role (RFC 9234) | -- |
-| `bgp-hostname` | FQDN capability | -- |
-| `bgp-softver` | Software version capability | -- |
-| `bgp-llnh` | Link-local next-hop (RFC 2545) | -- |
-| `bgp-bmp` | BMP receiver + sender (RFC 7854) | `receive [ state update open notification keepalive refresh ]` |
+| Plugin | Purpose | Registered Bus Defaults |
+|--------|---------|-------------------------|
+| `bgp-gr` | Graceful Restart (RFC 4724) and Long-Lived GR (RFC 9494) | Receives `bgp:open-received`, `bgp:state`, `bgp:eor`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
+| `bgp-rpki` | RPKI origin validation (RFC 6811) | Receives `bgp:update-received`, `bgp:state` (declared via `bus { endpoint ... }`) |
+| `bgp-rpki-decorator` | Merged UPDATE+RPKI events | Receives `bgp:update-received`, `bgp:rpki` (declared via `bus { endpoint ... }`) |
+| `bgp-route-refresh` | Route Refresh (RFC 2918) | Sends `bgp:refresh` (declared via `bus { endpoint ... }`) |
+| `bgp-role` | BGP Role (RFC 9234) | No bus messages |
+| `bgp-hostname` | FQDN capability | No bus messages |
+| `bgp-softver` | Software version capability | No bus messages |
+| `bgp-llnh` | Link-local next-hop (RFC 2545) | No bus messages |
+| `bgp-bmp` | BMP receiver + sender (RFC 7854) | Receives `bgp:state`, `bgp:update`, `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh` (auto-loaded with `bmp {}`) |
 <!-- source: internal/component/bgp/plugins/gr/register.go -- bgp-gr registration -->
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- bgp-rpki registration -->
 <!-- source: internal/component/bgp/plugins/rpki_decorator/register.go -- bgp-rpki-decorator registration -->

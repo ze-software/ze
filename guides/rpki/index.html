@@ -67,6 +67,7 @@ received prefix.</p>
 <ol>
 <li><a href="#per-peer-and-per-group-actions">Per-peer and per-group actions</a></li>
 <li><a href="#blackhole-exemption">Blackhole exemption</a></li>
+<li><a href="#origin-validation-state-extended-community-rfc-8097">Origin Validation State Extended Community (RFC 8097)</a></li>
 </ol></li>
 <li><a href="#bus-delivery">Bus Delivery</a></li>
 </ol></li>
@@ -400,6 +401,71 @@ nothing: it would accept a route it would have rejected and discard nothing. See
 Invalid. Replacing a length-only authorization with one for a different origin
 makes the retained route ineligible; restoring the correct origin can admit it
 again without another UPDATE.</p>
+<h4 id="origin-validation-state-extended-community-rfc-8097">Origin Validation State Extended Community (RFC 8097)</h4>
+<p>RFC 8097 defines the BGP Prefix Origin Validation State extended community
+(type <code>0x43</code>, sub-type <code>0x00</code>). By default, Ze drops this community when
+received from an eBGP peer and strips it from every UPDATE sent to an eBGP
+peer. Internal (iBGP) sessions are unaffected and always accept and send the
+community.</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>peer / session / accept-origin-validation-state</code></td>
+<td>boolean</td>
+<td>false</td>
+<td>Accept and process RFC 8097 extended community (<code>0x43/0x00</code>) from this eBGP peer</td>
+</tr>
+<tr>
+<td><code>peer / session / send-origin-validation-state</code></td>
+<td>boolean</td>
+<td>false</td>
+<td>Send RFC 8097 extended community (<code>0x43/0x00</code>) to this eBGP peer</td>
+</tr>
+</tbody>
+</table>
+<p>Enable these leaves only for trusted eBGP peers such as an IXP route server or
+an adjacent AS under common administration.</p>
+<pre><code>bgp {
+    router-id 192.0.2.1;
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    peer trusted-ebgp {
+        connection {
+            remote {
+                ip 198.51.100.1;
+            }
+            local {
+                ip 198.51.100.2;
+            }
+        }
+        session {
+            asn {
+                remote 65001;
+            }
+            accept-origin-validation-state true;
+            send-origin-validation-state true;
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000;
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
 <h3 id="bus-delivery">Bus Delivery</h3>
 <p>Both <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> register <code>bgp:update-received</code> and <code>bgp:state</code> on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; <code>bgp-adj-rib-in</code> owns the validation gate and retained received routes.</p>
 <p>Neither plugin sends toward peers or requires OPEN events, so widening a peer's
@@ -1154,7 +1220,7 @@ requested serial and checks the resulting received-route and socket state.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

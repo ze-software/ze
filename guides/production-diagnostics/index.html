@@ -78,10 +78,20 @@
 <li><a href="#17-telemetry-metrics-gaps">17. Telemetry / Metrics Gaps</a></li>
 <li><a href="#18-latency-and-reachability">18. Latency and Reachability</a></li>
 </ol></li>
+<li><a href="#live-runtime-triage">Live Runtime Triage</a></li>
+<li><a href="#flight-recorder">Flight Recorder</a></li>
+<li><a href="#plugin-runtime-inspection">Plugin Runtime Inspection</a></li>
+<li><a href="#daemon-watchdog-and-hung-command-handlers">Daemon Watchdog and Hung Command Handlers</a></li>
+<li><a href="#reload-history-and-operation-correlation">Reload History and Operation Correlation</a></li>
+<li><a href="#dataplane-drift">Dataplane Drift</a></li>
+<li><a href="#firewall-decision-trace">Firewall Decision Trace</a></li>
+<li><a href="#bad-packet-reproducers">Bad-Packet Reproducers</a></li>
+<li><a href="#recovered-task-panics">Recovered Task Panics</a></li>
+<li><a href="#support-archive">Support Archive</a></li>
 <li><a href="#profiling-workflow">Profiling Workflow</a>
 <ol>
 <li><a href="#cpu-profile">CPU Profile</a></li>
-<li><a href="#heap-profile">Heap Profile</a></li>
+<li><a href="#heap-allocation-mutex-and-block-profiles">Heap, Allocation, Mutex, and Block Profiles</a></li>
 <li><a href="#concurrent-profiling">Concurrent Profiling</a></li>
 </ol></li>
 <li><a href="#platform-detection">Platform Detection</a></li>
@@ -97,11 +107,15 @@
 </thead>
 <tbody>
 <tr>
-<td>BGP session won't establish</td>
+<td>Full incident snapshot</td>
+<td><code>show system triage</code></td>
+</tr>
+<tr>
+<td>BGP session will not establish</td>
 <td><code>show tcp-check &lt;peer-ip&gt; 179</code></td>
 </tr>
 <tr>
-<td>Path/routing issue</td>
+<td>Path or routing issue</td>
 <td><code>show traceroute &lt;dest&gt;</code> or <code>monitor traceroute &lt;dest&gt;</code></td>
 </tr>
 <tr>
@@ -110,11 +124,15 @@
 </tr>
 <tr>
 <td>High CPU</td>
-<td><code>show system profile cpu duration 10s</code></td>
+<td><code>show system profile cpu duration 10s | summary</code></td>
+</tr>
+<tr>
+<td>Lock or channel contention</td>
+<td><code>show system profile mutex | summary</code> or <code>show system profile block | summary</code></td>
 </tr>
 <tr>
 <td>Memory leak</td>
-<td><code>show system profile heap</code></td>
+<td><code>show system profile heap | summary</code></td>
 </tr>
 <tr>
 <td>FD exhaustion</td>
@@ -125,11 +143,35 @@
 <td><code>show system goroutines summary</code></td>
 </tr>
 <tr>
+<td>Daemon stall or hung command</td>
+<td><code>show system watchdog</code></td>
+</tr>
+<tr>
+<td>Execution trace window</td>
+<td><code>show system trace</code></td>
+</tr>
+<tr>
+<td>Reload history and correlation</td>
+<td><code>show system reload history</code></td>
+</tr>
+<tr>
+<td>Dataplane drift</td>
+<td><code>show system drift</code></td>
+</tr>
+<tr>
+<td>Firewall packet decision</td>
+<td><code>show firewall trace table &lt;name&gt; ...</code></td>
+</tr>
+<tr>
+<td>Malformed wire frames</td>
+<td><code>show system bad-packets</code></td>
+</tr>
+<tr>
 <td>DNS failure</td>
 <td><code>show dns lookup &lt;name&gt; type A</code></td>
 </tr>
 <tr>
-<td>Latency/reachability</td>
+<td>Latency or reachability</td>
 <td><code>monitor ping &lt;target&gt;</code></td>
 </tr>
 <tr>
@@ -137,7 +179,7 @@
 <td><code>show system kernel-log level err</code></td>
 </tr>
 <tr>
-<td>Route/link/addr changes</td>
+<td>Route, link, or address changes</td>
 <td><code>monitor system netlink all</code></td>
 </tr>
 <tr>
@@ -167,9 +209,10 @@
 <pre><code>show dns lookup &lt;peer-hostname&gt;
 </code></pre>
 <p><strong>Inspect raw BGP messages:</strong></p>
-<pre><code>show capture raw start bgp
+<pre><code>show capture raw action start protocol bgp
 # Wait for connection attempt, then:
-show capture raw dump bgp
+show capture raw action dump protocol bgp
+show capture raw action stop protocol bgp
 </code></pre>
 <h3 id="2-bgp-session-flapping">2. BGP Session Flapping</h3>
 <p><strong>Check kernel log for link events:</strong></p>
@@ -182,8 +225,9 @@ show capture raw dump bgp
 <pre><code>show system sockets tcp port 179
 </code></pre>
 <p><strong>Inspect raw packets during flap:</strong></p>
-<pre><code>show capture raw start bgp
-show capture raw dump bgp pcap
+<pre><code>show capture raw action start protocol bgp
+show capture raw action dump protocol bgp format pcap
+show capture raw action stop protocol bgp
 </code></pre>
 <p>If BFD monitors the peer, you can capture its control packets separately.
 Start the capture before the next flap, then dump it while the ring is active.</p>
@@ -199,7 +243,8 @@ show capture interface eth0 tcp port 179 duration 10s format pcap
 </code></pre>
 <h3 id="3-bgp-routes-not-received">3. BGP Routes Not Received</h3>
 <pre><code>show bgp peer &lt;selector&gt; detail
-show capture raw start bgp
+show capture raw action start protocol bgp
+show capture raw action dump protocol bgp format json
 </code></pre>
 <p>Check UPDATE messages in the capture for the expected NLRI.</p>
 <h3 id="4-bgp-routes-not-advertised">4. BGP Routes Not Advertised</h3>
@@ -413,18 +458,153 @@ ze# run monitor traceroute 192.0.2.53
 The destination and router live in an isolated Linux network-namespace lab. Ze sends real ICMP probes, then shows the same path as a one-shot trace and as a continuously refreshed loss and latency table. No public DNS or Internet route is used.</code></pre>
   </details>
 </figure>
+<h2 id="live-runtime-triage">Live Runtime Triage</h2>
+<p><code>show system triage</code> returns one bounded JSON snapshot of live daemon state. It gets only leaf locks, so it continues to answer during a configuration reload wedge.</p>
+<pre><code>show system triage
+</code></pre>
+<p>The snapshot contains ten top-level sections:</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Contents and bounds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>Build identity, Go version, OS, architecture, and appliance image metadata</td>
+</tr>
+<tr>
+<td><code>health</code></td>
+<td>Overall status and per-component health rows</td>
+</tr>
+<tr>
+<td><code>doctor</code></td>
+<td>Live <code>show doctor</code> findings when available</td>
+</tr>
+<tr>
+<td><code>errors</code></td>
+<td>Up to 32 newest report-bus error events plus ring overwrite count</td>
+</tr>
+<tr>
+<td><code>warnings</code></td>
+<td>Up to 64 newest active warnings plus eviction count</td>
+</tr>
+<tr>
+<td><code>crashes</code></td>
+<td>Up to 16 newest crash records</td>
+</tr>
+<tr>
+<td><code>plugins</code></td>
+<td>Counts of configured, running, down, and disabled plugins, plus compact rows for unhealthy plugins</td>
+</tr>
+<tr>
+<td><code>reload</code></td>
+<td>Reload generation, last outcome, timestamp, and <code>last-operation-id</code></td>
+</tr>
+<tr>
+<td><code>recent-logs</code></td>
+<td>Up to 32 newest <code>warn</code> and <code>error</code> log entries (excludes <code>info</code> and <code>debug</code>)</td>
+</tr>
+<tr>
+<td><code>runtime</code></td>
+<td>Goroutines, CPU, Go heap stats, <code>watchdog-running</code>, <code>stall-count</code>, <code>hung-handler-count</code>, and <code>bad-packet-count</code></td>
+</tr>
+</tbody>
+</table>
+<p>Unavailable sections return <code>available: false</code> with a reason instead of failing the call. Capped lists return <code>total-count</code> and <code>truncated</code> so callers know when older entries were omitted.</p>
+<h2 id="flight-recorder">Flight Recorder</h2>
+<p>Ze runs Go's execution trace flight recorder continuously with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.</p>
+<pre><code>show system trace
+show system trace id &lt;id&gt;
+request system trace snapshot
+</code></pre>
+<p><code>show system trace</code> lists flight-recorder status and retained snapshot metadata. <code>show system trace id &lt;id&gt;</code> returns one snapshot as base64 (<code>go-trace-base64</code>) for <code>go tool trace</code>. <code>request system trace snapshot</code> captures the current window immediately and bypasses the automatic cooldown.</p>
+<h2 id="plugin-runtime-inspection">Plugin Runtime Inspection</h2>
+<p>Five diagnostic commands accept the <code>| plugin &lt;name&gt;</code> pipe filter to inspect a running plugin endpoint instead of the daemon:</p>
+<ul>
+<li><code>show system goroutines | plugin &lt;name&gt;</code></li>
+<li><code>show system profile type heap | plugin &lt;name&gt;</code> (composable with <code>| summary</code>)</li>
+<li><code>show runtime memory | plugin &lt;name&gt;</code></li>
+<li><code>show system memory | plugin &lt;name&gt;</code></li>
+<li><code>show log recent | plugin &lt;name&gt;</code> (composable with <code>| operation &lt;id&gt;</code>)</li>
+</ul>
+<pre><code>show system goroutines summary | plugin bgp-rib
+show system profile type cpu duration 10s | plugin bgp-rib | summary
+show runtime memory | plugin bgp-rib
+show system memory | plugin bgp-rib
+show log recent level warn | plugin bgp-rib
+</code></pre>
+<p>Each plugin serves runtime inspection on an independent SDK worker so inspection does not wait behind busy event handlers. When an external plugin RPC fails or times out, Ze never sends <code>SIGQUIT</code> to the child. Instead, Ze returns a non-lethal host snapshot with <code>fallback: true</code>, <code>fallback-reason</code> (<code>timeout</code>, <code>unsupported</code>, or <code>transport-error</code>), Linux <code>/proc/&lt;pid&gt;</code> host statistics, and up to 32 <code>stderr-tail</code> lines.</p>
+<h2 id="daemon-watchdog-and-hung-command-handlers">Daemon Watchdog and Hung Command Handlers</h2>
+<p>Ze runs an always-on liveness watchdog that ticks every 2 seconds. It flags scheduler wake-up drift more than 5 seconds, a configuration transaction lock (<code>txLock</code>) held past 45 seconds (<code>config-tx-lock</code>), and active hung command handlers (<code>command-handlers</code>).</p>
+<pre><code>show system watchdog
+</code></pre>
+<p>When a stall occurs outside the 30-second cooldown window, the watchdog captures up to 256 KiB of goroutine stacks into an 8-record ring. It also triggers an automatic flight-recorder snapshot and raises <code>doctor-daemon-stall-detected</code>.</p>
+<p>Built-in operator command handlers run with a 60-second execution deadline. A handler that does not return before its deadline is recorded in <code>hung-handlers</code>, triggers a flight-recorder capture, and raises <code>doctor-command-handler-hung</code>.</p>
+<h2 id="reload-history-and-operation-correlation">Reload History and Operation Correlation</h2>
+<p>Configuration reloads assign an operation ID that links entries across daemon rings.</p>
+<pre><code>show system reload status
+show system reload history count 10
+show system reload history | operation &lt;id&gt;
+show log recent | operation &lt;id&gt;
+show log recent | plugin &lt;name&gt; | operation &lt;id&gt;
+show event recent | operation &lt;id&gt;
+show errors | operation &lt;id&gt;
+show audit | operation &lt;id&gt;
+</code></pre>
+<p><code>show system reload status</code> reports the reload generation, last outcome, completion time, and <code>last-operation-id</code>. <code>show system reload history [count &lt;1..32&gt;]</code> lists recent reload transactions newest first. Use <code>| operation &lt;id&gt;</code> across <code>show log recent</code>, <code>show event recent</code>, <code>show errors</code>, <code>show audit</code>, and <code>show system reload history</code> to correlate one transaction across all five surfaces.</p>
+<h2 id="dataplane-drift">Dataplane Drift</h2>
+<p><code>show system drift</code> runs read-only intent-versus-actual checks across registered dataplane subsystems (<code>firewall</code>, <code>fib-kernel</code>, and <code>interface</code>).</p>
+<pre><code>show system drift
+show system drift | subsystem firewall
+show system drift | subsystem fib-kernel
+show system drift | subsystem interface
+</code></pre>
+<p>Each subsystem check runs with a 5-second timeout and returns up to 64 findings (<code>missing</code>, <code>extra</code>, or <code>mismatch</code>). Divergences and read errors also surface as <code>doctor-dataplane-drift</code> warnings in <code>show doctor</code>.</p>
+<h2 id="firewall-decision-trace">Firewall Decision Trace</h2>
+<p><code>show firewall trace</code> evaluates a synthetic packet against the rulesets currently applied by the firewall component (<code>firewall.LastApplied()</code>).</p>
+<pre><code>show firewall trace table &lt;name&gt; protocol tcp source-address 192.0.2.10 destination-address 198.51.100.20 destination-port 443
+show firewall trace table &lt;name&gt; chain input protocol udp source-port 53000 destination-port 53 input-interface eth0 connection-state new
+</code></pre>
+<p>Supported arguments are <code>table</code> (required), <code>chain</code>, <code>protocol</code> (<code>tcp</code>, <code>udp</code>, <code>icmp</code>, <code>icmpv6</code>), <code>source-address</code>, <code>destination-address</code>, <code>source-port</code>, <code>destination-port</code>, <code>input-interface</code>, <code>output-interface</code>, and <code>connection-state</code> (<code>new</code>, <code>established</code>, <code>related</code>, <code>invalid</code>).</p>
+<p>Predicates that require live kernel packet state (such as <code>tcp-flags</code>, <code>icmp-type</code>, or <code>ipsec-transform</code>) are not guessed. They are marked <code>unevaluated: true</code> on the step and <code>incomplete: true</code> on the result. The kernel nftables dataplane ships in the first release. VPP dataplane support is post-release.</p>
+<h2 id="bad-packet-reproducers">Bad-Packet Reproducers</h2>
+<p>Ze keeps a 16-entry circular ring of offending wire frames (up to 4 KiB per frame, stored as hex) captured on cold error and panic paths. It records BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and raw wire frames attached to recovered <code>taskguard</code> panics.</p>
+<pre><code>show system bad-packets
+show system bad-packets count 10
+show system bad-packets | protocol bgp
+</code></pre>
+<h2 id="recovered-task-panics">Recovered Task Panics</h2>
+<p>Network-input task boundaries use <code>taskguard</code> so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises <code>doctor-internal-defect</code> on the report bus so <code>show errors</code>, <code>show doctor</code>, and <code>show system triage</code> report it.</p>
+<h2 id="support-archive">Support Archive</h2>
+<p><code>request support archive</code> collects diagnostic data into one <code>tar.gz</code> bundle without external shell tools. It runs 20 static modules plus 10 live runtime modules (<code>log-ring</code>, <code>report</code>, <code>health</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>goroutines</code>, <code>event-ring</code>, <code>plugins</code>, and <code>reload-history</code>).</p>
+<pre><code>ze request support archive
+ze request support archive --module config,routes,log-ring,watchdog
+ze request support archive --exclude crashes
+ze request support archive --since 1h
+</code></pre>
+<p>When run locally, the command writes the archive to disk and reports <code>archive-path</code>. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns <code>archive-key</code>. Retrieve the stored archive with <code>show data cat &lt;key&gt;</code>.</p>
 <h2 id="profiling-workflow">Profiling Workflow</h2>
+<p><code>show system profile</code> supports six profile types: <code>cpu</code>, <code>heap</code>, <code>goroutine</code>, <code>allocs</code>, <code>mutex</code>, and <code>block</code>. Append <code>| summary</code> to any profile command to return top functions directly as JSON. You do not need to decode base64 pprof output.</p>
 <h3 id="cpu-profile">CPU Profile</h3>
 <pre><code>show system profile cpu duration 10s
+show system profile cpu duration 10s | summary
 </code></pre>
-<p>Save the base64 output, decode, and analyze:</p>
+<p>To inspect the full pprof profile locally, decode the base64 output and open it with <code>go tool pprof</code>:</p>
 <pre><code class="language-bash">echo '&lt;base64-data&gt;' | base64 -d &gt; cpu.pprof
 go tool pprof cpu.pprof
 </code></pre>
-<h3 id="heap-profile">Heap Profile</h3>
+<h3 id="heap-allocation-mutex-and-block-profiles">Heap, Allocation, Mutex, and Block Profiles</h3>
 <pre><code>show system profile heap
+show system profile heap | summary
+show system profile allocs | summary
+show system profile goroutine | summary
+show system profile mutex | summary
+show system profile block | summary
 </code></pre>
-<p>Same workflow: decode base64, analyze with <code>go tool pprof</code>.</p>
+<p>The <code>mutex</code> and <code>block</code> profiles include their active <code>sampling-rate</code> metadata. Decode base64 payloads and analyze them with <code>go tool pprof</code> when full call graphs are needed.</p>
 <h3 id="concurrent-profiling">Concurrent Profiling</h3>
 <p>CPU profiling is mutex-protected. A second concurrent request returns an error. This prevents resource contention from overlapping profiles.</p>
 <h2 id="platform-detection">Platform Detection</h2>
@@ -434,9 +614,9 @@ show system platform | json
 </code></pre>
 <p>Detected platforms: <strong>gokrazy</strong>, <strong>systemd</strong>, <strong>container</strong>, <strong>plain-linux</strong>, <strong>darwin</strong>.</p>
 <p>Capability flags: <code>read-only-root</code>, <code>perm-available</code>, <code>systemd-available</code>, <code>gokrazy-update-socket</code>, <code>gokrazy-ui-available</code>, <code>reboot-allowed</code>, <code>persistent-storage-writable</code>, <code>fd-limit-soft-current</code>, <code>fd-limit-hard-max</code>, <code>fd-limit-raisable</code>.</p>
-<p>Platform information is also included in <code>ze doctor</code> checks (e.g. gokrazy /perm writability) and <code>ze request support archive</code> archives (as the <code>platform</code> module).</p>
+<p>Platform information is also included in <code>ze doctor</code> checks (for example, gokrazy <code>/perm</code> writability) and <code>request support archive</code> bundles (as the <code>platform</code> module).</p>
 <h2 id="platform-notes">Platform Notes</h2>
-<p>Commands that read <code>/proc</code> (sockets, kernel-log, file-descriptors, memory-map) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (tcp-check, traceroute, goroutines, dns, profile) work on all platforms but traceroute requires CAP_NET_RAW.</p>
+<p>Commands that read <code>/proc</code> (<code>sockets</code>, <code>kernel-log</code>, <code>file-descriptors</code>, <code>memory</code>) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (<code>tcp-check</code>, <code>traceroute</code>, <code>goroutines</code>, <code>dns</code>, <code>profile</code>, <code>triage</code>, <code>trace</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>firewall trace</code>) work on all platforms, though <code>traceroute</code> requires <code>CAP_NET_RAW</code> and Linux dataplane drift checkers require Linux.</p>
 </div>
 </div>
             </section>
@@ -482,7 +662,7 @@ show system platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
                 </div>
             </div>
         </footer>

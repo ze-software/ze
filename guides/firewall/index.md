@@ -1161,8 +1161,10 @@ term.
 
 | Command | Description |
 |---------|-------------|
-| `ze firewall show` | Display all firewall tables and rules |
-| `ze firewall counters` | Show per-term packet and byte counters |
+| `show firewall ruleset <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
+| `show firewall group [<name>]` | List applied named sets or show the elements of one set (`kernel` backend) |
+| `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
+| `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |
 | `show firewall irr prefix <name>` | List the prefixes enforced for an ASN or AS-SET |
 | `update irr asn <N>` | Fetch and store the IRR prefix list of an ASN (the `irr` plugin) |
@@ -1173,6 +1175,8 @@ term.
 | `show firewall domain-group [<name>]` | Show what each domain group's DNS names resolve to |
 | `update firewall domain-group <name>` | Resolve a domain group's names now and program its set |
 | `clear firewall domain-group <name>` | Remove a domain group's cached addresses |
+
+<!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- show firewall ruleset, group, trace, system conntrack -->
 
 ## Lifecycle
 

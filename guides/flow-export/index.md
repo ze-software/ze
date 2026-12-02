@@ -329,7 +329,7 @@ The component registers the following metrics:
 | `ze_flowexport_samples_total` | counter | interface | Packet samples received and exported |
 | `ze_flowexport_flows_total` | counter | collector | Per-flow records exported |
 | `ze_flowexport_flows_active` | gauge | - | Conntrack flows currently tracked for export |
-| `ze_flowexport_recent_ring_drops` | gauge | - | Recent-flow ring entries overwritten before being read (cumulative) |
+| `ze_flowexport_recent_ring_drops` | gauge | - | Recent-flow ring entries overwritten before a reader reads them (cumulative) |
 <!-- source: internal/plugins/flowexport/metrics.go -- BindMetrics -->
 
 ## Limitations

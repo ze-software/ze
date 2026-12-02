@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "19d8149c8b4bf203685b46ca13b84c0cd87db735a700ad44cf18cb7287364ecd"
+      "sha256": "82794815173c834218e99d08ca1e86f4c9bd558a30625d109a168fa0950eda2c"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "26193998ab830bb4379e23f52969e4e8f662dfc427218f5f5a4a0d194271b8dc",
-      "revision": "d89f3ce86cdc1e227431af7e507f839970817138"
+      "sha256": "eec4860c54b5b5941107db07cf791bfd8458fe0e2f5c88f795b4ca6d5bd2741b",
+      "revision": "36fae90596188992aa387647bd5a8edabcab3b92"
     },
     {
       "label": "Proposed release layers",
@@ -74737,7 +74737,7 @@
         "gated": true,
         "text": "There MUST be at least one emulated peer for each Loc-RIB instance, such as with VRFs. (§6.1.1)",
         "section": "6.1.1",
-        "status": "ze-proven",
+        "status": "proof-pending",
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
@@ -74750,7 +74750,7 @@
         "gated": true,
         "text": "Received OPEN Message: Repeat of the same sent OPEN message. (§5.2)",
         "section": "5.2",
-        "status": "ze-proven",
+        "status": "proof-pending",
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
@@ -74763,7 +74763,7 @@
         "gated": true,
         "text": "Route Monitoring messages are used for initial synchronization of the Loc-RIB. (§5.4, Route Monitoring)",
         "section": "5.4",
-        "status": "ze-proven",
+        "status": "proof-pending",
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
@@ -88897,16 +88897,6 @@
   "diagnostics": [
     {
       "source": "plan/post-release/features/spec-appliance-perm-format.md",
-      "message": "plan/post-release/features/spec-appliance-perm-format.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Super-16, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Super-16\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "appliance-perm-format"
-    },
-    {
-      "source": "plan/post-release/features/spec-appliance-perm-format.md",
-      "message": "plan/post-release/features/spec-appliance-perm-format.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Checksums-1, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Checksums-1\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "appliance-perm-format"
-    },
-    {
-      "source": "plan/post-release/features/spec-appliance-perm-format.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "appliance-perm-format",
       "reference": "LINUX-EXT4-DISK-LAYOUT-Super-16"
@@ -88919,39 +88909,9 @@
     },
     {
       "source": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md",
-      "message": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md: the RFC gaps cell names ONIE-NOS-INTERFACE-x-2, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[ONIE-NOS-INTERFACE-x-2\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "appliance-perm-kept-on-reinstall"
-    },
-    {
-      "source": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "appliance-perm-kept-on-reinstall",
       "reference": "ONIE-NOS-INTERFACE-x-2"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "plan/post-release/features/spec-onie-1-hardware-model.md: the RFC gaps cell names LINUX-SERIAL-CONSOLE-x-1, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-SERIAL-CONSOLE-x-1\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-1-hardware-model"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "plan/post-release/features/spec-onie-1-hardware-model.md: the RFC gaps cell names LINUX-SERIAL-CONSOLE-x-2, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-SERIAL-CONSOLE-x-2\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-1-hardware-model"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "plan/post-release/features/spec-onie-1-hardware-model.md: the RFC gaps cell names LINUX-SERIAL-CONSOLE-x-3, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-SERIAL-CONSOLE-x-3\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-1-hardware-model"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "plan/post-release/features/spec-onie-1-hardware-model.md: the RFC gaps cell names LINUX-SERIAL-CONSOLE-x-4, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-SERIAL-CONSOLE-x-4\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-1-hardware-model"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "plan/post-release/features/spec-onie-1-hardware-model.md: the RFC gaps cell names LINUX-SERIAL-CONSOLE-x-5, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-SERIAL-CONSOLE-x-5\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-1-hardware-model"
     },
     {
       "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
@@ -88985,39 +88945,9 @@
     },
     {
       "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
-      "message": "plan/post-release/features/spec-onie-1-model-console-and-iso.md: the RFC gaps cell names LINUX-SERIAL-CONSOLE-x-6, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-SERIAL-CONSOLE-x-6\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-1-model-console-and-iso"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "onie-1-model-console-and-iso",
       "reference": "LINUX-SERIAL-CONSOLE-x-6"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
-      "message": "plan/post-release/features/spec-onie-2-relative-partitions.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Checksums-1, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Checksums-1\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-2-relative-partitions"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
-      "message": "plan/post-release/features/spec-onie-2-relative-partitions.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Checksums-2, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Checksums-2\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-2-relative-partitions"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
-      "message": "plan/post-release/features/spec-onie-2-relative-partitions.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Super-10, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Super-10\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-2-relative-partitions"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
-      "message": "plan/post-release/features/spec-onie-2-relative-partitions.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Super-12, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Super-12\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-2-relative-partitions"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
-      "message": "plan/post-release/features/spec-onie-2-relative-partitions.md: the RFC gaps cell names LINUX-EXT4-DISK-LAYOUT-Super-16, which is neither a requirement id listed in a standards/rfc/short/ summary nor a summary stem, so no release profile can be found for it. Write the id exactly as the summary's checklist does (`grep -rn '\\[LINUX-EXT4-DISK-LAYOUT-Super-16\\]' standards/rfc/short/` finds a listed one), or the stem (`ls standards/rfc/short/` lists them), or remove it from the | RFC gaps | row",
-      "spec": "onie-2-relative-partitions"
     },
     {
       "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
@@ -89923,5 +89853,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "d89f3ce86cdc1e227431af7e507f839970817138"
+  "roadmap-revision": "36fae90596188992aa387647bd5a8edabcab3b92"
 }
