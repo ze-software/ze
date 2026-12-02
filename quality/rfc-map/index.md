@@ -6,10 +6,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `36fae90596188992aa387647bd5a8edabcab3b92`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `b9f46a41ca42fa32a141a7864bb5133851e6d84d`. These inputs do not certify one release candidate.
 
-- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `82794815173c834218e99d08ca1e86f4c9bd558a30625d109a168fa0950eda2c`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `eec4860c54b5b5941107db07cf791bfd8458fe0e2f5c88f795b4ca6d5bd2741b`, revision `36fae90596188992aa387647bd5a8edabcab3b92`
+- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `8912f496553023ba8e79dfe66893ddb631fc4fc96f4f6ad0b96593f4dce818ab`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `a947c387b85b7defbb47aead1fb707e13db29b86593015ed4c5b9cd5b5e9e4cc`, revision `b9f46a41ca42fa32a141a7864bb5133851e6d84d`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers

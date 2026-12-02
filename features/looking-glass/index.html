@@ -71,7 +71,7 @@
 </tr>
 <tr>
 <td>Named next hops</td>
-<td><code>next-hop-range &lt;prefix&gt; { name }</code> names a range of next-hop addresses, such as an exchange LAN. The route tables and the next-hop graph show the name of the longest range that holds a next hop, and a next hop in no range shows its address alone: nothing is derived. The next-hop graph and the trace draw a router of the AS (an internal session) by its address and a neighbour outside it (an external session) by its AS number only, one node per AS. Two entries for one range are refused at commit, and a reload replaces the list on the running server</td>
+<td><code>next-hop-range &lt;prefix&gt; { name }</code> names a range of next-hop addresses, such as an exchange LAN. The route tables and the next-hop graph show the name of the longest range that holds a next hop, and a next hop in no range shows its address alone: nothing is derived. The next-hop graph and the trace draw a router of the AS (an internal session) by its address and a neighbor outside it (an external session) by its AS number only, one node per AS. Two entries for one range are refused at commit, and a reload replaces the list on the running server</td>
 </tr>
 <tr>
 <td>Peer description and group</td>
@@ -111,7 +111,7 @@
 </tr>
 <tr>
 <td>templ rendering</td>
-<td>Every page and fragment is written in a <code>.templ</code> source and compiled to Go, and each view takes a typed struct. The three SVG graph builders keep their markup in Go, because every attribute they write is a coordinate the layout pass computed</td>
+<td>Every page and fragment is written in a <code>.templ</code> source and compiled to Go, and each view takes a typed struct. The two Go SVG layout files render the three graph modes (AS path, next hop, and trace), because every attribute they write is a coordinate the layout pass computed</td>
 </tr>
 <tr>
 <td>TLS certificate</td>
@@ -209,7 +209,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 23 November 2026 23:44 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 17:35 UTC</span>
                 </div>
             </div>
         </footer>

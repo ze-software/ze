@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/route-collector.json]
 
 ## Figures
 
-- **MUST bar**: Ze verified 352, Tests awaiting verification 3, Not built 4
-- **Overview bar**: Ze MUST verified 352, SHOULD verified 11, Not owed 3, Tests awaiting verification 3, Not assessed 88, Not built 4
+- **MUST bar**: Ze verified 355, Not built 4
+- **Overview bar**: Ze MUST verified 355, SHOULD verified 11, Not owed 3, Not assessed 88, Not built 4
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/route-collector.json]
 | Mandatory requirements complete | not complete |
 | MUST rows | 362 |
 | MUST rows kept (the MUST bar) | 359 |
-| Ze verified | 352 |
+| Ze verified | 355 |
 | OS verified | 0 |
-| Tests awaiting verification | 3 |
+| Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -96,7 +96,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
 | [RFC 8671](../../rfc8671/) | Support for Adj-RIB-Out in the BGP Monitoring Protocol (BMP) | Ze verified 11 | Ze MUST verified 11, Not assessed 1 | route-collector: required by standards/rfc/short/rfc8671.md |
-| [RFC 9069](../../rfc9069/) | Support for Local RIB in the BGP Monitoring Protocol (BMP) | Ze verified 13, Tests awaiting verification 3 | Ze MUST verified 13, Tests awaiting verification 3 | route-collector: required by standards/rfc/short/rfc9069.md |
+| [RFC 9069](../../rfc9069/) | Support for Local RIB in the BGP Monitoring Protocol (BMP) | Ze verified 16 | Ze MUST verified 16 | route-collector: required by standards/rfc/short/rfc9069.md |
 
 ### Level 10
 

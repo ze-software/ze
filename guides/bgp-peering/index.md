@@ -390,10 +390,17 @@ The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS sp
 
 ```console
 ze cli -c "show bgp"
+ze cli -c "show bgp family ipv4 unicast | summary"
 ze cli -c "show bgp peer transit-a detail"
 ze cli -c "show bgp peer transit-a capabilities"
 ze cli -c "show bgp rib status"
+ze cli -c "show bgp adj-rib-in pre-policy | peer transit-a"
 ```
+
+Use `show bgp family <afi> <safi>` to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use `request bgp reset all`, `request bgp reset external <afi> <safi>`, or `request bgp reset peer-group hard|soft in|out|both <group> <afi> <safi>`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show > bgp > family -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
 Check that:
 

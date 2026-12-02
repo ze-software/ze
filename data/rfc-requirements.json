@@ -260603,7 +260603,7 @@
         "tags": 100,
         "units": 100,
         "audited": 43,
-        "discrimination-records": 80,
+        "discrimination-records": 81,
         "escapes": 0,
         "stale-records": 0
       },
@@ -261844,7 +261844,15 @@
               "line": 69,
               "carrier": "unit/verify",
               "claim": "-- \"Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer.\" With a queued RIB whose delivery runs after ReplayRequest.Emit returns, every dumped Route Monitoring precedes the IPv4 and IPv6 End-of-RIB markers.",
-              "tags": 1
+              "tags": 1,
+              "proof": {
+                "route": "revert",
+                "state": "verified",
+                "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::BMPPlugin.handleReplayComplete",
+                "break": "body of BMPPlugin.handleReplayComplete replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+                "verified": true,
+                "proves": true
+              }
             },
             {
               "polarity": "positive",
@@ -321496,7 +321504,7 @@
         "audited": 16,
         "discrimination-records": 29,
         "escapes": 0,
-        "stale-records": 4
+        "stale-records": 0
       },
       "requirements": [
         {
@@ -321568,12 +321576,11 @@
               "claim": "-- Loc-RIB monitoring is per RIB instance, not per BGP peer: two best-change batches standing in for best paths selected from two different peers emit exactly ONE Loc-RIB Peer Up on the collector session, never one Peer Up per peer. (The one-shot that limits it is senderSession.locRIBUpSent, which ensureLocRIBPeerUp takes.)",
               "tags": 1,
               "proof": {
-                "route": "mutant",
-                "state": "unit-changed",
-                "detail": "the tagged unit's behavior changed since the red was observed",
+                "route": "revert",
+                "state": "verified",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::ensureLocRIBPeerUp",
-                "break": "line 845: \"claimed := ss.locRIBUpSent.CompareAndSwap(false, true)\" -\u003e \"claimed := ss.locRIBUpSent.CompareAndSwap(false, true) || true\"",
-                "verified": false,
+                "break": "body of ensureLocRIBPeerUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+                "verified": true,
                 "proves": true
               }
             }
@@ -321613,12 +321620,11 @@
               "claim": "-- the Loc-RIB Peer Up carries the fabricated OPEN of RFC 9069 Section 5.2 in BOTH fields: \"Received OPEN Message: Repeat of the same sent OPEN message. The duplication allows the BMP receiver to parse the expected received OPEN message as defined in Section 4.10 of [RFC7854].\"",
               "tags": 1,
               "proof": {
-                "route": "mutant",
-                "state": "unit-changed",
-                "detail": "the tagged unit's behavior changed since the red was observed",
+                "route": "revert",
+                "state": "verified",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::ensureLocRIBPeerUp",
-                "break": "line 848: \"err = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, open, tlvs)\" -\u003e \"err = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, func() []byte { r := append([]byte(nil), open...); r[20] ^= 1; return r }(), tlvs)\"",
-                "verified": false,
+                "break": "body of ensureLocRIBPeerUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+                "verified": true,
                 "proves": true
               }
             }
@@ -321668,11 +321674,10 @@
               "tags": 1,
               "proof": {
                 "route": "revert",
-                "state": "unit-changed",
-                "detail": "the tagged unit's behavior changed since the red was observed",
+                "state": "verified",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::startLocRIB",
-                "break": "body of startLocRIB replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
-                "verified": false,
+                "break": "body of startLocRIB replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+                "verified": true,
                 "proves": true
               }
             }
@@ -322128,11 +322133,10 @@
               "tags": 1,
               "proof": {
                 "route": "revert",
-                "state": "unit-changed",
-                "detail": "the tagged unit's behavior changed since the red was observed",
+                "state": "verified",
                 "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::locRIBPeerHeader",
-                "break": "body of locRIBPeerHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
-                "verified": false,
+                "break": "body of locRIBPeerHeader replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+                "verified": true,
                 "proves": true
               }
             },
@@ -322752,7 +322756,7 @@
         "optional-profiles": [],
         "path": "",
         "walked": true,
-        "mandatory-proven": 13,
+        "mandatory-proven": 16,
         "mandatory-total": 16,
         "optional-proven": 0,
         "optional-total": 0,
@@ -322760,10 +322764,10 @@
           "must": {
             "total": 16,
             "kept": 16,
-            "ze-proven": 13,
+            "ze-proven": 16,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 3,
+            "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 0,
@@ -322784,7 +322788,7 @@
           }
         },
         "mandatory-by-kind": {
-          "unit": 13
+          "unit": 16
         },
         "unmet": []
       }
@@ -374195,7 +374199,7 @@
         "optional-profiles": [],
         "path": "",
         "walked": true,
-        "mandatory-proven": 13,
+        "mandatory-proven": 16,
         "mandatory-total": 16,
         "optional-proven": 0,
         "optional-total": 0,
@@ -374203,10 +374207,10 @@
           "must": {
             "total": 16,
             "kept": 16,
-            "ze-proven": 13,
+            "ze-proven": 16,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 3,
+            "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 0,
@@ -374227,7 +374231,7 @@
           }
         },
         "mandatory-by-kind": {
-          "unit": 13
+          "unit": 16
         },
         "unmet": []
       },
@@ -400881,7 +400885,7 @@
       "rollup": {
         "rfcs": 18,
         "not-walked": 0,
-        "mandatory-proven": 352,
+        "mandatory-proven": 355,
         "mandatory-total": 362,
         "optional-proven": 11,
         "optional-total": 99,
@@ -400889,10 +400893,10 @@
           "must": {
             "total": 362,
             "kept": 359,
-            "ze-proven": 352,
+            "ze-proven": 355,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 3,
+            "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 4,
@@ -401791,7 +401795,7 @@
           "optional-profiles": [],
           "path": "route-collector: required by standards/rfc/short/rfc9069.md",
           "walked": true,
-          "mandatory-proven": 13,
+          "mandatory-proven": 16,
           "mandatory-total": 16,
           "optional-proven": 0,
           "optional-total": 0,
@@ -401799,10 +401803,10 @@
             "must": {
               "total": 16,
               "kept": 16,
-              "ze-proven": 13,
+              "ze-proven": 16,
               "os-verified": 0,
               "os-gap": 0,
-              "proof-pending": 3,
+              "proof-pending": 0,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
               "not-built": 0,
@@ -401823,7 +401827,7 @@
             }
           },
           "mandatory-by-kind": {
-            "unit": 13
+            "unit": 16
           },
           "unmet": []
         },
@@ -411148,7 +411152,7 @@
       "rollup": {
         "rfcs": 4,
         "not-walked": 0,
-        "mandatory-proven": 81,
+        "mandatory-proven": 84,
         "mandatory-total": 84,
         "optional-proven": 8,
         "optional-total": 15,
@@ -411156,10 +411160,10 @@
           "must": {
             "total": 84,
             "kept": 84,
-            "ze-proven": 81,
+            "ze-proven": 84,
             "os-verified": 0,
             "os-gap": 0,
-            "proof-pending": 3,
+            "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
             "not-built": 0,
@@ -411179,7 +411183,7 @@
             "not-owed-by-kind": {}
           }
         },
-        "mandatory-complete": false
+        "mandatory-complete": true
       },
       "rows": [
         {
@@ -411375,7 +411379,7 @@
           "optional-profiles": [],
           "path": "bgp-monitoring: aggregate named by standards/rfc/short/rfc9069.md",
           "walked": true,
-          "mandatory-proven": 13,
+          "mandatory-proven": 16,
           "mandatory-total": 16,
           "optional-proven": 0,
           "optional-total": 0,
@@ -411383,10 +411387,10 @@
             "must": {
               "total": 16,
               "kept": 16,
-              "ze-proven": 13,
+              "ze-proven": 16,
               "os-verified": 0,
               "os-gap": 0,
-              "proof-pending": 3,
+              "proof-pending": 0,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
               "not-built": 0,
@@ -411407,7 +411411,7 @@
             }
           },
           "mandatory-by-kind": {
-            "unit": 13
+            "unit": 16
           },
           "unmet": []
         }
