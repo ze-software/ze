@@ -14,7 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -278,7 +280,16 @@ func sdkEventChunkEnd(contents string, start, budget, entriesMax int) int {
 // subscriptions runRIBPlugin declares, so a bus subscription here is a defect
 // that would otherwise never deliver.
 func (b *sdkEventBus) Subscribe(namespace, eventType string, _ func(payload any)) func() {
-	logger().Error("bgp-rib: event bus subscription refused", "namespace", namespace, "event-type", eventType, "error", errSDKBusSubscribe)
+	var issues *issuequeue.Queue
+	if mgr := activeManager.Load(); mgr != nil {
+		issues = mgr.issues
+	}
+	msg := textbuf.New().Str("bgp-rib: event bus subscription refused for ").
+		Str(namespace).Byte('/').Str(eventType).Str(": ").Err(errSDKBusSubscribe).String()
+	reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, namespace+"/"+eventType, msg, fixShowErrors)
+	logger().Error("bgp-rib: event bus subscription refused",
+		"code", diagnostic.CodeDoctorInternalDefect,
+		"namespace", namespace, "event-type", eventType, "error", errSDKBusSubscribe, issuequeue.Outcome(reportErr))
 	return func() {}
 }
 
@@ -317,7 +328,12 @@ func (r *RIBManager) dispatchReplayRequest(text string) bool {
 	}
 	var req replay.Request
 	if err := json.Unmarshal(envelope.Payload, &req); err != nil {
-		logger().Warn("bgp-rib: replay-request refused", "namespace", envelope.Namespace, "error", err)
+		msg := textbuf.New().Str("bgp-rib: replay-request refused for namespace ").
+			Str(envelope.Namespace).Str(": ").Err(err).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, envelope.Namespace, msg, fixShowErrors)
+		logger().Warn("bgp-rib: replay-request refused",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"namespace", envelope.Namespace, "error", err, issuequeue.Outcome(reportErr))
 		return true
 	}
 	switch envelope.Namespace {

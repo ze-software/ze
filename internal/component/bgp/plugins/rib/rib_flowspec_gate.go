@@ -45,9 +45,16 @@ func (r *RIBManager) flowSpecGateAnswerCommand(_ string, args []string) (string,
 func (r *RIBManager) announceFlowSpecGate() error {
 	payload, err := json.Marshal(ribevents.FlowSpecGateState{Command: flowSpecGateCommand})
 	if err != nil {
-		return fmt.Errorf("encode flowspec-gate: %w", err)
+		wrapped := fmt.Errorf("encode flowspec-gate: %w", err)
+		r.gateState.setFlowSpecGateErr(wrapped.Error())
+		return wrapped
 	}
-	return r.emitGateEvent(ribevents.EventFlowSpecGate, string(payload))
+	if err := r.emitGateEvent(ribevents.EventFlowSpecGate, string(payload)); err != nil {
+		r.gateState.setFlowSpecGateErr(err.Error())
+		return err
+	}
+	r.gateState.setFlowSpecGateErr("")
+	return nil
 }
 
 // askGateOwners emits a gate-query, so the receive store announces its
@@ -55,7 +62,12 @@ func (r *RIBManager) announceFlowSpecGate() error {
 // bgp-rpki enabled validation, and a forked RIB that missed it would select
 // every path.
 func (r *RIBManager) askGateOwners() error {
-	return r.emitGateEvent(ribevents.EventGateQuery, "{}")
+	if err := r.emitGateEvent(ribevents.EventGateQuery, "{}"); err != nil {
+		r.gateState.setGateQueryErr(err.Error())
+		return err
+	}
+	r.gateState.setGateQueryErr("")
+	return nil
 }
 
 func (r *RIBManager) emitGateEvent(event, payload string) error {

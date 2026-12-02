@@ -15,7 +15,9 @@ import (
 	"sort"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -687,8 +689,16 @@ func (w *bestRowWriter) record(item RouteItem) rpc.RowRecord {
 	w.result = bestResultFor(item)
 	w.buf = w.buf[:0]
 	if err := w.encoder.Encode(&w.result); err != nil {
+		var issues *issuequeue.Queue
+		if mgr := activeManager.Load(); mgr != nil {
+			issues = mgr.issues
+		}
+		msg := textbuf.New().Str("bgp-rib: best-path row could not be encoded for ").
+			Str(item.Family.String()).Byte(' ').Str(item.Prefix).Str(": ").Err(err).String()
+		reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, item.Prefix, msg, fixShowErrors)
 		logger().Warn("best-path row could not be encoded",
-			"family", item.Family.String(), "prefix", item.Prefix, "error", err)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"family", item.Family.String(), "prefix", item.Prefix, "error", err, issuequeue.Outcome(reportErr))
 		var tb textbuf.Buffer
 		tb.Str(`{"message":"best-path row could not be encoded","family":`).
 			Quoted(item.Family.String()).

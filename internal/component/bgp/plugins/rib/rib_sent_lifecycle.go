@@ -13,9 +13,12 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // sentLifecycleWrite owns encoded command bytes, never borrowed pool storage.
@@ -316,9 +319,13 @@ func (r *RIBManager) projectRecoveryWriteLocked(destination uint64, fam family.F
 	}
 	gone, provenance := r.recoveryCandidateGone(fam, key, entry)
 	if !provenance {
+		msg := textbuf.New().Str("bgp-rib: recovery write projected without candidate provenance for destination ").
+			Uint(destination).Str(" family ").Str(fam.String()).Str(" source ").Str(entry.SourcePeer).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, entry.SourcePeer, msg, fixShowErrors)
 		logger().Warn("recovery write projected without its candidate's provenance (a Ze defect in the recovery write); "+
 			"stored without the purge check, so a survivor purged before this write stays at the destination until the next decision for the prefix",
-			"destination", destination, "family", fam, "source", entry.SourcePeer)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"destination", destination, "family", fam, "source", entry.SourcePeer, issuequeue.Outcome(reportErr))
 		return
 	}
 	if !gone {

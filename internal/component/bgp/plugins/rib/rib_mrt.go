@@ -11,11 +11,11 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/report"
 )
 
 var activeManager atomic.Pointer[RIBManager]
@@ -84,7 +84,7 @@ func (r *RIBManager) dumpRIBForMRT(visitor registry.RIBDumpVisitor) {
 	attrBuf := make([]byte, 0, 4096)
 	// Runs after the walk, with no peer or family lock held.
 	var skipped mrtSkippedRoutes
-	defer skipped.report()
+	defer skipped.report(r.issues)
 	for i := range snaps {
 		s := &snaps[i]
 		peerIdx := peerIndices[i]
@@ -185,17 +185,18 @@ type mrtSkippedRoutes struct {
 // report logs one warning and raises one recent-event report for the dump,
 // and does nothing when the dump skipped no route. The pointer receiver makes
 // a deferred call read the counts at return, not at the defer statement.
-func (s *mrtSkippedRoutes) report() {
+func (s *mrtSkippedRoutes) report(issues *issuequeue.Queue) {
 	if s.noPathID+s.noPrefixLength == 0 {
 		return
 	}
 	failure := opererr.New("The MRT RIB snapshot left out routes whose stored key is not a valid NLRI of their family",
 		"The dump file lacks those routes: writing them would record bytes their TABLE_DUMP_V2 subtype contradicts, and the RIB never stores such a key, so this is a Ze defect",
 		"Report this as a Ze defect with this log line, then request mrt dump-rib after a restart")
+	reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, "request mrt dump-rib", failure.Error(), fixShowErrors)
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
-		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents),
-			slog.Int("without-path-id", s.noPathID), slog.Int("without-prefix-length", s.noPrefixLength))...)
-	report.RaiseError("bgp-rib", diagnostic.CodeDoctorRecentEvents, "request mrt dump-rib", failure.Error())
+		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorInternalDefect),
+			slog.Int("without-path-id", s.noPathID), slog.Int("without-prefix-length", s.noPrefixLength),
+			issuequeue.Outcome(reportErr))...)
 }
 
 // mrtPrefixFamily reports whether fam is written under an RFC 6396 Section

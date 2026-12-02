@@ -107,7 +107,7 @@ func (r *RIBManager) autoExpireStale(peerOwner uint64, owner *peerGRState) {
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(a.fam, a.nlri, a.addPath, nil)
 		if ok {
-			publishBestChanges([]bestChangeEntry{change}, a.fam)
+			r.publishBestChanges([]bestChangeEntry{change}, a.fam)
 		}
 	}
 }
@@ -226,6 +226,7 @@ func doRegisterBuiltinCommands() {
 		handler CommandHandler
 	}{
 		{[]string{"request bgp rib recovery"}, "Read source-owned DOWN recovery", (*RIBManager).recoveryCommand},
+		{[]string{cmdDrainReplay}, "Replay Adj-RIB-Out for BGP graceful shutdown drain", (*RIBManager).drainReplayCommand},
 		{[]string{flowSpecGateCommand}, "Answer the FlowSpec lookup for another process", (*RIBManager).flowSpecGateAnswerCommand},
 		{[]string{cmdFleetSourceBGPRIB}, "Read BGP RIB route count for fleet sampling", (*RIBManager).fleetSourceCommand},
 		{[]string{"show bgp rib status"}, "Show RIB status (peer count, route counts)",
@@ -583,20 +584,20 @@ func (r *RIBManager) validateIPv6NextHop(peer netip.Addr, fam family.Family) err
 	r.peerMu.RUnlock()
 	if len(contexts) == 0 {
 		// Unknown peer (injected, no prior session). Accept any valid IP.
-		logger().Warn("peer not known, accepting IPv6 next-hop without capability check", "peer", peer)
+		r.reportInjectNoSession(peer, "the peer has no active session", 0)
 		return nil
 	}
 
 	for _, context := range contexts {
 		if context == 0 {
-			logger().Warn("peer has no encoding context, accepting IPv6 next-hop without capability check", "peer", peer)
+			r.reportInjectNoSession(peer, "the peer has no negotiated encoding context", 0)
 			continue
 		}
 		// The explicit address-wide operator check must honor every observed
 		// session at that address, without choosing one as source authority.
 		ctx := bgpctx.Registry.Get(context)
 		if ctx == nil {
-			logger().Warn("encoding context not found, accepting IPv6 next-hop", "peer", peer, "context-id", context)
+			r.reportInjectNoSession(peer, "its negotiated encoding context was not found", context)
 			continue
 		}
 		if ctx.ExtendedNextHopFor(fam) == 0 {
@@ -846,7 +847,7 @@ func (r *RIBManager) inboundEmpty(selectorStr string) any {
 	r.reconcileSourceKeys(sourceKeys)
 	for _, key := range manualKeys {
 		if change, changed := r.checkBestPathChange(key.fam, key.nlriBytes, key.addPath, nil); changed {
-			publishBestChanges([]bestChangeEntry{change}, key.fam)
+			r.publishBestChanges([]bestChangeEntry{change}, key.fam)
 		}
 	}
 
@@ -1522,7 +1523,7 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(a.fam, a.nlri, a.addPath, nil)
 		if ok {
-			publishBestChanges([]bestChangeEntry{change}, a.fam)
+			r.publishBestChanges([]bestChangeEntry{change}, a.fam)
 		}
 	}
 	refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
@@ -1681,6 +1682,7 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 	var candidates []*Candidate
 	var unresolved []unresolvedCandidate
 	var unresolvedSRv6 []unresolvedCandidate
+	var selfExcluded []unresolvedCandidate
 	// Loaded ONCE, so every candidate for this prefix is judged against the same
 	// set of this speaker's own addresses (rib_self_nexthop.go). A per-candidate
 	// load could straddle a session change and admit one route while excluding
@@ -1714,7 +1716,18 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 		}
 		for i := range paths {
 			path := &paths[i]
-			if !r.candidateAdmitted(fam, peerRIB, path.Entry, selfNextHops) {
+			admitted, selfNH := r.candidateAdmittedWithSelf(fam, peerRIB, path.Entry, selfNextHops)
+			if !admitted {
+				if recordSideEffects && selfNH.IsValid() {
+					selfExcluded = append(selfExcluded, unresolvedCandidate{
+						owner:         owner,
+						peerAddr:      peerRIB.PeerAddr(),
+						pathID:        path.PathID,
+						addPath:       peerAddPath,
+						displayPrefix: pfx.String(),
+						nextHop:       selfNH,
+					})
+				}
 				path.Release()
 				continue
 			}
@@ -1768,11 +1781,12 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 		candidates = gate.filter(candidates)
 	}
 	if requiresResolution {
-		candidates, unresolved, unresolvedSRv6 = r.appendManualCandidatesLocked(candidates, unresolved, unresolvedSRv6, fam, pfx, selfNextHops, admission)
+		candidates, unresolved, unresolvedSRv6, selfExcluded = r.appendManualCandidatesLocked(candidates, unresolved, unresolvedSRv6, selfExcluded, fam, pfx, selfNextHops, admission)
 	}
 	if recordSideEffects {
 		r.unresolvedNextHops.reconcilePrefixRoute(fam, pfx, unresolved)
 		r.unresolvedSRv6SIDs.reconcilePrefixRoute(fam, pfx, unresolvedSRv6)
+		r.selfExcludedNextHops.reconcilePrefixRoute(fam, pfx, selfExcluded)
 	}
 	return candidates
 }
@@ -1804,6 +1818,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 	var candidates []*Candidate
 	var unresolved []unresolvedCandidate
 	var unresolvedSRv6 []unresolvedCandidate
+	var selfExcluded []unresolvedCandidate
 	selfNextHops := r.selfNextHops.Load()
 	// Stack-backed for the same reason gatherPrefixCandidatesLocked's is.
 	var pathsArray [4]storage.PrefixPath
@@ -1832,7 +1847,18 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 				path.Release()
 				continue
 			}
-			if !r.candidateAdmitted(fam, peerRIB, path.Entry, selfNextHops) {
+			admitted, selfNH := r.candidateAdmittedWithSelf(fam, peerRIB, path.Entry, selfNextHops)
+			if !admitted {
+				if recordSideEffects && selfNH.IsValid() {
+					selfExcluded = append(selfExcluded, unresolvedCandidate{
+						owner:         owner,
+						peerAddr:      peerRIB.PeerAddr(),
+						pathID:        path.PathID,
+						addPath:       peerAddPath,
+						displayPrefix: path.Route,
+						nextHop:       selfNH,
+					})
+				}
 				path.Release()
 				continue
 			}
@@ -1881,6 +1907,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 	if recordSideEffects {
 		r.unresolvedNextHops.reconcileOpaqueRoute(fam, routeKey, unresolved)
 		r.unresolvedSRv6SIDs.reconcileOpaqueRoute(fam, routeKey, unresolvedSRv6)
+		r.selfExcludedNextHops.reconcileOpaqueRoute(fam, routeKey, selfExcluded)
 	}
 	return candidates
 }
@@ -1904,13 +1931,20 @@ func releaseCandidates(candidates []*Candidate) {
 // process at all: the RFC 9252 SRv6 and RFC 4271 Section 5.1.3 exclusions, the
 // same for every family.
 func (r *RIBManager) candidateAdmitted(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) bool {
+	admitted, _ := r.candidateAdmittedWithSelf(fam, peerRIB, entry, selfNextHops)
+	return admitted
+}
+
+// candidateAdmittedWithSelf evaluates candidateAdmitted and returns the
+// excluded self NEXT_HOP address when RFC 4271 Section 5.1.3 rejects the path.
+func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (bool, netip.Addr) {
 	// RFC 8212 Section 3: an applied import denial excludes the path in place.
 	if !peerRIB.SourcePolicyEligible(entry.SourcePolicyEpoch) {
-		return false
+		return false, netip.Addr{}
 	}
 	// RFC 9252 Section 5: path with SRv6 Service TLVs but no valid SID is ineligible.
 	if isSRv6Ineligible(fam, entry) {
-		return false
+		return false, netip.Addr{}
 	}
 	// RFC 4271 Section 5.1.3: "A BGP speaker SHALL NOT install a route with
 	// itself as the next hop." A route naming one of this speaker's own
@@ -1934,13 +1968,15 @@ func (r *RIBManager) candidateAdmitted(fam family.Family, peerRIB *storage.PeerR
 			// SHOULD be ignored". A guard that drops a route in silence is how
 			// "routes vanish sometimes" gets reported instead of the cause.
 			logger().Warn("route excluded from best-path: its next hop is this speaker's own address",
+				"code", codeDoctorBGPNextHopSelfExcluded,
 				"peer", peerRIB.PeerAddr(), "next-hop", nh, "family", fam,
 				"rfc", "RFC 4271 Section 5.1.3",
-				"action", "route not installed; another path to this prefix is used if one exists")
-			return false
+				"action", "route not installed; another path to this prefix is used if one exists",
+				"fix", fixShowBGPRIB)
+			return false, nh
 		}
 	}
-	return true
+	return true, netip.Addr{}
 }
 
 // extractCandidate builds a Candidate from a RouteEntry by reading pool handles.

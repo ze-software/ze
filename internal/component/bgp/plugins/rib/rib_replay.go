@@ -103,7 +103,7 @@ func (r *RIBManager) collectPeerUpReplay(destinationOwner uint64, seenBefore boo
 	// non-empty Adj-RIB-Out here means the reordering actually happened and a
 	// duplicate was suppressed, which is invisible everywhere else.
 	if n := len(r.ribOut[destinationOwner]); n > 0 {
-		logger().Warn("adj-rib-out replay skipped on a peer's first session: entries were recorded by this session's own sends",
+		logger().Info("adj-rib-out replay skipped on a peer's first session: entries were recorded by this session's own sends",
 			"peer", destinationOwner, "families", n)
 	}
 	return nil
@@ -391,14 +391,25 @@ func (r *RIBManager) signalReplayReadyContext(parent context.Context, peerAddr s
 	command := tb.Str("request peer ").Str(peerAddr).Str(" plugin session ready session ").Uint(initialReplay).String()
 	if r.dispatchHook != nil {
 		r.dispatchHook(command)
+		r.clearSessionReadyFailure(peerAddr)
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	status, _, err := r.plugin.DispatchCommand(ctx, command)
-	if err != nil || status == statusError {
-		logger().Warn("initial replay ready failed", "peer", peerAddr, "session", initialReplay, "status", status, "error", err)
+	if err != nil {
+		if parent.Err() != nil {
+			r.clearSessionReadyFailure(peerAddr)
+			return
+		}
+		r.recordSessionReadyFailure(peerAddr, initialReplay, status, err)
+		return
 	}
+	if status == statusError {
+		r.recordSessionReadyFailure(peerAddr, initialReplay, status, nil)
+		return
+	}
+	r.clearSessionReadyFailure(peerAddr)
 }
 
 // replayRoutesWithCursor replays routes using cursor mode for efficiency.

@@ -678,7 +678,7 @@ func (r *RIBManager) emitFlowSpecChanges(previous, next *flowSpecState) {
 			}
 			change := old.change
 			change.Action = routeaction.Withdraw
-			publishBestChanges([]bestChangeEntry{change}, rule.family)
+			r.publishBestChanges([]bestChangeEntry{change}, rule.family)
 			r.emitFlowSpec(&ribevents.FlowSpecChange{Family: rule.family, NLRI: []byte(rule.nlri), Withdraw: true})
 		}
 	}
@@ -694,13 +694,14 @@ func (r *RIBManager) emitFlowSpecChanges(previous, next *flowSpecState) {
 				change.Action = routeaction.Update
 			}
 		}
-		publishBestChanges([]bestChangeEntry{change}, rule.family)
+		r.publishBestChanges([]bestChangeEntry{change}, rule.family)
 		r.emitFlowSpec(&ribevents.FlowSpecChange{Family: rule.family, NLRI: []byte(rule.nlri),
 			ExtendedCommunities: bytes.Clone(winner.communities), IPv6ExtendedCommunities: bytes.Clone(winner.ipv6Communities)})
 	}
 	if len(validation) > 0 {
 		if _, err := ribevents.ValidationChange.Emit(bus, validation); err != nil {
-			logger().Warn("FlowSpec export reconciliation failed", "error", err)
+			r.reportEventNotEmitted(ribevents.EventValidationChange, "bgp-rs, bgp-rr, and FlowSpec export consumers",
+				"FlowSpec export reconciliation failed", err)
 		}
 	}
 }
@@ -708,7 +709,8 @@ func (r *RIBManager) emitFlowSpecChanges(previous, next *flowSpecState) {
 func (r *RIBManager) emitFlowSpec(change *ribevents.FlowSpecChange) {
 	if bus := getEventBus(); bus != nil {
 		if _, err := ribevents.FlowSpecChanged.Emit(bus, change); err != nil {
-			logger().Warn("FlowSpec selection event failed", "error", err)
+			r.reportEventNotEmitted(eventFlowSpecChange, "flowspec-firewall and FlowSpec consumers",
+				"FlowSpec selection event failed", err)
 		}
 	}
 }

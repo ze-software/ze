@@ -348,6 +348,81 @@ func (t *unresolvedNextHopTracker) snapshot() ([]unresolvedSample, int) {
 	return samples, t.overflowTotal
 }
 
+// peerExclusionSummary aggregates tracked and overflow exclusions for one peer
+// so runtimeHealthDoctorCheck can emit one warning per peer naming peer,
+// prefix count, and next hop(s).
+type peerExclusionSummary struct {
+	peerAddr   string
+	count      int
+	nextHops   []netip.Addr
+	overflowed bool
+}
+
+func (t *unresolvedNextHopTracker) snapshotByPeer() ([]peerExclusionSummary, int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if len(t.entries) == 0 {
+		if t.overflowTotal == 0 {
+			return nil, 0
+		}
+	}
+
+	type peerAcc struct {
+		count      int
+		nextHops   []netip.Addr
+		overflowed bool
+	}
+	byPeer := make(map[string]*peerAcc)
+	getAcc := func(addr string) *peerAcc {
+		if addr == "" {
+			addr = unknownPeerLabel
+		}
+		acc := byPeer[addr]
+		if acc == nil {
+			acc = &peerAcc{}
+			byPeer[addr] = acc
+		}
+		return acc
+	}
+
+	for k, v := range t.entries {
+		acc := getAcc(k.peerAddr)
+		acc.count++
+		if v.nextHop.IsValid() && !slices.Contains(acc.nextHops, v.nextHop) {
+			acc.nextHops = append(acc.nextHops, v.nextHop)
+		}
+	}
+	for p, n := range t.overflowByPeer {
+		if n <= 0 {
+			continue
+		}
+		acc := getAcc(p.address)
+		acc.count += n
+		acc.overflowed = true
+	}
+
+	out := make([]peerExclusionSummary, 0, len(byPeer))
+	for addr, acc := range byPeer {
+		slices.SortFunc(acc.nextHops, func(a, b netip.Addr) int {
+			return a.Compare(b)
+		})
+		if len(acc.nextHops) > maxUnresolvedDoctorSamples {
+			acc.nextHops = acc.nextHops[:maxUnresolvedDoctorSamples]
+		}
+		out = append(out, peerExclusionSummary{
+			peerAddr:   addr,
+			count:      acc.count,
+			nextHops:   acc.nextHops,
+			overflowed: acc.overflowed,
+		})
+	}
+	slices.SortFunc(out, func(a, b peerExclusionSummary) int {
+		return cmp.Compare(a.peerAddr, b.peerAddr)
+	})
+	return out, t.overflowOther
+}
+
 func (t *unresolvedNextHopTracker) removeKeyFromRouteIndexLocked(k unresolvedEntryKey) {
 	keys := t.byRoute[k.route]
 	for i := range keys {
@@ -516,47 +591,57 @@ func nextHopMetricsDoctorDeclaration() rpc.DoctorCheckDecl {
 }
 
 // purgeUnresolvedByOwner purges tracked and overflow entries for peer across
-// both the next-hop and SRv6 Service SID trackers.
+// the next-hop, SRv6 Service SID, and next-hop-self exclusion trackers.
 func (r *RIBManager) purgeUnresolvedByOwner(peer bestPeer) {
 	r.unresolvedNextHops.purgeByOwner(peer)
 	r.unresolvedSRv6SIDs.purgeByOwner(peer)
+	r.selfExcludedNextHops.purgeByOwner(peer)
 }
 
 // purgeUnresolvedByPeerAddr purges tracked and overflow entries matching
-// peerAddr across both the next-hop and SRv6 Service SID trackers.
+// peerAddr across the next-hop, SRv6 Service SID, and next-hop-self trackers.
 func (r *RIBManager) purgeUnresolvedByPeerAddr(peerAddr string) {
 	r.unresolvedNextHops.purgeByPeerAddr(peerAddr)
 	r.unresolvedSRv6SIDs.purgeByPeerAddr(peerAddr)
+	r.selfExcludedNextHops.purgeByPeerAddr(peerAddr)
 }
 
-// clearAllUnresolved clears both unresolved trackers when no BGP routes remain.
+// clearAllUnresolved clears all exclusion trackers when no BGP routes remain.
 func (r *RIBManager) clearAllUnresolved() {
 	r.unresolvedNextHops.clearAll()
 	r.unresolvedSRv6SIDs.clearAll()
+	r.selfExcludedNextHops.clearAll()
 }
 
-// clearUnresolvedOverflow resets overflow counters on both unresolved trackers
+// clearUnresolvedOverflow resets overflow counters on all exclusion trackers
 // before a full-table reselection scan.
 func (r *RIBManager) clearUnresolvedOverflow() {
 	r.unresolvedNextHops.clearOverflow()
 	r.unresolvedSRv6SIDs.clearOverflow()
+	r.selfExcludedNextHops.clearOverflow()
 }
 
-// hasAnyUnresolved reports whether either unresolved tracker holds entries.
+// hasAnyUnresolved reports whether any exclusion tracker holds entries.
 func (r *RIBManager) hasAnyUnresolved() bool {
 	if r.unresolvedNextHops.total.Load() != 0 {
 		return true
 	}
-	return r.unresolvedSRv6SIDs.total.Load() != 0
+	if r.unresolvedSRv6SIDs.total.Load() != 0 {
+		return true
+	}
+	return r.selfExcludedNextHops.total.Load() != 0
 }
 
-// hasAnyUnresolvedOverflow reports whether either unresolved tracker currently
+// hasAnyUnresolvedOverflow reports whether any exclusion tracker currently
 // has overflow beyond maxTrackedUnresolvedNextHops.
 func (r *RIBManager) hasAnyUnresolvedOverflow() bool {
 	if r.unresolvedNextHops.hasOverflow() {
 		return true
 	}
-	return r.unresolvedSRv6SIDs.hasOverflow()
+	if r.unresolvedSRv6SIDs.hasOverflow() {
+		return true
+	}
+	return r.selfExcludedNextHops.hasOverflow()
 }
 
 // doctorCheck dispatches Stage 1 declared runtime doctor checks for this RIB.

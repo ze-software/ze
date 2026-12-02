@@ -14,7 +14,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -39,20 +42,31 @@ var (
 // not negotiate capabilities), so add-path is always false.
 func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody []byte) error {
 	if len(updateBody) < 4 {
-		logger().Warn("inject-wire-route: UPDATE body too short", "protocol", protocol, "peer", peerKey, "len", len(updateBody))
+		msg := textbuf.New().Str("bgp-rib: monitored UPDATE for protocol ").Str(protocol).
+			Str(" peer ").Str(peerKey).Str(" is too short (").Int(int64(len(updateBody))).Str(" bytes)").String()
+		reportErr := raiseTransientIssue(r.issues, "doctor-bmp-malformed-message", peerKey, msg, fixShowErrors)
+		logger().Warn("inject-wire-route: UPDATE body too short",
+			"code", "doctor-bmp-malformed-message", "protocol", protocol, "peer", peerKey,
+			"len", len(updateBody), issuequeue.Outcome(reportErr))
 		return nil
 	}
 
 	protoID, ok := redistevents.ProtocolIDOf(protocol)
 	if !ok {
-		logger().Warn("inject-wire-route: unknown protocol", "protocol", protocol)
+		msg := textbuf.New().Str("bgp-rib: inject-wire-route received unknown protocol ").Quoted(protocol).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, protocol, msg, fixShowErrors)
+		logger().Warn("inject-wire-route: unknown protocol",
+			"code", diagnostic.CodeDoctorInternalDefect, "protocol", protocol, issuequeue.Outcome(reportErr))
 		return nil
 	}
 	if protoID == bgpProtocolID {
 		// Authenticated received BGP lives in the owner-keyed bgpPeers.
 		// Its BGP protocol slot is reserved for explicit manual forwarding
 		// input, never an alternate raw receive path.
-		logger().Warn("inject-wire-route rejected: protocol \"bgp\" must use the BGP UPDATE path, not protocol injection", "peer", peerKey)
+		msg := textbuf.New().Str("bgp-rib: inject-wire-route rejected protocol bgp for peer ").Str(peerKey).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, peerKey, msg, fixShowErrors)
+		logger().Warn("inject-wire-route rejected: protocol \"bgp\" must use the BGP UPDATE path, not protocol injection",
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peerKey, issuequeue.Outcome(reportErr))
 		return errInjectWireRouteBGPProtocol
 	}
 
@@ -192,7 +206,10 @@ func registerInjectCommands() {
 	}
 	for _, c := range cmds {
 		if err := registerCommand(c.name, c.help, c.handler); err != nil {
-			logger().Warn("inject command registration failed", "command", c.name, "error", err)
+			registry.RecordSetup("bgp-rib", registry.SetupFailedSoft,
+				"inject command registration failed ("+c.name+"): "+err.Error()+"; run ze show plugin list")
+			logger().Warn("inject command registration failed",
+				"code", "doctor-plugin-setup-failed", "command", c.name, "error", err, "fix", "ze show plugin list")
 		}
 	}
 	// The grammar is the model's, not this sentence's: ze-rib-cmd.yang

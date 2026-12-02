@@ -15,12 +15,12 @@ import (
 // later releaseCandidates for every returned snapshot.
 func (r *RIBManager) appendManualCandidatesLocked(
 	candidates []*Candidate,
-	unresolved, unresolvedSRv6 []unresolvedCandidate,
+	unresolved, unresolvedSRv6, selfExcluded []unresolvedCandidate,
 	fam family.Family,
 	prefix netip.Prefix,
 	selfNextHops *[]netip.Addr,
 	admission candidateAdmission,
-) ([]*Candidate, []unresolvedCandidate, []unresolvedCandidate) {
+) ([]*Candidate, []unresolvedCandidate, []unresolvedCandidate, []unresolvedCandidate) {
 	recordSideEffects := admission.recordsSideEffects()
 	var inline [4]storage.PrefixPath
 	for address, routes := range r.ribInPool[bgpProtocolID] {
@@ -38,7 +38,18 @@ func (r *RIBManager) appendManualCandidatesLocked(
 		}
 		for i := range paths {
 			path := &paths[i]
-			if !r.candidateAdmitted(fam, routes, path.Entry, selfNextHops) {
+			admitted, selfNH := r.candidateAdmittedWithSelf(fam, routes, path.Entry, selfNextHops)
+			if !admitted {
+				if recordSideEffects && selfNH.IsValid() {
+					selfExcluded = append(selfExcluded, unresolvedCandidate{
+						owner:         0,
+						peerAddr:      address,
+						pathID:        path.PathID,
+						addPath:       addPath,
+						displayPrefix: prefix.String(),
+						nextHop:       selfNH,
+					})
+				}
 				path.Release()
 				continue
 			}
@@ -79,7 +90,7 @@ func (r *RIBManager) appendManualCandidatesLocked(
 			candidates = append(candidates, candidate)
 		}
 	}
-	return candidates, unresolved, unresolvedSRv6
+	return candidates, unresolved, unresolvedSRv6, selfExcluded
 }
 
 // commitReceivedAdvertise commits the learned scope independently of the

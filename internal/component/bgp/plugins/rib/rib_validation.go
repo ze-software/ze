@@ -10,11 +10,14 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/store"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // validationEligible reads the receive gate for this exact stored generation.
@@ -42,7 +45,10 @@ func (r *RIBManager) validationEligible(peer netip.Addr, peerOwner, connectionID
 func (r *RIBManager) dispatchText(jsonStr string) {
 	routes, matched, err := ribevents.DecodeValidationChange(jsonStr)
 	if err != nil {
-		logger().Warn("bgp-rib: validation-change refused", "error", err)
+		msg := textbuf.New().Str("bgp-rib: validation-change event refused: ").Err(err).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, "validation-change", msg, fixShowErrors)
+		logger().Warn("bgp-rib: validation-change refused",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err, issuequeue.Outcome(reportErr))
 		return
 	}
 	if matched {
@@ -51,11 +57,15 @@ func (r *RIBManager) dispatchText(jsonStr string) {
 	}
 	gate, matched, err := ribevents.DecodeValidationGate(jsonStr)
 	if err != nil {
-		logger().Warn("bgp-rib: validation-gate refused", "error", err)
+		msg := textbuf.New().Str("bgp-rib: validation-gate event refused: ").Err(err).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, "validation-gate", msg, fixShowErrors)
+		logger().Warn("bgp-rib: validation-gate refused",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err, issuequeue.Outcome(reportErr))
 		return
 	}
 	if matched {
 		ribevents.NoteValidationGate(gate)
+		r.gateState.setGateQueryErr("")
 		return
 	}
 	if r.dispatchReplayRequest(jsonStr) {
@@ -63,7 +73,8 @@ func (r *RIBManager) dispatchText(jsonStr string) {
 	}
 	if ribevents.IsGateQuery(jsonStr) {
 		if err := r.announceFlowSpecGate(); err != nil {
-			logger().Error("bgp-rib: flowspec-gate not announced again: a reader that subscribed late reads no FlowSpec rule", "error", err)
+			logger().Error("bgp-rib: flowspec-gate not announced again: a reader that subscribed late reads no FlowSpec rule",
+				"code", codeDoctorBGPRIBGateUnannounced, "fix", r.advertiseRepair(), "error", err)
 		}
 		return
 	}
@@ -76,7 +87,11 @@ func (r *RIBManager) dispatchText(jsonStr string) {
 	}
 	event, err := parseEvent([]byte(jsonStr))
 	if err != nil {
-		logger().Warn("parse error", "error", err, "line", jsonStr[:min(100, len(jsonStr))])
+		msg := textbuf.New().Str("bgp-rib: failed to parse BGP event JSON: ").Err(err).String()
+		reportErr := raiseTransientIssue(r.issues, diagnostic.CodeDoctorInternalDefect, "event-parse", msg, fixShowErrors)
+		logger().Warn("parse error",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err,
+			"line", jsonStr[:min(100, len(jsonStr))], issuequeue.Outcome(reportErr))
 		return // Don't fail on parse errors
 	}
 	r.dispatch(event)
@@ -114,7 +129,7 @@ func (r *RIBManager) validationChanged(changes []ribevents.ValidationRoute) {
 		wire = buf[:off+len(wire)]
 		change, changed := r.checkBestPathChange(key.Family, wire, addPath, nil)
 		if changed {
-			publishBestChanges([]bestChangeEntry{change}, key.Family)
+			r.publishBestChanges([]bestChangeEntry{change}, key.Family)
 		}
 	}
 }
@@ -158,6 +173,7 @@ func receivedFamilyAttrs(event *Event, fam family.Family, raw []byte) ([]byte, e
 // reconcileReceived runs after the JSON receive path releases peerMu, matching
 // the structured path's best-path publication for both adds and withdrawals.
 func (r *RIBManager) reconcileReceived(event *Event) {
+	peer := event.GetPeerAddress()
 	for _, fam := range event.RawWithdrawnFamilies() {
 		if r.selectionDefer.isDeferred(fam) {
 			continue
@@ -168,7 +184,7 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 		if err != nil {
 			continue
 		}
-		r.reconcileReceivedNLRIs(fam, withdrawn, event.AddPath[fam], true)
+		r.reconcileReceivedNLRIs(peer, fam, withdrawn, event.AddPath[fam], true)
 	}
 	for _, fam := range event.RawNLRIFamilies() {
 		if r.selectionDefer.isDeferred(fam) {
@@ -179,7 +195,7 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 		if err != nil {
 			continue
 		}
-		r.reconcileReceivedNLRIs(fam, nlri, event.AddPath[fam], false)
+		r.reconcileReceivedNLRIs(peer, fam, nlri, event.AddPath[fam], false)
 	}
 }
 
@@ -192,17 +208,19 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 //
 // Announcements instead carry a label stack. Registered keys strip those fields
 // for CIDR elections; opaque elections retain their native NLRI and action.
-func (r *RIBManager) reconcileReceivedNLRIs(fam family.Family, data []byte, addPath, withdraw bool) {
+func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data []byte, addPath, withdraw bool) {
 	if !nlrisplit.Supported(fam) {
 		return
 	}
 	split := nlrisplit.Split
+	op := nlriOpAnnounce
 	if withdraw {
 		split = nlrisplit.SplitWithdrawn
+		op = nlriOpWithdrawal
 	}
 	prefixes, err := split(fam, data, addPath)
 	if err != nil {
-		logger().Warn("receive reconciliation: split error", "family", fam.String(), "error", err, "parsed", len(prefixes))
+		r.noteNLRISplitFailure(peer, fam, op, err, len(prefixes))
 	}
 	cidr := nlrisplit.KeysByCIDR(fam)
 	for _, wire := range prefixes {
@@ -224,7 +242,7 @@ func (r *RIBManager) reconcileReceivedNLRIs(fam family.Family, data []byte, addP
 		// RFC 8277 Section 2.4: opaque route keys still need withdrawal context.
 		change, changed := r.checkRouteBestChange(fam, wire, electionAddPath, withdraw, nil)
 		if changed {
-			publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishBestChanges([]bestChangeEntry{change}, fam)
 		}
 	}
 }

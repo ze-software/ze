@@ -40,6 +40,12 @@ const (
 	// eBGP cannot be decided for its routes. An UPDATE arrives only in
 	// Established, so only a Ze defect produces it.
 	receivedDropNoPeerAS
+	// receivedDropBadPeerAddress: the event carries an empty or unparseable peer address.
+	receivedDropBadPeerAddress
+	// receivedDropMissingRawFields: the JSON event carries no raw wire fields (requires format=full).
+	receivedDropMissingRawFields
+	// receivedDropInvalidNextHop: the received event's next hop could not be read into path attributes.
+	receivedDropInvalidNextHop
 	receivedDropReasons // the count of reasons; not a reason
 )
 
@@ -52,6 +58,12 @@ func (d receivedDropReason) why() string {
 		return "its path attributes could not be read"
 	case receivedDropNoPeerAS:
 		return "the event named no negotiated peer AS"
+	case receivedDropBadPeerAddress:
+		return "the event carried an empty or invalid peer address"
+	case receivedDropMissingRawFields:
+		return "the event carried no raw wire fields"
+	case receivedDropInvalidNextHop:
+		return "its next hop could not be read"
 	case receivedDropUnspecified, receivedDropReasons:
 		return "an unknown reason"
 	}

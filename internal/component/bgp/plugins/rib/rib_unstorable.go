@@ -31,5 +31,5 @@ func (r *RIBManager) reportUnstorableFamily(peer string, fam family.Family) {
 	logger().Warn("bgp-rib: routes of a negotiated family are not stored: no NLRI splitter is "+
 		"registered for it, so they are not selected, shown or re-sent; load the plugin that "+
 		"decodes the family, or remove it from the peer's `family` list",
-		"peer", peer, "family", fam.String())
+		"code", codeDoctorBGPFamilyUnstorable, "peer", peer, "family", fam.String(), "fix", fixUnstorableFamily)
 }

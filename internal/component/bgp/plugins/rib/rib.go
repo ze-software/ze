@@ -25,6 +25,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -34,19 +35,20 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -327,6 +329,7 @@ type RIBManager struct {
 	peerReplayGen uint64
 	// plugin is the SDK plugin handle for engine RPCs (update-route, subscribe-events).
 	plugin           *sdk.Plugin
+	issues           *issuequeue.Queue
 	sourceLeases     *ribSourceLeases
 	selectedDispatch *selectedDispatch
 
@@ -484,6 +487,23 @@ type RIBManager struct {
 	// unresolvable SRv6 Service SID (RFC 9252 Sections 5 and 6) with the same
 	// 4096-entry bound and lock discipline (rib_next_hop_doctor.go).
 	unresolvedSRv6SIDs unresolvedNextHopTracker
+
+	// selfExcludedNextHops records routes excluded from Phase 2 because their
+	// NEXT_HOP is this speaker's own address (RFC 4271 Section 5.1.3 / 6.3),
+	// with the same 4096-entry bound and lock discipline (doctor_runtime.go).
+	selfExcludedNextHops unresolvedNextHopTracker
+
+	// nlriSplitFailures records per-peer active received NLRI split failures
+	// until the peer resets or disconnects (doctor_runtime.go).
+	nlriSplitFailures nlriSplitTracker
+
+	// gateState records active FlowSpec gate announcement and validation
+	// gate-query failures until a later attempt succeeds (doctor_runtime.go).
+	gateState gateAnnounceState
+
+	// sessionReadyFailures records peers whose session-ready report is still
+	// owed until delivered or the peer resets (doctor_runtime.go).
+	sessionReadyFailures sessionReadyTracker
 
 	// flowSpec is the immutable authorization and winning-action snapshot.
 	// flowSpecMu serializes recomputation; events run after it is released.
@@ -843,12 +863,16 @@ func runRIBPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-rib", conn)
 	defer func() { _ = p.Close() }()
 
+	issues := issuequeue.Start(p)
+	defer issues.Stop()
+
 	// Populate the command table before creating the manager. init() has
 	// already built it, through commandDecls(), and sync.Once makes this the
 	// cheap restatement of the requirement rather than a second build.
 	registerBuiltinCommands()
 
 	r := newRIBManager(p)
+	r.issues = issues
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	selected, err := newSelectedDispatch(ctx, p.SelectRoutes, r.signalSelectedReady, r.reportSelectedDestinations)
@@ -956,10 +980,12 @@ func runRIBPlugin(conn net.Conn) int {
 		// forwarded or replayed, every path refused while validation is on),
 		// so it is logged rather than stopping the RIB.
 		if err := r.announceFlowSpecGate(); err != nil {
-			logger().Error("bgp-rib: flowspec-gate not announced: a process without this RIB's lookup forwards and replays no FlowSpec rule", "error", err)
+			logger().Error("bgp-rib: flowspec-gate not announced: a process without this RIB's lookup forwards and replays no FlowSpec rule",
+				"code", codeDoctorBGPRIBGateUnannounced, "fix", r.advertiseRepair(), "error", err)
 		}
 		if err := r.askGateOwners(); err != nil {
-			logger().Error("bgp-rib: gate-query not sent: a validation gate enabled before this RIB subscribed stays unknown here", "error", err)
+			logger().Error("bgp-rib: gate-query not sent: a validation gate enabled before this RIB subscribed stays unknown here",
+				"code", codeDoctorBGPRIBGateUnannounced, "fix", r.advertiseRepair(), "error", err)
 		}
 		if r.forkRIB != nil {
 			if _, err := p.RouteMetrics(ctx, nil); err != nil {
@@ -1020,7 +1046,7 @@ func (r *RIBManager) updateRouteContext(parent context.Context, peerSelector str
 	defer cancel()
 	_, _, err := r.plugin.UpdateRoute(ctx, peerSelector, command)
 	if err != nil {
-		logger().Warn("update-route failed", "peer", peerSelector, "error", err)
+		r.reportForwardRefused(forwardOpUpdateRoute, peerSelector, "", err)
 	}
 }
 
@@ -1052,7 +1078,7 @@ func (r *RIBManager) updateRouteWithMetaContext(parent context.Context, peerSele
 func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.UpdateRouteInput) error {
 	if r.updateRefuseHook != nil {
 		if err := r.updateRefuseHook(input); err != nil {
-			logger().Warn("update-route-with-meta failed", "peer", input.PeerSelector, "error", err)
+			r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
 			return err
 		}
 	}
@@ -1071,7 +1097,7 @@ func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.Update
 	defer cancel()
 	_, _, err := r.plugin.UpdateRouteRequest(ctx, input)
 	if err != nil {
-		logger().Warn("update-route-with-meta failed", "peer", input.PeerSelector, "error", err)
+		r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
 	}
 	return err
 }
@@ -1089,8 +1115,13 @@ func (r *RIBManager) dispatchPeerAction(peerSelector, action string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, _, err := r.plugin.DispatchCommand(ctx, command); err != nil {
-		logger().Warn("dispatch peer-action failed", "peer", peerSelector, "action", action, "error", err)
+	status, _, err := r.plugin.DispatchCommand(ctx, command)
+	if err != nil {
+		r.reportForwardRefused(forwardOpDispatchPeerAction, peerSelector, action, err)
+		return
+	}
+	if status == statusError {
+		r.reportForwardRefused(forwardOpDispatchPeerAction, peerSelector, action, errors.New("engine returned status error"))
 	}
 }
 
@@ -1148,7 +1179,8 @@ func (r *RIBManager) handleSent(event *Event) {
 	}
 	address, err := parsePeerAddr(event.GetPeerAddress())
 	if err != nil {
-		logger().Warn("sent event dropped", "error", err)
+		logger().Warn("sent event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("sent-event/"+event.GetPeerAddress(), "sent event dropped due to invalid peer address", err)
 		return
 	}
 	destinationOwner := event.PeerOwner
@@ -1161,7 +1193,8 @@ func (r *RIBManager) handleSent(event *Event) {
 	}
 	sourcePaths, sourceErr := sentPathSources(event.RouteMeta)
 	if sourceErr != nil {
-		logger().Warn("sent source provenance dropped", "error", sourceErr)
+		logger().Warn("sent source provenance dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", sourceErr)
+		r.reportInternalDefect("sent-provenance/"+address.String(), "sent source provenance dropped", sourceErr)
 		return
 	}
 	sourceID, _ := sentUint32(event.RouteMeta["source-id"])
@@ -1253,12 +1286,14 @@ func (r *RIBManager) handleSent(event *Event) {
 				for _, nlriVal := range op.NLRIs {
 					prefix, pathID := parseNLRIValue(nlriVal)
 					if prefix == "" {
-						logger().Warn("sent: invalid nlri value", "peer", destinationOwner, "family", fam)
+						logger().Warn("sent: invalid nlri value", "code", diagnostic.CodeDoctorInternalDefect, "peer", destinationOwner, "family", fam)
+						r.reportInternalDefect("sent-nlri/"+fam.String(), "sent event carried empty NLRI value", nil)
 						continue
 					}
 					pfx, err := netip.ParsePrefix(prefix)
 					if err != nil {
-						logger().Warn("sent: invalid prefix", "peer", destinationOwner, "prefix", prefix)
+						logger().Warn("sent: invalid prefix", "code", diagnostic.CodeDoctorInternalDefect, "peer", destinationOwner, "prefix", prefix)
+						r.reportInternalDefect("sent-prefix/"+prefix, "sent event carried invalid prefix", err)
 						continue
 					}
 					key := ribOutKey{Prefix: pfx.Masked(), PathID: pathID}
@@ -1434,12 +1469,12 @@ func sentFamilyNextHop(event *Event, fam family.Family) string {
 // Requires format=full (raw-attributes, raw-nlri fields).
 func (r *RIBManager) handleReceived(event *Event) {
 	if event.GetPeerAddress() == "" {
-		logger().Warn("received event: empty peer address")
+		r.noteReceivedDrop(receivedDropBadPeerAddress, "", nil)
 		return
 	}
 	peerAddr, err := parsePeerAddr(event.GetPeerAddress())
 	if err != nil {
-		logger().Warn("received event dropped", "error", err)
+		r.noteReceivedDrop(receivedDropBadPeerAddress, event.GetPeerAddress(), err)
 		return
 	}
 	committed := false
@@ -1455,12 +1490,12 @@ func (r *RIBManager) handleReceived(event *Event) {
 	// handleReceivedStructured (rib_structured.go) refuses the same event.
 	remoteAS, err := event.GetPeerASN()
 	if err != nil {
-		logger().Warn("received UPDATE dropped", "peer", event.GetPeerAddress(), "error", err)
+		r.noteReceivedDrop(receivedDropNoPeerAS, event.GetPeerAddress(), err)
 		return
 	}
 	peerAS, peerASKnown := remoteAS.ASN()
 	if !peerASKnown {
-		logger().Warn("received UPDATE dropped: the peer's AS is not negotiated", "peer", event.GetPeerAddress())
+		r.noteReceivedDrop(receivedDropNoPeerAS, event.GetPeerAddress(), nil)
 		return
 	}
 
@@ -1477,7 +1512,7 @@ func (r *RIBManager) handleReceived(event *Event) {
 	hasRawFields := event.RawAttributes != "" || len(event.RawNLRI) > 0 || len(event.RawWithdrawn) > 0 ||
 		len(event.RawAttributeBytes) > 0 || len(event.RawNLRIBytes) > 0 || len(event.RawWithdrawnBytes) > 0
 	if !hasRawFields {
-		logger().Warn("received event: missing raw fields, requires format=full", "peer", event.GetPeerAddress())
+		r.noteReceivedDrop(receivedDropMissingRawFields, event.GetPeerAddress(), nil)
 		return
 	}
 	source, err := r.sourceLeases.acquire(context.Background(), peerAddr, event.PeerOwner, event.SourceReceipt, event.ConnectionID)
@@ -1625,7 +1660,7 @@ func (r *RIBManager) handleReceivedPool(event *Event, peerAddr netip.Addr, sourc
 			familyAttrs, err := receivedFamilyAttrs(event, fam, attrBytes)
 			if err != nil {
 				applied = false
-				logger().Warn("received event: invalid next hop", "family", fam.String(), "error", err)
+				r.noteReceivedDrop(receivedDropInvalidNextHop, peerAddr.String(), err)
 				continue
 			}
 			if !r.insertPoolNLRIs(peerRIB, fam, nlriBytes, familyAttrs, event.AddPath[fam], event.GetMsgID(), event.SourcePolicyEpoch, event.SourceReceipt, receivedStale, source) {
@@ -1673,7 +1708,7 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 	parsed.ChangedAt = r.routeClock.now()
 	prefixes, err := nlrisplit.Split(fam, nlriBytes, addPath)
 	if err != nil {
-		logger().Warn("pool: split error, inserting parsed prefix", "peer", peerRIB.PeerAddr(), "family", famStr, "error", err, "parsed", len(prefixes))
+		r.noteNLRISplitFailure(peerRIB.PeerAddr(), fam, nlriOpAnnounce, err, len(prefixes))
 	}
 	cidr := nlrisplit.KeysByCIDR(fam)
 	for _, wirePrefix := range prefixes {
@@ -1708,7 +1743,7 @@ func (r *RIBManager) removePoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 	}
 	withdrawns, err := nlrisplit.SplitWithdrawn(fam, wdBytes, addPath)
 	if err != nil {
-		logger().Warn("pool: withdrawal split error", "peer", peerRIB.PeerAddr(), "family", famStr, "error", err, "parsed", len(withdrawns))
+		r.noteNLRISplitFailure(peerRIB.PeerAddr(), fam, nlriOpWithdrawal, err, len(withdrawns))
 	}
 	for _, wd := range withdrawns {
 		peerRIB.Withdraw(fam, wd)
@@ -1734,7 +1769,8 @@ func (r *RIBManager) handleRefresh(event *Event) {
 func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	peerAddr, err := parsePeerAddr(se.PeerAddress)
 	if err != nil {
-		logger().Warn("state structured event dropped", "error", err)
+		logger().Warn("state structured event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("state-structured/"+se.PeerAddress, "state structured event dropped due to invalid peer address", err)
 		return
 	}
 	state := se.State
@@ -1841,6 +1877,11 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
 	}
 
+	if !isUp {
+		peerStr := peerAddr.String()
+		r.nlriSplitFailures.clearPeer(peerStr)
+		r.clearSessionReadyFailure(peerStr)
+	}
 	if purgePeer {
 		if se.Reason == rpc.ReasonPeerRemoved {
 			r.sourceLeases.forgetAdmission(peerOwner)
@@ -1862,7 +1903,8 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 func (r *RIBManager) handleState(event *Event) {
 	peerAddr, err := parsePeerAddr(event.GetPeerAddress())
 	if err != nil {
-		logger().Warn("state event dropped", "error", err)
+		logger().Warn("state event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("state-event/"+event.GetPeerAddress(), "state event dropped due to invalid peer address", err)
 		return
 	}
 	state := event.GetPeerState()
@@ -1964,6 +2006,11 @@ func (r *RIBManager) handleState(event *Event) {
 		r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
 	}
 
+	if !isUp {
+		peerStr := peerAddr.String()
+		r.nlriSplitFailures.clearPeer(peerStr)
+		r.clearSessionReadyFailure(peerStr)
+	}
 	if purgePeer {
 		if event.Reason == rpc.ReasonPeerRemoved {
 			r.sourceLeases.forgetAdmission(peerOwner)

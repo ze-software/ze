@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -93,7 +94,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	}
 	peerAddr, err := parsePeerAddr(se.PeerAddress)
 	if err != nil {
-		logger().Warn("received structured event dropped", "error", err)
+		r.noteReceivedDrop(receivedDropBadPeerAddress, se.PeerAddress, err)
 		return
 	}
 	committed := false
@@ -251,6 +252,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 			withdrawns, splitErr := nlrisplit.Split(ipv4Family, wdData, addPath)
 			if splitErr != nil {
 				valid = false
+				r.noteNLRISplitFailure(peerRIB.PeerAddr(), ipv4Family, nlriOpWithdrawal, splitErr, len(withdrawns))
 			}
 			for _, wd := range withdrawns {
 				peerRIB.Remove(ipv4Family, wd)
@@ -276,6 +278,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 				withdrawns, splitErr := nlrisplit.SplitWithdrawn(fam, wdBytes, addPath)
 				if splitErr != nil {
 					valid = false
+					r.noteNLRISplitFailure(peerRIB.PeerAddr(), fam, nlriOpWithdrawal, splitErr, len(withdrawns))
 				}
 				isLabeled := fam.SAFI == family.SAFIMPLSLabel
 				for _, wd := range withdrawns {
@@ -348,6 +351,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 			prefixes, splitErr := nlrisplit.Split(ipv4Family, nlriData, addPath)
 			if splitErr != nil {
 				valid = false
+				r.noteNLRISplitFailure(peerRIB.PeerAddr(), ipv4Family, nlriOpAnnounce, splitErr, len(prefixes))
 			}
 			for _, wirePrefix := range prefixes {
 				if haveParsed {
@@ -389,6 +393,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 				prefixes, splitErr := nlrisplit.Split(fam, nlriBytes, addPath)
 				if splitErr != nil {
 					valid = false
+					r.noteNLRISplitFailure(peerRIB.PeerAddr(), fam, nlriOpAnnounce, splitErr, len(prefixes))
 				}
 				isLabeled := fam.SAFI == family.SAFIMPLSLabel
 				for _, wirePrefix := range prefixes {
@@ -478,10 +483,10 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 
 	if multiFam != nil {
 		for fam, changes := range multiFam {
-			publishBestChanges(changes, fam)
+			r.publishBestChanges(changes, fam)
 		}
 	} else if len(singleChanges) > 0 {
-		publishBestChanges(singleChanges, singleFam)
+		r.publishBestChanges(singleChanges, singleFam)
 	}
 	if valid {
 		committed = true
@@ -580,7 +585,8 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	}
 	address, err := parsePeerAddr(se.PeerAddress)
 	if err != nil {
-		logger().Warn("sent structured event dropped", "error", err)
+		logger().Warn("sent structured event dropped", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		r.reportInternalDefect("sent-structured/"+se.PeerAddress, "sent structured event dropped due to invalid peer address", err)
 		return
 	}
 	destinationOwner := se.PeerOwner
@@ -589,7 +595,13 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	}
 
 	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
-	if !ok || msg == nil || msg.WireUpdate == nil {
+	if !ok {
+		return
+	}
+	if msg == nil {
+		return
+	}
+	if msg.WireUpdate == nil {
 		return
 	}
 	transition := msg.ReplayTransition
@@ -728,7 +740,8 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 	followed := !recovery && r.lifecycleFollowedLocked(entry.SourceOwner, entry.SourceMessageID)
 	split := nlrisplit.Get(fam)
 	if split == nil {
-		logger().Warn("sent: unsupported NLRI family", "family", fam)
+		logger().Warn("sent: unsupported NLRI family", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+		r.reportInternalDefect("sent-family/"+fam.String(), "sent event carried unsupported NLRI family", nil)
 		return ordinal
 	}
 	if r.ribOut[destinationOwner] == nil {
@@ -744,7 +757,8 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		ordinal++
 		key, valid := ribOutRouteKey(fam, raw, addPath)
 		if !valid {
-			logger().Warn("sent: invalid NLRI key", "family", fam)
+			logger().Warn("sent: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+			r.reportInternalDefect("sent-nlri-key/"+fam.String(), "sent event carried invalid NLRI key", nil)
 			return true
 		}
 		old, existed := r.ribOut[destinationOwner][fam][key]
@@ -773,7 +787,8 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		return true
 	})
 	if err != nil {
-		logger().Warn("sent: invalid NLRI framing", "family", fam, "error", err)
+		logger().Warn("sent: invalid NLRI framing", "code", diagnostic.CodeDoctorInternalDefect, "family", fam, "error", err)
+		r.reportInternalDefect("sent-nlri-framing/"+fam.String(), "sent event carried invalid NLRI framing", err)
 	}
 	return ordinal
 }
@@ -788,13 +803,15 @@ func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family,
 
 	split := nlrisplit.GetWithdraw(fam)
 	if split == nil {
-		logger().Warn("sent withdrawal: unsupported NLRI family", "family", fam)
+		logger().Warn("sent withdrawal: unsupported NLRI family", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+		r.reportInternalDefect("sent-withdraw-family/"+fam.String(), "sent withdrawal carried unsupported NLRI family", nil)
 		return
 	}
 	_, err := split(wdData, addPath, func(raw []byte) bool {
 		key, valid := ribOutRouteKeyForAction(fam, raw, addPath, true)
 		if !valid {
-			logger().Warn("sent withdrawal: invalid NLRI key", "family", fam)
+			logger().Warn("sent withdrawal: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+			r.reportInternalDefect("sent-withdraw-key/"+fam.String(), "sent withdrawal carried invalid NLRI key", nil)
 			return true
 		}
 		if familyRoutes != nil {
@@ -807,7 +824,8 @@ func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family,
 		return true
 	})
 	if err != nil {
-		logger().Warn("sent withdrawal: invalid NLRI framing", "family", fam, "error", err)
+		logger().Warn("sent withdrawal: invalid NLRI framing", "code", diagnostic.CodeDoctorInternalDefect, "family", fam, "error", err)
+		r.reportInternalDefect("sent-withdraw-framing/"+fam.String(), "sent withdrawal carried invalid NLRI framing", err)
 	}
 
 	if familyRoutes != nil && len(familyRoutes) == 0 {

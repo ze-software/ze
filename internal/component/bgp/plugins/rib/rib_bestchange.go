@@ -21,14 +21,15 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgpredist "github.com/ze-software/ze/internal/component/bgp/redistribute"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -36,6 +37,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
 	"github.com/ze-software/ze/internal/core/rib/store"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // bestChangeEntry is an alias for the exported event payload entry type so
@@ -229,7 +231,7 @@ func (b *bestPrevInterner) internPeer(v bestPeer) (uint16, bool) {
 	if len(b.peers) >= internerCap {
 		if !b.peersOverflowed {
 			b.peersOverflowed = true
-			logger().Error("best-path interner saturated", "table", "peers", "cap", internerCap)
+			logger().Error("best-path interner saturated", "code", codeDoctorBGPBestChangeUntracked, "table", "peers", "cap", internerCap)
 		}
 		return 0, false
 	}
@@ -293,7 +295,7 @@ func (b *bestPrevInterner) internNextHop(v netip.Addr) (uint16, bool) {
 	if len(b.nextHops) >= internerCap {
 		if !b.nextHopsOverflowed {
 			b.nextHopsOverflowed = true
-			logger().Error("best-path interner saturated", "table", "nexthops", "cap", internerCap)
+			logger().Error("best-path interner saturated", "code", codeDoctorBGPBestChangeUntracked, "table", "nexthops", "cap", internerCap)
 		}
 		return 0, false
 	}
@@ -319,7 +321,7 @@ func (b *bestPrevInterner) internMetric(v bestPathMetrics) (uint16, bool) {
 	if len(b.metrics) >= internerCap {
 		if !b.metricsOverflowed {
 			b.metricsOverflowed = true
-			logger().Error("best-path interner saturated", "table", "metrics", "cap", internerCap)
+			logger().Error("best-path interner saturated", "code", codeDoctorBGPBestChangeUntracked, "table", "metrics", "cap", internerCap)
 		}
 		return 0, false
 	}
@@ -388,6 +390,32 @@ func (b *bestPrevInterner) internerSize() (peers, nextHops, metrics int) {
 	metrics = len(b.metrics)
 	b.metricsMu.RUnlock()
 	return
+}
+
+// overflowedTables returns the names of every interner reverse table whose
+// capacity latch has tripped, in deterministic order (peers, next hops, metrics).
+// Safe for concurrent use.
+func (b *bestPrevInterner) overflowedTables() []string {
+	if b == nil {
+		return nil
+	}
+	var tables []string
+	b.peersMu.RLock()
+	if b.peersOverflowed {
+		tables = append(tables, "peers")
+	}
+	b.peersMu.RUnlock()
+	b.nextHopsMu.RLock()
+	if b.nextHopsOverflowed {
+		tables = append(tables, "next hops")
+	}
+	b.nextHopsMu.RUnlock()
+	b.metricsMu.RLock()
+	if b.metricsOverflowed {
+		tables = append(tables, "metrics")
+	}
+	b.metricsMu.RUnlock()
+	return tables
 }
 
 // resolve materializes a bestChangeEntry from a packed record plus an action
@@ -738,7 +766,7 @@ func (r *RIBManager) emitPurgedWithdraws(pending map[family.Family][]bestChangeE
 				if change.Action == ribevents.BestChangeAdd {
 					change.Action = ribevents.BestChangeUpdate
 				}
-				publishBestChanges([]bestChangeEntry{change}, fam)
+				r.publishBestChanges([]bestChangeEntry{change}, fam)
 				continue
 			}
 			// No change can mean an UPDATE that ran between the purge and this
@@ -746,7 +774,7 @@ func (r *RIBManager) emitPurgedWithdraws(pending map[family.Family][]bestChangeE
 			if !r.withdrawIfUnheld(fam, withdrawn.Prefix, route) {
 				continue
 			}
-			publishBestChanges([]bestChangeEntry{withdrawn}, fam)
+			r.publishBestChanges([]bestChangeEntry{withdrawn}, fam)
 			if withdrawn.Prefix.IsValid() && r.aggregateCfg.Load() != nil {
 				// RFC 4271 Section 9.2.2.2
 				r.recomputeAggregatesForPrefix(fam, withdrawn.Prefix)
@@ -1144,7 +1172,9 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 			if attrsErr != nil {
 				// Monitoring preserves its existing refusal contract while the
 				// selected snapshot separately fails closed on capture failure.
-				logger().Warn("bgp-rib: best change published without its attribute set", "prefix", pfx, "error", attrsErr)
+				var detail textbuf.Buffer
+				detail.Str("best change published without its attribute set for prefix ").Str(pfx.String())
+				r.reportEventNotEmitted(ribevents.EventBestChange, "BMP and Loc-RIB monitoring consumers", detail.String(), attrsErr)
 			}
 		}
 	}
@@ -1610,7 +1640,15 @@ func isSRv6Ineligible(fam family.Family, entry storage.RouteEntry) bool {
 	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
 	if err != nil {
 		if srv6UnreadableLogged.CompareAndSwap(false, true) {
-			logger().Error("rib: path excluded from best-path, its attributes cannot be read to judge its SRv6 SID (RFC 9252 Section 7)", "family", fam.String(), "handle", b.OtherAttrs, "error", err)
+			var issues *issuequeue.Queue
+			if mgr := activeManager.Load(); mgr != nil {
+				issues = mgr.issues
+			}
+			msg := textbuf.New().Str("bgp-rib: path excluded from best-path because SRv6 SID attributes could not be read for ").
+				Str(fam.String()).Str(": ").Err(err).String()
+			reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, fam.String(), msg, fixShowErrors)
+			logger().Error("rib: path excluded from best-path, its attributes cannot be read to judge its SRv6 SID (RFC 9252 Section 7)",
+				"code", diagnostic.CodeDoctorInternalDefect, "family", fam.String(), "handle", b.OtherAttrs, "error", err, issuequeue.Outcome(reportErr))
 		}
 		return true
 	}
@@ -1836,14 +1874,18 @@ func (r *RIBManager) replayBestPaths(req *replay.Request) {
 		}
 		if _, err := ribevents.BestChange.Emit(eb, batch); err != nil {
 			allEmitted = false
-			logger().Warn("replay emit failed", "code", codeDoctorBGPRIBEventNotEmitted, "replay-id", req.ReplayID, "error", err)
+			var detail textbuf.Buffer
+			detail.Str("replay emit failed for replay-id ").Uint(req.ReplayID).Str(" family ").Str(famName.String())
+			r.reportEventNotEmitted("best-change-replay", "BMP, FIB, and monitoring consumers", detail.String(), err)
 		}
 	}
 	if !allEmitted {
 		return
 	}
 	if _, err := ribevents.ReplayComplete.Emit(eb, &replay.Request{ReplayID: req.ReplayID}); err != nil {
-		logger().Warn("replay-complete emit failed", "code", codeDoctorBGPRIBEventNotEmitted, "replay-id", req.ReplayID, "error", err)
+		var detail textbuf.Buffer
+		detail.Str("replay-complete emit failed for replay-id ").Uint(req.ReplayID)
+		r.reportEventNotEmitted(ribevents.EventReplayComplete, "BMP and late-joining consumers", detail.String(), err)
 	}
 }
 
@@ -2000,7 +2042,7 @@ func (r *RIBManager) collectBestPaths() map[family.Family][]bestChangeEntry {
 func (r *RIBManager) reconcileBestPath(fam family.Family, nlriBytes []byte) {
 	change, ok := r.checkBestPathChange(fam, nlriBytes, false, nil)
 	if ok {
-		publishBestChanges([]bestChangeEntry{change}, fam)
+		r.publishBestChanges([]bestChangeEntry{change}, fam)
 	}
 }
 
@@ -2039,7 +2081,19 @@ var bestChangeEmitMu sync.RWMutex
 // redistEmitMu for redistribute) so the two hops never nest locks.
 var redistEmitMu sync.RWMutex
 
+func (r *RIBManager) publishBestChanges(changes []bestChangeEntry, fam family.Family) {
+	publishBestChangesWithIssues(r.issues, changes, fam)
+}
+
 func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
+	var issues *issuequeue.Queue
+	if mgr := activeManager.Load(); mgr != nil {
+		issues = mgr.issues
+	}
+	publishBestChangesWithIssues(issues, changes, fam)
+}
+
+func publishBestChangesWithIssues(issues *issuequeue.Queue, changes []bestChangeEntry, fam family.Family) {
 	eb := getEventBus()
 	if eb == nil {
 		return
@@ -2054,7 +2108,9 @@ func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
 	_, err := ribevents.BestChange.Emit(eb, batch)
 	bestChangeEmitMu.RUnlock()
 	if err != nil {
-		logger().Warn("best-change emit failed", "code", codeDoctorBGPRIBEventNotEmitted, "error", err)
+		var detail textbuf.Buffer
+		detail.Str("best-change emit failed for family ").Str(fam.String())
+		reportEventNotEmittedWithIssues(issues, ribevents.EventBestChange, "BMP, FIB, and redistribution consumers", detail.String(), err)
 	}
 	redistEmitMu.RLock()
 	defer redistEmitMu.RUnlock()
