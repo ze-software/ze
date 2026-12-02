@@ -28,6 +28,15 @@ Coordinate release correctness and accurate support claims for the BCP 194 famil
 | AC-7 | `rfc/enrolled.txt` after child 6 lands | rfc7999 is present, `rfc/extraction/rfc7999.json` carries a classified walk, `docs/features/rfc-status.md` has an RFC 7999 row, and every one of the four MUSTs has a tagged positive and negative pair or an owner-authorised annotation |
 | AC-R1 | A child contains a release correctness obligation | It keeps an independent release owner; optional-child completion cannot hold the repair back or discharge it |
 
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| BGP ingress/egress filter chain | `internal/component/bgp/reactor/filter_ordered.go` (`runIngressPolicyChainMeta`), `docs/guide/bgp-policy.md` | Evaluates ordered registered policy chains on ingress and egress while accepting on an empty chain | extends: child specs add registered filters and defaults onto this chain without changing empty-chain accept or adding a second policy language |
+| RFC 9234 peer-role resolution | `internal/component/bgp/plugins/role/otc.go` (`resolvePeerRole`) | Resolves the effective peer role from capability negotiation or configured local-role complement | extends: child specs consume the resolved role for role-derived BGP policy defaults |
+| RFC conformance summaries and proofs | `rfc/short/rfc7454.md`, `rfc/short/rfc7999.md`, `rfc/short/rfc8195.md`, `rfc/README.md` | Tracks RFC requirement summaries, extraction sign-offs, and discrimination records separately from non-normative references | extends: coordinates accurate per-recommendation mechanism/default claims and RFC 7999 coverage without blanket BCP-compliance claims |
+| Standing BGP route-flap dampening exclusion | `docs/architecture/bgp/interface-event-reactions.md` (`#bgp-route-flap-dampening`) | Records the 2026-12-02 owner decision excluding route-flap dampening from Ze, including opt-in support | does not apply: child 5 is closed without implementation under this standing decision |
+
 ## Work Not Done and Split Ownership
 
 The 2026-10-22 portfolio split changes planning ownership only. Status, existing dependencies and recorded evidence are retained; no implementation, verification or closure is claimed. Original criteria below the historical boundary are provenance, not a second active owner. Historical implementation steps apply only to the owner assigned in this table. Every test, documentation and review obligation follows its behavior owner.
@@ -239,7 +248,7 @@ Every row was verified against the producing function during the audit of
 | P2 | No maximum prefix length bound (§6.1.3) | only `prefixEntry.le` | child 4 |
 | P3 | RPKI NotFound is accepted at full preference (§6.1.2.2.2) | no local-preference write under the RPKI plugin | child 4 |
 | P8 | Locally originated prefixes are not derived for reuse on import (§6.1.4); no IXP LAN concept (§6.1.5) | neither exists in the tree | child 4 |
-| P7 | No route flap dampening (§7) | the `damp` symbols are RFC 4271 §8.1.2 session oscillation | child 5 |
+| P7 | Route-flap dampening (§7) | Ze excludes this feature by owner decision, including opt-in support | child 5, resolved |
 | P10 | §9's named-ASN filter mechanism is absent in both directions. `RFC7454-9-8`, "SHOULD NOT advertise prefixes with upstream AS numbers in the AS path to their peering AS", has no producer; neither does the mechanism §9 offers for `RFC7454-9-1` in its loose form, "filters for specific 2-byte or 4-byte AS paths that must not be accepted ... such as upstream transit providers or peer ASNs". `filter_aspath` can express a hand-written regex; nothing ships the ASN set, and no rule requires the check where a relationship is declared | no producer exists; `filter_remove_private_as` strips rather than rejects, and `bgp-role` (RFC 9234 OTC) needs the peer to implement it | child 7 |
 
 Already conformant, and in scope only as regression guards: RFC 7454 §8 maximum
@@ -275,7 +284,7 @@ Child 7 builds the first consumer of the configured role, in the peer pipeline.
 | 2 | role policy | Builds the role-consumer seam the rest reuses. Child 1 reads the role but adds no general mechanism |
 | 3 | session | Independent of the other four. Can run in parallel with 2 |
 | 4 | prefix | Largest data component. Needs the role seam from child 2 for the per-relationship defaults |
-| 5 | damping | Starts with an owner decision on whether absence is the conformant answer |
+| 5 | dampening | Resolved by the [standing design decision](../../../docs/architecture/bgp/interface-event-reactions.md#bgp-route-flap-dampening) on 2026-12-02 |
 | 6 | blackhole | Starts with an owner decision, as §3.1 makes ignoring the community conformant. Honouring it reaches the FIB and the firewall, and its origin-validation caveat interlocks with child 4 |
 | 7 | transit ASN | Owner-requested, 2026-09-02. Independent of children 1 and 5 and can run beside them. It reads the configured role, which is child 2's subject, but needs no seam from child 2: the role is already in scope where peer filter chains are built |
 
@@ -379,7 +388,6 @@ the child that owns the wiring and the test that proves it.
 | CoPP enabled with a source outside the peer set | → | drop term | child 3: `TestCoppDropTermWiring` |
 | peer with the shipped bogon list bound on import | → | prefix list evaluation | child 4: `TestBogonListWiring` |
 | RPKI NotFound route | → | local-preference degrade | child 4: `TestRPKINotFoundPrefWiring` |
-| flapping route with dampening enabled | → | dampening state | child 5: `TestDampeningWiring` |
 | eBGP peer sends a route carrying BLACKHOLE | → | ingress propagation guard | child 1: `TestBlackholePropagationGuardWiring`, then `test/plugin/community-blackhole-noexport.ci` |
 | BLACKHOLE route meeting both §3.3 conditions | → | traffic discard | child 6: `TestBlackholeHonourWiring` |
 
@@ -496,8 +504,8 @@ is listed there.
    - Verify: the listen socket applies a minimum receive TTL
 5. **Phase: Child 4** -- prefix defaults
    - Verify: an operator who configures nothing gets a default the BCP endorses
-6. **Phase: Child 5** -- dampening, starting with the owner decision
-   - Verify: the position is recorded, whether or not code is written
+6. **Child 5** records the owner decision to exclude route-flap dampening.
+   The proposal is closed without an implementation phase.
 
 #### Critical Review Checklist
 
