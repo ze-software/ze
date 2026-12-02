@@ -31,6 +31,51 @@ if [[ $# != 1 ]]; then
     exit 2
 fi
 
+LINUX_VERSION="7.3.4"
+LINUX_URL="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${LINUX_VERSION}.tar.xz"
+LINUX_SHA256="b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f"
+
+extract_linux_source() {
+    local dest=$1
+    local tarball="$source_dir/linux-${LINUX_VERSION}.tar.xz"
+    local part0="$source_dir/linux-${LINUX_VERSION}.tar.xz.0"
+    local part1="$source_dir/linux-${LINUX_VERSION}.tar.xz.1"
+
+    if [[ -f $tarball ]]; then
+        printf '%s  %s\n' "$LINUX_SHA256" "$tarball" | sha256sum -c -
+        tar -xJf "$tarball" -C "$dest" --strip-components=1
+        return
+    fi
+    if [[ -f $part0 && -f $part1 ]]; then
+        local actual
+        actual=$(cat "$part0" "$part1" | sha256sum | awk '{print $1}')
+        if [[ $actual != "$LINUX_SHA256" ]]; then
+            printf 'Split Linux archive %s + %s has SHA-256 %s, expected %s.\n' \
+                "$part0" "$part1" "$actual" "$LINUX_SHA256" >&2
+            return 1
+        fi
+        cat "$part0" "$part1" | tar -xJ -C "$dest" --strip-components=1
+        return
+    fi
+
+    local stage
+    stage=$(mktemp -- "$source_dir/.linux-${LINUX_VERSION}.tar.xz.XXXXXXXX")
+    if ! curl -fsSL --retry 3 -o "$stage" "$LINUX_URL"; then
+        rm -f -- "$stage"
+        printf 'Failed to download Linux %s from %s. Download it manually and place it at %s:\n  curl -fsSL -o %q %q\n' \
+            "$LINUX_VERSION" "$LINUX_URL" "$tarball" "$tarball" "$LINUX_URL" >&2
+        return 1
+    fi
+    if ! printf '%s  %s\n' "$LINUX_SHA256" "$stage" | sha256sum -c -; then
+        rm -f -- "$stage"
+        printf 'Downloaded %s did not match expected SHA-256 %s.\n' "$LINUX_URL" "$LINUX_SHA256" >&2
+        return 1
+    fi
+    chmod 644 "$stage"
+    mv -f -- "$stage" "$tarball"
+    tar -xJf "$tarball" -C "$dest" --strip-components=1
+}
+
 inputs=$(runtime_inputs)
 (cd "$source_dir" && sha256sum -c SHA256SUMS)
 # Never extract over an existing source tree or publish an incomplete dist.
@@ -38,7 +83,7 @@ mkdir -- "$1"
 build=$(cd "$1" && pwd)
 mkdir "$build"/{unkernel,linux,busybox}
 upstream_sources | tar -xf - -C "$build/unkernel"
-cat "$source_dir"/linux-7.3.4.tar.xz.{0,1} | tar -xJ -C "$build/linux" --strip-components=1
+extract_linux_source "$build/linux"
 tar -xJf "$source_dir/llvm-lld-22.1.8.tar.xz" -C "$build"
 tar -xjf "$source_dir/busybox-1.37.0.tar.bz2" -C "$build/busybox" --strip-components=1
 

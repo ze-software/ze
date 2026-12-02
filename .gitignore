@@ -14,6 +14,9 @@ tmp/*
 
 # Local backups
 /backups/
+
+# Owner's local helper that builds and runs the fleet interface prototype.
+/fleet-demo
 # go test -c / benchmark binaries
 *.test
 
@@ -256,3 +259,9 @@ plan/**/*.tar.*
 plan/**/*.tgz
 plan/**/*.part-*
 plan/**/*.bundle
+
+# Linux kernel source tarballs for the browser runtime build. Downloaded on
+# demand from kernel.org (or kept locally on disk) and verified by SHA-256 in
+# third_party/unkernel/build.sh, never committed to git.
+/third_party/unkernel/linux-*.tar.xz
+/third_party/unkernel/linux-*.tar.xz.*
