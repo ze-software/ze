@@ -182,7 +182,7 @@ func TestRenderEquivalentMarkdownEscapesAndRoundTripsDetails(t *testing.T) {
 
 	rendered := string(renderEquivalentMarkdown(&command))
 	for _, want := range []string{
-		"`family <value>`: Filter\\; preserve \\\\ path and \\\\\\; literal \\\\\\! punctuation; `active`: Keep active rows",
+		"`active`: Keep active rows; `family <value>`: Filter\\; preserve \\\\ path and \\\\\\; literal \\\\\\! punctuation",
 		"`summary`: Summarize\\; keep \\\\ markers and \\\\\\; literal \\\\\\? punctuation " +
 			"(`display address; match \\ value and \\; literal \\! punctuation`); " +
 			"`brief`: Brief rows (`display address`)",

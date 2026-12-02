@@ -272,7 +272,7 @@ func (c *publishedCommand) Operators() []publishedCommandOperator {
 }
 
 // Pipes answers the operations the command runs itself: its overrides and its
-// own names, in list order.
+// own names, sorted by name to match internal/le/site/catalog.go.
 func (c *publishedCommand) Pipes() []publishedCommandPipe {
 	var out []publishedCommandPipe
 	for _, op := range c.PipeOperations {
@@ -285,6 +285,7 @@ func (c *publishedCommand) Pipes() []publishedCommandPipe {
 			// A generic and an alias run nothing in the command's handler.
 		}
 	}
+	sort.Slice(out, func(left, right int) bool { return out[left].Name < out[right].Name })
 	return out
 }
 
