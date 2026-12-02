@@ -31,7 +31,9 @@ import (
 var knownModelFields = map[string]bool{
 	"editor": true, "completer": true, "validator": true, "textInput": true,
 	"viewport": true, "contextPath": true, "isTemplate": true, "dispatch": true,
-	"completions": true, "selected": true, "ghostText": true, "showDropdown": true,
+	"viewportCache":       true, // Shared editor viewport rendering, independent of any live view.
+	"viewportRecoverable": true, // Rebuild credential-bearing editor content when switching modes.
+	"completions":         true, "selected": true, "ghostText": true, "showDropdown": true,
 	"completionHint": true, "completionHintDim": true,
 	"explanation": true, "explanationSubject": true, "explanationOffset": true,
 	"searchCache":      true,

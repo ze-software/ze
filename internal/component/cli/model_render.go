@@ -8,6 +8,7 @@ package cli
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -482,6 +483,31 @@ func paddedAltView(s string) tea.View {
 	return v
 }
 
+// Each session retains one rendered viewport across Bubble Tea model copies.
+// Content, geometry and scroll position can change independently of the prompt.
+type viewportRenderCache struct {
+	mu                  sync.Mutex
+	content             string
+	width, height, x, y int
+	rendered            string
+}
+
+func (m *Model) renderViewport() string {
+	c := m.viewportCache
+	if c == nil {
+		return m.viewport.View()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w, h := m.viewport.Width(), m.viewport.Height()
+	x, y := m.viewport.XOffset(), m.viewport.YOffset()
+	if c.rendered == "" || c.content != m.viewportContent || c.width != w || c.height != h || c.x != x || c.y != y {
+		c.content, c.width, c.height, c.x, c.y = m.viewportContent, w, h, x, y
+		c.rendered = m.viewport.View()
+	}
+	return c.rendered
+}
+
 // View implements tea.Model.
 func (m Model) View() tea.View {
 	if m.quitting {
@@ -527,7 +553,7 @@ func (m Model) View() tea.View {
 	// Viewport for scrollable content — fills all space above the bottom rows
 	if m.showViewport {
 		m.viewport.SetHeight(max(viewHeight-bottomRows, 5))
-		vpLines := strings.Split(m.viewport.View(), "\n")
+		vpLines := strings.Split(m.renderViewport(), "\n")
 		lines = append(lines, vpLines...)
 	}
 

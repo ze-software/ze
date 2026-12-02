@@ -39,6 +39,28 @@ func TestPromptHintUsesBlinkingBar(t *testing.T) {
 	assert.NotContains(t, xansi.Strip(view.Content), m.textInput.Placeholder)
 }
 
+func TestPromptViewportTracksContentGeometryAndScroll(t *testing.T) {
+	m := NewCommandModel(FilesystemAuthorityOperatorLocal)
+	m.viewport.SetHeight(4)
+	m.viewport.SetWidth(20)
+	m.setViewportText("one\ntwo\nthree\nfour\nfive")
+	check := func() {
+		t.Helper()
+		require.Equal(t, m.viewport.View(), m.renderViewport())
+	}
+	check()
+	m.textInput.SetValue("show")
+	check()
+	m.viewport.ScrollDown(1)
+	check()
+	m.viewport.SetWidth(30)
+	check()
+	m.viewport.SetHeight(7)
+	check()
+	m.setViewportText("new result")
+	check()
+}
+
 // TestHighlightValidationIssues verifies error lines get highlighted.
 //
 // VALIDATES: Lines with errors are marked with red styling.

@@ -129,13 +129,14 @@ type CommandModeCompleter interface {
 
 // Model is the Bubble Tea model for the editor.
 type Model struct {
-	editor      *Editor
-	completer   *Completer
-	validator   *ConfigValidator
-	textInput   textinput.Model
-	viewport    viewport.Model
-	contextPath []string // Current edit context (e.g., ["neighbor", "192.168.1.1"])
-	isTemplate  bool     // true when editing with wildcard (*)
+	editor        *Editor
+	completer     *Completer
+	validator     *ConfigValidator
+	textInput     textinput.Model
+	viewport      viewport.Model
+	viewportCache *viewportRenderCache
+	contextPath   []string // Current edit context (e.g., ["neighbor", "192.168.1.1"])
+	isTemplate    bool     // true when editing with wildcard (*)
 
 	// topOrigin and underTop hold the operator's position while a
 	// `top <command>` runs. cmdTop sets them on the per-command copy of the
@@ -472,6 +473,7 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 		filesystemAuthority: filesystemAuthority,
 		textInput:           ti,
 		viewport:            vp,
+		viewportCache:       &viewportRenderCache{},
 		contextPath:         nil,
 		selected:            -1,
 		history:             history,
@@ -513,6 +515,7 @@ func NewCommandModel(filesystemAuthority FilesystemAuthority) Model {
 	return Model{
 		textInput:           ti,
 		viewport:            vp,
+		viewportCache:       &viewportRenderCache{},
 		dispatch:            newDispatchQueue(),
 		filesystemAuthority: filesystemAuthority,
 		selected:            -1,

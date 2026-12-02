@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -41,6 +42,24 @@ func TestCommandLinePluginRootParses(t *testing.T) {
 	require.True(t, slices.ContainsFunc(loaded.Plugins, func(candidate plugin.PluginConfig) bool {
 		return candidate.CompiledIdentity() == "bgp-ls-export" && candidate.Internal && !candidate.Implied
 	}), "the command-line plugin must be selected as a built-in")
+}
+
+func TestBGPTopologyConfigShowCompletion(t *testing.T) {
+	completer, err := cli.NewCompleter()
+	require.NoError(t, err)
+	nested := completer.Complete(nil, "show bgp ", nil)
+	for _, keyword := range []string{"epe", "ls-export"} {
+		require.True(t, slices.ContainsFunc(nested, func(item cli.Completion) bool {
+			return item.Text == keyword
+		}), "missing configuration completion %s under show bgp", keyword)
+	}
+	roots := completer.Complete(nil, "show bgp", nil)
+	require.True(t, slices.ContainsFunc(roots, func(item cli.Completion) bool {
+		return item.Text == "bgp"
+	}))
+	require.False(t, slices.ContainsFunc(roots, func(item cli.Completion) bool {
+		return item.Text == "bgp-epe" || item.Text == "bgp-ls-export"
+	}))
 }
 
 // VALIDATES: the configuration editor's schema exposes EPE and BGP-LS export

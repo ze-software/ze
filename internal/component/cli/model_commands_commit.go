@@ -96,6 +96,9 @@ func (m *Model) scheduleValidation() tea.Cmd {
 	if m.editor == nil {
 		return nil
 	}
+	if m.mode == ModeOperational {
+		return nil
+	}
 	m.validationID++
 	id := m.validationID
 	return m.tick(validationDebounce, validationTickMsg{id: id})

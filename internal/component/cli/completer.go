@@ -51,6 +51,11 @@ type Completer struct {
 	schema   *yang.Resolved
 	registry *yang.ValidatorRegistry // Validator registry for ze:validate completions
 
+	// Backend paths belong to this fixed schema. Their values come from the
+	// requesting session's candidate tree on every completion.
+	backendPaths     []string
+	backendPathsOnce sync.Once
+
 	// enumSummaries caches, per enumeration leaf, the ze:help summary each of
 	// its values declares (enumValueSummaries). Completion runs on every
 	// keystroke and the parse-tree walk allocates, so the walk runs once per
@@ -155,21 +160,24 @@ func (c *Completer) Backends(tree *config.Tree) map[string]string {
 // log destination would show a node annotated ze:backend "syslog" to every
 // operator whose log goes there.
 func (c *Completer) backendRoots() []string {
-	var roots []string
-	for _, module := range c.schema.ConfModuleNames() {
-		for child := range c.schema.ModuleRoot(module).Children() {
-			node := child.Node()
-			if node.IsLeaf() {
-				continue
+	c.backendPathsOnce.Do(func() {
+		var roots []string
+		for _, module := range c.schema.ConfModuleNames() {
+			for child := range c.schema.ModuleRoot(module).Children() {
+				node := child.Node()
+				if node.IsLeaf() {
+					continue
+				}
+				if node.IsList() {
+					continue
+				}
+				collectBackendRoots(node, node.Name, &roots)
 			}
-			if node.IsList() {
-				continue
-			}
-			collectBackendRoots(node, node.Name, &roots)
 		}
-	}
-	slices.Sort(roots)
-	return slices.Compact(roots)
+		slices.Sort(roots)
+		c.backendPaths = slices.Compact(roots)
+	})
+	return c.backendPaths
 }
 
 // collectBackendRoots appends the path of every container under entry that
@@ -560,14 +568,16 @@ func (c *completion) completeShowPath(tokens, contextPath []string, endsWithSpac
 		return completions
 	}
 
-	if len(tokens) == 1 && endsWithSpace {
-		listPath := append(append([]string{}, contextPath...), tokens[0])
-		if c.isList(listPath) {
-			return c.listKeyCompletions(tokens[0], "", contextPath)
-		}
+	prefix := ""
+	if !endsWithSpace {
+		prefix = tokens[len(tokens)-1]
+		tokens = tokens[:len(tokens)-1]
 	}
-
-	return nil
+	path := append(append([]string{}, contextPath...), tokens...)
+	if c.isListNeedingKey(path) {
+		return c.listKeyCompletions(path[len(path)-1], prefix, path[:len(path)-1])
+	}
+	return c.matchEditTargets(path, prefix)
 }
 
 // optionSubcommands are completions offered when typing "option ".
