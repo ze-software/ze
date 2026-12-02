@@ -499,6 +499,7 @@ startup dependencies in the `Dependencies` field.
 |------------|-------------|-----------|--------|
 | BGP reactor | `interface/` | interface | Binds/unbinds listeners on address changes |
 | bgp-bmp | `bgp-rib/best-change` | bgp-rib | Sends RFC 9069 Loc-RIB Route Monitoring to BMP collectors, when `loc-rib true` |
+| bgp-bmp | `bgp-rib/replay-complete` | bgp-rib | Closes the Loc-RIB dump with its End-of-RIB markers, when `loc-rib true` |
 | flow-export | `bgp-rib/best-change` | bgp-rib | Rebuilds the prefix-to-AS tree that enriches exported flow records |
 | BGP reactor | `bgp:filter-definition-changed` | bgp-filter-community, bgp-filter-family, bgp-filter-modify, bgp-filter-remove-private-as, bgp-role, any third-party export filter | Each declares the message in `Sends` and emits it from its config apply and rollback for the export members the commit changed; the reactor moves the matching peers' export watermarks before the emit returns |
 | fib-kernel | `system-rib/best-change` | rib | Programs OS routing table |
@@ -516,6 +517,8 @@ startup dependencies in the `Dependencies` field.
 <!-- source: internal/core/locatororigin/snapshot.go -- SnapshotEvent, SnapshotRequest -->
 <!-- source: internal/plugins/isis/locator_origin.go -- startLocatorOrigin, publishLocatorOrigin -->
 <!-- source: internal/component/bgp/reactor/register_locator_origin.go -- subscribeLocatorOrigins, requestLocatorOriginReplay, locatorOriginGenerationCleanup -->
+<!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- BMPPlugin.startLocRIB, BMPPlugin.handleReplayComplete -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusSends -->
 
 ---
 

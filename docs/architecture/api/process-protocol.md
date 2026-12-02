@@ -3959,6 +3959,26 @@ actual ID, not declared unencodable from the proof alone.
 <!-- source: internal/component/bgp/plugins/rib/rib_event_sdk.go -- sdkEventBus.Emit, sdkEventArray, sdkEventChunkEnd -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- emitValidationFrames, emitValidationChunk -->
 
+On `bgp-rib/best-change`, a replay batch carries the optional JSON member
+`"replay-id"` alongside `"replay":true` (`BestChangeBatch.MarshalJSON`).
+Both members are omitted on incremental batches. When `"replay-id"` is absent
+on a replay batch from an external writer, decoding falls back to
+`replay.Broadcast`. `sdkEventBus.Emit` copies the batch header verbatim onto
+every split chunk, so every chunk keeps both `"replay"` and `"replay-id"`.
+<!-- source: internal/core/bgp/ribevents/ribevents.go -- BestChangeBatch.MarshalJSON, BestChangeBatch.UnmarshalJSON -->
+<!-- source: internal/component/bgp/plugins/rib/rib_event_sdk.go -- sdkEventBus.Emit, sdkEventArray -->
+
+After `bgp-rib` hands on the final replay batch, or when the table is empty,
+`bgp-rib` emits `bgp-rib/replay-complete` with payload `{"replay-id":N}`.
+`bgp-rib` declares `bgp-rib:replay-complete` in `ribBusSends()` and registers
+`EventReplayComplete` in the `bgp-rib` namespace so forked `bgp-rib` is
+authorized to emit that event on `emit-event`. If any `bgp-rib/best-change`
+emit fails during a replay, `bgp-rib` logs a warning with the token and
+withholds `bgp-rib/replay-complete`.
+<!-- source: internal/core/bgp/ribevents/ribevents.go -- EventReplayComplete, ReplayComplete -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusSends, init -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- RIBManager.replayBestPaths -->
+
 
 ### Subscription Namespace
 

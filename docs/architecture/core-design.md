@@ -3604,12 +3604,23 @@ The BGP path closes this gap with a **re-emit-on-request** mechanism. All three
 late-join replay hops (`bgp-rib`, `system-rib`, `redistribute`) share one request
 vocabulary in `internal/core/replay`: a `replay.Request{ReplayID}` opaque token
 payload, a reserved `replay.Broadcast` sentinel, and the `replay.IsReplay(token)`
-marker predicate. The `bgp-rib` and `system-rib` hops are the BROADCAST case (the
-token is `replay.Broadcast`, the handler ignores it and walks its whole table for
-every subscriber); the `redistribute` hop below is the TARGETED case, where the
-token addresses one new peer. Broadcast is simply the case where the token
-addresses everyone, which a payload-carrying request absorbs but a payload-less
-signal could not. The redistribute orchestrator subscribes to peer `state`
+marker predicate.
+<!-- source: internal/core/replay/replay.go -- Request, Broadcast, IsReplay -->
+
+The `system-rib` hop is the BROADCAST case, where `replay.Broadcast` walks the
+whole table for every subscriber. The `bgp-rib` hop supports both broadcast
+late-join requests (`replay.Broadcast`) and targeted per-request correlation
+tokens (such as BMP Loc-RIB dumps). `bgp-rib` echoes a request's token as
+`replay-id` on every `bgp-rib/best-change` batch and closes the replay with
+`bgp-rib/replay-complete`. `bestChangeEmitMu` serializes those replay emits
+against incremental emits, mirroring `redistEmitMu`. The `redistribute` hop
+below is the TARGETED case for redistribution, where the token addresses one
+new peer. Broadcast is the case where the token addresses everyone, which a
+payload-carrying request supports and a payload-less signal cannot.
+<!-- source: internal/core/bgp/ribevents/ribevents.go -- BestChangeBatch.MarshalJSON, ReplayRequest, ReplayComplete -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- RIBManager.replayBestPaths, bestChangeEmitMu, redistEmitMu -->
+
+The redistribute orchestrator subscribes to peer `state`
 events (like the watchdog). On a peer's down->up edge it allocates a monotonic
 `ReplayID`, records `ReplayID -> peer` in a bounded, TTL-evicted map, and emits
 `redistevents.ReplayRequest{ReplayID}` (only when an import feeds BGP). Each producer

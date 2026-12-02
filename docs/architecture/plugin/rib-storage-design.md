@@ -1988,8 +1988,9 @@ its own gate-query subscription is live, so one of the two always reaches
 the other.
 
 What `bgp-rib` publishes leaves it the same way in either process. In the
-daemon it emits `bgp-rib/best-change`, `bgp-rib/flowspec-change`,
-`bgp-rib/validation-change` and the redistribution batches on the daemon's
+daemon it emits `bgp-rib/best-change`, `bgp-rib/replay-complete`,
+`bgp-rib/flowspec-change`, `bgp-rib/validation-change` and the redistribution
+batches on the daemon's
 bus; forked, where `ConfigureEventBus` never runs, `runRIBPlugin` installs an
 `sdkEventBus` whose `Emit` hands the JSON to the engine as `emit-event`, and
 the engine decodes it into the event's registered type for its own
@@ -2016,6 +2017,18 @@ original metadata. Sizing never re-encodes or re-quotes whole payloads.
 <!-- source: internal/core/bgp/ribevents/flowspec.go -- FlowSpecRedirectRefusedBatch -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- announcedGateCommand, emitValidationGateEvent -->
 <!-- source: internal/component/bgp/reactor/reactor_validation_gate.go -- subscribeValidationGate, dispatchGateCommand -->
+
+`replayBestPaths` answers `bgp-rib/replay-request` under `bestChangeEmitMu`
+held exclusive from `collectBestPaths` through the final emit. Concurrent
+`publishBestChanges` calls take `bestChangeEmitMu` shared around
+`ribevents.BestChange.Emit`, so a concurrent withdrawal cannot overtake a
+replay add. After `replayBestPaths` emits every non-empty family batch with the
+request's `ReplayID`, it emits `bgp-rib/replay-complete` with that same token,
+even when the table is empty. If any `bgp-rib/best-change` emit fails during
+that replay, `replayBestPaths` logs a warning with the token and withholds
+`bgp-rib/replay-complete`.
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- RIBManager.replayBestPaths, publishBestChanges, bestChangeEmitMu -->
+<!-- source: internal/core/bgp/ribevents/ribevents.go -- EventReplayComplete, ReplayComplete -->
 
 ### Mandatory FlowSpec authorization
 
