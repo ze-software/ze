@@ -204,6 +204,10 @@ type routeReflector struct {
 	// owed until it decides them, so a command timeout would only stop the
 	// waiter. Nil in struct-literal unit owners, which have no lifecycle.
 	downCtx context.Context
+
+	// dispatchCommandHook replaces SDK DispatchCommandArgs in unit tests.
+	// Nil in production (zero overhead).
+	dispatchCommandHook func(ctx context.Context, command string, args []string) (string, json.RawMessage, error)
 }
 
 // runRouteReflector runs the Route Reflector plugin using the SDK RPC protocol.
@@ -291,6 +295,7 @@ func serveRouteReflector(p *sdk.Plugin) int {
 	})
 	p.OnEventSettlement(rr.settleEvents)
 	p.OnDoctorCheck(rr.doctorCheck)
+	p.OnCurrentExportOffer(rr.handleCurrentExportOffer)
 
 	// RFC 8212 Section 3: the source-policy lifecycle owner (source_policy.go).
 	p.OnSourcePolicy(rr.handleSourcePolicy)
@@ -878,6 +883,9 @@ func (rr *routeReflector) handleStructuredOpen(se *rpc.StructuredEvent, msg *bgp
 			asn = asn4.ASN
 			capabilities["asn4"] = true
 		}
+		if _, ok := c.(*capability.AddPath); ok {
+			capabilities["addpath"] = true
+		}
 	}
 
 	// RFC 4760 Section 1: ipv4/unicast is the implicit default only when
@@ -1168,6 +1176,9 @@ func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarge
 
 // dispatchCommand sends a command to the engine via the SDK.
 func (rr *routeReflector) dispatchCommand(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
+	if rr.dispatchCommandHook != nil {
+		return rr.dispatchCommandHook(ctx, command, args)
+	}
 	return rr.plugin.DispatchCommandArgs(ctx, command, args, "")
 }
 
@@ -1305,6 +1316,7 @@ func routeReflectorRegistration() *sdk.Registration {
 		// so the engine refuses rather than treats it as an observer
 		// (RFC 8212 Section 3).
 		SourcePolicyOwner:   true,
+		CurrentExportOffer:  true,
 		Claims:              []string{"bgp-peer-up-replay", disseminationRole},
 		Dissemination:       disseminationDecls(),
 		SignalsSessionReady: true,

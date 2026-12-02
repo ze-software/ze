@@ -3,20 +3,26 @@
 package rs
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/bgp/sourcepolicy"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -651,4 +657,962 @@ func (rs *routeServer) admitStoredRoutesLocked(ctx context.Context, routes []rpc
 		}
 	}
 	return selected, nil
+}
+
+const (
+	rsOfferStaleMax         = 3
+	rsOfferLLGRStale        = 2
+	rsOfferPendingRetries   = 4
+	rsOfferReplayPagesMax   = 64
+	rsOfferRetryWaitDefault = 20 * time.Millisecond
+)
+
+type offerFetchOutcome uint8
+
+const (
+	offerFetchUnspecified offerFetchOutcome = iota
+	offerFetchFound
+	offerFetchIneligible
+	offerFetchUnresolved
+)
+
+type offerRecheckOutcome uint8
+
+const (
+	offerRecheckUnspecified offerRecheckOutcome = iota
+	offerRecheckCurrent
+	offerRecheckDestGone
+	offerRecheckSourceGone
+	offerRecheckUnresolved
+)
+
+type rsOfferExclusion struct {
+	roleExcluded bool
+	owner        uint64
+	hasOwner     bool
+	addr         netip.Addr
+	hasAddr      bool
+}
+
+type rsOfferKey struct {
+	fam       family.Family
+	prefix    netip.Prefix
+	nativeKey string
+	bareHex   string
+	bareRaw   []byte
+	pathID    uint32
+	addPath   bool
+}
+
+type rsOfferCandidate struct {
+	source    workerKey
+	actor     *PeerState
+	key       withdrawalKey
+	entry     withdrawalEntry
+	live      bool
+	retained  bool
+	inFlux    bool
+	invRev    uint64
+	processed uint64
+}
+
+type rsOfferDestSnapshot struct {
+	actor     *PeerState
+	replayGen uint64
+	caps      map[string]bool
+}
+
+func (e rsOfferExclusion) matches(owner uint64, addr netip.Addr) bool {
+	if e.hasOwner {
+		if owner == e.owner {
+			return true
+		}
+	}
+	if e.hasAddr {
+		if addr == e.addr {
+			return true
+		}
+	}
+	return false
+}
+
+func parseRSOfferExclusion(raw string) rsOfferExclusion {
+	if raw == "" {
+		return rsOfferExclusion{}
+	}
+	if raw == rsPluginName {
+		return rsOfferExclusion{roleExcluded: true}
+	}
+	if id, err := strconv.ParseUint(raw, 10, 64); err == nil {
+		if id != 0 {
+			return rsOfferExclusion{owner: id, hasOwner: true}
+		}
+	}
+	if addr, err := netip.ParseAddr(raw); err == nil {
+		return rsOfferExclusion{addr: addr, hasAddr: true}
+	}
+	return rsOfferExclusion{}
+}
+
+func rsExportOfferStatus(input *rpc.CurrentExportOfferInput, status rpc.CurrentExportOfferStatus) *rpc.CurrentExportOfferOutput {
+	return &rpc.CurrentExportOfferOutput{
+		Destination:        input.Destination,
+		DestinationOwner:   input.DestinationOwner,
+		DestinationSession: input.DestinationSession,
+		TxID:               input.TxID,
+		Cut:                input.Cut,
+		Family:             input.Family,
+		KeyNLRI:            bytes.Clone(input.KeyNLRI),
+		Status:             status,
+	}
+}
+
+func isRSSimplePrefixFamily(fam family.Family) bool {
+	if isUnicast(fam) {
+		return true
+	}
+	if fam == family.IPv4Multicast {
+		return true
+	}
+	return fam == family.IPv6Multicast
+}
+
+func isRSCIDRFamily(fam family.Family) bool {
+	if isRSSimplePrefixFamily(fam) {
+		return true
+	}
+	return nlrisplit.KeysByCIDR(fam)
+}
+
+func parseRSOfferBareNLRI(fam family.Family, raw []byte) (rsOfferKey, bool) {
+	if len(raw) == 0 {
+		return rsOfferKey{}, false
+	}
+	withdraw := false
+	parsed := raw
+	walk := nlrisplit.Get(fam)
+	if walk == nil {
+		return rsOfferKey{}, false
+	}
+	count, err := walk(parsed, false, nil)
+	if err != nil {
+		count = 0
+	}
+	if count != 1 {
+		if !nlrisplit.CarriesCompatibility(fam) {
+			return rsOfferKey{}, false
+		}
+		wWalk := nlrisplit.GetWithdraw(fam)
+		if wWalk == nil {
+			return rsOfferKey{}, false
+		}
+		wCount, wErr := wWalk(parsed, false, nil)
+		if wErr == nil && wCount == 1 {
+			withdraw = true
+		} else {
+			buf := make([]byte, len(raw)+3)
+			n, kErr := nlrisplit.WithdrawalNLRIFromKey(fam, raw, buf)
+			if kErr != nil {
+				return rsOfferKey{}, false
+			}
+			wCount, wErr = wWalk(buf[:n], false, nil)
+			if wErr != nil {
+				return rsOfferKey{}, false
+			}
+			if wCount != 1 {
+				return rsOfferKey{}, false
+			}
+			parsed = buf[:n]
+			withdraw = true
+		}
+	}
+	key := rsOfferKey{
+		fam:     fam,
+		bareRaw: bytes.Clone(raw),
+		bareHex: hex.EncodeToString(raw),
+	}
+	var scratch [nlrisplit.PrefixKeyScratchSize]byte
+	if isRSCIDRFamily(fam) {
+		cidr := parsed
+		if nlrisplit.KeysByCIDR(fam) {
+			cidr, err = nlrisplit.RouteCIDR(fam, parsed, scratch[:], withdraw)
+			if err != nil {
+				return rsOfferKey{}, false
+			}
+		}
+		prefix, ok := nlri.WirePrefixToKey(cidr, fam)
+		if !ok {
+			return rsOfferKey{}, false
+		}
+		key.prefix = prefix
+		return key, true
+	}
+	native, err := nlrisplit.GetPrefixKey(fam)(parsed, scratch[:], withdraw)
+	if err != nil {
+		return rsOfferKey{}, false
+	}
+	key.nativeKey = string(native)
+	return key, true
+}
+
+func decodeRSOfferKey(fam family.Family, raw []byte, destCaps map[string]bool) (rsOfferKey, error) {
+	bareKey, bareOK := parseRSOfferBareNLRI(fam, raw)
+	var apKey rsOfferKey
+	apOK := false
+	if len(raw) > 4 {
+		if parsed, ok := parseRSOfferBareNLRI(fam, raw[4:]); ok {
+			parsed.addPath = true
+			parsed.pathID = binary.BigEndian.Uint32(raw[:4])
+			apKey = parsed
+			apOK = true
+		}
+	}
+	if !bareOK && !apOK {
+		return rsOfferKey{}, errors.New("route-server current-export-offer key is not a valid single native NLRI")
+	}
+	if bareOK && !apOK {
+		return bareKey, nil
+	}
+	if !bareOK && apOK {
+		return apKey, nil
+	}
+	if destCaps != nil && destCaps["addpath"] {
+		return apKey, nil
+	}
+	return bareKey, nil
+}
+
+func rsKeyMatchesOffer(wKey withdrawalKey, offer rsOfferKey) bool {
+	if wKey.fam != offer.fam {
+		return false
+	}
+	if wKey.addPath != offer.addPath {
+		return false
+	}
+	if wKey.pathID != offer.pathID {
+		return false
+	}
+	if offer.prefix.IsValid() {
+		return wKey.prefix == offer.prefix
+	}
+	if wKey.nlriStr == offer.nativeKey {
+		return true
+	}
+	return strings.EqualFold(wKey.nlriStr, offer.bareHex)
+}
+
+func compareRSOfferCandidate(a, b rsOfferCandidate) int {
+	if a.live != b.live {
+		if a.live {
+			return -1
+		}
+		return 1
+	}
+	if a.entry.msgID != b.entry.msgID {
+		if a.entry.msgID > b.entry.msgID {
+			return -1
+		}
+		return 1
+	}
+	if a.source.owner != b.source.owner {
+		if a.source.owner < b.source.owner {
+			return -1
+		}
+		return 1
+	}
+	if a.source.connectionID != b.source.connectionID {
+		if a.source.connectionID > b.source.connectionID {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
+func (rs *routeServer) rsOfferDestLocked(destAddr netip.Addr, destOwner, destSession uint64, fam family.Family) (rsOfferDestSnapshot, rpc.CurrentExportOfferStatus) {
+	for key, peer := range rs.peers {
+		if key.owner != destOwner {
+			continue
+		}
+		if peer.DestinationSession != destSession {
+			continue
+		}
+		if key.address != destAddr {
+			return rsOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
+		}
+		if !peer.updateTarget() {
+			return rsOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
+		}
+		if peer.downPending {
+			return rsOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
+		}
+		if peer.downApplied {
+			return rsOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
+		}
+		if !peer.SupportsFamily(fam) {
+			return rsOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
+		}
+		if peer.replayDone != nil {
+			return rsOfferDestSnapshot{}, rpc.CurrentExportOfferUnresolved
+		}
+		return rsOfferDestSnapshot{actor: peer, replayGen: peer.ReplayGen, caps: peer.Capabilities}, rpc.CurrentExportOfferOffered
+	}
+	return rsOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
+}
+
+func (rs *routeServer) rsSourcePolicyStateLocked(source workerKey, epoch uint64) (excluded, inFlux bool) {
+	txn := rs.sourcePolicy[source.owner]
+	if txn == nil {
+		return false, false
+	}
+	if txn.source != source {
+		return false, false
+	}
+	if epoch > txn.ledger.Source().PolicyEpoch {
+		return false, false
+	}
+	switch txn.ledger.Stage() {
+	case sourcepolicy.StageApplied:
+		return true, false
+	case sourcepolicy.StagePrepared:
+		return false, true
+	case sourcepolicy.StageUnspecified, sourcepolicy.StageAborted, sourcepolicy.StageFinalized:
+		return false, false
+	default:
+		panic("BUG: rs: unknown sourcepolicy stage")
+	}
+}
+
+func (rs *routeServer) classifyRSOfferEntryLocked(source workerKey, actor *PeerState, wKey withdrawalKey, wEntry withdrawalEntry, fam family.Family, staleLevel uint8) (live, retained, inFlux, eligible bool) {
+	if actor == nil {
+		return false, false, false, false
+	}
+	if !actor.RSClient {
+		return false, false, false, false
+	}
+	if actor.sourceReleaseOwed {
+		return false, false, false, false
+	}
+	if !actor.sourceLease {
+		return false, false, false, false
+	}
+	if wEntry.sourceReceipt == 0 {
+		return false, false, false, false
+	}
+	if actor.sourceReceipt != wEntry.sourceReceipt {
+		return false, false, false, false
+	}
+	for _, scope := range actor.cleanup {
+		if cleanupMatches(scope, wKey, wEntry) {
+			return false, false, false, false
+		}
+	}
+	policyExcluded, policyFlux := rs.rsSourcePolicyStateLocked(source, wEntry.sourcePolicyEpoch)
+	if policyExcluded {
+		return false, false, false, false
+	}
+	live = actor.Up && !actor.downPending && !actor.downApplied
+	retained = !live && wEntry.retained && actor.sourceRetained
+	if actor.downPending {
+		if actor.sourceRetained && actor.retainedFamilies[fam] {
+			inFlux = true
+		} else {
+			return false, false, false, false
+		}
+	}
+	if !live && !retained && !inFlux {
+		return false, false, false, false
+	}
+	// RFC 9494 Section 4.3: routes carrying NO_LLGR MUST NOT be retained as LLGR stale.
+	if retained && wEntry.noLLGR && staleLevel >= rsOfferLLGRStale {
+		return false, false, false, false
+	}
+	if policyFlux {
+		inFlux = true
+	}
+	if actor.pendingUpdates > 0 {
+		inFlux = true
+	}
+	return live, retained, inFlux, true
+}
+
+func lookupRSOfferEntryLocked(entries map[withdrawalKey]withdrawalEntry, source workerKey, offer rsOfferKey) (withdrawalKey, withdrawalEntry, bool) {
+	if len(entries) == 0 {
+		return withdrawalKey{}, withdrawalEntry{}, false
+	}
+	if offer.prefix.IsValid() {
+		wKey := withdrawalKey{owner: source.owner, fam: offer.fam, prefix: offer.prefix, pathID: offer.pathID, addPath: offer.addPath}
+		if entry, exists := entries[wKey]; exists {
+			if entry.owner == source.owner && entry.connectionID == source.connectionID {
+				return wKey, entry, true
+			}
+		}
+		return withdrawalKey{}, withdrawalEntry{}, false
+	}
+	for _, wireForm := range [2]bool{true, false} {
+		for _, token := range [2]string{offer.nativeKey, offer.bareHex} {
+			if token == "" {
+				continue
+			}
+			wKey := withdrawalKey{owner: source.owner, fam: offer.fam, nlriStr: token, pathID: offer.pathID, wireForm: wireForm, addPath: offer.addPath}
+			if entry, exists := entries[wKey]; exists {
+				if entry.owner == source.owner && entry.connectionID == source.connectionID {
+					return wKey, entry, true
+				}
+			}
+		}
+	}
+	return withdrawalKey{}, withdrawalEntry{}, false
+}
+
+func (rs *routeServer) collectRSOfferCandidatesLocked(destOwner uint64, fam family.Family, offer rsOfferKey, excluded rsOfferExclusion, staleLevel uint8) []rsOfferCandidate {
+	var candidates []rsOfferCandidate
+	for sourceKey, actor := range rs.peers {
+		if sourceKey.owner == destOwner {
+			continue
+		}
+		if excluded.matches(sourceKey.owner, sourceKey.address) {
+			continue
+		}
+		entries := rs.withdrawals[sourceKey.address.String()]
+		wKey, wEntry, found := lookupRSOfferEntryLocked(entries, sourceKey, offer)
+		if !found {
+			continue
+		}
+		live, retained, inFlux, ok := rs.classifyRSOfferEntryLocked(sourceKey, actor, wKey, wEntry, fam, staleLevel)
+		if !ok {
+			continue
+		}
+		candidates = append(candidates, rsOfferCandidate{
+			source:    sourceKey,
+			actor:     actor,
+			key:       wKey,
+			entry:     wEntry,
+			live:      live,
+			retained:  retained,
+			inFlux:    inFlux,
+			invRev:    actor.inventoryRevision,
+			processed: actor.processedMsgID,
+		})
+	}
+	slices.SortFunc(candidates, compareRSOfferCandidate)
+	return candidates
+}
+
+func (rs *routeServer) revalidateRSOfferLocked(destAddr netip.Addr, input *rpc.CurrentExportOfferInput, fam family.Family, dest rsOfferDestSnapshot, cand *rsOfferCandidate) offerRecheckOutcome {
+	nowDest, destStatus := rs.rsOfferDestLocked(destAddr, input.DestinationOwner, input.DestinationSession, fam)
+	if destStatus == rpc.CurrentExportOfferUnresolved {
+		return offerRecheckUnresolved
+	}
+	if destStatus != rpc.CurrentExportOfferOffered {
+		return offerRecheckDestGone
+	}
+	if nowDest.actor != dest.actor {
+		return offerRecheckDestGone
+	}
+	if nowDest.replayGen != dest.replayGen {
+		return offerRecheckDestGone
+	}
+	actor := rs.peers[cand.source]
+	if actor != cand.actor {
+		return offerRecheckSourceGone
+	}
+	entries := rs.withdrawals[cand.source.address.String()]
+	nowEntry, present := entries[cand.key]
+	if !present {
+		return offerRecheckSourceGone
+	}
+	live, retained, inFlux, ok := rs.classifyRSOfferEntryLocked(cand.source, actor, cand.key, nowEntry, fam, input.StaleLevel)
+	if !ok {
+		return offerRecheckSourceGone
+	}
+	if inFlux {
+		return offerRecheckUnresolved
+	}
+	if nowEntry.msgID != cand.entry.msgID {
+		return offerRecheckUnresolved
+	}
+	if nowEntry.sourceReceipt != cand.entry.sourceReceipt {
+		return offerRecheckUnresolved
+	}
+	if nowEntry.sourcePolicyEpoch != cand.entry.sourcePolicyEpoch {
+		return offerRecheckUnresolved
+	}
+	if live != cand.live {
+		return offerRecheckUnresolved
+	}
+	if retained != cand.retained {
+		return offerRecheckUnresolved
+	}
+	return offerRecheckCurrent
+}
+
+func (rs *routeServer) offerDestinationHasUnknownOutput(target rpc.ForwardTarget) bool {
+	rs.dropEndedUnknownOutputs()
+	rs.outputMu.Lock()
+	defer rs.outputMu.Unlock()
+	if rs.unknownOutputs == nil {
+		return false
+	}
+	_, exists := rs.unknownOutputs[target]
+	return exists
+}
+
+func (rs *routeServer) waitRSOfferRetry(ctx context.Context) error {
+	timer := time.NewTimer(rsOfferRetryWaitDefault)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (rs *routeServer) checkRSOfferEligibility(ctx context.Context, command string, query ribevents.ValidationRoute, msgID, afterMsgID uint64) (offerFetchOutcome, error) {
+	request := ribevents.EligibilityRequest{Queries: []ribevents.EligibilityQuery{{Route: query, MsgID: msgID, AfterMsgID: afterMsgID}}}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return offerFetchUnresolved, err
+	}
+	for attempt := range rsOfferPendingRetries + 1 {
+		if err := ctx.Err(); err != nil {
+			return offerFetchUnresolved, err
+		}
+		status, data, err := rs.dispatchCommand(ctx, command, string(payload))
+		if err != nil {
+			return offerFetchUnresolved, err
+		}
+		if status != statusDone {
+			return offerFetchUnresolved, nil
+		}
+		var answer ribevents.EligibilityAnswer
+		if err := json.Unmarshal(data, &answer); err != nil {
+			return offerFetchUnresolved, err
+		}
+		if answer.Pending {
+			if len(answer.Answers) != 0 {
+				return offerFetchUnresolved, nil
+			}
+			if attempt == rsOfferPendingRetries {
+				return offerFetchUnresolved, nil
+			}
+			if err := rs.waitRSOfferRetry(ctx); err != nil {
+				return offerFetchUnresolved, err
+			}
+			continue
+		}
+		if len(answer.Answers) != 1 {
+			return offerFetchUnresolved, nil
+		}
+		if answer.Answers[0] {
+			return offerFetchFound, nil
+		}
+		return offerFetchIneligible, nil
+	}
+	return offerFetchUnresolved, nil
+}
+
+func (rs *routeServer) fetchRSOfferFlowSpec(ctx context.Context, flowCommand string, fam family.Family, offer rsOfferKey, cand *rsOfferCandidate) (rpc.StoredRoute, offerFetchOutcome, error) {
+	query := ribevents.ValidationRoute{
+		Peer:         cand.source.address,
+		PeerOwner:    cand.source.owner,
+		ConnectionID: cand.source.connectionID,
+		Family:       fam,
+		PathID:       cand.key.pathID,
+		NLRI:         string(offer.bareRaw),
+	}
+	req := ribevents.FlowSpecRequest{Queries: []ribevents.FlowSpecQuery{{
+		Operation:  ribevents.FlowSpecPathOf,
+		Route:      query,
+		MsgID:      cand.entry.msgID,
+		AfterMsgID: cand.processed,
+	}}}
+	for attempt := range rsOfferPendingRetries + 1 {
+		if err := ctx.Err(); err != nil {
+			return rpc.StoredRoute{}, offerFetchUnresolved, err
+		}
+		var answer ribevents.FlowSpecAnswer
+		if flowCommand != "" || rs.dispatchCommandHook != nil {
+			cmd := flowCommand
+			if cmd == "" {
+				cmd = "request bgp rib flowspec-gate"
+			}
+			payload, err := json.Marshal(req)
+			if err != nil {
+				return rpc.StoredRoute{}, offerFetchUnresolved, err
+			}
+			status, data, err := rs.dispatchCommand(ctx, cmd, string(payload))
+			if err != nil {
+				return rpc.StoredRoute{}, offerFetchUnresolved, err
+			}
+			if status != statusDone {
+				return rpc.StoredRoute{}, offerFetchUnresolved, nil
+			}
+			if err := json.Unmarshal(data, &answer); err != nil {
+				return rpc.StoredRoute{}, offerFetchUnresolved, err
+			}
+		} else {
+			var err error
+			answer, err = ribevents.LookupFlowSpecRequest(ctx, req)
+			if err != nil {
+				return rpc.StoredRoute{}, offerFetchUnresolved, err
+			}
+		}
+		if answer.Pending {
+			if len(answer.Results) != 0 {
+				return rpc.StoredRoute{}, offerFetchUnresolved, nil
+			}
+			if len(answer.Routes) != 0 {
+				return rpc.StoredRoute{}, offerFetchUnresolved, nil
+			}
+			if attempt == rsOfferPendingRetries {
+				return rpc.StoredRoute{}, offerFetchUnresolved, nil
+			}
+			if err := rs.waitRSOfferRetry(ctx); err != nil {
+				return rpc.StoredRoute{}, offerFetchUnresolved, err
+			}
+			continue
+		}
+		if len(answer.Results) != 1 {
+			return rpc.StoredRoute{}, offerFetchUnresolved, nil
+		}
+		res := answer.Results[0]
+		if !res.Verdict {
+			return rpc.StoredRoute{}, offerFetchIneligible, nil
+		}
+		if res.Path.MsgID != cand.entry.msgID {
+			return rpc.StoredRoute{}, offerFetchUnresolved, nil
+		}
+		if res.Path.SourceReceipt != cand.entry.sourceReceipt {
+			return rpc.StoredRoute{}, offerFetchUnresolved, nil
+		}
+		if res.Path.SourcePolicyEpoch != cand.entry.sourcePolicyEpoch {
+			return rpc.StoredRoute{}, offerFetchUnresolved, nil
+		}
+		return rpc.StoredRoute{
+			SourcePeer:         cand.source.address.String(),
+			SourceOwner:        cand.source.owner,
+			SourceConnectionID: cand.source.connectionID,
+			SourceReceipt:      cand.entry.sourceReceipt,
+			SourcePolicyEpoch:  cand.entry.sourcePolicyEpoch,
+			Family:             fam.String(),
+			PathID:             cand.key.pathID,
+			NLRIHex:            offer.bareHex,
+			NLRIFraming:        rpc.NLRIFramingPrefixOnly,
+			AttrHex:            hex.EncodeToString(res.Path.Attributes),
+			MsgID:              cand.entry.msgID,
+		}, offerFetchFound, nil
+	}
+	return rpc.StoredRoute{}, offerFetchUnresolved, nil
+}
+
+func (rs *routeServer) fetchRSOfferSimplePrefix(ctx context.Context, destination, receiveGate string, fam family.Family, offer rsOfferKey, cand *rsOfferCandidate) (rpc.StoredRoute, offerFetchOutcome, error) {
+	if rs.dispatchCommandHook == nil && rs.plugin == nil {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	if receiveGate != "" {
+		query := ribevents.ValidationRoute{
+			Peer:         cand.source.address,
+			PeerOwner:    cand.source.owner,
+			ConnectionID: cand.source.connectionID,
+			Family:       fam,
+			Prefix:       offer.prefix,
+			PathID:       cand.key.pathID,
+		}
+		outcome, err := rs.checkRSOfferEligibility(ctx, receiveGate, query, cand.entry.msgID, cand.processed)
+		if err != nil {
+			return rpc.StoredRoute{}, offerFetchUnresolved, err
+		}
+		if outcome != offerFetchFound {
+			return rpc.StoredRoute{}, outcome, nil
+		}
+	}
+	status, data, err := rs.dispatchCommand(ctx, ribevents.ReplayPathCommand,
+		destination,
+		cand.source.address.String(),
+		fam.String(),
+		offer.prefix.String(),
+		textbuf.StringUint(uint64(cand.key.pathID)),
+		textbuf.StringUint(cand.source.owner),
+		textbuf.StringUint(cand.source.connectionID),
+	)
+	if err != nil {
+		return rpc.StoredRoute{}, offerFetchUnresolved, err
+	}
+	if status != statusDone {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	var page ribevents.ReplayPage
+	if err := json.Unmarshal(data, &page); err != nil {
+		return rpc.StoredRoute{}, offerFetchUnresolved, err
+	}
+	if len(page.Routes) == 0 {
+		return rpc.StoredRoute{}, offerFetchIneligible, nil
+	}
+	stored := page.Routes[0]
+	if stored.Withdraw {
+		return rpc.StoredRoute{}, offerFetchIneligible, nil
+	}
+	if stored.SourceOwner != cand.source.owner {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	if stored.SourceConnectionID != cand.source.connectionID {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	if stored.SourceReceipt != cand.entry.sourceReceipt {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	if stored.SourcePolicyEpoch != cand.entry.sourcePolicyEpoch {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	if stored.MsgID != cand.entry.msgID {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	storedFam, known := family.LookupFamily(stored.Family)
+	if !known {
+		return rpc.StoredRoute{}, offerFetchUnresolved, errors.New("route-server receive store returned an unknown family")
+	}
+	if storedFam != fam {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	if stored.NLRIHex == "" {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	stored.PathID = cand.key.pathID
+	return stored, offerFetchFound, nil
+}
+
+func (rs *routeServer) fetchRSOfferComplex(ctx context.Context, destination string, fam family.Family, offer rsOfferKey, cand *rsOfferCandidate) (rpc.StoredRoute, offerFetchOutcome, error) {
+	if rs.dispatchCommandHook == nil && rs.plugin == nil {
+		return rpc.StoredRoute{}, offerFetchUnresolved, nil
+	}
+	var cursor uint64
+	for range rsOfferReplayPagesMax {
+		if err := ctx.Err(); err != nil {
+			return rpc.StoredRoute{}, offerFetchUnresolved, err
+		}
+		status, data, err := rs.dispatchCommand(ctx, ribevents.ReplayRoutesCommand, destination, textbuf.StringUint(cursor))
+		if err != nil {
+			return rpc.StoredRoute{}, offerFetchUnresolved, err
+		}
+		if status != statusDone {
+			return rpc.StoredRoute{}, offerFetchUnresolved, nil
+		}
+		var page ribevents.ReplayPage
+		if err := json.Unmarshal(data, &page); err != nil {
+			return rpc.StoredRoute{}, offerFetchUnresolved, err
+		}
+		for _, route := range page.Routes {
+			if route.Withdraw {
+				continue
+			}
+			routeFam, known := family.LookupFamily(route.Family)
+			if !known {
+				continue
+			}
+			if routeFam != fam {
+				continue
+			}
+			if route.SourceOwner != cand.source.owner {
+				continue
+			}
+			if route.SourceConnectionID != cand.source.connectionID {
+				continue
+			}
+			if route.SourceReceipt != cand.entry.sourceReceipt {
+				continue
+			}
+			if route.SourcePolicyEpoch != cand.entry.sourcePolicyEpoch {
+				continue
+			}
+			if route.MsgID != cand.entry.msgID {
+				continue
+			}
+			if route.PathID != cand.key.pathID {
+				continue
+			}
+			native, err := storedKey(route, cand.key.addPath)
+			if err != nil {
+				continue
+			}
+			native.addPath = cand.key.addPath
+			if !rsKeyMatchesOffer(native, offer) {
+				continue
+			}
+			return route, offerFetchFound, nil
+		}
+		if !page.More {
+			return rpc.StoredRoute{}, offerFetchIneligible, nil
+		}
+		if page.LastIndex <= cursor {
+			return rpc.StoredRoute{}, offerFetchUnresolved, nil
+		}
+		cursor = page.LastIndex
+	}
+	return rpc.StoredRoute{}, offerFetchUnresolved, nil
+}
+
+func (rs *routeServer) fetchRSOfferRoute(ctx context.Context, destination, receiveGate, flowSpecGate string, fam family.Family, offer rsOfferKey, cand *rsOfferCandidate) (rpc.StoredRoute, offerFetchOutcome, error) {
+	if ribevents.IsFlowSpec(fam) {
+		return rs.fetchRSOfferFlowSpec(ctx, flowSpecGate, fam, offer, cand)
+	}
+	if isRSSimplePrefixFamily(fam) {
+		return rs.fetchRSOfferSimplePrefix(ctx, destination, receiveGate, fam, offer, cand)
+	}
+	return rs.fetchRSOfferComplex(ctx, destination, fam, offer, cand)
+}
+
+// handleCurrentExportOffer answers ze-plugin-callback:current-export-offer on
+// its independent SDK worker. It revalidates destination grant, role/owner
+// exclusions, stored-route membership (including ADD-PATH presence and PathID
+// zero), and current receive-store eligibility without awaiting any physical
+// write or holding locks across RPCs. Safe for concurrent use.
+func (rs *routeServer) handleCurrentExportOffer(ctx context.Context, input rpc.CurrentExportOfferInput) (*rpc.CurrentExportOfferOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if rs.stopping.Load() {
+		return rsExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil
+	}
+	destAddr, err := netip.ParseAddr(input.Destination)
+	if err != nil {
+		return nil, err
+	}
+	if input.DestinationOwner == 0 {
+		return nil, errors.New("route-server current-export-offer destination owner is zero")
+	}
+	if input.DestinationSession == 0 {
+		return nil, errors.New("route-server current-export-offer destination session is zero")
+	}
+	if len(input.KeyNLRI) == 0 {
+		return nil, errors.New("route-server current-export-offer key is empty")
+	}
+	if input.StaleLevel > rsOfferStaleMax {
+		return nil, errors.New("route-server current-export-offer stale-level is out of range")
+	}
+	fam, known := family.LookupFamily(input.Family)
+	if !known {
+		return nil, errors.New("route-server current-export-offer names an unknown family")
+	}
+	excluded := parseRSOfferExclusion(input.ExcludedOwner)
+	if excluded.roleExcluded {
+		return rsExportOfferStatus(&input, rpc.CurrentExportOfferAbsent), nil
+	}
+	if excluded.matches(input.DestinationOwner, destAddr) {
+		return rsExportOfferStatus(&input, rpc.CurrentExportOfferAbsent), nil
+	}
+
+	done := make(chan struct{})
+	workCtx, admitted := rs.outputs.begin(ctx, done)
+	if !admitted {
+		return nil, errors.New("route-server current-export-offer enrollment is stopped")
+	}
+	defer rs.outputs.finish(done)
+
+	destTarget := rpc.ForwardTarget{
+		Destination:        destAddr.String(),
+		DestinationOwner:   input.DestinationOwner,
+		DestinationSession: input.DestinationSession,
+	}
+	if rs.offerDestinationHasUnknownOutput(destTarget) {
+		return rsExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil
+	}
+
+	rs.withdrawalMu.Lock()
+	rs.mu.RLock()
+	destSnap, destStatus := rs.rsOfferDestLocked(destAddr, input.DestinationOwner, input.DestinationSession, fam)
+	if destStatus != rpc.CurrentExportOfferOffered {
+		rs.mu.RUnlock()
+		rs.withdrawalMu.Unlock()
+		return rsExportOfferStatus(&input, destStatus), nil
+	}
+	offerKey, keyErr := decodeRSOfferKey(fam, input.KeyNLRI, destSnap.caps)
+	if keyErr != nil {
+		rs.mu.RUnlock()
+		rs.withdrawalMu.Unlock()
+		return nil, keyErr
+	}
+	candidates := rs.collectRSOfferCandidatesLocked(input.DestinationOwner, fam, offerKey, excluded, input.StaleLevel)
+	receiveGate := rs.receiveGate
+	flowSpecGate := rs.flowSpecGate
+	rs.mu.RUnlock()
+	rs.withdrawalMu.Unlock()
+
+	if len(candidates) == 0 {
+		return rsExportOfferStatus(&input, rpc.CurrentExportOfferAbsent), nil
+	}
+
+	for i := range candidates {
+		cand := &candidates[i]
+		if err := workCtx.Err(); err != nil {
+			return nil, err
+		}
+		if cand.inFlux {
+			return rsExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil
+		}
+		stored, outcome, fetchErr := rs.fetchRSOfferRoute(workCtx, input.Destination, receiveGate, flowSpecGate, fam, offerKey, cand)
+		if fetchErr != nil {
+			return nil, fetchErr
+		}
+		switch outcome {
+		case offerFetchIneligible:
+			continue
+		case offerFetchUnresolved:
+			return rsExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil
+		case offerFetchFound:
+		case offerFetchUnspecified:
+			return rsExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil
+		default:
+			panic("BUG: rs: unknown offer fetch outcome")
+		}
+
+		if err := workCtx.Err(); err != nil {
+			return nil, err
+		}
+
+		rs.withdrawalMu.Lock()
+		rs.mu.RLock()
+		recheck := rs.revalidateRSOfferLocked(destAddr, &input, fam, destSnap, cand)
+		rs.mu.RUnlock()
+		rs.withdrawalMu.Unlock()
+
+		switch recheck {
+		case offerRecheckCurrent:
+			revision := cand.entry.msgID
+			if revision == 0 {
+				revision = max(cand.invRev, 1)
+			}
+			expiresMS := input.DeadlineMS
+			if deadline, ok := workCtx.Deadline(); ok {
+				if ms := deadline.UnixMilli(); ms < expiresMS || expiresMS == 0 {
+					expiresMS = ms
+				}
+			}
+			if expiresMS < 0 {
+				expiresMS = 0
+			}
+			out := rsExportOfferStatus(&input, rpc.CurrentExportOfferOffered)
+			out.Revision = revision
+			out.Offer = &rpc.CurrentExportOfferPayload{
+				SourceReceipt: cand.entry.sourceReceipt,
+				SourceAddPath: cand.key.addPath,
+				Retained:      cand.retained,
+				StaleLevel:    input.StaleLevel,
+				ExpiresMS:     expiresMS,
+				Route:         stored,
+			}
+			return out, nil
+		case offerRecheckDestGone:
+			return rsExportOfferStatus(&input, rpc.CurrentExportOfferAbsent), nil
+		case offerRecheckSourceGone:
+			continue
+		case offerRecheckUnresolved, offerRecheckUnspecified:
+			return rsExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil
+		default:
+			panic("BUG: rs: unknown offer recheck outcome")
+		}
+	}
+
+	return rsExportOfferStatus(&input, rpc.CurrentExportOfferAbsent), nil
 }

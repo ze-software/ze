@@ -421,6 +421,7 @@ func RunRouteServer(conn net.Conn) int {
 	p.OnSourcePolicy(rs.handleSourcePolicy)
 	p.OnEventSettlement(rs.settleRetainedEvents)
 	p.OnDoctorCheck(rs.doctorCheck)
+	p.OnCurrentExportOffer(rs.handleCurrentExportOffer)
 
 	// Claim peer-up replay ownership from bgp-adj-rib-in once everything is up.
 	// OnAllPluginsReady (not OnStarted) because this dispatches to ANOTHER
@@ -1133,6 +1134,7 @@ func routeServerRegistration() *sdk.Registration {
 		// handleSourcePolicy when the source's last accepting import policy is
 		// removed in place (RFC 8212 Section 3, source_policy.go).
 		SourcePolicyOwner:   true,
+		CurrentExportOffer:  true,
 		Claims:              []string{ClaimPeerUpReplay, disseminationRole},
 		Dissemination:       disseminationDecls(),
 		SignalsSessionReady: true,
