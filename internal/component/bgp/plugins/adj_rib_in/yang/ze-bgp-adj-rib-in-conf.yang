@@ -1,0 +1,70 @@
+module ze-bgp-adj-rib-in-conf {
+    namespace "urn:ze:bgp:adj-rib-in:conf";
+    prefix adj-in;
+
+    import ze-bgp-conf { prefix bgp; }
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    description "Opt-in retention for the original routes received from BGP peers.";
+
+    revision 2026-12-01 {
+        description "Own the pre-import received-route configuration.";
+    }
+
+    augment "/bgp:bgp" {
+        container pre-policy-rib {
+            presence "Retain routes before inbound BGP policy.";
+            ze:help "Retain original BGP routes for selected peers.";
+            description "Shows received paths before any import filter changes or
+                rejects them. The view retains an independent copy and cannot
+                install or advertise routes. The pool is shared by the listed
+                peers and families. When it cannot record a path, the view
+                reports incomplete coverage until a complete new exchange.";
+
+            leaf maximum-paths {
+                type uint32 { range "1..262144"; }
+                default 32768;
+                ze:help "Limit the total number of retained paths.";
+                description "Counts paths across all watched peers and families.
+                    Multiple ADD-PATH paths for a destination each count once.";
+            }
+
+            leaf maximum-wire-bytes {
+                type uint32 { range "1024..268435456"; }
+                default 33554432;
+                units "octets";
+                ze:help "Limit the octets retained for received path contents.";
+                description "Counts the retained NLRI, attributes, next-hop and
+                    route identity bytes together. A separate limit bounds the
+                    number of path records and their indexing overhead.";
+            }
+
+            list peer {
+                key "name";
+                min-elements 1;
+                max-elements 4096;
+                ze:help "Keep received paths for a named peer or peer address.";
+                description "Select one peer by its exact name or address and
+                    list the address families whose incoming routes to retain.";
+
+                leaf name {
+                    type string { length "1..255"; }
+                    ze:help "Peer name or address.";
+                    description "The configured peer name or its transport IP
+                        address. An address shared by multiple sessions
+                        retains each session separately.";
+                }
+
+                leaf-list family {
+                    type zt:address-family;
+                    ze:validate "registered-address-family";
+                    min-elements 1;
+                    ze:help "Address family to observe.";
+                    description "Only routes in the selected AFI/SAFI are
+                        copied to the pre-policy view.";
+                }
+            }
+        }
+    }
+}

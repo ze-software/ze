@@ -1,0 +1,109 @@
+# QUESTION: Does a running daemon show the original attributes of both an accepted and a rejected UPDATE through the pre-policy CLI, while its accepted RIB shows only the rewritten route?
+# Unit tests cannot establish that the same wire UPDATEs cross the configured filter chain, both independent stores and the SSH CLI correctly.
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=linger:value=true
+# Rejected 198.51.100.0/24 with MED 200 arrives ahead of accepted 203.0.113.0/24 with MED 100.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE940030401010101800404000000C818C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304010101018004040000006418CB0071
+# Mark the end of the watched family's initial exchange.
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=pre-policy.conf:terminator=EOF_CONF
+bus {
+    endpoint bgp-rib { internal bgp-rib; }
+    endpoint adj-rib-in { internal bgp-adj-rib-in; }
+    endpoint bgp-filter-prefix { internal bgp-filter-prefix; }
+    endpoint bgp-filter-modify { internal bgp-filter-modify; }
+}
+system {
+    authentication {
+        user admin {
+            # bcrypt cost-4 hash of "testpass".
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+policy {
+    prefix-list DENY-ONE {
+        entry 198.51.100.0/24 { action reject; }
+        entry 203.0.113.0/24 { action accept; }
+    }
+    match SCREEN { prefix-list DENY-ONE; }
+    modify SET-MED { set { med 10; } }
+}
+bgp {
+    pre-policy-rib {
+        peer upstream { family [ ipv4/unicast ]; }
+    }
+    peer upstream {
+        connection {
+            remote { ip 127.0.0.1; }
+            local { ip 127.0.0.1; accept false; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            router-id 1.2.3.4;
+            family { ipv4/unicast { prefix { maximum 100; } } }
+            capability { graceful-restart disable; }
+        }
+        behavior { group-updates disable; }
+        filter {
+            import { filters [ SCREEN bgp-filter-modify:SET-MED ]; final accept; }
+            export { final reject; }
+        }
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start pre-policy.conf:name=daemon:ready=Ze running.
+
+# The accepted route follows the denied UPDATE on the same session. Wait for it in the accepted RIB and for End-of-RIB coverage in the original view.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 203.0.113.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all 'show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast | json compact' '"status":"complete"' 198.51.100.0/24 203.0.113.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=6:exec=ze cli -c "show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast | exact 203.0.113.0/24 | json compact":exit=0
+expect=stdout:contains="prefix":"203.0.113.0/24"
+expect=stdout:contains="med":100
+expect=stdout:contains="prefix-count":1
+expect=stdout:contains="path-count":1
+reject=stdout:contains=198.51.100.0/24
+
+cmd=foreground:seq=7:exec=ze cli -c "show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast | exact 198.51.100.0/24 | json compact":exit=0
+expect=stdout:contains="prefix":"198.51.100.0/24"
+expect=stdout:contains="med":200
+reject=stdout:contains=203.0.113.0/24
+
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | received | json compact":exit=0
+expect=stdout:contains="prefix":"203.0.113.0/24"
+expect=stdout:pattern="med":\{[^{}]*"value":10\}|"med":10[,}]
+reject=stdout:contains=198.51.100.0/24
+
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | peer upstream | family ipv4/unicast | totals | json compact":exit=0
+expect=stdout:contains="prefix-count":1
+expect=stdout:contains="path-count":1
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+cmd=stop:seq=10:name=daemon:signal=term

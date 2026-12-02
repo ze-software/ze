@@ -30,12 +30,14 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -337,6 +339,12 @@ func newSeqMap() *seqmap.Map[compactRouteKey, *RawRoute] {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
+			Name:        prePolicyCommand,
+			ShortHelp:   "Show original received routes and the state of their capture.",
+			Description: "Displays paths retained before import policies accept, edit or reject them. Configure bgp pre-policy-rib to retain a peer and family. A partial capture shows the paths held and names the missing coverage.",
+			Shape:       "tab",
+		},
+		{
 			Name:      "show bgp adj-rib-in status",
 			ShortHelp: "Show whether the Adj-RIB-In runs, its total route count, and the count for each peer.",
 			// status (rib_commands.go) writes "running", "total-routes" and
@@ -505,14 +513,35 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
+	inputs := &prePolicyRuntime{bus: registry.GetEventBus()}
+	defer func() { _ = inputs.install(prePolicyConfig{}) }()
+	inputConfig := sdk.NewConfigTx(prePolicyConfig{}, parsePrePolicyConfig, inputs.install)
+	inputConfig.Register(p)
+	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		if command == prePolicyCommand {
+			if len(args) != 0 {
+				return statusError, nil, opererr.New(
+					"show bgp adj-rib-in pre-policy does not take positional arguments",
+					"peer, family, and exact filters belong after a pipe",
+					"ze show bgp adj-rib-in pre-policy | peer <peer> | family <afi/safi>",
+				)
+			}
+			result, err := inputs.store.show(peer, pipes)
+			if err != nil {
+				return statusError, nil, err
+			}
+			return statusDone, result, nil
+		}
 		return r.handleCommand(command, args, peer)
 	})
 
 	// Stage 2. Resolve peer-up replay ownership here -- strictly before the
 	// engine starts peers -- rather than from a runtime callback that races
 	// session establishment. See applyStartupClaims.
-	p.OnConfigure(func([]sdk.ConfigSection) error {
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if err := inputConfig.Configure(sections); err != nil {
+			return err
+		}
 		r.applyStartupClaims(p.ClaimActive)
 		return nil
 	})
@@ -543,6 +572,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
+		WantsConfig:         []string{prePolicyConfigRoot},
 		SignalsSessionReady: true,
 		Commands:            commandDecls(),
 		Sends:               adjRIBInBusSends(),

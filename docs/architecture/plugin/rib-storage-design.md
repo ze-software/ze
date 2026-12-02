@@ -1608,6 +1608,42 @@ the configured maximum.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- applyToInstalled -->
 
+### Opt-in original received routes
+
+`bgp pre-policy-rib peer <name> family <afi/safi>` enables an independent
+diagnostic copy for that exact peer name or address and family. Inspect it with
+`show bgp adj-rib-in pre-policy`. The `| peer`, `| family`, and `| exact`
+filters select a peer, family or exact prefix. `coverage.complete` reports
+whether every selected exchange is complete. `coverage.families` explains
+the state of each selected peer and family. The `routes` rows show the
+currently held paths, including paths that import policy denied.
+`selection-totals` counts distinct destinations and held paths after those
+three filters. General row pipes can further narrow the displayed rows.
+
+The in-process reactor lends each UPDATE admitted by session validation and
+receive limits before import edits or rejects it, including withdrawals.
+Default operation builds no route snapshot and copies no bytes. The configured
+observer owns a separate store keyed by the peer incarnation, physical
+connection, family, native destination and ADD-PATH identifier. The store
+cannot feed replay, installation or selection. On connection closure it
+releases only that connection's routes. Incoming withdrawals run before
+announcements in a mixed UPDATE.
+
+The shared path and wire-byte limits count retained records and their copied
+identity, NLRI, next-hop and attribute bytes. If a limit prevents a record
+from entering, that peer and family report `incomplete`. A session observed
+from its opening reports `awaiting-initial-routes` until End-of-RIB. A capture
+started mid-session reports `awaiting-full-refresh` until a bracketed enhanced
+refresh. The view reports `refreshing` during that exchange and `complete`
+after it finishes, within the configured limits. `no-observed-session` means
+the configured selection has yet to see an active session.
+Changing the monitored configuration restarts observation and clears its
+old diagnostic contents. The prefixes previously received by that session
+remain in its accepted RIB.
+<!-- source: internal/component/bgp/reactor/import_observation.go -- observeBeforeImport, openImportObservation, closeImportObservation -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_store.go -- observe, observeUpdate, applySection, addPath -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- snapshot, show -->
+
 ### Adj-RIB-In route keys
 
 On the bridge ingest path (`handleReceivedStructured`, the in-process plugin),
@@ -3093,6 +3129,35 @@ the plugin is reached, and any other word left on the path by the plugin, with
 the pipe form as the fix. The `json` word the RIB once took as a terminal is
 gone: `| json` is the engine's format over the bare answer, which holds the same
 rows. Invalid operations produce an error verdict before the route walk starts.
+The `regexp` operation uses a bounded RE2 expression over decimal ASNs.
+`cidr-only` selects IPv4 unicast prefixes with non-classful lengths.
+`candidates` reads retained post-import paths and locally originated
+contributions. A local contribution names its destination and original
+receipt, because the same prefix can be originated under different
+destination-specific policies. The pipeline can apply its exact or covering
+lookup to both sources.
+`community-list` and `as-path-list` run the policy lists' existing match
+conditions against the retained attributes of those routes. They use the
+installed policy configuration, default to the candidate scope and also
+accept `received`. An unknown or wrong-type list name fails before the walk.
+The conditions read the attributes without applying policy actions or
+incrementing live policy counters.
+The `detail` query takes either an exact prefix or a bare address and uses
+the same trie walk. For an address it shows the longest matching prefix in
+each selected family, with all its paths. It reports the learned-path
+comparison, the advertisement destinations at prefix level, and the original
+source identity when known.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_candidates.go -- newCandidateTableSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_detail.go -- routeDetail, detailPath -->
+
+RIB status reports accepted and sent path counts as `in` and `out`.
+The BGP summary asks for distinct `accepted-prefixes` and `sent-prefixes`
+as well. These count one destination per family even when it has multiple
+ADD-PATH paths. Ordinary status polling skips the outbound destination walk.
+The `route-counts-by-owner` rows distinguish configured sessions sharing
+an address. Address-keyed `route-counts` sums counts from those sessions.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- status -->
+<!-- source: internal/component/bgp/plugins/rib/rib_status_counts.go -- ribStatusCounts, outDestinationCount -->
 The refusal preserves the parser's reason and names a valid count command, in the
 pipe form, to start from. A JSON object containing an
 `error` member is not a successful route answer. Terminal failures, such as an

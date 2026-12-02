@@ -11,21 +11,19 @@ import (
 	"maps"
 	"net/netip"
 
-	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
-	"github.com/ze-software/ze/internal/core/textbuf"
-
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/source"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -107,6 +105,7 @@ func (r *Reactor) AddPeerLifecycleCallback(cb registry.PeerLifecycleCallback) {
 
 // notifyPeerEstablished calls all observers when peer reaches Established.
 func (r *Reactor) notifyPeerEstablished(peer *Peer) {
+	r.openImportObservation(peer)
 	// Update weight tracker with actual negotiated family count (AC-28).
 	// Config-declared familyCount may differ from negotiated families.
 	// RFC 8654: update ExtMsg flag and per-peer pool buffer size.
@@ -187,6 +186,7 @@ func (r *Reactor) forgetClosedPeer(peer *Peer, session *Session) {
 // scheduled after the observers, so it never removes a peer they are still
 // being told about.
 func (r *Reactor) notifyPeerClosed(peer *Peer, closed sessionClose) {
+	r.closeImportObservation(peer, closed.connectionID)
 	r.observersMu.RLock()
 	observers := r.peerObservers
 	r.observersMu.RUnlock()
@@ -278,6 +278,7 @@ func (r *Reactor) notifyMessageReceiver(peerAddr netip.Addr, msgType msgtype.Mes
 // factory supplies one. Legacy callers supply nil and remain unrecorded unless
 // their original WireUpdate already carries a source receipt.
 func (r *Reactor) notifyMessageReceiverFrom(originalPeer *Peer, captured *Session, peerAddr netip.Addr, msgType msgtype.MessageType, rawBytes []byte, wireUpdate *wireu.WireUpdate, ctxID bgpctx.ContextID, direction rpc.MessageDirection, buf BufHandle, meta map[string]any, sentSourcePeerStr string, sourceMessageID uint64) bool {
+	r.observeBeforeImport(originalPeer, captured, msgType, direction, rawBytes, wireUpdate)
 	var follow []ingressPolicyContinuation
 	var sourceCtxID bgpctx.ContextID
 	var sourceID source.SourceID
