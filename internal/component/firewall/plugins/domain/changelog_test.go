@@ -195,26 +195,40 @@ func TestChangeLogOpenOnAMissingFileIsNotAnError(t *testing.T) {
 // carried forward, which is why this test drives the trigger and
 // TestEvictOldestKeepsTheNewest drives what eviction keeps.
 func TestChangeLogEvictsAtTheBound(t *testing.T) {
-	l := newTestChangeLog(t)
+	path := filepath.Join(t.TempDir(), changeLogFileName)
+	const oldestLine = `{"group":"cdn","name":"oldest.invalid","family":"ipv4","status":"NOERROR","old":[],"new":[]}` + "\n"
+	const fillerLine = `{"group":"cdn","name":"filler.invalid","family":"ipv4","status":"NOERROR","old":[],"new":[]}` + "\n"
+	content := make([]byte, 0, len(oldestLine)+len(fillerLine)*(changeLogMaxEntries-2))
+	content = append(content, oldestLine...)
+	for range changeLogMaxEntries - 2 {
+		content = append(content, fillerLine...)
+	}
+	require.NoError(t, os.WriteFile(path, content, 0o600))
+
+	l := newChangeLog(path)
+	require.NoError(t, l.open())
+	require.Equal(t, changeLogMaxEntries-1, l.entries)
 
 	// One below the bound: the next append is the last valid one and must not
-	// evict, so both records stay.
-	l.entries = changeLogMaxEntries - 1
+	// evict, so every pre-existing record and the new one stay.
 	require.NoError(t, l.append(changeRecord{Group: "cdn", Name: "at-the-bound"}))
 	assert.Equal(t, changeLogMaxEntries, l.entries, "the last valid append is kept whole")
 
 	records, err := l.records(0)
 	require.NoError(t, err)
-	require.Len(t, records, 1)
-	assert.Equal(t, "at-the-bound", records[0].Name)
+	require.Len(t, records, changeLogMaxEntries)
+	assert.Equal(t, "oldest.invalid", records[0].Name, "the oldest record must not be evicted at the bound")
+	assert.Equal(t, "at-the-bound", records[len(records)-1].Name)
 
-	// At the bound: the next append evicts first.
+	// At the bound: the next append evicts the oldest record first.
 	require.NoError(t, l.append(changeRecord{Group: "cdn", Name: "past-the-bound"}))
-	assert.LessOrEqual(t, l.entries, changeLogMaxEntries, "the count never exceeds the bound")
+	assert.Equal(t, changeLogMaxEntries, l.entries, "the count stays at the bound after eviction")
 
 	records, err = l.records(0)
 	require.NoError(t, err)
-	require.NotEmpty(t, records)
+	require.Len(t, records, changeLogMaxEntries)
+	assert.Equal(t, "filler.invalid", records[0].Name, "the oldest record was evicted")
+	assert.Equal(t, "at-the-bound", records[len(records)-2].Name)
 	assert.Equal(t, "past-the-bound", records[len(records)-1].Name,
 		"the newest record is the one kept")
 }
@@ -318,4 +332,54 @@ func TestChangeLogRefusesWithNoPath(t *testing.T) {
 	records, err := l.records(0)
 	require.NoError(t, err)
 	assert.Empty(t, records)
+}
+
+// VALIDATES: A change log whose startup open failed recounts the existing
+// records during append and enforces changeLogMaxEntries on subsequent writes.
+// PREVENTS: Stale l.entries letting a full change log double to 20,000 entries.
+func TestChangeLogRecoversEntryCountAfterFailedOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), changeLogFileName)
+	var content []byte
+	const line = `{"group":"cdn","name":"preexisting.invalid","family":"ipv4","status":"NOERROR","old":[],"new":[]}` + "\n"
+	content = make([]byte, 0, len(line)*changeLogMaxEntries)
+	for range changeLogMaxEntries {
+		content = append(content, line...)
+	}
+	require.NoError(t, os.WriteFile(path, content, 0o600))
+
+	// Leave l.entries at 0 as happens when startup open() failed transiently.
+	l := newChangeLog(path)
+	require.Equal(t, 0, l.entries)
+
+	require.NoError(t, l.append(changeRecord{Group: "cdn", Name: "first-after-failed-open"}))
+	assert.Equal(t, changeLogMaxEntries+1, l.entries, "append must recount copied lines rather than trust stale l.entries")
+
+	require.NoError(t, l.append(changeRecord{Group: "cdn", Name: "second-after-failed-open"}))
+	assert.Equal(t, changeLogMaxEntries, l.entries, "subsequent append must evict back to changeLogMaxEntries")
+
+	records, err := l.records(0)
+	require.NoError(t, err)
+	assert.Len(t, records, changeLogMaxEntries)
+	assert.Equal(t, "second-after-failed-open", records[len(records)-1].Name)
+}
+
+// VALIDATES: When the change log file is externally removed, the next append
+// resets l.entries to the actual count written rather than carrying stale counts.
+// PREVENTS: Premature eviction or drifted entry counts after external removal.
+func TestChangeLogResetsEntryCountAfterExternalRemoval(t *testing.T) {
+	l := newTestChangeLog(t)
+	for i := range 4 {
+		require.NoError(t, l.append(changeRecord{Group: "cdn", Name: netAddrForIndex(i)}))
+	}
+	require.Equal(t, 4, l.entries)
+
+	require.NoError(t, os.Remove(l.path))
+
+	require.NoError(t, l.append(changeRecord{Group: "cdn", Name: "recreated.invalid"}))
+	assert.Equal(t, 1, l.entries, "missing predecessor file means 0 prior entries, not stale l.entries")
+
+	records, err := l.records(0)
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, "recreated.invalid", records[0].Name)
 }

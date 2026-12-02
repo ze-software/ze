@@ -228,20 +228,17 @@ func (l *changeLog) replaceLocked(keep int, line []byte) error {
 }
 
 func (l *changeLog) writePrior(dst *bufio.Writer, keep int) (int, error) {
-	count := l.entries
-	if keep >= 0 {
-		count = 0
-	}
 	prior, err := os.Open(l.path) //nolint:gosec // the path is built from the daemon's config directory
 	if errors.Is(err, os.ErrNotExist) {
-		return count, nil
+		return 0, nil
 	}
 	if err != nil {
 		return 0, fmt.Errorf("firewall domain-group: read change log: %w", err)
 	}
 	defer prior.Close() //nolint:errcheck // read-only predecessor
 	if keep < 0 {
-		if err := copyChangeLog(dst, prior); err != nil {
+		count, err := copyChangeLog(dst, prior)
+		if err != nil {
 			return 0, fmt.Errorf("firewall domain-group: copy change log: %w", err)
 		}
 		return count, nil
@@ -269,24 +266,50 @@ func (l *changeLog) writePrior(dst *bufio.Writer, keep int) (int, error) {
 	return len(lines), nil
 }
 
-func copyChangeLog(dst *bufio.Writer, source *os.File) error {
-	size, err := io.Copy(dst, source)
-	if err != nil {
-		return err
+func copyChangeLog(dst *bufio.Writer, source *os.File) (int, error) {
+	var buf [32 * 1024]byte
+	count := 0
+	lineHasBytes := false
+	wroteAny := false
+	lastByte := byte('\n')
+	for {
+		n, readErr := source.Read(buf[:])
+		if n > 0 {
+			wroteAny = true
+			chunk := buf[:n]
+			if _, err := dst.Write(chunk); err != nil {
+				return 0, err
+			}
+			for _, b := range chunk {
+				if b == '\n' {
+					if lineHasBytes {
+						count++
+						lineHasBytes = false
+					}
+				} else {
+					lineHasBytes = true
+				}
+			}
+			lastByte = chunk[n-1]
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return 0, readErr
+		}
 	}
-	if size == 0 {
-		return nil
+	if lineHasBytes {
+		count++
 	}
-	// Keep an interrupted final record of the old implementation on its own
-	// line so the next complete record can still be decoded.
-	var tail [1]byte
-	if _, err := source.ReadAt(tail[:], size-1); err != nil {
-		return err
+	if wroteAny && lastByte != '\n' {
+		// Keep an interrupted final record of the old implementation on its own
+		// line so the next complete record can still be decoded.
+		if err := dst.WriteByte('\n'); err != nil {
+			return 0, err
+		}
 	}
-	if tail[0] != '\n' {
-		return dst.WriteByte('\n')
-	}
-	return nil
+	return count, nil
 }
 
 // records reads the log back, newest last. limit caps how many are returned,
