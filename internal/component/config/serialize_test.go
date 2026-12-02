@@ -7,16 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	gryang "github.com/ze-software/ze/internal/component/bgp/plugins/gr/yang"
 )
-
-// serializeSchemaWithGR returns schema with GR plugin YANG for serialize tests.
-func serializeSchemaWithGR() (*Schema, error) {
-	return fixtureSchema(map[string]string{
-		"ze-graceful-restart.yang": gryang.ZeGracefulRestart.SourceText(),
-	})
-}
 
 // TestSerializeSimple verifies basic serialization.
 //
@@ -199,7 +190,7 @@ func TestSerializeCapability(t *testing.T) {
     }
 }
 `
-	schema, err := serializeSchemaWithGR() // Use schema with GR plugin YANG
+	schema, err := YANGSchema()
 	if err != nil {
 		t.Fatal(err)
 	}
