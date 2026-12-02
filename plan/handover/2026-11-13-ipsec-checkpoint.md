@@ -805,12 +805,11 @@ The seq-4 expected-error hunk in
 Numerous other sessions' changes share this checkout. Do not stage, remove or
 overwrite those changes.
 
-Owed: reconcile AC-34 of
-`plan/release/validation/spec-doctor-coverage-3-access-security.md`, which
-still names `doctor-ipsec-espform-receiver` with a reload fix. The reader
-reopen and its findings (`doctor-ipsec-esp-form-tun`,
-`doctor-ipsec-esp-form-reader-stopped`) belong to the dual-form spec, as the
-coordinator decided on 2026-11-12.
+Reconciled (2026-12-02): AC-34 of
+`plan/release/validation/spec-doctor-coverage-3-access-security.md` now records
+that `doctor-ipsec-espform-receiver` was superseded by the landed dual-form
+reopen and runtime findings (`doctor-ipsec-esp-form-tun`,
+`doctor-ipsec-esp-form-reader-stopped`, check `ipsec-esp-form-fast-path`).
 
 The three separately named fix specs remain open:
 `spec-privilege-drop-keeps-capabilities`,
