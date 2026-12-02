@@ -180,13 +180,19 @@ func (ctx linkedPathContext) child(parent Cursor, name string) Cursor {
 	return Cursor{}
 }
 
-// topLevel checks the declared namespace first. An unmatched prefixed step
-// then searches by local name, so the refusal can name the module that owns
-// the matched node and the prefix to write. Unprefixed names have one scope.
+// topLevel checks the declared namespace first, including nodes in that
+// namespace augmented into another module's top-level choice. An unmatched
+// prefixed step then searches by local name, so the refusal can name the
+// module that owns the matched node and the prefix to write.
 func (ctx linkedPathContext) topLevel(name model.PathName) Cursor {
 	if name.Name.Module != "" {
-		if found := ctx.child(ctx.schema.ModuleRoot(name.Name.Module), name.Name.Local); found.Valid() {
+		if found := ctx.child(ctx.schema.ModuleRoot(name.Name.Module), name.Name.Local); found.Valid() && found.Node().Module == name.Name.Module {
 			return found
+		}
+		for _, module := range ctx.schema.names {
+			if found := ctx.child(ctx.schema.ModuleRoot(module), name.Name.Local); found.Valid() && found.Node().Module == name.Name.Module {
+				return found
+			}
 		}
 	}
 	if name.Prefix != "" {

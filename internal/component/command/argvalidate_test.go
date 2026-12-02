@@ -169,6 +169,35 @@ func TestValidateArgStringAllPatterns(t *testing.T) {
 	}
 }
 
+// TestValidateArgStringInvertedPattern verifies that an ArgString pattern
+// marked with PatternInverts rejects matching strings and accepts non-matching
+// strings.
+//
+// VALIDATES: RFC 7950 Section 9.4.6 modifier invert-match on command arguments.
+// PREVENTS: inverted command argument patterns accepting forbidden tokens.
+func TestValidateArgStringInvertedPattern(t *testing.T) {
+	def := new(mustArgDef(NewStringArg("name", nil, []*regexp.Regexp{
+		regexp.MustCompile(`^[a-z]+$`),
+		regexp.MustCompile(`^reserved$`),
+	}, ArgOptions{
+		PatternInverts:  []bool{false, true},
+		PatternMessages: []string{"", "reserved is not allowed"},
+	})))
+	if err := ValidateArgString("allowed", def); err != nil {
+		t.Errorf("valid non-matching value rejected: %v", err)
+	}
+	err := ValidateArgString("reserved", def)
+	if err == nil {
+		t.Fatal("value matching inverted pattern accepted")
+	}
+	if !strings.Contains(err.Error(), "reserved is not allowed") {
+		t.Errorf("error %q lacks pattern message", err)
+	}
+	if err := ValidateArgString("123", def); err == nil {
+		t.Error("value failing non-inverted pattern accepted")
+	}
+}
+
 func TestValidateArgStringMaxLength(t *testing.T) {
 	def := new(mustArgDef(NewStringArg("x", nil, nil, ArgOptions{})))
 	long := strings.Repeat("a", maxArgLength+1)

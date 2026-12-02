@@ -155,11 +155,23 @@ func externalLinkRefusal(base *Resolved, externals []CompiledExternalModule, tar
 		}
 	}
 	// A built-in leaf can refer to a target removed by an external deviation.
-	// Isolate the contributor without compiling any source again.
-	for index, external := range externals {
-		if _, err := linkExternalCandidate(base, externals[index:index+1], targets); err != nil {
-			return RefuseExternalModule(external.Declaration, err)
+	// Isolate a sole contributor by leave-one-out without compiling any source
+	// again, so a valid module that depends on another external module is not
+	// blamed for failing alone.
+	culprit := -1
+	for index := range externals {
+		reduced := make([]CompiledExternalModule, 0, len(externals)-1)
+		reduced = append(reduced, externals[:index]...)
+		reduced = append(reduced, externals[index+1:]...)
+		if _, err := linkExternalCandidate(base, reduced, targets); err == nil {
+			if culprit >= 0 {
+				return RefuseExternalTogether(externals, cause)
+			}
+			culprit = index
 		}
+	}
+	if culprit >= 0 {
+		return RefuseExternalModule(externals[culprit].Declaration, cause)
 	}
 	return RefuseExternalTogether(externals, cause)
 }
@@ -343,6 +355,9 @@ func moduleUseOf(schema *Resolved, name string, imported map[string]bool) (use m
 		panic("BUG: yang.moduleUseOf was asked about module " + name + ", which the set does not hold; callers pass a name of the set")
 	}
 	if module.DeclaresAugment {
+		return moduleUseAdds, false
+	}
+	if len(module.Deviations) > 0 {
 		return moduleUseAdds, false
 	}
 	entry := schema.ModuleRoot(name)

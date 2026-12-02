@@ -255,6 +255,7 @@ func busParticipantOrder(position ...int) model.OrderKey {
 func instantiateParticipantNode(source *model.Node) *model.Node {
 	instantiated := *source
 	instantiated.Module = busParticipantsModuleName
+	instantiated.Prefix = busParticipantsPrefix
 	instantiated.Children = slices.Clone(source.Children)
 	for index, child := range source.Children {
 		instantiated.Children[index] = instantiateParticipantNode(child)

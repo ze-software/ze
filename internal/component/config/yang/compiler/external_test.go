@@ -139,6 +139,72 @@ func TestJoinedIdentityExtendsBuiltinIdentityref(t *testing.T) {
 	assert.Error(t, before.Validate(leaf, "ext:adapted"), "the join changed the previous schema")
 }
 
+// TestExternalAttributionDoesNotBlameDependentModule proves that when external
+// module B depends on external module A and module C fails (in CompileExternal
+// or in Join), attribution blames C and never blames innocent dependent B.
+//
+// VALIDATES: leave-one-out attribution in compileExternalUnit and
+// externalLinkRefusal.
+// PREVENTS: singleton retry falsely attributing a failure to B because B
+// cannot compile or link without A.
+func TestExternalAttributionDoesNotBlameDependentModule(t *testing.T) {
+	base := compileFixture(t, map[string]string{
+		"target.yang": `module attr-target-conf {
+			yang-version 1.1; namespace "urn:attr:target"; prefix target;
+			container target { leaf name { type string; } }
+		}`,
+		"holder.yang": `module attr-holder-conf {
+			yang-version 1.1; namespace "urn:attr:holder"; prefix holder;
+			import attr-target-conf { prefix target; }
+			container holder { leaf peer { type leafref { path "/target:target/target:name"; } } }
+		}`,
+	})
+	linked, err := configyang.Link(base)
+	require.NoError(t, err)
+
+	modA, err := ExternalModuleFromText("plugin-a", `module attr-ext-a-conf {
+		yang-version 1.1; namespace "urn:attr:ext-a"; prefix exta;
+		container ext-a { leaf item { type string; } }
+	}`)
+	require.NoError(t, err)
+	modB, err := ExternalModuleFromText("plugin-b", `module attr-ext-b {
+		yang-version 1.1; namespace "urn:attr:ext-b"; prefix extb;
+		import attr-ext-a-conf { prefix exta; }
+		augment "/exta:ext-a" { leaf extra { type string; } }
+	}`)
+	require.NoError(t, err)
+
+	t.Run("compiler blames broken C not dependent B", func(t *testing.T) {
+		modC, err := ExternalModuleFromText("plugin-c", `module attr-ext-c {
+			yang-version 1.1; namespace "urn:attr:ext-c"; prefix extc;
+			import attr-target-conf { prefix target; }
+			deviation "/target:target/target:missing" { deviate not-supported; }
+		}`)
+		require.NoError(t, err)
+		compiled, err := CompileExternal(linked, []configyang.ExternalModule{modA, modB, modC})
+		require.Nil(t, compiled)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, `plugin "plugin-c"`)
+		assert.NotContains(t, err.Error(), `plugin "plugin-b"`)
+	})
+
+	t.Run("linker blames broken C not dependent B", func(t *testing.T) {
+		modC, err := ExternalModuleFromText("plugin-c", `module attr-ext-c {
+			yang-version 1.1; namespace "urn:attr:ext-c"; prefix extc;
+			import attr-target-conf { prefix target; }
+			deviation "/target:target/target:name" { deviate not-supported; }
+		}`)
+		require.NoError(t, err)
+		compiled, err := CompileExternal(linked, []configyang.ExternalModule{modA, modB, modC})
+		require.NoError(t, err)
+		joined, err := configyang.Join(linked, compiled, configyang.NewValidatorRegistry())
+		require.Nil(t, joined)
+		require.ErrorIs(t, err, configyang.ErrLeafrefPath)
+		assert.ErrorContains(t, err, `plugin "plugin-c"`)
+		assert.NotContains(t, err.Error(), `plugin "plugin-b"`)
+	})
+}
+
 func compileFixture(t *testing.T, texts map[string]string) []*model.Module {
 	t.Helper()
 	loader := NewLoader()

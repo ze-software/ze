@@ -98,13 +98,10 @@ type schemaEmitter struct {
 // source is visited once, so shared or circular includes do not duplicate it.
 func emitModuleMetadata(set *sourcedModules, root *gyang.Module) (*model.Module, []*gyang.Module, error) {
 	module := &model.Module{
-		Name:            root.Name,
-		Namespace:       valueText(root.Namespace),
-		Prefix:          root.GetPrefix(),
-		HasBody:         !declaresNothing(root),
-		DeclaresAugment: len(root.Augment) > 0,
-		DeclaresRPC:     len(root.RPC) > 0,
-		Organization:    valueText(root.Organization),
+		Name:         root.Name,
+		Namespace:    valueText(root.Namespace),
+		Prefix:       root.GetPrefix(),
+		Organization: valueText(root.Organization),
 	}
 	if len(root.Revision) > 0 {
 		module.Revision = root.Revision[0].Name
@@ -113,6 +110,15 @@ func emitModuleMetadata(set *sourcedModules, root *gyang.Module) (*model.Module,
 	seen := map[*gyang.Module]bool{root: true}
 	for index := 0; index < len(sources); index++ {
 		source := sources[index]
+		if !declaresNothing(source) {
+			module.HasBody = true
+		}
+		if len(source.Augment) > 0 {
+			module.DeclaresAugment = true
+		}
+		if len(source.RPC) > 0 {
+			module.DeclaresRPC = true
+		}
 		text, present := set.texts[source]
 		if !present {
 			return nil, nil, fmt.Errorf("%s: no captured text for YANG source %q", gyang.Source(source), source.Name)

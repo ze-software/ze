@@ -1,4 +1,4 @@
-//go:build ze_bgp && ze_cos
+//go:build ze_bgp && ze_cos && ze_lg
 
 package all
 
@@ -18,8 +18,9 @@ import (
 // positional slots depend on the modules that augment it. The owner module
 // supplies its own children first, followed by the augments
 // (docs/architecture/config/syntax.md, "Child order"). The reviewed table
-// depends on ze_cos for the ethernet, dummy, veth, and bridge augments and on
-// ze_bgp for the filter plugins that augment policy match.
+// depends on ze_cos for the ethernet, dummy, veth, and bridge augments, on
+// ze_bgp for the filter plugins that augment policy match, and on ze_lg for
+// environment/looking-glass/server.
 
 // positionalMeaningChangeReview is the reviewed truth for one list whose
 // positional one-line entry means something else under the definition order

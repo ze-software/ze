@@ -109,8 +109,11 @@ func validateString(arg string, def *ArgDef) error {
 	// RFC 7950 Section 9.4.5: "If the type has multiple "pattern" statements,
 	// the expressions are ANDed together, i.e., all such expressions have to
 	// match."
+	// RFC 7950 Section 9.4.6: when modifier is "invert-match", the string
+	// MUST NOT match the expression.
 	for i, pattern := range def.patterns {
-		if pattern.MatchString(arg) {
+		inverted := i < len(def.patternInverts) && def.patternInverts[i]
+		if pattern.MatchString(arg) != inverted {
 			continue
 		}
 		return patternFault(arg, def, i)

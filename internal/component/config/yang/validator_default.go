@@ -35,16 +35,14 @@ func absentContainerInUse(e Cursor, data map[string]any) bool {
 }
 
 // canonicalDefaults answers the defaults of a leaf or leaf-list, its own
-// else its type's, each in the canonical form of the module notation it was
-// written in (CanonicalModuleDefault): "0x10" is the value 16. A default the
-// notation refuses is answered as written, because the schema build refuses
-// the module for it.
+// else an eligible inherited type default (respecting mandatory and
+// min-elements via DefaultValues), each in the canonical form of the module
+// notation it was written in (CanonicalModuleDefault): "0x10" is the value 16.
+// A default the notation refuses is answered as written, because the schema
+// build refuses the module for it.
 func canonicalDefaults(e Cursor) []string {
 	node := e.Node()
-	defaults := node.Defaults
-	if len(defaults) == 0 && node.Type != nil && node.Type.HasDefault {
-		defaults = []string{node.Type.Default}
-	}
+	defaults := node.DefaultValues()
 	out := make([]string, 0, len(defaults))
 	for _, def := range defaults {
 		canonical, err := CanonicalModuleDefault(e, node.Type, def)

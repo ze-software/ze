@@ -36,15 +36,16 @@ var ErrArgDef = errors.New("invalid command argument definition")
 //
 // A value is immutable after construction, so it is safe for concurrent use.
 type ArgDef struct {
-	name       string
-	kind       ArgKind
-	enumValues []string         // ArgEnum names; for ArgUnion the flattened names of its enum members
-	uintBits   int              // 8, 16, 32 or 64, for ArgUint
-	ranges     []UintRange      // ArgUint value ranges, ascending and disjoint (nil = the whole width)
-	lengths    []UintRange      // ArgString character-count ranges, ascending and disjoint (nil = any length)
-	patterns   []*regexp.Regexp // ArgString patterns, all must match (nil = any string)
-	unionDefs  []ArgDef         // ArgUnion members, tried in order
-	mandatory  bool
+	name           string
+	kind           ArgKind
+	enumValues     []string         // ArgEnum names; for ArgUnion the flattened names of its enum members
+	uintBits       int              // 8, 16, 32 or 64, for ArgUint
+	ranges         []UintRange      // ArgUint value ranges, ascending and disjoint (nil = the whole width)
+	lengths        []UintRange      // ArgString character-count ranges, ascending and disjoint (nil = any length)
+	patterns       []*regexp.Regexp // ArgString patterns, all must match unless inverted (nil = any string)
+	patternInverts []bool           // true for ArgString patterns with YANG modifier invert-match
+	unionDefs      []ArgDef         // ArgUnion members, tried in order
+	mandatory      bool
 
 	// The error-message of each restriction (ArgOptions): rangeMessage of the
 	// ranges, lengthMessage of the lengths, patternMessages[i] of patterns[i].
@@ -75,6 +76,10 @@ type ArgDef struct {
 	// a definition a spare token could have been typed for. The usage line
 	// writes its keyword in front of the value, mandatory or not.
 	keywordOnly bool
+
+	// positionalOnly requires a value in the order the command declares it.
+	// A command using this placement declares only required positional leaves.
+	positionalOnly bool
 
 	// shortHelp is the leaf's one-line summary, from its ze:help statement, and
 	// description is the long explanation, from its description statement.
@@ -111,19 +116,21 @@ type ArgDef struct {
 // ArgOptions carries the parts of a definition every kind shares. None of them
 // bears an invariant, so the struct is plain data.
 type ArgOptions struct {
-	Mandatory   bool   // the YANG leaf has mandatory true
-	ShortHelp   string // the ze:help summary
-	Description string // the YANG description
-	TypeName    string // the source YANG type name, including a named typedef
-	Anchor      string // the keyword of the container above the command that declares the leaf
-	Rest        bool   // the leaf has ze:rest-of-line: it takes every remaining word
-	KeywordOnly bool   // the leaf has ze:keyword-only: no positional word fills it
+	Mandatory      bool   // the YANG leaf has mandatory true
+	ShortHelp      string // the ze:help summary
+	Description    string // the YANG description
+	TypeName       string // the source YANG type name, including a named typedef
+	Anchor         string // the keyword of the container above the command that declares the leaf
+	Rest           bool   // the leaf has ze:rest-of-line: it takes every remaining word
+	KeywordOnly    bool   // the leaf has ze:keyword-only: no positional word fills it
+	PositionalOnly bool   // the leaf has ze:positional-only: never read its own keyword
 
 	// The RFC 7950 Section 7.5.4.1 error-message of each restriction, which a
 	// refusal of that restriction carries after its own text. "" declares none.
 	RangeMessage    string   // of the ArgUint range
 	LengthMessage   string   // of the ArgString length
 	PatternMessages []string // of each ArgString pattern, in the patterns' order; nil declares none
+	PatternInverts  []bool   // invert-match flag for each ArgString pattern, in the patterns' order; nil means none inverted
 
 	// What a value refusal lists and says (ValueArgumentError). EnumHelp is the
 	// one-line ze:help of each ArgEnum value, by name; nil declares none.
@@ -159,9 +166,13 @@ func NewStringArg(name string, lengths []UintRange, patterns []*regexp.Regexp, o
 	if opts.PatternMessages != nil && len(opts.PatternMessages) != len(patterns) {
 		return ArgDef{}, fmt.Errorf("%w: %s: %d pattern messages for %d patterns", ErrArgDef, name, len(opts.PatternMessages), len(patterns))
 	}
+	if opts.PatternInverts != nil && len(opts.PatternInverts) != len(patterns) {
+		return ArgDef{}, fmt.Errorf("%w: %s: %d pattern invert flags for %d patterns", ErrArgDef, name, len(opts.PatternInverts), len(patterns))
+	}
 	def := newArgDef(name, ArgString, opts)
 	def.lengths = slices.Clone(lengths)
 	def.patterns = slices.Clone(patterns)
+	def.patternInverts = slices.Clone(opts.PatternInverts)
 	def.patternMessages = slices.Clone(opts.PatternMessages)
 	def.formatText = opts.FormatText
 	def.formatType = opts.FormatType
@@ -269,18 +280,19 @@ func NewFlagArg(name string, opts ArgOptions) (ArgDef, error) {
 // payload. Every constructor starts from it, after its checks passed.
 func newArgDef(name string, kind ArgKind, opts ArgOptions) ArgDef {
 	return ArgDef{
-		name:          name,
-		kind:          kind,
-		mandatory:     opts.Mandatory,
-		shortHelp:     opts.ShortHelp,
-		description:   opts.Description,
-		typeName:      opts.TypeName,
-		anchor:        opts.Anchor,
-		rest:          opts.Rest,
-		keywordOnly:   opts.KeywordOnly,
-		rangeMessage:  opts.RangeMessage,
-		lengthMessage: opts.LengthMessage,
-		constructed:   true,
+		name:           name,
+		kind:           kind,
+		mandatory:      opts.Mandatory,
+		shortHelp:      opts.ShortHelp,
+		description:    opts.Description,
+		typeName:       opts.TypeName,
+		anchor:         opts.Anchor,
+		rest:           opts.Rest,
+		keywordOnly:    opts.KeywordOnly,
+		positionalOnly: opts.PositionalOnly,
+		rangeMessage:   opts.RangeMessage,
+		lengthMessage:  opts.LengthMessage,
+		constructed:    true,
 	}
 }
 
@@ -359,6 +371,9 @@ func (d ArgDef) Rest() bool { return d.rest } //nolint:gocritic // hugeParam: ke
 // (see the keywordOnly field).
 func (d ArgDef) KeywordOnly() bool { return d.keywordOnly } //nolint:gocritic // hugeParam: keep the immutable value API's method set.
 
+// PositionalOnly reports that the argument belongs to a fixed sequence.
+func (d ArgDef) PositionalOnly() bool { return d.positionalOnly } //nolint:gocritic // hugeParam: keep the immutable value API's method set.
+
 // EnumValues yields the enum names, in declared order: an ArgEnum's own, or
 // the flattened names of an ArgUnion's enum members.
 func (d ArgDef) EnumValues() iter.Seq[string] { return slices.Values(d.enumValues) } //nolint:gocritic // hugeParam: keep the immutable value API's method set.
@@ -391,16 +406,20 @@ func (d ArgDef) UnionDefs() iter.Seq[ArgDef] { return slices.Values(d.unionDefs)
 // whole argument. Surface listers carry these placement facts without
 // reconstructing validation definitions from type-name strings.
 type InvocationArg struct {
-	Name   string
-	Anchor string
-	Flag   bool
+	Name           string
+	Anchor         string
+	Flag           bool
+	PositionalOnly bool
 }
 
 // InvocationArgs projects defs onto what WriteInvocation reads.
 func InvocationArgs(defs []ArgDef) []InvocationArg {
 	args := make([]InvocationArg, len(defs))
 	for i := range defs {
-		args[i] = InvocationArg{Name: defs[i].name, Anchor: defs[i].anchor, Flag: defs[i].kind == ArgFlag}
+		args[i] = InvocationArg{
+			Name: defs[i].name, Anchor: defs[i].anchor, Flag: defs[i].kind == ArgFlag,
+			PositionalOnly: defs[i].positionalOnly,
+		}
 	}
 	return args
 }

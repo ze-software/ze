@@ -173,11 +173,12 @@ type LeafNode struct {
 	EnumHelp map[string]string
 	// Format is the pattern's format in words, which a pattern refusal
 	// shows in place of the regular expression (configyang.LeafValueFormat).
-	Format   configyang.ValueFormat
-	Ranges   []NumericRange // Valid numeric ranges from YANG range statements
-	Lengths  []NumericRange // Valid string lengths from YANG length statements (characters, RFC 7950 Section 9.4.4)
-	Patterns []string       // Valid string patterns from YANG pattern statements
-	Union    []UnionMember  // Member types of a YANG union, in declared order; nil for any other type
+	Format         configyang.ValueFormat
+	Ranges         []NumericRange // Valid numeric ranges from YANG range statements
+	Lengths        []NumericRange // Valid string lengths from YANG length statements (characters, RFC 7950 Section 9.4.4)
+	Patterns       []string       // Valid string patterns from YANG pattern statements
+	PatternInverts []bool         // True for patterns with YANG modifier invert-match; nil means none inverted
+	Union          []UnionMember  // Member types of a YANG union, in declared order; nil for any other type
 	// FractionDigits is the fraction-digits of a TypeDecimal64 leaf, the
 	// digits a value may hold after the point; 0 for every other type.
 	FractionDigits int
@@ -630,8 +631,9 @@ type MultiLeafNode struct {
 	Enums    []string
 	EnumHelp map[string]string
 	// Format is the pattern's format in words (configyang.LeafValueFormat).
-	Format   configyang.ValueFormat
-	Patterns []string
+	Format         configyang.ValueFormat
+	Patterns       []string
+	PatternInverts []bool
 	// Native type restrictions mirror LeafNode and are judged by memberLeaf.
 	Ranges         []NumericRange
 	Lengths        []NumericRange
@@ -659,8 +661,9 @@ type BracketLeafListNode struct {
 	Enums    []string
 	EnumHelp map[string]string
 	// Format is the pattern's format in words (configyang.LeafValueFormat).
-	Format   configyang.ValueFormat
-	Patterns []string
+	Format         configyang.ValueFormat
+	Patterns       []string
+	PatternInverts []bool
 	// Native type restrictions mirror LeafNode and are judged by memberLeaf.
 	Ranges         []NumericRange
 	Lengths        []NumericRange
@@ -692,8 +695,9 @@ type ValueOrArrayNode struct {
 	// EnumHelp holds the ze:help of each ValidValues entry, by name.
 	EnumHelp map[string]string
 	// Format is the pattern's format in words (configyang.LeafValueFormat).
-	Format   configyang.ValueFormat
-	Patterns []string
+	Format         configyang.ValueFormat
+	Patterns       []string
+	PatternInverts []bool
 	// Native type restrictions mirror LeafNode and are judged by memberLeaf.
 	Ranges         []NumericRange
 	Lengths        []NumericRange

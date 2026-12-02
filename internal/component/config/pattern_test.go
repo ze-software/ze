@@ -208,3 +208,63 @@ func assertPatternRefusal(t *testing.T, err error, problem, leaf, fix string) {
 	assert.NotContains(t, msg, "does not match pattern")
 	assert.NotContains(t, msg, "[a-")
 }
+
+// TestYANGPatternInvertMatchEnforced verifies that YANG patterns carrying
+// modifier invert-match reject matching values and accept non-matching values
+// in both hierarchical and set-format parsing, including leaf-lists.
+//
+// VALIDATES: patternsFromType and validateLeafPatterns enforce PatternRef.Invert
+// (RFC 7950 Section 9.4.6).
+// PREVENTS: config schema lowering dropping modifier invert-match.
+func TestYANGPatternInvertMatchEnforced(t *testing.T) {
+	schema, err := fixtureSchema(map[string]string{
+		"ze-invert-pattern-conf.yang": `
+module ze-invert-pattern-conf {
+  yang-version 1.1;
+  namespace "urn:ze:invert-pattern";
+  prefix zip;
+  import ze-extensions { prefix ze; }
+
+  container invert-test {
+    leaf name {
+      type string {
+        pattern '[a-z]+';
+        pattern 'reserved' {
+          modifier invert-match;
+          error-message "name must not be reserved";
+        }
+      }
+    }
+    leaf-list tags {
+      ze:syntax "bracket";
+      type string {
+        pattern '[a-z]+';
+        pattern 'blocked' {
+          modifier invert-match;
+          error-message "tag must not be blocked";
+        }
+      }
+    }
+  }
+}`,
+	})
+	require.NoError(t, err)
+
+	_, err = NewParser(schema).Parse("invert-test {\n  name allowed;\n  tags [ good ok ];\n}\n")
+	require.NoError(t, err)
+
+	_, err = NewParser(schema).Parse("invert-test {\n  name reserved;\n}\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "name must not be reserved")
+
+	_, err = NewParser(schema).Parse("invert-test {\n  tags [ good blocked ];\n}\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "tag must not be blocked")
+
+	_, err = NewSetParser(schema).Parse("set invert-test name reserved")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "name must not be reserved")
+
+	_, err = NewSetParser(schema).Parse("set invert-test name allowed")
+	require.NoError(t, err)
+}

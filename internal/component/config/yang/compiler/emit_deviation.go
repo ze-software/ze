@@ -101,6 +101,9 @@ func emitDeviations(oracle *rawResolved, modules []*model.Module) error {
 				module.Deviations = append(module.Deviations, deviation)
 			}
 		}
+		if len(module.Deviations) > 0 {
+			module.HasBody = true
+		}
 	}
 	return nil
 }

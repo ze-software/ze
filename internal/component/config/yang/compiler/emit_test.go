@@ -217,6 +217,72 @@ func TestEmitImplicitOperationGraft(t *testing.T) {
 	assert.Empty(t, linkedOwner.RPCs[1].Children[1].Children)
 }
 
+// TestEmitModuleMetadataReadsIncludedSubmodules proves that augment and rpc
+// statements declared inside included submodules set DeclaresAugment and
+// DeclaresRPC on the owning module so it is not classified as idle.
+//
+// VALIDATES: emitModuleMetadata inspects the full include closure.
+// PREVENTS: a module whose augments or RPCs live in a submodule being flagged
+// by IdleModuleNames.
+func TestEmitModuleMetadataReadsIncludedSubmodules(t *testing.T) {
+	const host = `module sub-meta-host-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:sub-meta-host";
+		prefix host;
+		container root { leaf existing { type string; } }
+	}`
+	const augMain = `module sub-meta-aug {
+		yang-version 1.1;
+		namespace "urn:ze:test:sub-meta-aug";
+		prefix smaug;
+		include sub-meta-aug-part;
+	}`
+	const augSub = `submodule sub-meta-aug-part {
+		yang-version 1.1;
+		belongs-to sub-meta-aug { prefix smaug; }
+		import sub-meta-host-conf { prefix host; }
+		augment "/host:root" { leaf extra { type string; } }
+	}`
+	const rpcMain = `module sub-meta-rpc {
+		yang-version 1.1;
+		namespace "urn:ze:test:sub-meta-rpc";
+		prefix smrpc;
+		include sub-meta-rpc-part;
+	}`
+	const rpcSub = `submodule sub-meta-rpc-part {
+		yang-version 1.1;
+		belongs-to sub-meta-rpc { prefix smrpc; }
+		rpc ping { output { leaf ok { type boolean; } } }
+	}`
+
+	loader := NewLoader()
+	require.NoError(t, loader.AddModuleFromText("host.yang", host))
+	require.NoError(t, loader.AddModuleFromText("aug.yang", augMain))
+	require.NoError(t, loader.AddModuleFromText("aug-part.yang", augSub))
+	require.NoError(t, loader.AddModuleFromText("rpc.yang", rpcMain))
+	require.NoError(t, loader.AddModuleFromText("rpc-part.yang", rpcSub))
+	modules, _, err := loader.Compile()
+	require.NoError(t, err)
+
+	linked, err := configyang.Link(modules)
+	require.NoError(t, err)
+
+	augMod, found := linked.Module("sub-meta-aug")
+	require.True(t, found)
+	assert.True(t, augMod.HasBody)
+	assert.True(t, augMod.DeclaresAugment)
+	assert.False(t, augMod.DeclaresRPC)
+
+	rpcMod, found := linked.Module("sub-meta-rpc")
+	require.True(t, found)
+	assert.True(t, rpcMod.HasBody)
+	assert.False(t, rpcMod.DeclaresAugment)
+	assert.True(t, rpcMod.DeclaresRPC)
+
+	assert.Empty(t, configyang.IdleModuleNames(linked))
+	assert.Empty(t, configyang.EmptyModuleNames(linked))
+}
+
 func emitSchemaFixture(t *testing.T) []*model.Module {
 	t.Helper()
 	loader := NewLoader()

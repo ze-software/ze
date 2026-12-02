@@ -103,6 +103,63 @@ func TestParticipantGroupingLeafrefRebindsOnlyUnprefixedNames(t *testing.T) {
 	require.Same(t, groupingType.Union[1], instantiated.Union[1])
 }
 
+// TestCompiledParticipantDescendantsCarryBuspartPrefix proves that nodes
+// instantiated from participant-bus in ze-plugin-conf adopt the synthesized
+// ze-bus-participants module prefix ("buspart") instead of keeping "plug".
+//
+// VALIDATES: instance-identifier resolution of synthesized participant paths.
+// PREVENTS: /bgp:bgp/buspart:bus/buspart:send being refused as prefix "plug".
+func TestCompiledParticipantDescendantsCarryBuspartPrefix(t *testing.T) {
+	bgpMod := &model.Module{
+		Name:   "ze-bgp-conf",
+		Prefix: "bgp",
+		Nodes: []*model.Node{{
+			Name:            "bgp",
+			Module:          "ze-bgp-conf",
+			Prefix:          "bgp",
+			Kind:            model.NodeContainer,
+			EffectiveConfig: model.True,
+		}},
+	}
+	pluginMod := &model.Module{
+		Name:   busPluginConfModuleName,
+		Prefix: "plug",
+		Groupings: []model.Grouping{{
+			Name: busParticipantGroupingName,
+			Nodes: []*model.Node{{
+				Name:            "send",
+				Prefix:          "plug",
+				Kind:            model.NodeContainer,
+				EffectiveConfig: model.True,
+				Children: []*model.Node{{
+					Name:            "filter",
+					Prefix:          "plug",
+					Kind:            model.NodeLeaf,
+					EffectiveConfig: model.True,
+					Type:            &model.Type{Name: "string", Kind: model.TypeString},
+				}},
+			}},
+		}},
+	}
+	extensionsMod := &model.Module{Name: busExtensionsModuleName, Prefix: "ze"}
+	linked, err := LinkWithBusParticipants([]*model.Module{bgpMod, pluginMod, extensionsMod}, []string{"/bgp"})
+	require.NoError(t, err)
+
+	sendNode := linked.ModuleRoot("ze-bgp-conf").Child("bgp").Child("bus").Child("send").Node()
+	require.NotNil(t, sendNode)
+	require.Equal(t, busParticipantsModuleName, sendNode.Module)
+	require.Equal(t, busParticipantsPrefix, sendNode.Prefix)
+	require.Equal(t, busParticipantsPrefix, sendNode.Child("filter").Prefix)
+
+	v := NewValidator(linked)
+	idType := &model.Type{Name: "instance-identifier", Kind: model.TypeInstanceIdentifier}
+	require.NoError(t, v.ValidateType("ref", idType, "/bgp:bgp/buspart:bus/buspart:send"))
+	require.NoError(t, v.ValidateType("ref", idType, "/bgp:bgp/buspart:bus/buspart:send/buspart:filter"))
+	err = v.ValidateType("ref", idType, "/bgp:bgp/buspart:bus/plug:send")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "buspart:send")
+}
+
 func participantTestContainer(module, name string, children ...*model.Node) *model.Node {
 	return &model.Node{Name: name, Module: module, Kind: model.NodeContainer, EffectiveConfig: model.True, Children: children}
 }

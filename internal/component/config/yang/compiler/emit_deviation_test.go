@@ -113,3 +113,52 @@ func TestIdentityClosureWithExternalModule(t *testing.T) {
 	_, present = first.DerivedIdentities(grandchild)
 	assert.False(t, present)
 }
+
+// TestDeviationOnlyModuleHasBodyAndJoins proves that clearing source.Deviation
+// during pre-deviation emission does not leave a deviation-only module marked
+// HasBody == false or classified as empty/idle in Join.
+//
+// VALIDATES: emitDeviations sets HasBody for modules carrying deviations, and
+// Join accepts a deviation-only module.
+// PREVENTS: a valid deviation-only module reported in EmptyModuleNames or
+// refused by Join as declaring no statement.
+func TestDeviationOnlyModuleHasBodyAndJoins(t *testing.T) {
+	const owner = `module deviation-body-owner-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:deviation-body-owner";
+		prefix owner;
+		container roots {
+			leaf value { type string; }
+		}
+	}`
+	const deviationOnly = `module deviation-body-only {
+		yang-version 1.1;
+		namespace "urn:ze:test:deviation-body-only";
+		prefix devonly;
+		import deviation-body-owner-conf { prefix owner; }
+		deviation "/owner:roots/owner:value" { deviate add { default "applied"; } }
+	}`
+
+	baseLoader := NewLoader()
+	require.NoError(t, baseLoader.AddModuleFromText("owner.yang", owner))
+	baseModules, _, err := baseLoader.Compile()
+	require.NoError(t, err)
+	base, err := configyang.Link(baseModules)
+	require.NoError(t, err)
+
+	declaration, err := ExternalModuleFromText("dev-plugin", deviationOnly)
+	require.NoError(t, err)
+	compiled, err := CompileExternal(base, []configyang.ExternalModule{declaration})
+	require.NoError(t, err)
+	require.Len(t, compiled, 1)
+	assert.True(t, compiled[0].Module.HasBody, "deviation-only module must have HasBody == true")
+	require.Len(t, compiled[0].Module.Deviations, 1)
+
+	joined, err := configyang.Join(base, compiled, configyang.NewValidatorRegistry())
+	require.NoError(t, err)
+	assert.Empty(t, configyang.EmptyModuleNames(joined))
+	assert.Empty(t, configyang.IdleModuleNames(joined))
+	valueNode := joined.ModuleRoot("deviation-body-owner-conf").Child("roots").Child("value").Node()
+	require.NotNil(t, valueNode)
+	assert.Equal(t, []string{"applied"}, valueNode.Defaults)
+}

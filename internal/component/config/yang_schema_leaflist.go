@@ -22,7 +22,7 @@ func (b *schemaBuilder) yangValueLeaf(cursor yang.Cursor, path string) *LeafNode
 	if typ := entry.Type; typ != nil {
 		node.Ranges = rangeBounds(typ.Ranges)
 		node.Lengths = rangeBounds(typ.Lengths)
-		node.Patterns = b.patternsFromType(entry, typ, path)
+		node.Patterns, node.PatternInverts = b.patternsFromType(entry, typ, path)
 	}
 	node.Constraint = yang.LeafConstraintMessages(cursor, entry.Type)
 	node.Union = b.unionMembersFromType(cursor, entry.Type, path)
@@ -35,7 +35,7 @@ func (b *schemaBuilder) yangToMultiLeaf(cursor yang.Cursor, path string) *MultiL
 	value := b.yangValueLeaf(cursor, path)
 	return &MultiLeafNode{
 		Type: value.Type, Enums: value.Enums, EnumHelp: value.EnumHelp,
-		Format: value.Format, Patterns: value.Patterns,
+		Format: value.Format, Patterns: value.Patterns, PatternInverts: value.PatternInverts,
 		Ranges: value.Ranges, Lengths: value.Lengths, Union: value.Union,
 		FractionDigits: value.FractionDigits, Constraint: value.Constraint,
 		ReplaceWhole: hasReplaceWholeExtension(entry),
@@ -47,7 +47,7 @@ func (b *schemaBuilder) yangToBracketLeafList(cursor yang.Cursor, path string) *
 	value := b.yangValueLeaf(cursor, path)
 	return &BracketLeafListNode{
 		Type: value.Type, Enums: value.Enums, EnumHelp: value.EnumHelp,
-		Format: value.Format, Patterns: value.Patterns,
+		Format: value.Format, Patterns: value.Patterns, PatternInverts: value.PatternInverts,
 		Ranges: value.Ranges, Lengths: value.Lengths, Union: value.Union,
 		FractionDigits: value.FractionDigits, Constraint: value.Constraint,
 		Ordered:      getOrderedExtension(entry),
@@ -60,7 +60,7 @@ func (b *schemaBuilder) yangToValueOrArray(cursor yang.Cursor, path string) *Val
 	value := b.yangValueLeaf(cursor, path)
 	return &ValueOrArrayNode{
 		Type: value.Type, ValidValues: value.Enums, EnumHelp: value.EnumHelp,
-		Format: value.Format, Patterns: value.Patterns,
+		Format: value.Format, Patterns: value.Patterns, PatternInverts: value.PatternInverts,
 		Ranges: value.Ranges, Lengths: value.Lengths, Union: value.Union,
 		FractionDigits: value.FractionDigits, Constraint: value.Constraint,
 		Ordered:      getOrderedExtension(entry),

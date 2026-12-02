@@ -466,14 +466,21 @@ func (w *referenceWalk) stepNodes(nodes []dataNode, name model.PathName, keys []
 }
 
 // childEntries answers the schema nodes of node's child called name. At the
-// root, they are those of the section name stands for in Ze's config data
-// (topLevel), with the top level of the referring leaf's namespace, which for
-// a leaf another module augments in is the augmenting module (RFC 7950
-// Section 4.2.8), not the module holding the augment target.
+// root, it checks name's own module first and then scans all modules' roots so
+// a node augmented into another module's top-level choice still resolves in its
+// augmenting module's namespace (RFC 7950 Section 4.2.8).
 func (v *Validator) childEntries(node dataNode, name model.PathName) []Cursor {
 	parents := node.entries
 	if parents == nil {
-		parents = []Cursor{v.schema.ModuleRoot(name.Name.Module)}
+		if child := childOf([]Cursor{v.schema.ModuleRoot(name.Name.Module)}, name.Name.Local); child.Valid() && child.Node().Module == name.Name.Module {
+			return []Cursor{child}
+		}
+		for _, module := range v.schema.names {
+			if child := childOf([]Cursor{v.schema.ModuleRoot(module)}, name.Name.Local); child.Valid() && child.Node().Module == name.Name.Module {
+				return []Cursor{child}
+			}
+		}
+		return nil
 	}
 	if child := childOf(parents, name.Name.Local); child.Valid() && child.Node().Module == name.Name.Module {
 		return []Cursor{child}

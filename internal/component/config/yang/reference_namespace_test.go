@@ -296,3 +296,140 @@ func TestLeafrefPrefixRefusedAtTopLevel(t *testing.T) {
 	assert.Contains(t, err.Error(), `prefix "z" of "z:a" is neither the prefix of module pt`)
 	assert.Contains(t, err.Error(), `write "t:a"`)
 }
+
+// TestLeafrefToNodeAugmentedIntoTopLevelChoice verifies that a require-instance
+// true leafref targeting a node augmented into another module's top-level
+// choice passes CheckReferences and resolves configured instances in
+// ValidateReferences, both when prefixed from another module and when
+// unprefixed inside the augmenting module.
+//
+// VALIDATES: linkedPathContext.topLevel and Validator.childEntries find a
+// top-level choice member owned by its augmenting module's namespace.
+// PREVENTS: a valid leafref to a top-level augmented choice branch failing
+// CheckReferences or rejecting every value in ValidateReferences.
+func TestLeafrefToNodeAugmentedIntoTopLevelChoice(t *testing.T) {
+	const modA = `module top-choice-a-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:top-choice-a";
+		prefix a;
+		choice top-pick {
+			case first {
+				container one { leaf x { type string; } }
+			}
+		}
+	}`
+	const modB = `module top-choice-b-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:top-choice-b";
+		prefix b;
+		import top-choice-a-conf { prefix a; }
+		augment "/a:top-pick" {
+			case second {
+				container two {
+					leaf id { type string; }
+					leaf self-ref {
+						type leafref {
+							path "/two/id";
+							require-instance true;
+						}
+					}
+				}
+			}
+		}
+		container local-consumer {
+			leaf ref {
+				type leafref {
+					path "/two/id";
+					require-instance true;
+				}
+			}
+		}
+	}`
+	const modC = `module top-choice-c-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:top-choice-c";
+		prefix c;
+		import top-choice-b-conf { prefix b; }
+		container consumer {
+			leaf ref {
+				type leafref {
+					path "/b:two/b:id";
+					require-instance true;
+				}
+			}
+		}
+	}`
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddModuleFromText("a.yang", modA))
+	require.NoError(t, loader.AddModuleFromText("b.yang", modB))
+	require.NoError(t, loader.AddModuleFromText("c.yang", modC))
+	resolved, err := loader.Resolve()
+	require.NoError(t, err)
+	require.NoError(t, resolved.CheckReferences())
+
+	v := NewValidator(resolved)
+	assert.Empty(t, v.ValidateReferences(map[string]any{
+		"two":            map[string]any{"id": "alpha", "self-ref": "alpha"},
+		"local-consumer": map[string]any{"ref": "alpha"},
+		"consumer":       map[string]any{"ref": "alpha"},
+	}))
+
+	errs := v.ValidateReferences(map[string]any{
+		"two":            map[string]any{"id": "alpha", "self-ref": "missing"},
+		"local-consumer": map[string]any{"ref": "missing"},
+		"consumer":       map[string]any{"ref": "missing"},
+	})
+	require.Len(t, errs, 3)
+	for _, e := range errs {
+		assert.Contains(t, e.Message, `no id "missing" exists`)
+	}
+}
+
+// TestCanonicalDefaultsRespectsMandatoryAndMinElements proves that a typedef
+// default is not treated as an in-use instance when the referring target leaf
+// is mandatory true or a leaf-list with min-elements >= 1.
+//
+// VALIDATES: canonicalDefaults delegates to Node.DefaultValues (RFC 7950
+// Sections 7.6.1 and 7.7.2).
+// PREVENTS: an absent mandatory leaf or min-elements leaf-list satisfying a
+// require-instance true leafref via its typedef default.
+func TestCanonicalDefaultsRespectsMandatoryAndMinElements(t *testing.T) {
+	const mod = `module default-use-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:default-use";
+		prefix du;
+		typedef defaulted-name {
+			type string;
+			default "fallback";
+		}
+		container box {
+			leaf optional-name { type defaulted-name; }
+			leaf required-name { type defaulted-name; mandatory true; }
+			leaf-list required-tags { type defaulted-name; min-elements 1; }
+			leaf ref-optional { type leafref { path "../optional-name"; require-instance true; } }
+			leaf ref-mandatory { type leafref { path "../required-name"; require-instance true; } }
+			leaf ref-min-elem { type leafref { path "../required-tags"; require-instance true; } }
+		}
+	}`
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddModuleFromText("du.yang", mod))
+	resolved, err := loader.Resolve()
+	require.NoError(t, err)
+
+	v := NewValidator(resolved)
+	assert.Empty(t, v.ValidateReferences(map[string]any{
+		"box": map[string]any{"ref-optional": "fallback"},
+	}))
+
+	mandatoryErrs := v.ValidateReferences(map[string]any{
+		"box": map[string]any{"ref-mandatory": "fallback"},
+	})
+	require.Len(t, mandatoryErrs, 1)
+	assert.Contains(t, mandatoryErrs[0].Message, `no required-name "fallback" exists`)
+
+	minElemErrs := v.ValidateReferences(map[string]any{
+		"box": map[string]any{"ref-min-elem": "fallback"},
+	})
+	require.Len(t, minElemErrs, 1)
+	assert.Contains(t, minElemErrs[0].Message, `no required-tags "fallback" exists`)
+}

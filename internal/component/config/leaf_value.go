@@ -223,18 +223,20 @@ func validateLengths(node *LeafNode, subject configyang.RefusedValue) error {
 	return configyang.LengthRefusal(subject, formatNumericRanges(node.Lengths), node.Constraint.Length())
 }
 
-// validateLeafPatterns enforces a leaf's YANG patterns. The refusal shows the
-// format in words, never the regular expression, and a pattern that declares
-// an error-message speaks it as the refusal's why.
+// validateLeafPatterns enforces a leaf's YANG patterns, including modifier
+// invert-match (RFC 7950 Section 9.4.6). The refusal shows the format in words,
+// never the regular expression, and a pattern that declares an error-message
+// speaks it as the refusal's why.
 //
 // RFC 7950 Section 7.5.4.1: "If the constraint evaluates to "false", the string is passed as <error-message> in the <rpc-error> in NETCONF."
 func validateLeafPatterns(node *LeafNode, subject configyang.RefusedValue) error {
-	for _, pattern := range node.Patterns {
+	for i, pattern := range node.Patterns {
 		matched, err := configyang.MatchPattern(pattern, subject.Value)
 		if err != nil {
 			return fmt.Errorf("invalid pattern %q: %w", pattern, err)
 		}
-		if matched {
+		inverted := i < len(node.PatternInverts) && node.PatternInverts[i]
+		if matched != inverted {
 			continue
 		}
 		return configyang.PatternRefusal(subject, pattern, node.Format, node.Constraint.Pattern(pattern))
@@ -341,7 +343,7 @@ func formatNumericRanges(ranges []NumericRange) string {
 func (n *MultiLeafNode) memberLeaf() *LeafNode {
 	return &LeafNode{
 		Type: n.Type, Enums: n.Enums, EnumHelp: n.EnumHelp, Format: n.Format,
-		Patterns: n.Patterns, Ranges: n.Ranges, Lengths: n.Lengths,
+		Patterns: n.Patterns, PatternInverts: n.PatternInverts, Ranges: n.Ranges, Lengths: n.Lengths,
 		Union: n.Union, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
 	}
 }
@@ -351,7 +353,7 @@ func (n *MultiLeafNode) memberLeaf() *LeafNode {
 func (n *BracketLeafListNode) memberLeaf() *LeafNode {
 	return &LeafNode{
 		Type: n.Type, Enums: n.Enums, EnumHelp: n.EnumHelp, Format: n.Format,
-		Patterns: n.Patterns, Ranges: n.Ranges, Lengths: n.Lengths,
+		Patterns: n.Patterns, PatternInverts: n.PatternInverts, Ranges: n.Ranges, Lengths: n.Lengths,
 		Union: n.Union, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
 	}
 }
@@ -361,7 +363,7 @@ func (n *BracketLeafListNode) memberLeaf() *LeafNode {
 func (n *ValueOrArrayNode) memberLeaf() *LeafNode {
 	return &LeafNode{
 		Type: n.Type, Enums: n.ValidValues, EnumHelp: n.EnumHelp, Format: n.Format,
-		Patterns: n.Patterns, Ranges: n.Ranges, Lengths: n.Lengths,
+		Patterns: n.Patterns, PatternInverts: n.PatternInverts, Ranges: n.Ranges, Lengths: n.Lengths,
 		Union: n.Union, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
 	}
 }

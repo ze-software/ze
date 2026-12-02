@@ -869,14 +869,15 @@ func (b *schemaBuilder) validateDefaultNotIfFeature(cursor yang.Cursor, path, de
 	}
 }
 
-// patternsFromType returns the original XSD expressions in their compiled
-// table order for the configuration writer's restriction metadata.
-func (b *schemaBuilder) patternsFromType(entry *model.Node, typ *model.Type, path string) []string {
+// patternsFromType returns the original XSD expressions and invert-match flags
+// in their compiled table order for the configuration writer's restriction metadata.
+func (b *schemaBuilder) patternsFromType(entry *model.Node, typ *model.Type, path string) ([]string, []bool) {
 	switch {
 	case typ == nil, len(typ.Patterns) == 0:
-		return nil
+		return nil, nil
 	}
 	patterns := make([]string, 0, len(typ.Patterns))
+	var inverts []bool
 	for _, ref := range typ.Patterns {
 		module, found := b.resolved.Module(ref.Module)
 		switch {
@@ -884,9 +885,15 @@ func (b *schemaBuilder) patternsFromType(entry *model.Node, typ *model.Type, pat
 			b.recordSchemaBuildError(entry, fmt.Errorf("at %s: unknown YANG pattern %s[%d]", path, ref.Module, ref.Index))
 			continue
 		}
+		if ref.Invert && inverts == nil {
+			inverts = make([]bool, len(patterns), len(typ.Patterns))
+		}
 		patterns = append(patterns, module.Patterns[ref.Index].Expression)
+		if inverts != nil {
+			inverts = append(inverts, ref.Invert)
+		}
 	}
-	return patterns
+	return patterns, inverts
 }
 
 // rangeBounds preserves the exact decimal or integer spelling accepted by
@@ -916,7 +923,7 @@ func (b *schemaBuilder) unionMembersFromType(cursor yang.Cursor, typ *model.Type
 		markDecimal64(node, member)
 		node.Ranges = rangeBounds(member.Ranges)
 		node.Lengths = rangeBounds(member.Lengths)
-		node.Patterns = b.patternsFromType(entry, member, path)
+		node.Patterns, node.PatternInverts = b.patternsFromType(entry, member, path)
 		node.Constraint = yang.LeafConstraintMessages(cursor, member)
 		node.Format = yang.LeafValueFormat(entry, member)
 		if member.Kind == model.TypeEnumeration {
@@ -1253,6 +1260,7 @@ func LoadYANGModule(schema *Schema, resolved *yang.Resolved, module string) erro
 			schema.Define(child.name, node)
 		}
 	}
+	builder.markOtherOSNodes(schema)
 	return nil
 }
 

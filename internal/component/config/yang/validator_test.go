@@ -365,3 +365,49 @@ func TestValidateEnumerationSharedBody(t *testing.T) {
 	assert.Equal(t, []string{"bgp", "peer", "10.0.0.0/8", "session"}, pathWords("bgp/peer[10.0.0.0/8]/session"),
 		"a slash inside a list key does not split it")
 }
+
+// TestValidateStringInvertMatchPattern proves that a YANG pattern carrying
+// modifier invert-match rejects matching strings and accepts non-matching
+// strings.
+//
+// VALIDATES: Validator.validateString honors model.PatternRef.Invert (RFC 7950
+// Section 9.4.6).
+// PREVENTS: modifier invert-match being silently ignored by runtime validation.
+func TestValidateStringInvertMatchPattern(t *testing.T) {
+	const mod = `module invert-pattern-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:invert-pattern";
+		prefix inv;
+		container inv {
+			leaf name {
+				type string {
+					pattern '[a-z]+';
+					pattern 'reserved' {
+						modifier invert-match;
+						error-message "name must not be reserved";
+					}
+				}
+			}
+		}
+	}`
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddModuleFromText("invert.yang", mod))
+	resolved, err := loader.Resolve()
+	require.NoError(t, err)
+
+	v := NewValidator(resolved)
+	assert.NoError(t, v.Validate("inv/name", "allowed"))
+
+	err = v.Validate("inv/name", "reserved")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "name must not be reserved")
+
+	// Also verify ValidateType directly without error-message lookup.
+	nameNode := resolved.ModuleRoot("invert-pattern-conf").Child("inv").Child("name").Node()
+	require.NotNil(t, nameNode)
+	err = v.ValidateType("inv/name", nameNode.Type, "reserved")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `matches inverted pattern "reserved"`)
+
+	assert.Error(t, v.Validate("inv/name", "BAD"))
+}

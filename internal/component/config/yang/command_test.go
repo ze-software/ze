@@ -2324,3 +2324,54 @@ func TestFullBuildRequestAndShowPolicyMergeCleanly(t *testing.T) {
 	assert.NotContains(t, buf.String(), "YANG command node missing ze:help summary")
 	assert.NotContains(t, buf.String(), "YANG command help text mismatch")
 }
+
+// TestCommandArgInvertMatchPattern proves that yangTypeToArgDef forwards
+// model.PatternRef.Invert into command.ArgDef so command validation rejects
+// matching strings and accepts non-matching strings.
+//
+// VALIDATES: command argument lowering preserves modifier invert-match.
+// PREVENTS: inverted YANG patterns on -cmd leaves being enforced backwards.
+func TestCommandArgInvertMatchPattern(t *testing.T) {
+	const mod = `module invert-cmd {
+		yang-version 1.1;
+		namespace "urn:ze:test:invert-cmd";
+		prefix ic;
+		import ze-extensions { prefix ze; }
+		container show {
+			config false;
+			container probe {
+				config false;
+				ze:command "test:show-probe";
+				ze:help "Run probe";
+				leaf target {
+					type string {
+						pattern '[a-z]+';
+						pattern 'forbidden' {
+							modifier invert-match;
+							error-message "target must not be forbidden";
+						}
+					}
+					mandatory true;
+					ze:help "Probe target";
+				}
+			}
+		}
+	}`
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
+	require.NoError(t, loader.AddModuleFromText("invert-cmd.yang", mod))
+	resolved, err := loader.Resolve()
+	require.NoError(t, err)
+
+	tree := BuildCommandTree(resolved)
+	probe := tree.Children["show"].Children["probe"]
+	require.NotNil(t, probe)
+	require.Len(t, probe.ArgDefs, 1)
+	def := &probe.ArgDefs[0]
+
+	assert.NoError(t, command.ValidateArgString("allowed", def))
+	err = command.ValidateArgString("forbidden", def)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "target must not be forbidden")
+	assert.Error(t, command.ValidateArgString("BAD", def))
+}

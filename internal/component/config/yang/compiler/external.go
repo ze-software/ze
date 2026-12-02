@@ -48,42 +48,34 @@ func CompileExternal(base *configyang.Resolved, externals []configyang.ExternalM
 	return compileExternalUnit(base, candidates, parsed)
 }
 
-// compileExternalUnit resolves a closed compile unit. A failed unit is tried
-// per member only if the compiler cannot attribute its original refusal.
+// compileExternalUnit resolves a closed compile unit. A failed unit isolates a
+// sole culprit by leave-one-out only if the compiler cannot attribute its
+// original refusal directly, so a valid module that depends on another external
+// module is never blamed for failing alone.
 func compileExternalUnit(base *configyang.Resolved, candidates []configyang.CompiledExternalModule, parsed []*gyang.Module) ([]configyang.CompiledExternalModule, error) {
-	loader := NewLoader()
-	if err := loadExternalClosure(loader, base, candidates, parsed); err != nil {
-		return nil, err
-	}
-	for _, candidate := range candidates {
-		external := candidate.Declaration
-		if err := loader.AddModuleFromText(externalFile(external), external.Text); err != nil {
-			return nil, configyang.RefuseExternalModule(external, err)
-		}
-	}
-	for index, external := range parsed {
-		if err := loader.checkKnownDependencies(external); err != nil {
-			return nil, configyang.RefuseExternalModule(candidates[index].Declaration, err)
-		}
-	}
-	raw, err := loader.resolveRaw()
-	var emitted []*model.Module
-	if err == nil {
-		emitted, err = emitRaw(raw)
-	}
+	loader, emitted, attributed, err := compileExternalAttempt(base, candidates, parsed)
 	if err != nil {
+		if attributed {
+			return nil, err
+		}
 		if len(candidates) == 1 {
 			return nil, configyang.RefuseExternalModule(candidates[0].Declaration, err)
 		}
 		if owner, found := failingExternal(loader, candidates, err); found {
 			return nil, configyang.RefuseExternalModule(owner, err)
 		}
+		culprit := -1
 		for index := range candidates {
-			// A singleton does not retry.
-			_, aloneErr := compileExternalUnit(base, candidates[index:index+1], parsed[index:index+1])
-			if aloneErr != nil {
-				return nil, aloneErr
+			_, _, _, reducedErr := compileExternalAttempt(base, withoutItem(candidates, index), withoutItem(parsed, index))
+			if reducedErr == nil {
+				if culprit >= 0 {
+					return nil, configyang.RefuseExternalTogether(candidates, err)
+				}
+				culprit = index
 			}
+		}
+		if culprit >= 0 {
+			return nil, configyang.RefuseExternalModule(candidates[culprit].Declaration, err)
 		}
 		return nil, configyang.RefuseExternalTogether(candidates, err)
 	}
@@ -100,6 +92,39 @@ func compileExternalUnit(base *configyang.Resolved, candidates []configyang.Comp
 		result = append(result, configyang.CompiledExternalModule{Declaration: candidate.Declaration, Module: module})
 	}
 	return result, nil
+}
+
+// compileExternalAttempt resolves candidates once without attribution retry.
+// attributed is true when err already names the refusing external module.
+func compileExternalAttempt(base *configyang.Resolved, candidates []configyang.CompiledExternalModule, parsed []*gyang.Module) (loader *Loader, emitted []*model.Module, attributed bool, err error) {
+	loader = NewLoader()
+	if err = loadExternalClosure(loader, base, candidates, parsed); err != nil {
+		return loader, nil, true, err
+	}
+	for _, candidate := range candidates {
+		external := candidate.Declaration
+		if err = loader.AddModuleFromText(externalFile(external), external.Text); err != nil {
+			return loader, nil, true, configyang.RefuseExternalModule(external, err)
+		}
+	}
+	for index, external := range parsed {
+		if err = loader.checkKnownDependencies(external); err != nil {
+			return loader, nil, true, configyang.RefuseExternalModule(candidates[index].Declaration, err)
+		}
+	}
+	raw, resolveErr := loader.resolveRaw()
+	if resolveErr != nil {
+		return loader, nil, false, resolveErr
+	}
+	emitted, err = emitRaw(raw)
+	return loader, emitted, false, err
+}
+
+func withoutItem[T any](items []T, omit int) []T {
+	reduced := make([]T, 0, len(items)-1)
+	reduced = append(reduced, items[:omit]...)
+	reduced = append(reduced, items[omit+1:]...)
+	return reduced
 }
 
 // checkKnownDependencies keeps the selected external unit closed before

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
@@ -67,5 +69,62 @@ func TestLookupDeclaredReachesANodeOfAnotherOS(t *testing.T) {
 	}
 	if otherOS.OS != "plan9" {
 		t.Fatalf("refusal names OS %q, want plan9", otherOS.OS)
+	}
+}
+
+// TestLoadYANGModuleMarksOtherOSRoots proves that loading a module whose root
+// carries ze:os for another OS populates schema.root.otherOS, so loading a
+// second module that defines the same root name is refused.
+//
+// VALIDATES: LoadYANGModule calls builder.markOtherOSNodes(schema).
+// PREVENTS: a second module silently redefining a root pruned for another OS.
+func TestLoadYANGModuleMarksOtherOSRoots(t *testing.T) {
+	const modA = `module mod-otheros-a-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:mod-otheros-a";
+		prefix oa;
+		import ze-extensions { prefix ze; }
+		container shared-root {
+			ze:os "otheros";
+			leaf item { type string; }
+		}
+	}`
+	const modB = `module mod-otheros-b-conf {
+		yang-version 1.1;
+		namespace "urn:ze:test:mod-otheros-b";
+		prefix ob;
+		container shared-root {
+			leaf other { type string; }
+		}
+	}`
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
+		t.Fatalf("AddModuleSources: %v", err)
+	}
+	if err := loader.AddModuleFromText("mod-a.yang", modA); err != nil {
+		t.Fatalf("AddModuleFromText(modA): %v", err)
+	}
+	if err := loader.AddModuleFromText("mod-b.yang", modB); err != nil {
+		t.Fatalf("AddModuleFromText(modB): %v", err)
+	}
+	resolved, err := loader.Resolve()
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	schema := NewSchema()
+	if err := LoadYANGModule(schema, resolved, "mod-otheros-a-conf"); err != nil {
+		t.Fatalf("LoadYANGModule(modA): %v", err)
+	}
+	if _, recorded := schema.root.otherOS["shared-root"]; !recorded {
+		t.Fatal("LoadYANGModule did not record otherOS root \"shared-root\" on schema.root")
+	}
+
+	err = LoadYANGModule(schema, resolved, "mod-otheros-b-conf")
+	if err == nil {
+		t.Fatal("LoadYANGModule(modB) accepted a root already declared for another OS")
+	}
+	if !strings.Contains(err.Error(), `defines config root "shared-root"`) {
+		t.Fatalf("unexpected refusal: %v", err)
 	}
 }

@@ -344,7 +344,9 @@ func (v *Validator) validateString(path string, yangType *model.Type, value any)
 		}
 	}
 
-	// Check patterns
+	// Check patterns.
+	// RFC 7950 Section 9.4.6: when a pattern carries modifier "invert-match",
+	// the string MUST NOT match the regular expression.
 	for _, pattern := range yangType.Patterns {
 		p, compiled, found := v.pattern(pattern)
 		if !found {
@@ -354,11 +356,21 @@ func (v *Validator) validateString(path string, yangType *model.Type, value any)
 				Message: new(textbuf.Buffer).Str("invalid pattern ").Quoted(p).Str(": compiled pattern missing").String(),
 			}
 		}
-		if !compiled.MatchString(str) {
+		matched := compiled.MatchString(str)
+		if !pattern.Invert && !matched {
 			return &ValidationError{
 				Path:     path,
 				Type:     ErrTypePattern,
 				Message:  fmt.Sprintf("value %q does not match pattern %q", str, p),
+				Expected: p,
+				Got:      str,
+			}
+		}
+		if pattern.Invert && matched {
+			return &ValidationError{
+				Path:     path,
+				Type:     ErrTypePattern,
+				Message:  new(textbuf.Buffer).Str("value ").Quoted(str).Str(" matches inverted pattern ").Quoted(p).String(),
 				Expected: p,
 				Got:      str,
 			}

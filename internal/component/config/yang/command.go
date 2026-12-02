@@ -526,9 +526,8 @@ func mergeHelpText(existing *string, incoming string, declaresCommand bool, node
 // substatement of this container. Those follow, in name order, so the result is
 // deterministic whatever order the entry directory's map yields.
 //
-// Nothing binds a value BY POSITION in this slice: a positional token goes to
-// the definition whose type constrains it most (internal/component/plugin/server,
-// positionalDef). That is what makes the order safe to change.
+// Required positional-only definitions use this order at dispatch. Other
+// definitions use the existing constraint-based choice (positionalDef).
 func (schema *Resolved) extractArgDefs(entry *model.Node) []command.ArgDef {
 	if entry == nil {
 		return nil
@@ -671,12 +670,13 @@ func (schema *Resolved) argDefFor(leaf *model.Node, name string) (command.ArgDef
 		return command.ArgDef{}, false
 	}
 	opts := command.ArgOptions{
-		Mandatory:   leaf.Mandatory == model.True,
-		ShortHelp:   GetHelpExtension(leaf.Extensions), // the ze:help summary
-		Description: leaf.Description,                  // the YANG description explanation
-		TypeName:    leaf.Type.Name,
-		Rest:        hasRestOfLineExtension(leaf),
-		KeywordOnly: hasKeywordOnlyExtension(leaf),
+		Mandatory:      leaf.Mandatory == model.True,
+		ShortHelp:      GetHelpExtension(leaf.Extensions), // the ze:help summary
+		Description:    leaf.Description,                  // the YANG description explanation
+		TypeName:       leaf.Type.Name,
+		Rest:           hasRestOfLineExtension(leaf),
+		KeywordOnly:    hasKeywordOnlyExtension(leaf),
+		PositionalOnly: hasPositionalOnlyExtension(leaf),
 	}
 	return schema.yangTypeToArgDef(name, leaf, leaf.Type, opts)
 }
@@ -698,6 +698,15 @@ func hasRestOfLineExtension(leaf *model.Node) bool {
 func hasKeywordOnlyExtension(leaf *model.Node) bool {
 	for _, ext := range leaf.Extensions {
 		if ext.Name.Local == "keyword-only" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPositionalOnlyExtension(leaf *model.Node) bool {
+	for _, ext := range leaf.Extensions {
+		if ext.Name.Local == "positional-only" {
 			return true
 		}
 	}
@@ -742,6 +751,7 @@ func (schema *Resolved) yangTypeToArgDef(name string, leaf *model.Node, typ *mod
 		opts.LengthMessage = typ.LengthMessage
 		patterns := make([]*regexp.Regexp, len(typ.Patterns))
 		opts.PatternMessages = make([]string, len(typ.Patterns))
+		opts.PatternInverts = make([]bool, len(typ.Patterns))
 		for i, pattern := range typ.Patterns {
 			re, checked := schema.Pattern(pattern.Module, pattern.Index)
 			if !checked {
@@ -749,6 +759,7 @@ func (schema *Resolved) yangTypeToArgDef(name string, leaf *model.Node, typ *mod
 			}
 			patterns[i] = re
 			opts.PatternMessages[i] = pattern.ErrorMessage
+			opts.PatternInverts[i] = pattern.Invert
 		}
 		if leaf != nil {
 			format := LeafValueFormat(leaf, typ)
