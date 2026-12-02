@@ -8,6 +8,7 @@ package gr
 
 import (
 	"encoding/hex"
+	"fmt"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -110,6 +111,7 @@ func (gp *grPlugin) handleStructuredSentOpen(source grSource, msg *bgptypes.RawM
 
 	params := open.OptionalParams
 	offset := 0
+	decodeFailed := false
 	// Bounded by the parameter length, checked before each read.
 	for offset+2 <= len(params) {
 		paramType := params[offset]
@@ -119,30 +121,44 @@ func (gp *grPlugin) handleStructuredSentOpen(source grSource, msg *bgptypes.RawM
 			break
 		}
 		if paramType == openParamCapabilities {
-			gp.addSentLLGRFamilies(source, params[offset:offset+paramLen], declared)
+			if gp.addSentLLGRFamilies(source, params[offset:offset+paramLen], declared) {
+				decodeFailed = true
+			}
 		}
 		offset += paramLen
+	}
+	if !decodeFailed {
+		gp.clearSentOpenDecodeFailure(source.owner)
 	}
 	gp.recordSentLLGR(source, declared)
 }
 
 // addSentLLGRFamilies walks one capabilities parameter and adds to declared every
-// family of each LLGR Capability it holds.
-func (gp *grPlugin) addSentLLGRFamilies(source grSource, data []byte, declared map[family.Family]bool) {
+// family of each LLGR Capability it holds. Returns true if any code-71 decode failed.
+func (gp *grPlugin) addSentLLGRFamilies(source grSource, data []byte, declared map[family.Family]bool) bool {
 	offset := 0
+	decodeFailed := false
 	// Bounded by the parameter length, checked before each read.
 	for offset+2 <= len(data) {
 		code := data[offset]
 		capLen := int(data[offset+1])
 		offset += 2
 		if offset+capLen > len(data) {
+			if code == llgrCapabilityCode {
+				gp.reportOpenDecodeFailure(source, openDecodeKindSentLLGRCap71, "truncated sent Long-Lived Graceful Restart capability (code 71)",
+					fmt.Errorf("LLGR capability length %d exceeds remaining %d bytes", capLen, len(data)-offset))
+				decodeFailed = true
+			}
 			break
 		}
 		if code == llgrCapabilityCode {
-			gp.addLLGRFamilies(source, data[offset:offset+capLen], declared)
+			if err := gp.addLLGRFamilies(source, data[offset:offset+capLen], declared); err != nil {
+				decodeFailed = true
+			}
 		}
 		offset += capLen
 	}
+	return decodeFailed
 }
 
 // handleSentOpenEvent records the LLGR families of an OPEN Ze sent, read from the JSON
@@ -151,6 +167,7 @@ func (gp *grPlugin) handleSentOpenEvent(source grSource, payload map[string]any)
 	declared := make(map[family.Family]bool)
 	openObj, _ := payload["open"].(map[string]any)
 	caps, _ := openObj["capabilities"].([]any)
+	decodeFailed := false
 	for _, capRaw := range caps {
 		capObj, ok := capRaw.(map[string]any)
 		if !ok {
@@ -164,21 +181,28 @@ func (gp *grPlugin) handleSentOpenEvent(source grSource, payload map[string]any)
 		data, err := hex.DecodeString(hexValue)
 		if err != nil {
 			gp.reportOpenDecodeFailure(source, openDecodeKindSentLLGRCap71Hex, "invalid hex in sent Long-Lived Graceful Restart capability (code 71)", err)
+			decodeFailed = true
 			continue
 		}
-		gp.addLLGRFamilies(source, data, declared)
+		if err := gp.addLLGRFamilies(source, data, declared); err != nil {
+			decodeFailed = true
+		}
+	}
+	if !decodeFailed {
+		gp.clearSentOpenDecodeFailure(source.owner)
 	}
 	gp.recordSentLLGR(source, declared)
 }
 
 // addLLGRFamilies decodes one LLGR Capability value and adds its families to declared.
-func (gp *grPlugin) addLLGRFamilies(source grSource, value []byte, declared map[family.Family]bool) {
+func (gp *grPlugin) addLLGRFamilies(source grSource, value []byte, declared map[family.Family]bool) error {
 	result, err := decodeLLGR(value)
 	if err != nil {
 		gp.reportOpenDecodeFailure(source, openDecodeKindSentLLGRCap71, "failed to decode sent Long-Lived Graceful Restart capability (code 71)", err)
-		return
+		return err
 	}
 	for _, f := range llgrResultToPeerCap(result).Families {
 		declared[f.Family] = true
 	}
+	return nil
 }

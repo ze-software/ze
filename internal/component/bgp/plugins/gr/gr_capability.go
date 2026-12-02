@@ -23,7 +23,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -88,6 +90,9 @@ const (
 	grFamilyNode      = "family"
 	grRestartTimeLeaf = "restart-time"
 	grStaleTimeLeaf   = "stale-time"
+
+	grOmissionReasonUnknownFamily = "unknown address family in this process's family index"
+	grOmissionReasonNotStorable   = "address family cannot be stored by bgp-rib"
 )
 
 // parseGRCapValue extracts a GR capability hex value from a capability map's
@@ -115,6 +120,10 @@ const (
 // that case, the value of the "Restart Time" field advertised by the sender is
 // irrelevant".
 func parseGRCapValue(capMap map[string]any, peerAddr string, sessionFamilies []string) string {
+	return parseGRCapValueWithOmissions(capMap, peerAddr, sessionFamilies, true, nil)
+}
+
+func parseGRCapValueWithOmissions(capMap map[string]any, peerAddr string, sessionFamilies []string, logWarnings bool, onOmission func(grCapabilityOmission)) string {
 	if capMap == nil {
 		return ""
 	}
@@ -143,8 +152,10 @@ func parseGRCapValue(capMap map[string]any, peerAddr string, sessionFamilies []s
 	if rtVal, exists := shortData[grRestartTimeLeaf]; exists {
 		if parsed, ok := configvalue.Int(rtVal); ok && parsed >= 0 {
 			if parsed > grRestartTimeMax {
-				logger().Warn("graceful-restart short-lived restart-time exceeds 12-bit max, clamping",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "value", parsed)
+				if logWarnings {
+					logger().Warn("graceful-restart short-lived restart-time exceeds 12-bit max, clamping",
+						"code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "value", parsed)
+				}
 				restartTime = grRestartTimeMax
 			} else {
 				restartTime = uint16(parsed)
@@ -161,14 +172,35 @@ func parseGRCapValue(capMap map[string]any, peerAddr string, sessionFamilies []s
 	tuples := 0
 	for _, name := range families {
 		if tuples == grFamilyMax {
-			logger().Warn("graceful-restart family list truncated at the RFC 4724 maximum",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "maximum", grFamilyMax, "configured", len(families))
+			if logWarnings {
+				logger().Warn("graceful-restart family list truncated at the RFC 4724 maximum",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "maximum", grFamilyMax, "configured", len(families))
+			}
+			if onOmission != nil {
+				var reasonBuf textbuf.Buffer
+				onOmission(grCapabilityOmission{
+					peer:   peerAddr,
+					phase:  grShortLivedNode,
+					family: name,
+					reason: reasonBuf.Str("exceeds RFC 4724 maximum of ").Int(grFamilyMax).Str(" families (").Int(int64(len(families))).Str(" configured)").String(),
+				})
+			}
 			break
 		}
 		fam, ok := family.LookupFamily(name)
 		if !ok {
-			logger().Warn("graceful-restart skips an address family the family index does not know",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", name)
+			if logWarnings {
+				logger().Warn("graceful-restart skips an address family the family index does not know",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", name)
+			}
+			if onOmission != nil {
+				onOmission(grCapabilityOmission{
+					peer:   peerAddr,
+					phase:  grShortLivedNode,
+					family: name,
+					reason: grOmissionReasonUnknownFamily,
+				})
+			}
 			continue
 		}
 		// RFC 4724 Section 4: "A BGP speaker MAY advertise the Graceful
@@ -181,8 +213,18 @@ func parseGRCapValue(capMap map[string]any, peerAddr string, sessionFamilies []s
 		// insertPoolNLRIs). Every compiled-in family has one; a family an
 		// external plugin registers at runtime may not, and is left out.
 		if !nlrisplit.Supported(fam) {
-			logger().Warn("graceful-restart omits an address family the RIB cannot store",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", name)
+			if logWarnings {
+				logger().Warn("graceful-restart omits an address family the RIB cannot store",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", name)
+			}
+			if onOmission != nil {
+				onOmission(grCapabilityOmission{
+					peer:   peerAddr,
+					phase:  grShortLivedNode,
+					family: name,
+					reason: grOmissionReasonNotStorable,
+				})
+			}
 			continue
 		}
 		// RFC 4724 Section 3: "The AFI and SAFI, taken in combination,
@@ -372,11 +414,22 @@ func refusePeerPhaseFamilies(grData map[string]any, phase, peerAddr string, sess
 // that every "graceful-restart family" name this walk reads is one the peer
 // carries.
 func extractGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
+	caps, _ := extractGRCapabilitiesWithOmissions(jsonStr, true, nil, nil)
+	return caps
+}
+
+func extractGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOmission func(grCapabilityOmission), onInvalidJSON func()) ([]sdk.CapabilityDecl, bool) {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
 	// refuse-by-default: guards grCapabilities -- a config section without a bgp subtree declares no GR capabilities
 	if !ok {
-		logger().Warn("invalid JSON in bgp config")
-		return nil
+		if onInvalidJSON != nil {
+			onInvalidJSON()
+		} else if logWarnings {
+			logger().Warn("invalid JSON in bgp config",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"fix", fixShowErrors)
+		}
+		return nil, false
 	}
 
 	var caps []sdk.CapabilityDecl
@@ -395,7 +448,7 @@ func extractGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
 		// that precedence once, and refuseUncarriedGRFamilies reads the same
 		// answer, so the guard can never refuse a container this walk would
 		// not have advertised.
-		capValue := parseGRCapValue(grCapabilityFor(peerMap, groupMap), peerAddr, families)
+		capValue := parseGRCapValueWithOmissions(grCapabilityFor(peerMap, groupMap), peerAddr, families, logWarnings, onOmission)
 		if capValue == "" {
 			return
 		}
@@ -406,8 +459,47 @@ func extractGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
 			Payload:  capValue,
 			Peers:    []string{configjson.CapabilitySelector(peerAddr, origin)},
 		})
-		logger().Debug("gr capability", "peer", peerAddr)
+		if logWarnings {
+			logger().Debug("gr capability", "peer", peerAddr)
+		}
 	})
 
-	return caps
+	return caps, true
+}
+
+// capabilityExtractor returns the SDK capability extractor bound to gp so an
+// invalid BGP config JSON section raises doctor-internal-defect through
+// gp.issues in addition to logging.
+func (gp *grPlugin) capabilityExtractor() sdk.CapabilityExtractor {
+	base := configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+		grCaps, ok := extractGRCapabilitiesWithOmissions(data, true, nil, func() {
+			gp.reportInternalDefect("bgp-config-json", "invalid JSON in bgp config section while building GR capabilities", nil)
+		})
+		// refuse-by-default: guards runGRPlugin -- invalid BGP config JSON declares no GR capabilities after reporting the internal defect
+		if !ok {
+			return nil, nil
+		}
+		return append(grCaps, extractLLGRCapabilities(data)...), nil
+	})
+	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+		caps, err := base(sections)
+		if err != nil {
+			gp.reportInternalDefect("bgp-config-json", "invalid JSON in bgp config section while building GR capabilities", err)
+			return sdk.CapabilityDeclaration{}, err
+		}
+		return caps, nil
+	}
+}
+
+// collectGRCapabilityOmissions walks one bgp config JSON section without
+// emitting duplicate warnings and returns every configured short-lived or
+// long-lived GR family that this running process omits from codes 64 and 71.
+func collectGRCapabilityOmissions(jsonStr string) []grCapabilityOmission {
+	var omissions []grCapabilityOmission
+	record := func(o grCapabilityOmission) {
+		omissions = append(omissions, o)
+	}
+	extractGRCapabilitiesWithOmissions(jsonStr, false, record, nil)
+	extractLLGRCapabilitiesWithOmissions(jsonStr, false, record)
+	return omissions
 }

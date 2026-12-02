@@ -8,11 +8,16 @@ package gr
 import (
 	"encoding/binary"
 	"log/slog"
+	"reflect"
 	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // Attribute type codes used in modification operations.
@@ -44,6 +49,7 @@ var localPrefZero [4]byte // zero-value is correct: 0x00000000
 type egressFilterState struct {
 	mu           *sync.Mutex             // grPlugin.mu: guards peerLLGRCaps
 	peerLLGRCaps map[uint64]*llgrPeerCap // original peer owner -> received LLGR capability
+	issues       *issuequeue.Queue       // report queue for engine-contract defects on the egress path
 }
 
 // hasLLGR reports whether this original destination advertised LLGR.
@@ -77,6 +83,10 @@ var egressState atomic.Pointer[egressFilterState]
 // per route because this sits on the forward path (ai/rules/performance.md).
 var egressStateMissingWarned atomic.Bool
 
+// staleMetaTypeDefectRaised latches the one report-bus error raised if route
+// metadata carries an unexpected Go type for "stale" (AC-80).
+var staleMetaTypeDefectRaised atomic.Bool
+
 // grSubsystem is the canonical slog subsystem name for this plugin: the
 // registration name "bgp-gr" (register.go) as CanonicalSubsystemName renders it,
 // which is what ConfigureEngineLogger is handed on the engine path.
@@ -97,8 +107,19 @@ func egressWarnLogger() *slog.Logger {
 
 // setEgressState sets the package-level egress filter state.
 // Called by runGRPlugin on startup and by tests.
+// Safe for concurrent use.
 func setEgressState(s *egressFilterState) {
 	egressState.Store(s)
+	if s != nil {
+		egressStateMissingWarned.Store(false)
+		staleMetaTypeDefectRaised.Store(false)
+	}
+}
+
+// egressStateUnloaded reports whether LLGR egress capability state has not been
+// loaded in this process. Safe for concurrent use.
+func egressStateUnloaded() bool {
+	return egressState.Load() == nil
 }
 
 // LLGREgressFilter is the LLGR egress decision for one route toward one
@@ -143,6 +164,8 @@ func LLGREgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta m
 		hasLLGR = s.hasLLGR(dest.PeerOwner, dest.ConnectionID)
 	} else if !egressStateMissingWarned.Load() && egressStateMissingWarned.CompareAndSwap(false, true) {
 		egressWarnLogger().Warn("LLGR egress state not loaded, treating every destination as LLGR-incapable",
+			"code", codeDoctorBGPLLGREgressUnloaded,
+			"fix", fixShowDoctor,
 			"dest", dest.Address,
 			"rfc", "RFC 9494 Section 4.3",
 			"note", "first occurrence for this process; the GR plugin engine has not stored its egress state, so stale routes are withdrawn (EBGP) or depreferenced (IBGP) until it does")
@@ -193,7 +216,38 @@ func staleFromMeta(meta map[string]any) uint8 {
 	case int:
 		return uint8(level)
 	}
-	logger().Warn("unexpected stale metadata type", "type", v)
+	typeName := "<nil>"
+	if t := reflect.TypeOf(v); t != nil {
+		typeName = t.String()
+	}
+	if s := egressState.Load(); s != nil {
+		if s.issues != nil {
+			if staleMetaTypeDefectRaised.CompareAndSwap(false, true) {
+				var msgBuf textbuf.Buffer
+				msg := fitReportText(
+					msgBuf.Str("gr: unexpected stale metadata type ").Str(typeName).Str(" on LLGR egress filter; route treated as non-stale").String(),
+					rpc.ReportMessageMax,
+				)
+				reportErr := s.issues.RaiseError(diagnostic.CodeDoctorInternalDefect, "llgr-egress/stale-metadata-type", msg, fixShowErrors, func(cbErr error) {
+					logger().Warn("gr: failed to report stale metadata type defect to daemon",
+						"code", diagnostic.CodeDoctorInternalDefect,
+						"fix", fixShowErrors,
+						"type", typeName,
+						"error", cbErr)
+				})
+				logger().Warn("unexpected stale metadata type",
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"fix", fixShowErrors,
+					"type", typeName,
+					issuequeue.Outcome(reportErr))
+				return 0
+			}
+		}
+	}
+	logger().Warn("unexpected stale metadata type",
+		"code", diagnostic.CodeDoctorInternalDefect,
+		"fix", fixShowErrors,
+		"type", typeName)
 	return 0
 }
 

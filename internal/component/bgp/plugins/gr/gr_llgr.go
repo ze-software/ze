@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -141,6 +142,10 @@ const llgrFamilyMax = 36
 // to enable them." Only families explicitly listed under long-lived > family
 // are encoded into code 71, each with its own Long-Lived Stale Time.
 func parseLLGRCapValue(capMap map[string]any, peerAddr string) string {
+	return parseLLGRCapValueWithOmissions(capMap, peerAddr, true, nil)
+}
+
+func parseLLGRCapValueWithOmissions(capMap map[string]any, peerAddr string, logWarnings bool, onOmission func(grCapabilityOmission)) string {
 	if capMap == nil {
 		return ""
 	}
@@ -164,39 +169,76 @@ func parseLLGRCapValue(capMap map[string]any, peerAddr string) string {
 	tuples := 0
 	for _, entry := range entries {
 		if tuples == llgrFamilyMax {
-			logger().Warn("graceful-restart long-lived family list truncated at the RFC 5492 capability length maximum",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "maximum", llgrFamilyMax, "configured", len(entries))
+			if logWarnings {
+				logger().Warn("graceful-restart long-lived family list truncated at the RFC 5492 capability length maximum",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "maximum", llgrFamilyMax, "configured", len(entries))
+			}
+			if onOmission != nil {
+				var reasonBuf textbuf.Buffer
+				onOmission(grCapabilityOmission{
+					peer:   peerAddr,
+					phase:  grLongLivedNode,
+					family: entry.Key,
+					reason: reasonBuf.Str("exceeds RFC 5492 maximum of ").Int(llgrFamilyMax).Str(" families (").Int(int64(len(entries))).Str(" configured)").String(),
+				})
+			}
 			break
 		}
 		f, ok := family.LookupFamily(entry.Key)
 		if !ok {
-			logger().Warn("graceful-restart long-lived skips an unknown address family",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+			if logWarnings {
+				logger().Warn("graceful-restart long-lived skips an unknown address family",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+			}
+			if onOmission != nil {
+				onOmission(grCapabilityOmission{
+					peer:   peerAddr,
+					phase:  grLongLivedNode,
+					family: entry.Key,
+					reason: grOmissionReasonUnknownFamily,
+				})
+			}
 			continue
 		}
 		if !nlrisplit.Supported(f) {
-			logger().Warn("graceful-restart long-lived omits an address family the RIB cannot store",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+			if logWarnings {
+				logger().Warn("graceful-restart long-lived omits an address family the RIB cannot store",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+			}
+			if onOmission != nil {
+				onOmission(grCapabilityOmission{
+					peer:   peerAddr,
+					phase:  grLongLivedNode,
+					family: entry.Key,
+					reason: grOmissionReasonNotStorable,
+				})
+			}
 			continue
 		}
 
 		llstVal, ok := configvalue.Int(entry.Fields[grStaleTimeLeaf])
 		if !ok {
-			logger().Warn("graceful-restart long-lived skips family with non-integer stale-time",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+			if logWarnings {
+				logger().Warn("graceful-restart long-lived skips family with non-integer stale-time",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+			}
 			continue
 		}
 		if llstVal < 0 {
-			logger().Warn("graceful-restart long-lived skips family with negative stale-time",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key, "value", llstVal)
+			if logWarnings {
+				logger().Warn("graceful-restart long-lived skips family with negative stale-time",
+					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key, "value", llstVal)
+			}
 			continue
 		}
 
 		// RFC 9494 Section 3.1: Long-Lived Stale Time is a 24-bit field (max 16777215).
 		var llst uint32
 		if llstVal > llgrStaleTimeMax {
-			logger().Warn("graceful-restart long-lived stale-time exceeds 24-bit max, clamping",
-				"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key, "value", llstVal)
+			if logWarnings {
+				logger().Warn("graceful-restart long-lived stale-time exceeds 24-bit max, clamping",
+					"code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "family", entry.Key, "value", llstVal)
+			}
 			llst = llgrStaleTimeMax
 		} else {
 			llst = uint32(llstVal)
@@ -231,6 +273,10 @@ const llgrCapCode = 71
 // and refuseUncarriedGRFamilies: a peer's graceful-restart container replaces
 // its group's container rather than merging with it.
 func extractLLGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
+	return extractLLGRCapabilitiesWithOmissions(jsonStr, true, nil)
+}
+
+func extractLLGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOmission func(grCapabilityOmission)) []sdk.CapabilityDecl {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
 	if !ok {
 		return nil
@@ -239,7 +285,7 @@ func extractLLGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
 	var caps []sdk.CapabilityDecl
 
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
-		capValue := parseLLGRCapValue(grCapabilityFor(peerMap, groupMap), peerAddr)
+		capValue := parseLLGRCapValueWithOmissions(grCapabilityFor(peerMap, groupMap), peerAddr, logWarnings, onOmission)
 		if capValue == "" {
 			return
 		}
@@ -250,7 +296,9 @@ func extractLLGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
 			Payload:  capValue,
 			Peers:    []string{configjson.CapabilitySelector(peerAddr, origin)},
 		})
-		logger().Debug("llgr capability", "peer", peerAddr)
+		if logWarnings {
+			logger().Debug("llgr capability", "peer", peerAddr)
+		}
 	})
 
 	return caps

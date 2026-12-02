@@ -23,6 +23,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -140,6 +141,15 @@ type grPlugin struct {
 	// (owner, kind), capped at openDecodeWarnMax and pruned in onPeerRemoved.
 	// Guarded by mu.
 	openDecodeWarned map[openDecodeWarnKey]time.Time
+	// openDecodeFailures holds, per peer owner, the last unreadable GR/LLGR
+	// OPEN capability failure for the runtime doctor check (AC-50).
+	// Cleared on readable reconnect, disconnect, or peer removal. Guarded by mu.
+	openDecodeFailures map[uint64]openDecodeFailureRecord
+	// capabilityOmissions holds configured GR/LLGR families omitted when this
+	// running process built its capability declaration (AC-48). Replaced on
+	// Stage 2 configure, reload apply, and rollback; pruned on peer removal.
+	// Guarded by mu.
+	capabilityOmissions []grCapabilityOmission
 
 	// answerHook, when non-nil and dispatchHook is nil, answers a dispatched
 	// command in tests with the registered RIB's own answer, in place of the
@@ -200,28 +210,29 @@ func runGRPlugin(conn net.Conn) int {
 	// config-verify runs inside the commit transaction, so a refusal here is
 	// reported at the prompt and the commit does not land. Stage 2 runs at
 	// startup, where a refusal is fatal (FatalOnConfigError, register.go).
-	// Without the verify handler the SDK answers OK for the whole
-	// transaction (Plugin.OnConfigVerify, pkg/plugin/sdk/sdk_callbacks.go):
-	// the operator would commit a graceful-restart family the session does
-	// not carry onto a forwarding router, see it succeed, and meet the
-	// refusal as a daemon that will not start at the next boot.
-	p.OnConfigVerify(refuseUncarriedGRSections)
+	// ConfigTx also keeps the active runtime capability omission snapshot
+	// (AC-48) synchronized across Stage 2 configure, reload apply, and rollback.
+	cfgTx := sdk.NewConfigTx(
+		grRuntimeConfig{},
+		parseGRRuntimeConfig,
+		func(cfg grRuntimeConfig) error {
+			gp.setCapabilityOmissions(cfg.omissions)
+			return nil
+		},
+	)
 
 	// The per-peer short-lived and long-lived declaration runs after OnConfigure.
 	// A reload's config-verify answer carries the candidate's declaration, a
 	// session family edit on a peer with no short-lived family list included,
 	// and the engine installs it when the reload applies
 	// (sdk.Plugin.DeclareCapabilitiesFrom).
-	p.DeclareCapabilitiesFrom(grCapabilities)
-	// Every leaf gr reads either reaches that declaration or is checked by
-	// refuseUncarriedGRSections, so an accepted reload leaves gr nothing to
-	// apply.
-	p.DeclareAppliesNothing("reads only graceful-restart capability leaves, whose declaration the engine installs")
+	p.DeclareCapabilitiesFrom(gp.capabilityExtractor())
 
 	// OnConfigure callback: refuse a graceful-restart family the session does
-	// not carry, then install the LLGR egress filter state.
+	// not carry, install the active runtime capability omission snapshot, then
+	// install the LLGR egress filter state.
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		if err := refuseUncarriedGRSections(sections); err != nil {
+		if err := cfgTx.Configure(sections); err != nil {
 			return err
 		}
 
@@ -235,10 +246,14 @@ func runGRPlugin(conn net.Conn) int {
 		setEgressState(&egressFilterState{
 			mu:           &gp.mu,
 			peerLLGRCaps: gp.peerLLGRCaps,
+			issues:       gp.issues,
 		})
 
 		return nil
 	})
+	p.OnConfigVerify(cfgTx.Verify)
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return cfgTx.Apply() })
+	p.OnConfigRollback(func(_ string) error { return cfgTx.Rollback() })
 
 	// Event subscriptions come from Stage 1 Receives (grBusReceives in
 	// register.go): open (received/sent), state, and eor. Request format=full
@@ -382,7 +397,11 @@ func (gp *grPlugin) handleStructuredEvent(se *rpc.StructuredEvent) error {
 			}
 			gp.handleStructuredOpen(source, msg)
 		} else if se.RawMessage != nil {
-			logger().Warn("gr: unexpected RawMessage type for open event", "peer", source, "type", fmt.Sprintf("%T", se.RawMessage))
+			var subjBuf textbuf.Buffer
+			subject := subjBuf.Str(source.peer()).Str("/open-raw-message-type").String()
+			var detailBuf textbuf.Buffer
+			detail := detailBuf.Str("unexpected RawMessage type ").Str(reflect.TypeOf(se.RawMessage).String()).Str(" for open event of peer ").Str(source.peer()).String()
+			gp.reportInternalDefect(subject, detail, nil)
 		}
 	case rpc.EventKindUnspecified, rpc.EventKindUpdate, rpc.EventKindNotification,
 		rpc.EventKindKeepalive, rpc.EventKindRefresh, rpc.EventKindEOR, rpc.EventKindBoRR,
@@ -410,11 +429,16 @@ func (gp *grPlugin) handleStructuredOpen(source grSource, msg *bgptypes.RawMessa
 	}
 
 	var foundGR bool
+	var decodeFailed bool
 	// RFC 9072 Section 2: the OPEN's own framing decides the Parameter Length
 	// width, so an extended OPEN's GR capability is read, not misframed.
 	err = capability.WalkOptionalParams(open.OptionalParams, open.ExtendedParams, func(paramType uint8, value []byte) error {
 		if paramType == 2 {
-			foundGR = gp.extractGRCaps(source, value, foundGR)
+			var capErr bool
+			foundGR, capErr = gp.extractGRCapsWithStatus(source, value, foundGR)
+			if capErr {
+				decodeFailed = true
+			}
 		}
 		return nil
 	})
@@ -423,6 +447,9 @@ func (gp *grPlugin) handleStructuredOpen(source grSource, msg *bgptypes.RawMessa
 		// session follows it and the earlier capability is left as it was.
 		gp.reportOpenDecodeFailure(source, openDecodeKindReceivedOpenParams, "failed to read received BGP OPEN optional parameters", err)
 		return
+	}
+	if !decodeFailed {
+		gp.clearOpenDecodeFailure(source.owner)
 	}
 
 	// RFC 4724 Section 4.2, RFC 9494 Section 4.5.
@@ -450,9 +477,18 @@ func (gp *grPlugin) forgetGRCapability(source grSource) {
 }
 
 // extractGRCaps walks raw capability bytes looking for codes 64 (GR) and 71 (LLGR).
-// Returns true if GR (code 64) was found (including prior calls via foundGR).
+// Returns whether GR (code 64) was found (including prior calls via foundGR).
 func (gp *grPlugin) extractGRCaps(source grSource, data []byte, foundGR bool) bool {
+	found, _ := gp.extractGRCapsWithStatus(source, data, foundGR)
+	return found
+}
+
+// extractGRCapsWithStatus walks raw capability bytes looking for codes 64 (GR) and 71 (LLGR).
+// Returns whether GR (code 64) was found (including prior calls via foundGR) and
+// whether any code 64 or 71 capability failed to decode.
+func (gp *grPlugin) extractGRCapsWithStatus(source grSource, data []byte, foundGR bool) (bool, bool) {
 	off := 0
+	decodeFailed := false
 	for off < len(data) {
 		if off+2 > len(data) {
 			break
@@ -461,6 +497,16 @@ func (gp *grPlugin) extractGRCaps(source grSource, data []byte, foundGR bool) bo
 		capLen := int(data[off+1])
 		off += 2
 		if off+capLen > len(data) {
+			switch code {
+			case grCapCode:
+				gp.reportOpenDecodeFailure(source, openDecodeKindGRCap64, "truncated received Graceful Restart capability (code 64)",
+					fmt.Errorf("GR capability length %d exceeds remaining %d bytes", capLen, len(data)-off))
+				decodeFailed = true
+			case llgrCapCode:
+				gp.reportOpenDecodeFailure(source, openDecodeKindLLGRCap71, "truncated received Long-Lived Graceful Restart capability (code 71)",
+					fmt.Errorf("LLGR capability length %d exceeds remaining %d bytes", capLen, len(data)-off))
+				decodeFailed = true
+			}
 			break
 		}
 		capValue := data[off : off+capLen]
@@ -471,6 +517,7 @@ func (gp *grPlugin) extractGRCaps(source grSource, data []byte, foundGR bool) bo
 			result, err := decodeGR(capValue)
 			if err != nil {
 				gp.reportOpenDecodeFailure(source, openDecodeKindGRCap64, "failed to decode received Graceful Restart capability (code 64)", err)
+				decodeFailed = true
 				continue
 			}
 			peerCap := grResultToPeerCap(result)
@@ -488,6 +535,7 @@ func (gp *grPlugin) extractGRCaps(source grSource, data []byte, foundGR bool) bo
 			result, err := decodeLLGR(capValue)
 			if err != nil {
 				gp.reportOpenDecodeFailure(source, openDecodeKindLLGRCap71, "failed to decode received Long-Lived Graceful Restart capability (code 71)", err)
+				decodeFailed = true
 				continue
 			}
 			peerCap := llgrResultToPeerCap(result)
@@ -500,7 +548,7 @@ func (gp *grPlugin) extractGRCaps(source grSource, data []byte, foundGR bool) bo
 				"families", len(peerCap.Families))
 		}
 	}
-	return foundGR
+	return foundGR, decodeFailed
 }
 
 // retainPeerFamilies supplies the prepared GR/LLGR family boundary to the RIB.
@@ -542,6 +590,8 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			gp.onPeerRemoved(source.grPeer)
 			return
 		}
+		// Clear any OPEN decode failure recorded for this disconnecting connection.
+		gp.clearOpenDecodeFailureForConnection(source.owner, source.connectionID)
 		// RFC 4724 Section 4: "It is noted that the normal BGP procedures
 		// MUST be followed when the TCP session terminates due to the
 		// sending or receiving of a BGP NOTIFICATION message." The reactor
@@ -713,6 +763,7 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 	caps, _ := openObj["capabilities"].([]any)
 
 	var foundGR bool
+	var decodeFailed bool
 	// Scan all capabilities for code 64 (GR) and code 71 (LLGR)
 	for _, capRaw := range caps {
 		capObj, ok := capRaw.(map[string]any)
@@ -730,11 +781,13 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 			data, err := hex.DecodeString(hexValue)
 			if err != nil {
 				gp.reportOpenDecodeFailure(source, openDecodeKindGRCap64Hex, "invalid hex in received Graceful Restart capability (code 64)", err)
+				decodeFailed = true
 				continue
 			}
 			result, err := decodeGR(data)
 			if err != nil {
 				gp.reportOpenDecodeFailure(source, openDecodeKindGRCap64, "failed to decode received Graceful Restart capability (code 64)", err)
+				decodeFailed = true
 				continue
 			}
 			peerCap := grResultToPeerCap(result)
@@ -752,11 +805,13 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 			data, err := hex.DecodeString(hexValue)
 			if err != nil {
 				gp.reportOpenDecodeFailure(source, openDecodeKindLLGRCap71Hex, "invalid hex in received Long-Lived Graceful Restart capability (code 71)", err)
+				decodeFailed = true
 				continue
 			}
 			result, err := decodeLLGR(data)
 			if err != nil {
 				gp.reportOpenDecodeFailure(source, openDecodeKindLLGRCap71, "failed to decode received Long-Lived Graceful Restart capability (code 71)", err)
+				decodeFailed = true
 				continue
 			}
 			peerCap := llgrResultToPeerCap(result)
@@ -768,6 +823,10 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 				"peer", source,
 				"families", len(peerCap.Families))
 		}
+	}
+
+	if !decodeFailed {
+		gp.clearOpenDecodeFailure(source.owner)
 	}
 
 	// RFC 4724 Section 4.2, RFC 9494 Section 4.5.
@@ -874,8 +933,7 @@ func (gp *grPlugin) releaseRoutes(source grSource) {
 func (gp *grPlugin) emitRetention(source grSource) {
 	payload, err := retention.Encode(source.owner, source.connectionID, source.peer(), gp.state.retainedFamilies(source))
 	if err != nil {
-		logger().Error("gr: retention verdict not encoded; route reflector and route server will withdraw this peer's routes",
-			"peer", source, "err", err)
+		gp.reportRetentionNotSent(source, "not encoded", err)
 		return
 	}
 	if gp.emitHook != nil {
@@ -886,8 +944,7 @@ func (gp *grPlugin) emitRetention(source grSource) {
 		return // unit test without a hook -- no SDK available
 	}
 	if _, err := gp.sdk.EmitEvent(context.Background(), retention.Namespace, retention.EventType, "", "", payload); err != nil {
-		logger().Error("gr: retention verdict not emitted; route reflector and route server will withdraw this peer's routes",
-			"peer", source, "err", err)
+		gp.reportRetentionNotSent(source, "not emitted", err)
 	}
 }
 
@@ -912,7 +969,7 @@ func (gp *grPlugin) dispatchSourceAnswer(source grSource, command string, tail .
 	if !gp.prepareValidationCleanup(source, command, tail) {
 		return nil, false
 	}
-	return gp.dispatchCommandAnswer(command, args...)
+	return gp.dispatchCommandAnswer(source.peer(), command, args...)
 }
 
 // dispatches answers whether a dispatched command can reach anything: the
@@ -930,15 +987,15 @@ func (gp *grPlugin) dispatches() bool {
 // dispatchCommand sends a command to the engine for inter-plugin coordination.
 // The result distinguishes applied cleanup from a refusal; the state machine
 // still proceeds, and passive validation notification requires applied success.
-func (gp *grPlugin) dispatchCommand(command string, args ...string) bool {
-	_, applied := gp.dispatchCommandAnswer(command, args...)
+func (gp *grPlugin) dispatchCommand(peer, command string, args ...string) bool {
+	_, applied := gp.dispatchCommandAnswer(peer, command, args...)
 	return applied
 }
 
 // dispatchCommandAnswer is dispatchCommand with the answer the command gave.
 // The answer is empty when the command was not applied and when dispatchHook
 // took it.
-func (gp *grPlugin) dispatchCommandAnswer(command string, args ...string) (json.RawMessage, bool) {
+func (gp *grPlugin) dispatchCommandAnswer(peer, command string, args ...string) (json.RawMessage, bool) {
 	if gp.dispatchHook != nil {
 		gp.dispatchHook(command, args...)
 		return nil, true
@@ -952,11 +1009,11 @@ func (gp *grPlugin) dispatchCommandAnswer(command string, args ...string) (json.
 	ctx := context.Background()
 	status, answer, err := gp.sdk.DispatchCommandArgs(ctx, command, args, "")
 	if err != nil {
-		logger().Warn("gr: dispatch failed", "command", command, "args", args, "err", err)
+		gp.reportRIBCommandFailed(peer, command, args, err)
 		return nil, false
 	}
 	if status != "done" {
-		gp.reportValidationCleanupFailure(sourceCommandSubject(command, args), errGRSourceCommandRefused)
+		gp.reportRIBCommandFailed(peer, command, args, fmt.Errorf("%w (status=%s)", errGRSourceCommandRefused, status))
 		return nil, false
 	}
 	{
@@ -1130,17 +1187,17 @@ func GetYANG() string {
 	return yang.ZeGracefulRestart.SourceText()
 }
 
-// reportOpenDecodeFailure emits a rate-limited WARN and report-bus error event
-// under codeDoctorBGPGRCapabilityDecode when a received or sent BGP OPEN
-// carries an undecodable GR (code 64) or LLGR (code 71) capability.
+// reportOpenDecodeFailure records the last unreadable GR/LLGR OPEN capability
+// for runtime doctor checks (AC-50) and emits a rate-limited WARN and
+// report-bus error event under codeDoctorBGPGRCapabilityDecode.
 // Callers MUST NOT hold gp.mu.
 func (gp *grPlugin) reportOpenDecodeFailure(source grSource, kind, detail string, err error) {
+	gp.recordOpenDecodeFailure(source, kind, detail, err)
 	if !gp.shouldWarnOpenDecode(source.owner, kind, time.Now()) {
 		return
 	}
 	peer := source.peer()
-	var fixBuf textbuf.Buffer
-	fix := fixBuf.Str("ze show bgp peer ").Str(peer).Str(" detail").String()
+	fix := fixShowBGPPeerDetail(peer)
 	var msgBuf textbuf.Buffer
 	msg := fitReportText(
 		msgBuf.Str("gr: ").Str(detail).Str(" for peer ").Str(peer).Str(": ").Err(err).Str("; undecodable capability ignored for this OPEN").String(),

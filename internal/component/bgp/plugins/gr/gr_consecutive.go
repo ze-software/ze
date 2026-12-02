@@ -263,6 +263,6 @@ func (gp *grPlugin) markLLGRStale(source grSource, famStr string) {
 // community."
 func (gp *grPlugin) readvertiseLLGR(source grSource, families []family.Family) {
 	for _, fam := range families {
-		gp.dispatchCommand("clear bgp rib out-excluding-owner", "owner", textbuf.StringUint(source.owner), "family", fam.String())
+		gp.dispatchCommand(source.peer(), "clear bgp rib out-excluding-owner", "owner", textbuf.StringUint(source.owner), "family", fam.String())
 	}
 }

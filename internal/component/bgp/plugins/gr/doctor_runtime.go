@@ -5,15 +5,65 @@
 package gr
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// grRuntimeDoctorName names the Stage 1 runtime doctor check for bgp-gr.
-// Distinct from bgp-gr-capability (the post-config check in register.go).
-const grRuntimeDoctorName = "bgp-gr-runtime"
+const (
+	// grRuntimeDoctorName names the Stage 1 runtime doctor check for bgp-gr.
+	// Distinct from bgp-gr-capability (the post-config check in register.go).
+	grRuntimeDoctorName = "bgp-gr-runtime"
+
+	// Operator fixing commands rendered alone on their own line in doctor output.
+	fixShowDoctor              = "ze show doctor"
+	fixShowErrors              = "ze show errors"
+	fixShowBGPPeerPrefix       = "ze show bgp peer "
+	fixShowBGPPeerDetailSuffix = " detail"
+)
+
+// grCapabilityOmission records one configured GR or LLGR address family that
+// the running bgp-gr plugin omitted when building the capability payload.
+type grCapabilityOmission struct {
+	peer   string
+	phase  string
+	family string
+	reason string
+}
+
+// grRuntimeConfig holds the runtime doctor snapshot derived from the active
+// BGP configuration transaction (Stage 2 configure, reload apply, and rollback).
+type grRuntimeConfig struct {
+	omissions []grCapabilityOmission
+}
+
+// openDecodeFailureRecord holds the last unreadable GR (code 64) or LLGR
+// (code 71) capability decode failure for one peer owner. Guarded by grPlugin.mu.
+type openDecodeFailureRecord struct {
+	peer         string
+	connectionID uint64
+	kind         string
+	detail       string
+	reason       string
+}
+
+type openDecodeFailureSample struct {
+	owner  uint64
+	record openDecodeFailureRecord
+}
+
+// fixShowBGPPeerDetail returns the exact per-peer detail command alone on one line.
+func fixShowBGPPeerDetail(peer string) string {
+	var tb textbuf.Buffer
+	return tb.Str(fixShowBGPPeerPrefix).Str(peer).Str(fixShowBGPPeerDetailSuffix).String()
+}
 
 // grRuntimeDoctorDeclarations returns the Stage 1 runtime doctor checks declared by bgp-gr.
 func grRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
@@ -28,6 +78,189 @@ func grRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
 	}}
 }
 
+// parseGRRuntimeConfig validates the BGP configuration sections and captures
+// any runtime capability family omissions without mutating plugin state.
+func parseGRRuntimeConfig(sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
+	if err := refuseUncarriedGRSections(sections); err != nil {
+		return grRuntimeConfig{}, false, err
+	}
+	var omissions []grCapabilityOmission
+	present := false
+	for _, section := range sections {
+		if section.Root != configRootBGP {
+			continue
+		}
+		present = true
+		omissions = append(omissions, collectGRCapabilityOmissions(section.Data)...)
+	}
+	return grRuntimeConfig{omissions: omissions}, present, nil
+}
+
+// setCapabilityOmissions replaces the active runtime capability omission list.
+// Safe for concurrent use.
+func (gp *grPlugin) setCapabilityOmissions(omissions []grCapabilityOmission) {
+	gp.mu.Lock()
+	gp.capabilityOmissions = slices.Clone(omissions)
+	gp.mu.Unlock()
+}
+
+// recordOpenDecodeFailure stores the latest unreadable GR/LLGR OPEN capability
+// failure for source.owner so the runtime doctor check surfaces it even when
+// repeated warnings are rate-limited. Safe for concurrent use.
+func (gp *grPlugin) recordOpenDecodeFailure(source grSource, kind, detail string, err error) {
+	reason := ""
+	if err != nil {
+		reason = err.Error()
+	}
+	rec := openDecodeFailureRecord{
+		peer:         source.peer(),
+		connectionID: source.connectionID,
+		kind:         kind,
+		detail:       detail,
+		reason:       reason,
+	}
+	gp.mu.Lock()
+	if gp.openDecodeFailures == nil {
+		gp.openDecodeFailures = make(map[uint64]openDecodeFailureRecord)
+	}
+	gp.openDecodeFailures[source.owner] = rec
+	gp.mu.Unlock()
+}
+
+// clearOpenDecodeFailure removes any recorded OPEN capability decode failure
+// for owner after a readable received OPEN arrives. Safe for concurrent use.
+func (gp *grPlugin) clearOpenDecodeFailure(owner uint64) {
+	gp.mu.Lock()
+	delete(gp.openDecodeFailures, owner)
+	gp.mu.Unlock()
+}
+
+// clearSentOpenDecodeFailure clears a recorded sent-OPEN decode failure for
+// owner without erasing a received-OPEN failure from the same connection.
+// Safe for concurrent use.
+func (gp *grPlugin) clearSentOpenDecodeFailure(owner uint64) {
+	gp.mu.Lock()
+	if rec, ok := gp.openDecodeFailures[owner]; ok {
+		if isSentOpenDecodeKind(rec.kind) {
+			delete(gp.openDecodeFailures, owner)
+		}
+	}
+	gp.mu.Unlock()
+}
+
+// clearOpenDecodeFailureForConnection removes a recorded decode failure when
+// the connection that triggered it disconnects. Safe for concurrent use.
+func (gp *grPlugin) clearOpenDecodeFailureForConnection(owner, connectionID uint64) {
+	gp.mu.Lock()
+	if rec, ok := gp.openDecodeFailures[owner]; ok {
+		if rec.connectionID == connectionID {
+			delete(gp.openDecodeFailures, owner)
+		}
+	}
+	gp.mu.Unlock()
+}
+
+func isSentOpenDecodeKind(kind string) bool {
+	switch kind {
+	case openDecodeKindSentOpenUnpack, openDecodeKindSentLLGRCap71, openDecodeKindSentLLGRCap71Hex:
+		return true
+	default:
+		return false
+	}
+}
+
+// reportRetentionNotSent logs and raises a transient error event under
+// codeDoctorBGPGRRetentionNotSent when bgp-gr cannot encode or emit a retention
+// verdict for a restarting peer. Safe for concurrent use.
+func (gp *grPlugin) reportRetentionNotSent(source grSource, stage string, err error) {
+	peer := source.peer()
+	var msgBuf textbuf.Buffer
+	msg := fitReportText(
+		msgBuf.Str("gr: retention verdict ").Str(stage).Str(" for peer ").Str(peer).
+			Str(": ").Err(err).
+			Str("; bgp-rr and bgp-rs withdraw this restarting peer's routes instead of retaining them").String(),
+		rpc.ReportMessageMax,
+	)
+	subject := fitReportText(peer, rpc.ReportSubjectMax)
+	reportErr := gp.issues.RaiseError(codeDoctorBGPGRRetentionNotSent, subject, msg, fixShowDoctor, func(cbErr error) {
+		logger().Warn("gr: failed to report retention verdict error to daemon",
+			"code", codeDoctorBGPGRRetentionNotSent,
+			"fix", fixShowDoctor,
+			"peer", peer,
+			"stage", stage,
+			"error", cbErr)
+	})
+	logger().Error(msg,
+		"code", codeDoctorBGPGRRetentionNotSent,
+		"fix", fixShowDoctor,
+		"peer", peer,
+		"stage", stage,
+		"err", err,
+		issuequeue.Outcome(reportErr))
+}
+
+// reportRIBCommandFailed logs and raises a transient error event under
+// codeDoctorBGPGRRIBCommandFailed when a RIB command (mark-stale,
+// attach-community, purge-stale, etc.) fails or is refused. Safe for concurrent use.
+func (gp *grPlugin) reportRIBCommandFailed(peer, command string, args []string, err error) {
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("gr: RIB command ").Quoted(command).Str(" failed")
+	if peer != "" {
+		msgBuf.Str(" for peer ").Str(peer)
+	}
+	msgBuf.Str(": ").Err(err).Str("; stale route state in bgp-rib may be out of sync")
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+
+	var subjBuf textbuf.Buffer
+	if peer != "" {
+		subjBuf.Str(peer).Byte('/')
+	}
+	subjBuf.Str(command)
+	subject := fitReportText(subjBuf.String(), rpc.ReportSubjectMax)
+
+	reportErr := gp.issues.RaiseError(codeDoctorBGPGRRIBCommandFailed, subject, msg, fixShowDoctor, func(cbErr error) {
+		logger().Warn("gr: failed to report RIB command failure to daemon",
+			"code", codeDoctorBGPGRRIBCommandFailed,
+			"fix", fixShowDoctor,
+			"peer", peer,
+			"command", command,
+			"error", cbErr)
+	})
+	logger().Warn(msg,
+		"code", codeDoctorBGPGRRIBCommandFailed,
+		"fix", fixShowDoctor,
+		"peer", peer,
+		"command", command,
+		"args", args,
+		"err", err,
+		issuequeue.Outcome(reportErr))
+}
+
+// reportInternalDefect logs and raises a transient error event under
+// diagnostic.CodeDoctorInternalDefect for engine-contract invariants (AC-80).
+// Safe for concurrent use.
+func (gp *grPlugin) reportInternalDefect(subject, detail string, err error) {
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("gr: ").Str(detail)
+	if err != nil {
+		msgBuf.Str(": ").Err(err)
+	}
+	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
+	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
+	reportErr := gp.issues.RaiseError(diagnostic.CodeDoctorInternalDefect, boundedSubject, msg, fixShowErrors, func(cbErr error) {
+		logger().Warn("gr: failed to report internal defect to daemon",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"fix", fixShowErrors,
+			"subject", boundedSubject,
+			"error", cbErr)
+	})
+	logger().Warn(msg,
+		"code", diagnostic.CodeDoctorInternalDefect,
+		"fix", fixShowErrors,
+		"subject", boundedSubject,
+		issuequeue.Outcome(reportErr))
+}
+
 // doctorCheck dispatches Stage 1 declared runtime doctor checks for bgp-gr.
 // Safe for concurrent use; checks read in-memory state and make no engine RPCs.
 func (gp *grPlugin) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
@@ -35,14 +268,90 @@ func (gp *grPlugin) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error
 		return nil, opererr.New(
 			"bgp-gr has no doctor check named "+strconv.Quote(name),
 			"The requested check is not declared by bgp-gr.",
-			"ze show doctor",
+			fixShowDoctor,
 		)
 	}
 	return gp.runtimeDoctorCheck(), nil
 }
 
-// runtimeDoctorCheck reports live bgp-gr runtime health findings.
+// runtimeDoctorCheck reports live bgp-gr runtime health findings across
+// AC-48 (runtime capability omissions), AC-49 (LLGR egress state unloaded),
+// and AC-50 (per-peer unreadable GR/LLGR OPEN capabilities).
 // Safe for concurrent use.
 func (gp *grPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
-	return nil
+	gp.mu.Lock()
+	omissions := slices.Clone(gp.capabilityOmissions)
+	decodeSamples := make([]openDecodeFailureSample, 0, len(gp.openDecodeFailures))
+	for owner, rec := range gp.openDecodeFailures {
+		decodeSamples = append(decodeSamples, openDecodeFailureSample{owner: owner, record: rec})
+	}
+	gp.mu.Unlock()
+
+	var findings []rpc.DoctorCheckDiagnostic
+
+	if egressStateUnloaded() {
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorBGPLLGREgressUnloaded,
+			Severity: string(diagnostic.SeverityError),
+			Message: "bgp-gr: LLGR egress state is not loaded in the process running the egress filter; " +
+				"stale routes are withdrawn or depreferenced as if no destination were LLGR-capable.",
+			Fix: fixShowDoctor,
+		})
+	}
+
+	slices.SortFunc(omissions, compareCapabilityOmission)
+	for _, o := range omissions {
+		var tb textbuf.Buffer
+		tb.Str("bgp-gr: omitted configured graceful-restart ").Str(o.phase).
+			Str(" family ").Str(o.family).
+			Str(" for peer ").Str(o.peer).
+			Str(" (").Str(o.reason).
+			Str("); stale routes for this family will not be retained during restart.")
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorBGPGRCapability,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  tb.String(),
+			Fix:      grDoctorFix,
+		})
+	}
+
+	slices.SortFunc(decodeSamples, compareOpenDecodeFailureSample)
+	for _, sample := range decodeSamples {
+		rec := sample.record
+		var tb textbuf.Buffer
+		tb.Str("bgp-gr: peer ").Str(rec.peer).
+			Str(" sent an unreadable Graceful Restart / LLGR capability (").Str(rec.detail)
+		if rec.reason != "" {
+			tb.Str(": ").Str(rec.reason)
+		}
+		tb.Str("); helper mode is not applied when this peer restarts.")
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorBGPGRCapabilityDecode,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  tb.String(),
+			Fix:      fixShowBGPPeerDetail(rec.peer),
+		})
+	}
+
+	return findings
+}
+
+func compareCapabilityOmission(a, b grCapabilityOmission) int {
+	if c := cmp.Compare(a.peer, b.peer); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.phase, b.phase); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.family, b.family); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.reason, b.reason)
+}
+
+func compareOpenDecodeFailureSample(a, b openDecodeFailureSample) int {
+	if c := cmp.Compare(a.record.peer, b.record.peer); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.owner, b.owner)
 }
