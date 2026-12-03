@@ -631,13 +631,16 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		}
 	}
 	if withdraw {
+		item := w.session.sentForward
+		if item != nil && item.forbidWithdrawals {
+			return false, nil // Unowned stale batch cannot identify which local revision holds the key.
+		}
 		// An accepted legacy registry entry has no candidate receipt. It may
 		// retire its direct output, but MUST NOT remove a later selected
 		// owner. source == nil alone cannot distinguish these: selected local
 		// output also has no received source. The actual selection owner is
 		// recorded under this same final socket/table lock. Manual API writes
 		// carry no registry restriction and keep their existing semantics.
-		item := w.session.sentForward
 		if item != nil && item.registryRetirement && entry != nil && entry.selection.owner.Done() != nil {
 			return false, nil
 		}
@@ -648,12 +651,12 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		if own && entry.owner.source != nil {
 			return false, nil // Another source's route, which this request does not name.
 		}
+		if own && entry.selection.owner.Done() != nil {
+			return false, nil // RIB-selected local output, which a non-stale unowned removal does not name.
+		}
 		if w.owesWithdrawal(key, entry) {
 			w.owes[key] = w.stageOwe(fam, raw)
 			return false, nil
-		}
-		if own {
-			w.session.sentForward.ownRouteWithdrawn = true
 		}
 		w.withdrawn[key] = struct{}{}
 		return true, nil

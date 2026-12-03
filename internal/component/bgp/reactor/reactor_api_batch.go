@@ -167,11 +167,15 @@ type announceTarget struct {
 	// exportGeneration stamps the write with the generation of the chain a caller
 	// ran ahead of it (fwdItem.exportGeneration).
 	exportGeneration uint64
-	// checkExportGeneration requires sendBatchUpdatePreFiltered and
-	// sendOwnRouteWithdrawal to recheck exportGeneration under writeMu before
-	// emitting any wire bytes, returning errExportGenerationChanged on mismatch
-	// so the stale rail re-decides outside writeMu (D-5, AC-11).
+	// checkExportGeneration requires sendBatchUpdatePreFiltered to recheck
+	// exportGeneration under writeMu before emitting any wire bytes, returning
+	// errExportGenerationChanged on mismatch so the stale rail re-decides
+	// outside writeMu (D-5, AC-11).
 	checkExportGeneration bool
+	// forbidWithdrawals blocks every withdrawal in adjOutWrite.allow for an
+	// unowned stale batch (Stale > 0, SentOwnerMessage == 0, InitialReplay == 0),
+	// including non-opted peers that clear Stale before running full export policy.
+	forbidWithdrawals bool
 }
 
 // nlriUnitLen is how many NLRIs of one batch a single UPDATE carries toward one
@@ -317,7 +321,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, exportGeneration: target.exportGeneration, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, exportGeneration: target.exportGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -348,42 +352,10 @@ func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem,
 			owner.sourceMessageID = batch.InitialSourceMessage
 		}
 	}
+	if batch.Stale > 0 && owner.authority == adjOutUnspecified {
+		owner.forbidWithdrawals = true
+	}
 	return nil
-}
-
-// sendOwnRouteWithdrawal sends a withdrawal the policy decided for a stale batch that
-// names no sent receipt, and answers whether any of it left. With no expected owner
-// the writer would remove whatever each key holds, a fresher route from another source
-// included, so the writer's table decides under its own lock: a key holding a route
-// with no source is this speaker's own and is withdrawn, and any other is spared. Two
-// originated routes under one key share that owner, so the fresher of them is not
-// told apart from this one.
-//
-// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
-// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST
-// be withdrawn from service by means of an UPDATE message (see 9.2)."
-func (target announceTarget) sendOwnRouteWithdrawal(ctx context.Context, update *message.Update, maxSize int, addPath bool, batch *bgptypes.NLRIBatch) (bool, error) {
-	if err := target.settlePriorDestinationWrites(ctx); err != nil {
-		return false, err
-	}
-	var owner fwdItem
-	if err := target.initBatchOwner(ctx, &owner, batch); err != nil {
-		return false, err
-	}
-	owner.ownRouteWithdrawal = true
-	write := (*Session).writeUpdatePreFiltered
-	if target.checkExportGeneration {
-		write = func(session *Session, chunk *message.Update) error {
-			// Under writeMu: refuse an obsolete stale-rail withdrawal before
-			// emitting any wire bytes (D-5, AC-11).
-			if target.peer != nil && owner.exportGeneration != target.peer.exportGeneration.Load() {
-				return errExportGenerationChanged
-			}
-			return session.writeUpdatePreFiltered(chunk)
-		}
-	}
-	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
-	return err == nil && owner.ownRouteWithdrawn, err
 }
 
 // sendBatchUpdatePreFiltered borrows the UPDATE and any already encoded body
@@ -400,9 +372,18 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 	if err := target.initBatchOwner(ctx, &owner, batch); err != nil {
 		return err
 	}
-	// An unowned stale decision cannot name a received source. Both explicit
-	// and synthesized withdrawals MUST spare routes belonging to one.
-	if owner.authority == adjOutUnspecified {
+	if owner.forbidWithdrawals {
+		// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a
+		// particular Adj-RIB-Out, the previously advertised route in that
+		// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE
+		// message (see 9.2)." An unowned stale batch (SentOwnerMessage == 0)
+		// cannot identify which locally originated revision holds the key,
+		// so partial policy removals and explicit withdrawals in modified
+		// bodies fail closed rather than withdrawing any held route.
+		removals = nil
+	} else if owner.authority == adjOutUnspecified {
+		// An unowned non-stale policy removal cannot name a received source
+		// or a RIB-selected local output and MUST spare both.
 		owner.ownRouteWithdrawal = true
 	}
 	// RFC 4271 Section 9.1.3; RFC 8654 Section 4.
@@ -473,11 +454,18 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 // transfer, and sendBatchUpdatePreFiltered MUST retain the existing owner fences.
 // Failed encoding of that last withdrawal can retire the remaining prefix of
 // the group: this recursion is bounded by policyRemovalBodiesMax (two bodies).
+// An unowned stale batch (Stale > 0 with SentOwnerMessage == 0 and
+// InitialReplay == 0) fails closed and returns nil without emitting withdrawals.
 //
 // RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
 // Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST
 // be withdrawn from service by means of an UPDATE message (see 9.2)."
 func (target announceTarget) sendStalePolicyRemovals(ctx context.Context, removals [][]byte, maxSize int, addPath bool, batch *bgptypes.NLRIBatch) error {
+	if batch != nil && batch.Stale > 0 && batch.SentOwnerMessage == 0 && batch.InitialReplay == 0 {
+		// RFC 4271 Section 9.1.3: an unowned stale batch cannot distinguish two
+		// locally originated revisions under one prefix key, so fail closed.
+		return nil
+	}
 	if len(removals) > policyRemovalBodiesMax {
 		return errPolicyRemovalBodies
 	}
@@ -825,6 +813,12 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 		// still runs once over the recorded original pre-policy input (AC-5).
 		// Rare (GR-expiry) path; the common Stale==0 path is untouched.
 		if peerBatch.Stale > 0 {
+			if peerBatch.SentOwnerMessage == 0 && peerBatch.InitialReplay == 0 {
+				// RFC 4271 Section 9.1.3: an unowned stale batch cannot
+				// identify which local revision holds a key, so block every
+				// withdrawal even if a non-opted peer clears Stale below.
+				target.forbidWithdrawals = true
+			}
 			if a.staleRailToward(peer) {
 				sent, failErr := a.sendStaleReadvertise(ctx, target, peerBatch, nextHop, isIBGP, nc)
 				acceptedCount += sent
@@ -2381,6 +2375,7 @@ func (a *reactorAPIAdapter) buildBatchWithdrawUpdate(attrBuf, nlriBuf []byte, ba
 	plan.add(mpUnreach, nil)
 
 	n, ok := plan.emit(base, attrBuf)
+	// refuse-by-default: guards sendStaleWithdrawal -- logs size overflow and returns nil so callers report errWithdrawTooLarge
 	if !ok {
 		// Every refusal reachable here is a size refusal. The one cause that is not,
 		// an attribute with no wire form, would belong to a NEXT_HOP, and
@@ -2986,6 +2981,13 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 		}
 		return a.sendStaleWithdrawal(ctx, target, *batch, facts, maxMsgSize, chain)
 	case staleModify, staleKeep:
+		if chain.unowned {
+			// RFC 4271 Section 9.1.3: an unowned stale batch (SentOwnerMessage == 0)
+			// cannot identify which locally originated revision holds an excluded
+			// key, so partial policy removals fail closed on both normal emission
+			// and normalization/parse-failure cleanup.
+			removals = nil
+		}
 		if normalizeNextHop {
 			// Policy has decided. Retain the ordinary export gate's non-policy
 			// next-hop normalization without calling any export member again.
@@ -3031,8 +3033,22 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 
 // sendStaleWithdrawal builds and writes a bare withdrawal for a stale route
 // excluded by policy or non-LLGR rules under the caller's ownership and
-// exportGeneration fences.
+// exportGeneration fences. An unowned stale batch (SentOwnerMessage == 0)
+// fails closed without building or sending a withdrawal.
 func (a *reactorAPIAdapter) sendStaleWithdrawal(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, chain staleChain) (bool, error) {
+	if chain.unowned {
+		// RFC 4271 Section 4.3: "An UPDATE message is used to advertise feasible
+		// routes that share common path attributes to a peer, or to withdraw
+		// multiple unfeasible routes from service (see 3.1)."
+		// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a
+		// particular Adj-RIB-Out, the previously advertised route in that
+		// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE
+		// message (see 9.2)."
+		// Without a sent receipt (SentOwnerMessage == 0), an unowned stale batch
+		// cannot distinguish two locally originated routes under one prefix key,
+		// so fail closed and spare every held route.
+		return false, nil
+	}
 	// Non-LLGR eBGP peer, or a policy that rejects what the peer already holds:
 	// send a withdrawal for the same NLRIs.
 	wdAttr := getBuildBuf()
@@ -3057,10 +3073,6 @@ func (a *reactorAPIAdapter) sendStaleWithdrawal(ctx context.Context, target anno
 		// Same reasoning as the announce build above, under the withdraw
 		// rail's own cause (already logged); nothing was sent.
 		return false, errWithdrawTooLarge
-	}
-	if chain.unowned {
-		// RFC 4271 Section 9.1.3
-		return target.sendOwnRouteWithdrawal(ctx, wd, maxMsgSize, facts.addPath, &batch)
 	}
 	err := target.sendBatchUpdatePreFiltered(ctx, wd, nil, maxMsgSize, facts.addPath, &batch, nil)
 	return err == nil, err
@@ -3091,8 +3103,9 @@ const (
 // llgr-egress (RFC 9494) today, which reads the destination's facts and
 // meta["stale"]; chain.judgeAll runs every member. It is the pure decision half of
 // sendStaleReadvertise, split out so the filter->outcome mapping is unit-testable
-// without a live session. A staleWithdraw for a batch with no receipt reaches only
-// what the writer finds is this speaker's own (sendOwnRouteWithdrawal).
+// without a live session. A staleWithdraw for a batch with no receipt
+// (SentOwnerMessage == 0) fails closed in sendStaleWithdrawal without emitting a
+// wire withdrawal.
 //
 // RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
 // Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST

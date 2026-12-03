@@ -38,11 +38,12 @@ func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 		writeFails  bool
 		wantRemoval bool
 	}{
-		{name: "local-owner", wantRemoval: true},
+		{name: "local-owner", exact: true, wantRemoval: true},
+		{name: "local-unowned"},
 		{name: "foreign-unowned", received: true},
 		{name: "current-exact-receipt", received: true, exact: true, wantRemoval: true},
 		{name: "newer-same-source-receipt", received: true, exact: true, newer: true},
-		{name: "cleanup-write-failure", writeFails: true},
+		{name: "cleanup-write-failure", exact: true, writeFails: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := atomicAdmissionMPFixture(t)
@@ -71,7 +72,9 @@ func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 			require.NotZero(t, previous)
 			if tc.exact {
 				batch.SentOwnerMessage = previous
-				batch.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
+				if tc.received {
+					batch.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
+				}
 			}
 			if tc.newer {
 				replacement := atomicRetirementMPNextHopBody(t, first, global.AsSlice(), 20)
@@ -107,11 +110,15 @@ func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 			if tc.wantRemoval {
 				require.Len(t, written, 1, "the excluded owned source must leave before this failed send returns")
 			} else {
-				require.Empty(t, written, "an unowned or old exact decision must spare the current received owner")
+				require.Empty(t, written, "an unowned or old exact decision must spare the held owner")
 				withdrawal := ownershipRailBody(family.IPv6Unicast, true, first, 0)
-				require.NoError(t, ownershipWriterForward(t, f.destination, f.source, withdrawal, false))
+				if tc.received {
+					require.NoError(t, ownershipWriterForward(t, f.destination, f.source, withdrawal, false))
+				} else {
+					require.NoError(t, f.destination.session.SendUpdate(ownershipWriterUpdate(t, withdrawal)))
+				}
 				written = aigpSocketBodies(t, f.conn)[before:]
-				require.Len(t, written, 1, "the preserved owner must still be removable by its actual source")
+				require.Len(t, written, 1, "the preserved owner must still be removable by its actual owner")
 			}
 			update := wireu.NewWireUpdate(written[0], f.ctxID)
 			withdrawn, err := update.MPUnreach()

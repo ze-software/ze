@@ -81,12 +81,15 @@ type fwdItem struct {
 	// context, never caller metadata or selection authority. Its old direct
 	// cleanup MUST spare output subsequently owned by a selecting process.
 	registryRetirement bool
-	// ownRouteWithdrawal limits an unowned withdrawal to what the key holds as this
-	// speaker's own route (adjOutWrite.allow), and ownRouteWithdrawn records that a
-	// path passed, so the caller can tell a withheld withdrawal from a sent one.
+	// ownRouteWithdrawal limits a non-stale unowned policy removal to a
+	// non-selected local route (adjOutWrite.allow), sparing both received
+	// routes and RIB-selected local outputs.
 	ownRouteWithdrawal bool
-	ownRouteWithdrawn  bool
-	provenance         *fwdProvenance
+	// forbidWithdrawals blocks every withdrawal in adjOutWrite.allow for an
+	// unowned stale batch (Stale > 0, authority == adjOutUnspecified), sparing
+	// received, selected, fresher local, and empty keys alike.
+	forbidWithdrawals bool
+	provenance        *fwdProvenance
 	// policyRemovals are at most two source-owned children written before this
 	// item's effective output. They never nest or own a queue/cache completion.
 	policyRemovals       []fwdPolicyRemoval

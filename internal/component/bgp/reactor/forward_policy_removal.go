@@ -53,13 +53,15 @@ func policyRemovalItem(parent *fwdItem, removal *fwdPolicyRemoval) fwdItem {
 		initialSourceAddPath: parent.initialSourceAddPath, initialSourceState: parent.initialSourceState,
 		registryRetirement: parent.registryRetirement,
 		ownRouteWithdrawal: parent.ownRouteWithdrawal || parent.authority == adjOutUnspecified,
+		forbidWithdrawals:  parent.forbidWithdrawals,
 		originated:         parent.originated,
 		rawBodies:          removal.rawBodies, updates: removal.updates, provenance: removal.provenance,
 	}
 }
 
 // writeOriginPolicyRemovals borrows owned policy bodies synchronously while the
-// caller holds writeMu. An unowned local decision MUST spare received owners.
+// caller holds writeMu. An unowned local decision MUST spare received owners
+// and RIB-selected local outputs.
 func (s *Session) writeOriginPolicyRemovals(bodies [][]byte) error {
 	if len(bodies) > policyRemovalBodiesMax {
 		return errPolicyRemovalBodies

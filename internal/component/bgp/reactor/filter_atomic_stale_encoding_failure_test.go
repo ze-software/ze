@@ -36,13 +36,14 @@ func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 		writeFails  bool
 		wantRemoval bool
 	}{
-		{name: "direct/local-owner", oversized: true, wantRemoval: true},
+		{name: "direct/local-owner", exact: true, oversized: true, wantRemoval: true},
+		{name: "direct/local-unowned", oversized: true},
 		{name: "direct/foreign-unowned", received: true, oversized: true},
 		{name: "direct/current-exact-receipt", received: true, exact: true, oversized: true, wantRemoval: true},
 		{name: "direct/newer-same-source-receipt", received: true, exact: true, newer: true, oversized: true},
 		{name: "queued/current-exact-receipt", received: true, exact: true, queued: true, oversized: true, wantRemoval: true},
 		{name: "queued/newer-same-source-receipt", received: true, exact: true, newer: true, queued: true, oversized: true},
-		{name: "direct/cleanup-write-failure", oversized: true, writeFails: true},
+		{name: "direct/cleanup-write-failure", exact: true, oversized: true, writeFails: true},
 		{name: "direct/fitting-survivor", received: true, exact: true, wantRemoval: true},
 		{name: "queued/fitting-survivor", received: true, exact: true, queued: true, wantRemoval: true},
 	} {
@@ -73,7 +74,9 @@ func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 			require.NotZero(t, previous)
 			if tc.exact {
 				batch.SentOwnerMessage = previous
-				batch.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
+				if tc.received {
+					batch.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
+				}
 			}
 			if tc.newer {
 				require.NoError(t, ownershipWriterForward(t, f.destination, f.source, rfc4271ProofRelayBody(first, true, 20), false))
@@ -154,9 +157,13 @@ func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 			}
 			f.destination.settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
 			f.destination.refreshForwardFacts()
-			if tc.received && !tc.wantRemoval {
+			if !tc.wantRemoval {
 				before = len(aigpSocketBodies(t, f.conn))
-				require.NoError(t, ownershipWriterForward(t, f.destination, f.source, makeUpdateBody(first, nil, nil), false))
+				if tc.received {
+					require.NoError(t, ownershipWriterForward(t, f.destination, f.source, makeUpdateBody(first, nil, nil), false))
+				} else {
+					require.NoError(t, f.destination.session.SendUpdate(ownershipWriterUpdate(t, makeUpdateBody(first, nil, nil))))
+				}
 				atomicAdmissionAssertRetirement(t, aigpSocketBodies(t, f.conn)[before:], nil, first)
 			}
 			later := []byte{24, 10, 44, 0}

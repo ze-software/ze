@@ -41,20 +41,23 @@ func (f *staleChangeFixture) writePreFiltered(t *testing.T, generation uint64) u
 
 // TestStaleRailAnswerAfterExportChange proves what a re-judged route gets: the
 // whole export chain, the opted-in members last, and a withdrawal when the chain
-// rejects a route with a sent receipt. A route with no receipt is withdrawn when the
-// key holds it as this speaker's own, and withheld when the key holds another
-// source's route, whether the chain rejected it or a member answered withdraw. That
-// fence does not depend on the watermark: a Peer the reactor built starts above zero,
-// and the no-watermark cases hold the fence to the receipt alone, with only the
-// opted-in member asked. A route the current policy already judged runs only the
-// opted-in members.
+// rejects a route with a sent receipt. A stale route with no receipt fails closed
+// and emits no withdrawal, sparing whatever route holds the key (originated or
+// another source's), whether the chain rejected it or a member answered withdraw.
+// That fence does not depend on the watermark: a Peer the reactor built starts
+// above zero, and the no-watermark cases hold the fence to the receipt alone,
+// with only the opted-in member asked. A route the current policy already judged
+// runs only the opted-in members.
 //
 // VALIDATES: the current policy judges a route it never saw, by analogy with RFC
-// 2918 Section 4, and RFC 4271 Section 9.1.3 withdraws what it excludes.
+// 2918 Section 4, RFC 4271 Section 9.1.3 withdraws what it excludes when a sent
+// receipt identifies the held route, and an unowned stale batch (SentOwnerMessage == 0)
+// fails closed without emitting a withdrawal.
 // PREVENTS: a route a reload's new member rejects staying on the wire with no
 // LLGR_STALE through a stale pass (RFC 9494 Section 4.3), either unasked because
 // the opted-in subset never asks that member, or asked and left where it is; and
-// an unowned withdrawal removing a fresher route another source put under the key.
+// an unowned withdrawal removing a fresher route (originated or another source's)
+// held under the key.
 func TestStaleRailAnswerAfterExportChange(t *testing.T) {
 	const keptBody = "000000184001010040020a02020000fde80000fde94003040a000001180a0000"
 	const withdrawnBody = "0004180a00000000"
@@ -75,15 +78,15 @@ func TestStaleRailAnswerAfterExportChange(t *testing.T) {
 		{name: "sent-before-change-accepted", nextMembers: []string{"stale", "passes"},
 			wantCalls: []string{"passes", "stale"}, wantBody: keptBody},
 		{name: "unknown-owner-after-change", nextMembers: []string{"stale", "ordinary"}, unknown: true,
-			wantCalls: []string{"ordinary"}, wantBody: withdrawnBody},
+			wantCalls: []string{"ordinary"}},
 		{name: "unknown-owner-another-sources-route", nextMembers: []string{"stale", "ordinary"}, unknown: true, foreign: true,
 			wantCalls: []string{"ordinary"}},
 		{name: "unknown-owner-member-withdraws", nextMembers: []string{"stale", "ordinary"}, unknown: true, withdraws: true,
-			wantCalls: []string{"ordinary"}, wantBody: withdrawnBody},
+			wantCalls: []string{"ordinary"}},
 		{name: "unknown-owner-member-withdraws-another-sources-route", nextMembers: []string{"stale", "ordinary"},
 			unknown: true, foreign: true, withdraws: true, wantCalls: []string{"ordinary"}},
 		{name: "no-watermark-unknown-owner-member-withdraws", noReload: true, unknown: true, railWithdraws: true,
-			wantCalls: []string{"stale"}, wantBody: withdrawnBody},
+			wantCalls: []string{"stale"}},
 		{name: "no-watermark-unknown-owner-member-withdraws-another-sources-route", noReload: true,
 			unknown: true, foreign: true, railWithdraws: true, wantCalls: []string{"stale"}},
 		{name: "sent-after-change", nextMembers: []string{"stale", "ordinary"}, seedAfter: true,
@@ -137,10 +140,10 @@ func TestStaleRailAnswerAfterExportChange(t *testing.T) {
 				}
 				if tc.wantBody == "" {
 					if err != nil || sent != 0 || len(f.conn.written()) != before {
-						t.Fatalf("send=%d err=%v wrote=%d: another source's route must not be withdrawn", sent, err, len(f.conn.written())-before)
+						t.Fatalf("send=%d err=%v wrote=%d: a route with no sent receipt must be spared (originated or another source's)", sent, err, len(f.conn.written())-before)
 					}
 					if f.heldRoutes() != 1 {
-						t.Fatalf("Adj-RIB-Out holds %d routes, want the other source's one left in place", f.heldRoutes())
+						t.Fatalf("Adj-RIB-Out holds %d routes, want the held route left in place", f.heldRoutes())
 					}
 					return
 				}
@@ -156,14 +159,14 @@ func TestStaleRailAnswerAfterExportChange(t *testing.T) {
 	}
 }
 
-// TestStaleRailWithdrawalOfAnEmptyKey proves a withdrawal naming no sent receipt sends
-// nothing when the key holds no route on this session, on the whole-chain arm and on
-// the opted-in member's arm alike. Method: run the rail with nothing seeded, then read
-// the wire and the Adj-RIB-Out.
+// TestStaleRailWithdrawalOfAnEmptyKey proves a stale withdrawal naming no sent
+// receipt fails closed and sends nothing when the key holds no route on this
+// session, on the whole-chain arm and on the opted-in member's arm alike. Method:
+// run the rail with nothing seeded, then read the wire and the Adj-RIB-Out.
 //
-// VALIDATES: adjOutWrite.allow's own-route check on a key with no entry.
-// PREVENTS: a withdrawal of a prefix this session never advertised reaching the peer,
-// or a nil entry panicking the writer.
+// VALIDATES: sendStaleWithdrawal's unowned fail-closed fence on an empty key.
+// PREVENTS: an unowned stale withdrawal of a prefix this session never advertised
+// reaching the peer, or a nil entry panicking the writer.
 func TestStaleRailWithdrawalOfAnEmptyKey(t *testing.T) {
 	cases := []struct {
 		name      string

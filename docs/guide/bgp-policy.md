@@ -300,11 +300,12 @@ route's recorded pre-policy export input rather than over the already-sent
 bytes, because the policy that passed it is no longer the one in force, with
 the members that opted in running last and additive edits such as AS-path
 prepend never doubling. A reload that leaves the export policy as it was does
-not trigger this. A rejection withdraws the route from the peer, since leaving
-it would keep a copy with no LLGR_STALE mark until the purge. A route whose
-earlier send cannot be identified is withdrawn only while the prefix holds a
-route this router originated: a fresher route another source put under the same
-prefix stays.
+not trigger this. A rejection withdraws the route from the peer when a sent
+receipt identifies the held route, since leaving it would keep a copy with no
+LLGR_STALE mark until the purge. A stale route whose earlier send cannot be
+identified (`SentOwnerMessage == 0`) fails closed and emits no withdrawal,
+sparing whatever route holds the prefix (received, selected local, or
+originated).
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- Reactor.onFilterDefinitionChanged -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->
 

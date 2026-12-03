@@ -1160,8 +1160,11 @@ survivor.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendBatchUpdatePreFiltered, queueBatchBodyPreFiltered -->
 <!-- source: internal/component/bgp/reactor/forward_policy_removal.go -- writePolicyRemovals -->
 
-Exact replay receipts retain their revision checks. A local decision
-without a receipt can withdraw only a locally owned route. These bodies do not
+Exact replay receipts retain their revision checks. An unowned stale batch
+(`Stale > 0`, `SentOwnerMessage == 0`) fails closed and emits no withdrawal,
+sparing received, selected local, and originated routes alike. A non-stale
+unowned local policy removal spares both received routes and RIB-selected local
+outputs, withdrawing only a non-selected direct local route. These bodies do not
 run the policy chain again, but still receive final ordinary framing and size
 admission.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendBatchUpdatePreFiltered, queueBatchBodyPreFiltered, sendStaleReadvertiseUnit -->

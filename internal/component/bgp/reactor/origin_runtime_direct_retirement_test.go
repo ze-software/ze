@@ -130,7 +130,7 @@ func holdDirectRegistryQueue(t *testing.T, f *originRuntimeSDKFixture) func() {
 func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
-			for _, rail := range []string{"synchronous", "queued-before-selection", "own-route", "prefiltered", "policy-child"} {
+			for _, rail := range []string{"synchronous", "queued-before-selection", "prefiltered", "policy-child"} {
 				t.Run(rail, func(t *testing.T) {
 					queued := rail == "queued-before-selection"
 					var intake atomic.Bool
@@ -142,17 +142,13 @@ func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 					require.False(t, supported)
 					require.NoError(t, oldOwner.Current(), "the original provider must be live, not an unavailable fallback")
 					withdraw := f.writer.api.WithdrawNLRIBatch
-					if rail == "own-route" || rail == "prefiltered" || rail == "policy-child" {
+					if rail == "prefiltered" || rail == "policy-child" {
 						// These are the real direct maintenance senders after a
 						// policy decision. Their restrictions must also survive
 						// prefiltered output and its reconstructed removal child.
 						withdraw = func(ctx context.Context, _ *selector.Selector, batch bgptypes.NLRIBatch, _ plugin.Sender) error {
 							target := announceTarget{peer: f.writer.peer, session: f.writer.peer.currentSession()}
 							update := &message.Update{WithdrawnRoutes: batch.NLRIs[0].Bytes()}
-							if rail == "own-route" {
-								_, err := target.sendOwnRouteWithdrawal(ctx, update, 4096, false, &batch)
-								return err
-							}
 							var removals [][]byte
 							if rail == "policy-child" {
 								removals = [][]byte{makeUpdateBody(batch.NLRIs[0].Bytes(), nil, nil)}

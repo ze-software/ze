@@ -70,9 +70,11 @@ type staleChain struct {
 	// this decision produces carries it (Session.noteExportWrite) and rechecks
 	// it under writeMu before emitting bytes.
 	generation uint64
-	// unowned says the route names no sent receipt. A withdrawal it produced carries
-	// no expected owner, so the writer spares a route another source put under the
-	// same key (announceTarget.sendOwnRouteWithdrawal).
+	// unowned says the route names no sent receipt (SentOwnerMessage == 0).
+	// On policy denial or partial policy removal, an unowned stale batch fails
+	// closed without emitting a wire withdrawal (sendStaleWithdrawal,
+	// applyStaleOutcome) so two locally originated routes under one prefix key
+	// cannot collide.
 	unowned bool
 }
 

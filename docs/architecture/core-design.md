@@ -2009,14 +2009,19 @@ before opted members with existing stale final safeguards and one prefiltered
 write; when no opted rail applies, the ordinary full export path handles the
 reoffer, and a continued denial over W emits no withdrawal. A chain that rejects
 a held route withdraws it (RFC 4271 Section 9.1.3): holding back the
-readvertisement would leave the peer an unmarked copy until the purge. A
-withdrawal from a batch naming no sent owner, whichever answer produced it, has
-no expected owner and would remove whatever the key holds, a fresher route from
-another source included. So the writer sends it only for a key that holds this
-speaker's own route (`sendOwnRouteWithdrawal`, `adjOutWrite.allow`), and two
-originated routes under one key share that owner.
+readvertisement would leave the peer an unmarked copy until the purge. An owned
+stale batch (`SentOwnerMessage != 0`) withdraws only the exact matching revision
+through `adjOutExpected` (`entry.revision == SentOwnerMessage`). A stale-rail
+withdrawal or partial stale policy removal naming no sent receipt
+(`SentOwnerMessage == 0`), whichever answer produced it, has no expected owner
+and cannot distinguish two locally originated routes under one prefix key; it
+therefore fails closed (`sendStaleWithdrawal`, `applyStaleOutcome`,
+`sendStalePolicyRemovals`, `sendBatchUpdatePreFiltered`) and emits no wire
+withdrawal, sparing received, selected local, and originated routes alike.
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, runStaleChainWithMeta, buildStaleOriginatedPrePolicy, evaluateStaleForwardWholeChain -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleWithdrawal, applyStaleOutcome, sendStalePolicyRemovals, sendBatchUpdatePreFiltered -->
 <!-- test: internal/component/bgp/reactor/stale_export_change_test.go TestStaleRailReadsPrePolicyOnWholeRun, TestStaleDenialWithdrawsHeldRoute, TestStaleDenialOnNewSessionSendsNothing -->
+<!-- test: internal/component/bgp/reactor/unowned_stale_withdrawal_fence_test.go TestUnownedStaleWithdrawalSparesFresherOriginatedRoute, TestUnownedStalePolicyRemovalSparesFresherOriginatedRoute, TestUnownedStaleExplicitWithdrawalInModifyBodySparesRoutes -->
 
 Each `Peer` holds a message id watermark and a policy generation. A change of the
 export policy raises both in the `p.mu` hold that publishes the policy, and
@@ -2032,7 +2037,7 @@ A decision reads its chain and generation together (the forwarding facts,
 reaches the writer later with no lock across, so a reload can land between them and
 no barrier can see it. On the stale readvertise rail, final admission under
 `writeMu` checks `owner.exportGeneration == peer.exportGeneration.Load()` before
-emitting bytes (`sendBatchUpdatePreFiltered`, `sendOwnRouteWithdrawal`): a
+emitting bytes (`sendBatchUpdatePreFiltered`): a
 mismatch returns `errExportGenerationChanged` with no wire output, and
 `sendStaleReadvertiseUnit` re-reads `staleChainForBatch` and re-decides outside
 `writeMu`, bounded by 8 attempts (`staleExportRetryMax`) and failing closed with
@@ -4421,14 +4426,17 @@ write observers share one core across both encodings. See
 
 ## 20. System Update Backend
 
-The system update surface is a single registered backend interface in `internal/component/config/system`. The hub selects `ze-self-update` for normal Linux, systemd, container, and Darwin platforms, and `gokrazy-ab` for gokrazy appliances. CLI and API handlers read the active backend through `ActiveBackend()` rather than holding separate checker/updater globals.
-<!-- source: internal/component/config/system/backend.go -- UpdateBackend, ActiveBackend, SetActiveBackend -->
-<!-- source: cmd/ze/hub/main_system.go -- startUpdateBackend platform selection -->
+The system update surface is a single registered backend interface in `internal/component/config/system`. The hub selects `gokrazy-ab` for gokrazy appliances, `package-managed` on Linux and Darwin whenever `<prefix>/share/ze/install-method` is present or unreadable (fail-closed), and `ze-self-update` otherwise. CLI and API handlers read the active backend through `ActiveBackend()` rather than holding separate checker/updater globals.
+<!-- source: internal/component/config/system/backend.go -- UpdateBackend, ActiveBackend, SetActiveBackend, NewBackend -->
+<!-- source: cmd/ze/hub/main_system.go -- startBackend platform selection -->
 
 The `ze-self-update` backend delegates to the existing passive `UpdateChecker` when only version checking is configured, and to `selfUpdater` when auto-apply or restart policy is configured. This preserves the existing download, verification, staging, restart, and history code path.
 <!-- source: internal/component/config/system/backend_ze_distro.go -- newZeBackend -->
 <!-- source: internal/component/config/system/update.go -- UpdateChecker -->
 <!-- source: internal/component/config/system/selfupdate.go -- selfUpdater -->
+
+The `package-managed` backend refuses all update check, download, apply, restart, and rollback operations with an operator error (`*opererr.Error`) naming the install method (`deb`, `rpm`, or `homebrew`) and the upgrade path (the GitHub release page and `apt`/`dnf` command for `deb`/`rpm`, or `brew upgrade ze` for `homebrew`), or the marker file path and value/read error when the marker is unrecognized or unreadable. Its `Status()` carries populated `StatusText` and `Message` so the hub keeps it active even when `system update-check url` is unset.
+<!-- source: internal/component/config/system/backend_package.go -- packageManagedBackend, newPackageManagedBackend -->
 
 The `gokrazy-ab` backend does not perform Ze binary replacement. It returns `managed by gokrazy` status, probes the gokrazy management Unix socket for reachability and update features, and makes manual firmware commands return a structured unsupported response.
 <!-- source: internal/component/config/system/backend_gokrazy.go -- gokrazyBackend status and firmware operations -->
