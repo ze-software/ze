@@ -127,8 +127,9 @@ func registerColumns() {
 	command.RegisterColumns([]string{cmdBgp, cmdBgpFamily},
 		command.ColumnOrder{
 			fieldAddress, fieldName, fieldHostname, fieldDomain, fieldDescription, fieldGroup, fieldRemoteAS, fieldPeerType,
-			fieldFSMState, "administrative-down", "family-negotiated", "up-down", "established-at",
-			"bgp-version", fieldLocalAS, fieldState, fieldUptime, "state-changed", "last-error",
+			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
+			"administrative-down", "family-negotiated", "up-down", "established-at",
+			"bgp-version", fieldLocalAS, fieldUptime, "state-changed", "last-error",
 			"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
 			fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
 			"accepted-prefixes", "sent-prefixes",
@@ -148,7 +149,10 @@ func registerColumns() {
 	// `show bgp peer list` indexes its rows by address, so the address is
 	// already the first column and the order carries the fields that follow it.
 	command.RegisterColumns([]string{cmdBgpPeerList},
-		command.ColumnOrder{fieldName, fieldHostname, fieldDomain, fieldGroup, fieldRemoteAS, fieldState, fieldUptime},
+		command.ColumnOrder{
+			fieldName, fieldHostname, fieldDomain, fieldGroup, fieldRemoteAS,
+			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry, fieldUptime,
+		},
 	)
 	// `show bgp peer detail` indexes its rows by address as the list does, so
 	// its order carries the fields that follow it, in the four-part sequence
@@ -159,7 +163,8 @@ func registerColumns() {
 	command.RegisterColumns([]string{cmdBgpPeerDetail},
 		command.ColumnOrder{
 			fieldName, fieldHostname, fieldDomain, fieldGroup, fieldRemoteAS, fieldLocalAS, fieldPeerType, fieldRouterID,
-			fieldState, fieldUptime, "last-notification",
+			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry, fieldUptime,
+			"last-notification",
 			"local-ip", "timer", "capabilities",
 		},
 	)
@@ -260,7 +265,8 @@ func registerShapes() {
 func registerAliases() {
 	command.RegisterTableColumnLabels([]string{cmdBgp, cmdBgpFamily}, map[string]string{
 		"address": "Neighbor", "name": "Peer", "remote-as": "Remote AS", "local-as": "Local AS",
-		"bgp-version": "V", "fsm-state": "State", "administrative-down": "Admin down",
+		"bgp-version": "V", fieldState: "State", fieldPeerState: "Peer state",
+		fieldStateReason: "Reason", "administrative-down": "Admin down",
 		"up-down": "Up/Down", "established-at": "Established (UTC)", "family-negotiated": "Negotiated",
 		"messages-received": "MsgRcvd", "messages-sent": "MsgSent", "accepted-prefixes": "PfxRcd",
 		fieldIncomingQueueUpdates: "InQ (UPDATEs)", fieldOutgoingQueueWorkItems: "OutQ (work items)",
@@ -271,7 +277,8 @@ func registerAliases() {
 		command.Alias{
 			Name:        "summary",
 			Description: "Router statistics and a compact per-peer session table",
-			Expansion: "display address name remote-as bgp-version fsm-state up-down established-at messages-received messages-sent " +
+			Expansion: "display address name remote-as bgp-version " + fieldState + " " +
+				fieldPeerState + " " + fieldStateReason + " up-down established-at messages-received messages-sent " +
 				fieldIncomingQueueUpdates + " " + fieldOutgoingQueueWorkItems + " " + fieldOutgoingBufferBytes + " " +
 				"accepted-prefixes sent-prefixes administrative-down family-negotiated description " +
 				"router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries " +
@@ -397,9 +404,9 @@ func handleBgpPeerList(ctx *pluginserver.CommandContext, validated command.Valid
 	for i := range peers {
 		p := &peers[i]
 		row := map[string]any{
-			fieldState:  p.State.String(),
 			fieldUptime: p.Uptime.Truncate(time.Second).String(),
 		}
+		addPeerStateFields(row, p)
 		setRemoteAS(row, p)
 		// draft-ietf-idr-bgp-bfd-strict-mode Section 11: "Implementations SHOULD
 		// provide visibility for these sub-states in its display of the BGP
@@ -455,8 +462,6 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 			"timer":                 timer,
 			"connect":               p.Connect,
 			"accept":                p.Accept,
-			fieldState:              p.State.String(),
-			fieldFSMState:           p.FSMState,
 			fieldUptime:             p.Uptime.Truncate(time.Second).String(),
 			fieldUpdatesReceived:    p.UpdatesReceived,
 			fieldUpdatesSent:        p.UpdatesSent,
@@ -475,6 +480,7 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 			// times a BGP peer has tried to establish a peer session".
 			"connect-retry-counter": p.ConnectRetryCounter,
 		}
+		addPeerStateFields(row, p)
 		setRemoteAS(row, p)
 		// draft-ietf-idr-bgp-bfd-strict-mode Section 11: "Implementations SHOULD
 		// provide visibility for these sub-states in its display of the BGP

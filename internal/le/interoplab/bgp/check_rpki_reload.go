@@ -334,7 +334,7 @@ func readRPKIReloadSource(ctx context.Context, check *interoplab.CheckContext) (
 		return result, err
 	}
 	peer := document.Peers[source]
-	if peer["state"] != peerStateEstablished {
+	if peer[fieldPeerState] != peerStateEstablished {
 		return result, fmt.Errorf("FRR source is not established: %v", peer)
 	}
 	result.Counters = make(map[string]int64, 8)
@@ -419,9 +419,24 @@ func readRPKIReloadSink(ctx context.Context, check *interoplab.CheckContext) (rp
 	var localOK, remoteOK bool
 	result.LocalPort, localOK = number(peer["local-port"])
 	result.RemotePort, remoteOK = number(peer["remote-port"])
-	if peer["state"] != "established" || result.LocalAddress != networkHostAddress(check.Network, 2) ||
-		!localOK || !remoteOK || result.LocalPort <= 0 || result.RemotePort <= 0 {
-		return result, fmt.Errorf("no established BIRD sink connection identity in Ze: %v", peer)
+	const invalidIdentity = "no established BIRD sink connection identity in Ze: %v"
+	if peer[fieldPeerState] != peerStateEstablished {
+		return result, fmt.Errorf(invalidIdentity, peer)
+	}
+	if result.LocalAddress != networkHostAddress(check.Network, 2) {
+		return result, fmt.Errorf(invalidIdentity, peer)
+	}
+	if !localOK {
+		return result, fmt.Errorf(invalidIdentity, peer)
+	}
+	if !remoteOK {
+		return result, fmt.Errorf(invalidIdentity, peer)
+	}
+	if result.LocalPort <= 0 {
+		return result, fmt.Errorf(invalidIdentity, peer)
+	}
+	if result.RemotePort <= 0 {
+		return result, fmt.Errorf(invalidIdentity, peer)
 	}
 	// UPDATEs must remain free to carry the acceptance and withdrawal. Only
 	// lifetime connection/drop and OPEN counters fence a reconnect/replay here.

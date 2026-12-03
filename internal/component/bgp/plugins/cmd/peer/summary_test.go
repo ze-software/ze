@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -32,6 +33,7 @@ func TestBgpSummaryFormat(t *testing.T) {
 				Address:            netip.MustParseAddr("192.0.2.1"),
 				PeerAS:             rpc.RemoteASOf(65001),
 				State:              plugin.PeerStateEstablished,
+				FSMState:           fsmstate.Established,
 				Uptime:             5 * time.Minute,
 				UpdatesReceived:    10,
 				UpdatesSent:        5,
@@ -79,6 +81,7 @@ func TestBgpSummaryFormat(t *testing.T) {
 	assert.Equal(t, "192.0.2.1", peers[0]["address"])
 	assert.Equal(t, asn.Of(65001), peers[0]["remote-as"])
 	assert.Equal(t, "established", peers[0]["state"])
+	assert.Equal(t, "established", peers[0]["peer-state"])
 	assert.Equal(t, uint32(10), peers[0]["updates-received"])
 	assert.Equal(t, uint32(5), peers[0]["updates-sent"])
 	assert.Equal(t, uint32(100), peers[0]["keepalives-received"])
@@ -129,7 +132,7 @@ func TestBgpSummary_FilterByFamily(t *testing.T) {
 				PeerAS:             rpc.RemoteASOf(65003),
 				State:              plugin.PeerStateStopped,
 				ConfiguredFamilies: []family.Family{family.IPv6Unicast},
-				FSMState:           "IDLE",
+				FSMState:           fsmstate.Idle,
 				AdministrativeDown: true,
 				NegotiatedFamilies: nil,
 			},
@@ -850,6 +853,8 @@ func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
 				State:                   plugin.PeerStateEstablished,
 				NegotiatedFamilies:      []family.Family{family.IPv4Unicast},
 				EstablishedAt:           establishedAt,
+				ReasonDetail:            "test reason detail",
+				NextRetry:               establishedAt.Add(time.Minute),
 				WireMessagesMeasured:    true,
 				SessionMessagesMeasured: true,
 				IncomingQueueMeasured:   true,
@@ -912,6 +917,8 @@ func TestBgpPeerListColumnsMatchPayload(t *testing.T) {
 				PeerAS:         rpc.RemoteASOf(65001),
 				State:          plugin.PeerStateEstablished,
 				Uptime:         time.Minute,
+				ReasonDetail:   "test reason detail",
+				NextRetry:      time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC),
 			},
 		},
 		stats: plugin.ReactorStats{PeerCount: 1},
@@ -1161,7 +1168,7 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	}
 	// The orders the other in-tree packages declare for their own commands.
 	// Each is a value the empty declarations here never override.
-	healthPeers := command.ColumnOrder{"peer", "state", "as", "uptime"}
+	healthPeers := command.ColumnOrder{"peer", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "as", "uptime"}
 	irrEntries := command.ColumnOrder{
 		"asn", "as-set", "status", "error",
 		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
@@ -1203,17 +1210,21 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	commands := []commandOrder{
 		{command: "show bgp irr check", orders: []command.ColumnOrder{{"prefix", "asn", "accepted", "matched-entry"}}},
 		{command: "show bgp irr prefix", orders: []command.ColumnOrder{{"asn", "as-set", "prefixes"}}},
-		{command: "show bgp peer capabilities", orders: []command.ColumnOrder{{"peer", "state", "negotiation-complete", "negotiated"}}},
+		{command: "show bgp peer capabilities", orders: []command.ColumnOrder{{
+			"peer", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "negotiation-complete", "negotiated",
+		}}},
 		{command: "show bgp peer detail", orders: []command.ColumnOrder{{
 			"name", "hostname", "domain", "group", "remote-as", "local-as", "peer-type", "router-id",
-			"state", "uptime", "last-notification",
+			"state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime", "last-notification",
 			"local-ip", "timer", "capabilities",
 		}}},
 		{command: "show bgp peer history", orders: []command.ColumnOrder{{"timestamp", "from", "to", "reason"}}},
-		{command: "show bgp peer list", orders: []command.ColumnOrder{{"name", "hostname", "domain", "group", "remote-as", "state", "uptime"}}},
+		{command: "show bgp peer list", orders: []command.ColumnOrder{{
+			"name", "hostname", "domain", "group", "remote-as", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime",
+		}}},
 		{command: "show bgp peer rib", orders: []command.ColumnOrder{ribRoutes}},
 		{command: "show bgp peer statistics", orders: []command.ColumnOrder{{
-			"address", "remote-as", "state", "uptime",
+			"address", "remote-as", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime",
 			"updates-received", "updates-sent",
 			"keepalives-received", "keepalives-sent",
 			"eor-received", "eor-sent",
@@ -1226,16 +1237,18 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		// (invocationReachesCommandPath, internal/component/command/
 		// invocation_path.go), so `show bgp peer 192.0.2.1 detail` reads what
 		// `show bgp peer detail` declares, exactly as the bare spelling does.
-		{command: "show bgp peer 192.0.2.1 capabilities", orders: []command.ColumnOrder{{"peer", "state", "negotiation-complete", "negotiated"}}},
+		{command: "show bgp peer 192.0.2.1 capabilities", orders: []command.ColumnOrder{{
+			"peer", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "negotiation-complete", "negotiated",
+		}}},
 		{command: "show bgp peer 192.0.2.1 detail", orders: []command.ColumnOrder{{
 			"name", "hostname", "domain", "group", "remote-as", "local-as", "peer-type", "router-id",
-			"state", "uptime", "last-notification",
+			"state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime", "last-notification",
 			"local-ip", "timer", "capabilities",
 		}}},
 		{command: "show bgp peer 192.0.2.1 history", orders: []command.ColumnOrder{{"timestamp", "from", "to", "reason"}}},
 		{command: "show bgp peer 192.0.2.1 rib", orders: []command.ColumnOrder{ribRoutes}},
 		{command: "show bgp peer 192.0.2.1 statistics", orders: []command.ColumnOrder{{
-			"address", "remote-as", "state", "uptime",
+			"address", "remote-as", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime",
 			"updates-received", "updates-sent",
 			"keepalives-received", "keepalives-sent",
 			"eor-received", "eor-sent",

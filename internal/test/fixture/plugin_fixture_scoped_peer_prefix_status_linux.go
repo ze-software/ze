@@ -55,7 +55,7 @@ func scopedPrefixStatusDriver(ctx context.Context, args []string) error {
 			}
 			for key, want := range map[string]any{
 				"local-ip":                  scopedPrefixLocal,
-				"fsm-state":                 bgpStateEstablished,
+				fieldState:                  stateEstablished,
 				fieldConnectionsEstablished: float64(1),
 				"connections-dropped":       float64(0),
 			} {

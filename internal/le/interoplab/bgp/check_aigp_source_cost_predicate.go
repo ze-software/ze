@@ -127,7 +127,7 @@ type aigpSourceFence struct {
 func readAIGPSourceFence(output, address string) (aigpSourceFence, error) {
 	var detail struct {
 		Peers map[string]struct {
-			State       string  `json:"state"`
+			PeerState   string  `json:"peer-state"`
 			Updates     *uint64 `json:"updates-received"`
 			EOR         *uint64 `json:"eor-received"`
 			Established *uint64 `json:"connections-established"`
@@ -141,7 +141,7 @@ func readAIGPSourceFence(output, address string) (aigpSourceFence, error) {
 	if !ok {
 		return aigpSourceFence{}, errors.New("source peer detail is absent")
 	}
-	if !strings.EqualFold(peer.State, "established") {
+	if peer.PeerState != peerStateEstablished {
 		return aigpSourceFence{}, errors.New("source session is not established")
 	}
 	for _, counter := range []*uint64{peer.Updates, peer.EOR, peer.Established, peer.Dropped} {

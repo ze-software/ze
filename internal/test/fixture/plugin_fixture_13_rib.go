@@ -653,14 +653,14 @@ func ribInjectRFC5549(ctx context.Context, args []string) error {
 		}
 		var state string
 		result := pollCommand13(ctx, plugin, "show bgp peer peer1 detail", 60, 250*time.Millisecond, func(result commandResult13) bool {
-			value, ok := peerField13(result, "state")
+			value, ok := peerField13(result, fieldPeerState)
 			state, _ = value.(string)
 			return ok && state != "" && state != stateEstablished
 		})
-		value, _ := peerField13(result, "state")
+		value, _ := peerField13(result, fieldPeerState)
 		state, _ = value.(string)
 		if state == "" || state == stateEstablished {
-			return fmt.Errorf("peer1 never consumed End-of-RIB (state=%q)", state)
+			return fmt.Errorf("peer1 never consumed End-of-RIB (peer-state=%q)", state)
 		}
 		return nil
 	})

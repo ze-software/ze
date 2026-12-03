@@ -154,7 +154,10 @@ func TestDispatchShowBGPPeerHistory(t *testing.T) {
 			{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), State: plugin.PeerStateEstablished},
 		},
 		history: map[string][]plugin.FSMTransitionRecord{
-			"192.0.2.1": {{From: "idle", To: "established", Reason: "test"}},
+			"192.0.2.1": {
+				{From: "OPENCONFIRM", To: "ESTABLISHED", Reason: "established"},
+				{From: "ESTABLISHED", To: "IDLE", Reason: "remote closed"},
+			},
 		},
 	}
 	ctx := newDispatchContext(reactor)
@@ -166,7 +169,11 @@ func TestDispatchShowBGPPeerHistory(t *testing.T) {
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	assert.Equal(t, "192.0.2.1", data["peer"])
-	assert.Equal(t, 1, data["count"])
+	assert.Equal(t, 2, data["count"])
+	assert.Equal(t, []map[string]any{
+		{"from": "OPENCONFIRM", "to": "ESTABLISHED", "reason": "established"},
+		{"from": "ESTABLISHED", "to": "IDLE", "reason": "remote closed"},
+	}, data["transitions"])
 }
 
 // TestDispatchBGPPeerTeardown verifies "request peer <addr> teardown" dispatches correctly.

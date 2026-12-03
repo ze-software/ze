@@ -24,7 +24,6 @@ import (
 
 const pendingRefusalCode = "doctor-bgp-pending-refusal-undelivered"
 const pendingRefusalPeer = "127.0.0.2"
-const bgpStateEstablished = "ESTABLISHED"
 
 func init() {
 	Register("plugin/pending-refusal-write-failure", pendingRefusalDaemon, StopsDaemon)
@@ -307,7 +306,7 @@ func pendingRefusalPoll(ctx context.Context, command string, predicate func([]by
 }
 
 type pendingRefusalPeerDetail struct {
-	FSM         string `json:"fsm-state"`
+	State       string `json:"state"`
 	Established uint64 `json:"connections-established"`
 	Dropped     uint64 `json:"connections-dropped"`
 	Updates     uint64 `json:"updates-received"`
@@ -333,7 +332,7 @@ func pendingRefusalEstablished(ctx context.Context, updates uint64) error {
 		if err != nil {
 			return false
 		}
-		if row.FSM != bgpStateEstablished {
+		if row.State != stateEstablished {
 			return false
 		}
 		if row.Established != 1 {

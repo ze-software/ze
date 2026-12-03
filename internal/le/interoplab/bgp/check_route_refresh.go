@@ -48,7 +48,7 @@ func runRefreshOrigins(ctx context.Context, plugin *sdk.Plugin, updates []announ
 		if sent < 1 {
 			return "", nil
 		}
-		if row[fieldState] != peerStateEstablished {
+		if row[fieldPeerState] != peerStateEstablished {
 			return "", nil
 		}
 		address, _ := row["local-ip"].(string)

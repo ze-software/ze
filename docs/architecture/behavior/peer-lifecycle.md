@@ -54,22 +54,23 @@ owned by its source only while both counters match the values it recorded.
 
 ## Peer states (distinct from FSM states)
 
-`Peer` has its own state enum that is coarser than `fsm.State` and
-reflects operator-visible peer status, not protocol detail.
+Native peer commands report the lowercase session FSM under `state` and the
+outer lifecycle under `peer-state`. A peer backing off between sessions can
+report `state: idle` and `peer-state: connecting` at the same time.
 
-| Peer state | Meaning |
-|------------|---------|
-| `PeerStateStopped` | Peer goroutine has exited or has not yet started. |
-| `PeerStateConnecting` | Peer is actively dialing, backing off, or otherwise trying to reach the remote. Maps to FSM `Connect`, `OpenSent`, `OpenConfirm`, or "between sessions during backoff". |
-| `PeerStateActive` | Peer is passive and waiting to accept an incoming TCP connection. Maps to FSM `Active`. |
-| `PeerStateEstablished` | FSM has transitioned into `StateEstablished` and the per-session callback ran. |
-| `PeerStateIdleHold` | Peer is deliberately down and is trying nothing. A prefix limit stopped the session and the family that overflowed asks for no reconnect. Only an operator recreating the peer brings it back. Shown as `idle-hold`. |
+| Peer state | `peer-state` | Meaning |
+|------------|--------------|---------|
+| `PeerStateStopped` | `stopped` | The peer goroutine has exited or has yet to start. |
+| `PeerStateConnecting` | `connecting` | The peer is attempting an outbound session or waiting to retry. |
+| `PeerStatePassive` | `passive` | The peer waits for an inbound connection. The session FSM reports `active` while listening. |
+| `PeerStateEstablished` | `established` | The session is Established and Ze has published its encoding and forwarding information. |
+| `PeerStateIdleHold` | `idle-hold` | The operator has held the peer down or a prefix limit stopped the session with no reconnect configured. |
 
-<!-- source: internal/component/bgp/reactor/peer.go — PeerState enum (PeerStateStopped, PeerStateConnecting, PeerStateActive, PeerStateEstablished, PeerStateIdleHold) -->
+<!-- source: internal/component/bgp/reactor/peer.go — PeerState enum (PeerStateStopped, PeerStateConnecting, PeerStatePassive, PeerStateEstablished, PeerStateIdleHold) -->
 
 The peer state transitions are driven from `peer_run.go`:
 
-- Set to `PeerStateConnecting` or `PeerStateActive` at the top of each
+- Set to `PeerStateConnecting` or `PeerStatePassive` at the top of each
   `runOnce`, based on `settings.Connection.IsActive()`.
 - Set to `PeerStateEstablished` inside the `fsm.SetCallback` closure when
   the FSM moves into `StateEstablished`.

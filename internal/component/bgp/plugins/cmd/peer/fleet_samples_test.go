@@ -88,7 +88,7 @@ func TestFleetSourceBGPPeerCounts(t *testing.T) {
 				{Address: netip.MustParseAddr("192.0.2.1"), State: plugin.PeerStateEstablished},
 				{Address: netip.MustParseAddr("192.0.2.2"), State: plugin.PeerStateStopped},
 				{Address: netip.MustParseAddr("192.0.2.3"), State: plugin.PeerStateEstablished},
-				{Address: netip.MustParseAddr("192.0.2.4"), State: plugin.PeerStateActive},
+				{Address: netip.MustParseAddr("192.0.2.4"), State: plugin.PeerStatePassive},
 				{Address: netip.MustParseAddr("192.0.2.5"), State: plugin.PeerStateIdleHold},
 			},
 		}

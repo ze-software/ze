@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -22,7 +23,7 @@ import (
 func TestHandlerPeerDetailAllPeers(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
-			{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), State: plugin.PeerStateEstablished},
+			{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), State: plugin.PeerStateEstablished, FSMState: fsmstate.Established},
 			{Address: netip.MustParseAddr("192.0.2.2"), PeerAS: rpc.RemoteASOf(65002), State: plugin.PeerStateStopped},
 		},
 	}
@@ -43,6 +44,7 @@ func TestHandlerPeerDetailAllPeers(t *testing.T) {
 	require.True(t, ok, "peer 192.0.2.1 not found")
 	assert.Equal(t, asn.Of(65001), peer1["remote-as"])
 	assert.Equal(t, "established", peer1["state"])
+	assert.Equal(t, "established", peer1["peer-state"])
 	assert.Contains(t, peer1, "updates-received")
 	assert.Contains(t, peer1, "keepalives-received")
 }
@@ -422,6 +424,7 @@ func TestBgpSummaryHandler(t *testing.T) {
 				Address:            netip.MustParseAddr("192.0.2.1"),
 				PeerAS:             rpc.RemoteASOf(65001),
 				State:              plugin.PeerStateEstablished,
+				FSMState:           fsmstate.Established,
 				Uptime:             5 * time.Minute,
 				UpdatesReceived:    10,
 				UpdatesSent:        5,
@@ -465,6 +468,7 @@ func TestBgpSummaryHandler(t *testing.T) {
 	assert.Equal(t, "192.0.2.1", p1["address"])
 	assert.Equal(t, asn.Of(65001), p1["remote-as"])
 	assert.Equal(t, "established", p1["state"])
+	assert.Equal(t, "established", p1["peer-state"])
 	assert.Equal(t, uint32(10), p1["updates-received"])
 	assert.Equal(t, uint32(5), p1["updates-sent"])
 	assert.Equal(t, uint32(100), p1["keepalives-received"])
@@ -489,9 +493,10 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
 			{
-				Address: netip.MustParseAddr("192.0.2.1"),
-				PeerAS:  rpc.RemoteASOf(65001),
-				State:   plugin.PeerStateEstablished,
+				Address:  netip.MustParseAddr("192.0.2.1"),
+				PeerAS:   rpc.RemoteASOf(65001),
+				State:    plugin.PeerStateEstablished,
+				FSMState: fsmstate.Established,
 			},
 		},
 		peerCaps: &plugin.PeerCapabilitiesInfo{
@@ -510,6 +515,7 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 	data := firstPeerRow(t, resp)
 	assert.Equal(t, "192.0.2.1", data["peer"])
 	assert.Equal(t, "established", data["state"])
+	assert.Equal(t, "established", data["peer-state"])
 
 	caps, ok := data["negotiated"].(map[string]any)
 	require.True(t, ok, "expected negotiated caps")

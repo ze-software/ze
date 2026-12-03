@@ -2,12 +2,14 @@
 package bgp
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,8 +73,8 @@ func TestLocalPrefStripChecksDestinationWire(t *testing.T) {
 // destination, never releases the injector and never reads the wire.
 //
 // Method: the stripped capture that passes TestLocalPrefStripChecksDestinationWire,
-// with one destination reported in connect. Both daemons still report their
-// sessions Established, so only Ze's peer state can hold the release.
+// with one Ze peer still connecting after its FSM reached Established. Both
+// remote daemons report Established, so only Ze's peer lifecycle holds release.
 func TestLocalPrefStripHoldsInjectorUntilZeEstablished(t *testing.T) {
 	for _, destination := range []string{"172.30.0.3", "172.30.0.10"} {
 		t.Run(destination, func(t *testing.T) {
@@ -204,11 +206,11 @@ func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []str
 		}
 		states := map[string]string{"172.30.0.3": peerStateEstablished, "172.30.0.10": peerStateEstablished}
 		if lab.notEstablished != "" {
-			states[lab.notEstablished] = "connect"
+			states[lab.notEstablished] = "connecting"
 		}
 		document := map[string]map[string]map[string]string{"peers": {}}
 		for address, state := range states {
-			document["peers"][address] = map[string]string{"state": state}
+			document["peers"][address] = map[string]string{fieldState: peerStateEstablished, fieldPeerState: state}
 		}
 		body, err := json.Marshal(document)
 		return string(body), err
@@ -249,6 +251,8 @@ func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []str
 // subject and the fence into one UPDATE.
 const localPrefRecordingDirectory = "testdata/bgp-local-pref-strip-gobgp"
 
+const localPrefPreMigrationRecording = "bgp-local-pref-strip-gobgp-UIYSVYU5KP45REAV3CAV7EZJQQ.jsonl"
+
 // TestLocalPrefStripReplaysTheLabRecording replays the committed recording of
 // a passing lab run through the scenario's registered checker
 // (interoplab.ReplayScenario), so the checker is judged on the bytes a real
@@ -274,7 +278,11 @@ func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
 			"copy the recording it names from <session scratch>/%s/bgp/ into %s, review it like any fixture, and commit it",
 			localPrefRecordingDirectory, len(recordings), interoplab.RecordingDirectory, localPrefRecordingDirectory)
 	}
-	result, err := interoplab.ReplayScenario(t.Context(), checkout, recordings[0])
+	recording := recordings[0]
+	if filepath.Base(recording) == localPrefPreMigrationRecording {
+		recording = projectLocalPrefPeerList(t, recording)
+	}
+	result, err := interoplab.ReplayScenario(t.Context(), checkout, recording)
 	if err != nil {
 		t.Fatalf("replay of %s: %v", recordings[0], err)
 	}
@@ -284,4 +292,89 @@ func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
 	if result.Replay != result.Lab {
 		t.Errorf("the checker replayed verdict %#v on the recording of a lab run whose verdict was %#v", result.Replay, result.Lab)
 	}
+}
+
+// projectLocalPrefPeerList moves the recorded lifecycle value to peer-state in
+// the two Ze peer-list answers from the pre-migration run. That run did not
+// report the FSM state, so the projection supplies none. The checked-in lab
+// recording, all other answers, and the recorded verdict are unchanged.
+func projectLocalPrefPeerList(t *testing.T, recording string) string {
+	t.Helper()
+	contents, err := os.ReadFile(recording)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projected bytes.Buffer
+	queries := 0
+	for line := range bytes.SplitAfterSeq(contents, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			projected.Write(line)
+			continue
+		}
+		var call struct {
+			Method string   `json:"method"`
+			Peer   string   `json:"peer"`
+			Argv   []string `json:"argv"`
+		}
+		if err := json.Unmarshal(line, &call); err != nil {
+			t.Fatal(err)
+		}
+		if call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, zeCommand("show bgp peer list")) {
+			projected.Write(projectLocalPrefPeerListAnswer(t, line))
+			projected.WriteByte('\n')
+			queries++
+		} else {
+			projected.Write(line)
+		}
+	}
+	if queries != 2 {
+		t.Fatalf("projected %d Ze peer-list answers, want both recorded answers", queries)
+	}
+	path := filepath.Join(t.TempDir(), filepath.Base(recording))
+	staging := path + ".tmp"
+	if err := os.WriteFile(staging, projected.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(staging, path); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func projectLocalPrefPeerListAnswer(t *testing.T, line []byte) []byte {
+	t.Helper()
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal(line, &record); err != nil {
+		t.Fatal(err)
+	}
+	var stdout string
+	if err := json.Unmarshal(record["stdout"], &stdout); err != nil {
+		t.Fatal(err)
+	}
+	var answer struct {
+		Peers map[string]map[string]json.RawMessage `json:"peers"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &answer); err != nil {
+		t.Fatal(err)
+	}
+	for address, row := range answer.Peers {
+		if len(row[fieldState]) == 0 || len(row[fieldPeerState]) != 0 {
+			t.Fatalf("peer %s does not carry only the pre-migration lifecycle key", address)
+		}
+		row[fieldPeerState] = row[fieldState]
+		delete(row, fieldState)
+	}
+	encoded, err := json.Marshal(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["stdout"], err = json.Marshal(string(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }

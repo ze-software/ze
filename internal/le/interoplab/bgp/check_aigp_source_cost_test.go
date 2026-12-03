@@ -84,7 +84,7 @@ func aigpWholeRouteAbsence(t *testing.T) {
 // aigpSourceTrafficFence refuses absent counters, a reset session and an
 // unfinished source batch, and compares received UPDATEs across metric control.
 func aigpSourceTrafficFence(t *testing.T) {
-	const original = `{"peers":{"172.31.22.9":{"state":"established","updates-received":4,"eor-received":1,"connections-established":1,"connections-dropped":0}}}`
+	const original = `{"peers":{"172.31.22.9":{"state":"established","peer-state":"established","updates-received":4,"eor-received":1,"connections-established":1,"connections-dropped":0}}}`
 	before, err := readAIGPSourceFence(original, "172.31.22.9")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func aigpSourceTrafficFence(t *testing.T) {
 		strings.Replace(original, `"connections-established":1`, `"connections-established":2`, 1),
 		strings.Replace(original, `"eor-received":1`, `"eor-received":0`, 1),
 		strings.Replace(original, `"updates-received":4`, `"updates-received":3`, 1),
-		strings.Replace(original, `"state":"established"`, `"state":"idle"`, 1)} {
+		strings.Replace(original, `"peer-state":"established"`, `"peer-state":"connecting"`, 1)} {
 		if _, err := readAIGPSourceFence(output, "172.31.22.9"); err == nil {
 			t.Fatalf("accepted source fence without live complete evidence: %s", output)
 		}

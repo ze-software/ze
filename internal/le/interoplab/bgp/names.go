@@ -586,13 +586,14 @@ const (
 	fieldEstablished = "established"
 	// fieldResult and fieldBFDUp are the other two log fields the native
 	// speaker's oracle prints, read by every bfd-strict scenario.
-	fieldResult   = "result"
-	fieldBFDUp    = "bfd-up"
-	fieldRoutesIn = "routes-in"
-	fieldRPKI     = "rpki"
-	fieldState    = "state"
-	fieldStatus   = "status"
-	fieldTypes    = "types"
+	fieldResult    = "result"
+	fieldBFDUp     = "bfd-up"
+	fieldRoutesIn  = "routes-in"
+	fieldRPKI      = "rpki"
+	fieldState     = "state"
+	fieldPeerState = "peer-state"
+	fieldStatus    = "status"
+	fieldTypes     = "types"
 
 	logValueYes       = "yes"
 	rpkiStateInvalid  = "invalid"
@@ -609,8 +610,8 @@ const (
 	speakerOracleBFDStrictHold = "bfd-strict-hold"
 
 	// peerStateEstablishedJSON is how `show bgp peer list | json` spells the
-	// Established state (peerStateNameEstablished, reactor/peer.go).
-	peerStateEstablishedJSON = `"state": "established"`
+	// Established lifecycle state (peerStateNameEstablished, reactor/peer.go).
+	peerStateEstablishedJSON = `"` + fieldPeerState + `": "` + peerStateEstablished + `"`
 	// bfdStateUpJSON and bfdRefcountTwoJSON read `show bfd sessions`: the
 	// session state, and the two clients sharing one session (RFC 5882
 	// Section 4.4). zeShowBFDSessions is the command that prints both.
@@ -644,6 +645,7 @@ const (
 	scenarioFlowspecFRR                      = "bgp-flowspec-frr"
 	scenarioFlowspecGoBGP                    = "bgp-flowspec-gobgp"
 	scenarioGracefulRestartFRR               = "bgp-graceful-restart-frr"
+	scenarioGRRetentionBIRD                  = "bgp-gr-retention-bird"
 	scenarioMEDIBGPPostSelectionRemovalGoBGP = "bgp-med-ibgp-post-selection-removal-gobgp"
 	scenarioPathASNLeakFRR                   = "bgp-path-asn-leak-frr"
 	scenarioRPKIFRR                          = "rpki-frr"

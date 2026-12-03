@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -275,6 +276,11 @@ func TestEveryShowBgpPathDeclaresAShape(t *testing.T) {
 // than a fixture somebody kept in step by hand.
 func TestDeclaredColumnsExistInPayload(t *testing.T) {
 	peer := fullyPopulatedPeer()
+	peer.State = plugin.PeerStateConnecting
+	peer.FSMState = fsmstate.Idle
+	peer.StateReason = plugin.PeerStateReasonConnectRefused
+	peer.ReasonDetail = "connection refused"
+	peer.NextRetry = time.Date(2026, 12, 3, 12, 0, 11, 0, time.UTC)
 
 	cases := []struct {
 		path    string

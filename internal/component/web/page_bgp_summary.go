@@ -14,7 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// bgpSummaryPeer holds per-peer operational data from "show bgp".
+// bgpSummaryPeer holds per-peer operational data from "show bgp". State is
+// the lower-case session FSM name.
 type bgpSummaryPeer struct {
 	State  string
 	Uptime string

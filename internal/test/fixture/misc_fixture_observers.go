@@ -304,8 +304,8 @@ func reloadPolicyScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	if peer["state"] != stateEstablished {
-		return fmt.Errorf("session must survive import-policy edit, state=%v", peer["state"])
+	if peer[fieldPeerState] != stateEstablished {
+		return fmt.Errorf("session must survive import-policy edit, peer-state=%v", peer[fieldPeerState])
 	}
 	evaluate := func(selector string) (string, error) {
 		status, value, err := dispatchMap(ctx, plugin, "show policy test peer "+selector+" import update "+update)

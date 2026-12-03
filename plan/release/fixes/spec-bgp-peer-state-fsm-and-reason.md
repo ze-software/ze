@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | The peer state an operator reads today is Ze's lifecycle name, not the RFC 4271 FSM state, so a peer sitting in Idle between connect retries reads "connecting" and Ze's "active" means the opposite of the RFC's Active. Operators used to other BGP implementations, which show the RFC state, misread every down peer. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 1/5 |
 | Handoff | - |
 | Updated | 2026-12-03 |
 

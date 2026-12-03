@@ -61,14 +61,18 @@ func registerPeerRowShapes() {
 	// it. "negotiated" is absent until the negotiation completes, and an order
 	// never hides or invents a key: it sequences the keys the record has.
 	command.RegisterColumns([]string{cmdBgpPeerCapabilities},
-		command.ColumnOrder{fieldPeer, fieldState, fieldNegotiationComplete, "negotiated"},
+		command.ColumnOrder{
+			fieldPeer, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
+			fieldNegotiationComplete, "negotiated",
+		},
 	)
 	// Which peer, is it up, then the cumulative counters, then the rates those
 	// counters divide into. The rates come last because pairing each rate with
 	// its counter would put four rate columns between "uptime" and the counts.
 	command.RegisterColumns([]string{cmdBgpPeerStatistics},
 		command.ColumnOrder{
-			fieldAddress, fieldRemoteAS, fieldState, fieldUptime,
+			fieldAddress, fieldRemoteAS, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail,
+			fieldNextRetry, fieldUptime,
 			fieldUpdatesReceived, fieldUpdatesSent,
 			fieldKeepalivesReceived, fieldKeepalivesSent,
 			fieldEORReceived, fieldEORSent,
@@ -362,7 +366,6 @@ func handleBgpSummary(ctx *pluginserver.CommandContext, selected family.Family) 
 			fieldDescription:        p.Description,
 			fieldGroup:              p.GroupName,
 			fieldPeerType:           p.PeerType,
-			fieldState:              p.State.String(),
 			"state-changed":         stateChangedString(p),
 			"last-error":            lastErrorString(p),
 			fieldUptime:             p.Uptime.Truncate(time.Second).String(),
@@ -440,7 +443,7 @@ const (
 func addSummarySessionFields(row map[string]any, p *plugin.PeerInfo) {
 	const bgpVersion = 4
 	row["bgp-version"] = bgpVersion
-	row[fieldFSMState] = p.FSMState
+	addPeerStateFields(row, p)
 	row[fieldLocalAS] = asn.Of(p.LocalAS)
 	row["administrative-down"] = p.AdministrativeDown
 	row["connections-established"] = p.ConnectionsEstablished
@@ -551,10 +554,8 @@ func handleBgpPeerCapabilities(ctx *pluginserver.CommandContext, validated comma
 		peer := &peers[i]
 		caps := reactor.PeerNegotiatedCapabilities(peer.Address)
 
-		entry := plugin.Map{
-			fieldPeer:  peer.Address.String(),
-			fieldState: peer.State.String(),
-		}
+		entry := plugin.Map{fieldPeer: peer.Address.String()}
+		addPeerStateFields(entry, peer)
 
 		if caps != nil {
 			entry[fieldNegotiationComplete] = true
@@ -606,7 +607,6 @@ func handleBgpPeerStatistics(ctx *pluginserver.CommandContext, validated command
 
 		entry := plugin.Map{
 			fieldAddress:            p.Address.String(),
-			fieldState:              p.State.String(),
 			fieldUptime:             p.Uptime.Truncate(time.Second).String(),
 			fieldUpdatesReceived:    p.UpdatesReceived,
 			fieldUpdatesSent:        p.UpdatesSent,
@@ -615,6 +615,7 @@ func handleBgpPeerStatistics(ctx *pluginserver.CommandContext, validated command
 			fieldEORReceived:        p.EORReceived,
 			fieldEORSent:            p.EORSent,
 		}
+		addPeerStateFields(entry, p)
 		setRemoteAS(entry, p)
 
 		// Compute rates from cumulative counters / uptime.

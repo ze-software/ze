@@ -13,19 +13,21 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // stateClass maps an FSM state onto the CSS class its peer row carries.
 func stateClass(state string) string {
-	switch state {
-	case "established":
+	sessionState, ok := fsmstate.FromText(state)
+	if !ok {
+		return "state-unknown"
+	}
+	if sessionState == fsmstate.Established {
 		return "state-up"
-	case "idle", "active", "connect", "opensent", "openconfirm":
-		return "state-down"
 	}
 
-	return "state-unknown"
+	return "state-down"
 }
 
 // bmpStateClass maps a BMP peer's state onto its row class. BMP reports up or

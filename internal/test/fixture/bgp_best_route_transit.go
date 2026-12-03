@@ -168,8 +168,8 @@ func bgpBestRouteExportPolicy(ctx context.Context, plugin *sdk.Plugin, address, 
 // helper MUST close every socket it opens if setup fails.
 func bgpBestRouteConnect(ctx context.Context, plugin *sdk.Plugin, address string, sourceASN, targetASN uint16) (net.Conn, net.Conn, error) {
 	peers := []p12Peer{{name: peerNameSource, addr: addrLoopbackSecond}, {name: "destination", addr: addrLoopbackThird}}
-	if err := p12WaitAllPeerFields(ctx, plugin, peers, "state", func(_ p12Peer, state any) bool {
-		return state == stateActive
+	if err := p12WaitAllPeerFields(ctx, plugin, peers, fieldPeerState, func(_ p12Peer, state any) bool {
+		return state == statePassive
 	}, "both passive peers to start before opening TCP"); err != nil {
 		return nil, nil, err
 	}

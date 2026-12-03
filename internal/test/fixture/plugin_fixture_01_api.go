@@ -457,7 +457,7 @@ func plugin01APIPeerPauseResume(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	state := plugin01Object(plugin01PeerRows(data)["127.0.0.1"])["state"]
+	state := plugin01Object(plugin01PeerRows(data)["127.0.0.1"])[fieldPeerState]
 	fmt.Fprintf(os.Stderr, "peer state after pause: %v\n", state)
 	if _, err := plugin01RequireDone(ctx, plugin, "request peer peer1 resume"); err != nil {
 		return err
@@ -568,7 +568,7 @@ func plugin01APIRaw(ctx context.Context, plugin *sdk.Plugin) error {
 // drops BECAUSE the peer read the injected bytes. Shutting the daemon down on a
 // fixed sleep instead raced that read.
 //
-// A peer row that reports no state at all is not an answer: the poll keeps
+// A peer row that reports no lifecycle state is not an answer: the poll keeps
 // asking, and the caller names the failure when the attempts run out.
 func plugin01WaitSessionDown(ctx context.Context, plugin *sdk.Plugin, peer string) bool {
 	return Poll(ctx, 40, plugin01PollDelay, func() bool {
@@ -577,7 +577,7 @@ func plugin01WaitSessionDown(ctx context.Context, plugin *sdk.Plugin, peer strin
 			return false
 		}
 		for _, value := range plugin01PeerRows(data) {
-			state, named := plugin01Object(value)["state"].(string)
+			state, named := plugin01Object(value)[fieldPeerState].(string)
 			if !named {
 				continue
 			}

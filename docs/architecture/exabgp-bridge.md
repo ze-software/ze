@@ -507,9 +507,10 @@ Peers: 1
 ```
 
 The peer list is read from `show bgp peer * detail`. Each name is ExaBGP's
-`Neighbor.name()`, with `auto` for an absent local address or AS, and each state
-is the peer's `fsm-state`, the RFC 4271 Section 8.2.2 state as ExaBGP prints it
-(`IDLE`, `ACTIVE`, `CONNECT`, `OPENSENT`, `OPENCONFIRM`, `ESTABLISHED`). ExaBGP
+`Neighbor.name()`, with `auto` for an absent local address or AS. The bridge
+reads the peer's lowercase `state` and uses the RFC 4271 Section 8.2.2 state
+name as ExaBGP prints it (`IDLE`, `ACTIVE`, `CONNECT`, `OPENSENT`,
+`OPENCONFIRM`, `ESTABLISHED`). ExaBGP
 lists its peers in configuration order; ze's answer is a map keyed by address,
 so the bridge lists them by address. A row without its state answers the line
 with `error`, never with a guessed state.

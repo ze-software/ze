@@ -44,7 +44,7 @@ func (r *releaseLab) Query(_ context.Context, peer string, argv []string, _ []in
 	r.queries = append(r.queries, strings.Join(argv, " "))
 	var peers []string
 	for address, state := range r.states {
-		peers = append(peers, `"`+address+`":{"state":"`+state+`"}`)
+		peers = append(peers, `"`+address+`":{"state":"established","peer-state":"`+state+`"}`)
 	}
 	return `{"peers":{` + strings.Join(peers, ",") + `}}`, nil
 }
@@ -109,13 +109,13 @@ func TestReleaseLocalPrefInjectorWaitsForBothDestinations(t *testing.T) {
 
 	for _, down := range []string{frr, relay} {
 		lab := &releaseLab{states: map[string]string{frr: peerStateEstablished, relay: peerStateEstablished}}
-		lab.states[down] = "connect"
+		lab.states[down] = "connecting"
 		err := releaseLocalPrefInjector(t.Context(), lab, 10*time.Millisecond)
 		if err == nil || !strings.Contains(err.Error(), down) {
-			t.Fatalf("destination %s in connect: err=%v, want a failure naming it", down, err)
+			t.Fatalf("destination %s still connecting: err=%v, want a failure naming it", down, err)
 		}
 		if len(lab.injected) != 0 {
-			t.Fatalf("destination %s in connect, and the injector was released: %q", down, lab.injected)
+			t.Fatalf("destination %s still connecting, and the injector was released: %q", down, lab.injected)
 		}
 	}
 

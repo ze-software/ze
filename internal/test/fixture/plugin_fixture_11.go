@@ -272,7 +272,7 @@ func registrationObserver(ctx context.Context, _ []string) error {
 		if !found {
 			return errors.New("declared command missing from the engine command list")
 		}
-		if !peerDetailReady(ctx, p, WaitAttempts(40, 250*time.Millisecond, 60), "state", func(v any) bool { return v == stateEstablished }) {
+		if !peerDetailReady(ctx, p, WaitAttempts(40, 250*time.Millisecond, 60), fieldPeerState, func(v any) bool { return v == stateEstablished }) {
 			return errors.New("peer never reached established")
 		}
 		// Manual EOR suppresses the automatic marker, but the initial-sync
@@ -516,7 +516,7 @@ const policyUpdate = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E0200000023400101004002
 
 func policyObserve(ctx context.Context, name string, fn func(context.Context, *sdk.Plugin) error) error {
 	return Observe(ctx, name, &sdk.Registration{}, func(ctx context.Context, plugin *sdk.Plugin) error {
-		if !peerDetailReady(ctx, plugin, 40, "state", func(value any) bool { return value == stateEstablished }) {
+		if !peerDetailReady(ctx, plugin, 40, fieldPeerState, func(value any) bool { return value == stateEstablished }) {
 			return errors.New("configured policy peer never reached established")
 		}
 		return fn(ctx, plugin)

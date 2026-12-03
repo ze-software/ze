@@ -102,7 +102,10 @@ func roleIncomingWaitActive(ctx context.Context, plugin *sdk.Plugin) error {
 		}
 		for _, address := range []string{roleIncomingSource, roleIncomingDest} {
 			row := last[address]
-			if row == nil || row["fsm-state"] != "ACTIVE" {
+			if row == nil {
+				return false
+			}
+			if row[fieldState] != stateActive {
 				return false
 			}
 		}
@@ -310,7 +313,7 @@ func roleIncomingUnchanged(ctx context.Context, plugin *sdk.Plugin) error {
 			return fmt.Errorf("%s detail returned %d peers", peer, len(rows))
 		}
 		for _, row := range rows {
-			if row["fsm-state"] != bgpStateEstablished {
+			if row[fieldState] != stateEstablished {
 				return fmt.Errorf("%s lost Established: %v", peer, row)
 			}
 			if plugin14Number(row["connections-established"]) != 1 || plugin14Number(row["connections-dropped"]) != 0 {

@@ -288,7 +288,7 @@ with 400, and the same check decides which rows `protocols/bmp` lists.
 | Member | Type | Requirement |
 |--------|------|-------------|
 | `bird_protocol` | string | MUST equal the key this object is stored under |
-| `state` | string | MUST be present |
+| `state` | string | MUST be present. In `protocols/bgp` and the BGP entries of `protocols/short`, the value is the native BGP summary's lowercase session state: `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. |
 | `state_changed` | string | RFC 3339 timestamp of the last transition. MUST be present, MAY be empty |
 | `neighbor_address` | string | MUST be present |
 | `neighbor_as` | number | MUST be present. The `bgp { as-notation }` leaf does NOT reach it. The value is the AS number itself, read whatever notation wrote the peer row. A row carrying no readable AS number writes 0 and logs at WARN, because the field is mandatory (`setNeighborAS`, `internal/component/lg/handler_api.go`) |

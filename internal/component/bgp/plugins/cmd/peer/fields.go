@@ -3,6 +3,13 @@
 
 package peer
 
+import (
+	"time"
+
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+)
+
 // The keys these handlers write into a response, and the same keys the column
 // orders and address-field lists in peer.go, health.go and summary.go declare.
 //
@@ -43,7 +50,10 @@ const (
 	fieldDescription         = "description"
 	fieldGroup               = "group"
 	fieldState               = "state"
-	fieldFSMState            = "fsm-state"
+	fieldPeerState           = "peer-state"
+	fieldStateReason         = "state-reason"
+	fieldReasonDetail        = "reason-detail"
+	fieldNextRetry           = "next-retry"
 	fieldBFDSubState         = "bfd-sub-state"
 	fieldUptime              = "uptime"
 	fieldRemoteAS            = "remote-as"
@@ -77,6 +87,29 @@ const (
 	// what happened rather than inferring it from an empty answer.
 	fieldAction = "action"
 )
+
+// addPeerStateFields writes the same state and reason snapshot on each command
+// that displays a peer. Optional fields are absent when the reason has no
+// detail or scheduled retry.
+func addPeerStateFields(row map[string]any, p *plugin.PeerInfo) {
+	state := p.FSMState.LowerString()
+	if state == "" {
+		state = fsmstate.Idle.LowerString()
+	}
+	row[fieldState] = state
+	row[fieldPeerState] = p.State.String()
+	reason := p.StateReason
+	if reason == plugin.PeerStateReasonUnspecified {
+		reason = plugin.PeerStateReasonNone
+	}
+	row[fieldStateReason] = reason.String()
+	if p.ReasonDetail != "" {
+		row[fieldReasonDetail] = p.ReasonDetail
+	}
+	if !p.NextRetry.IsZero() {
+		row[fieldNextRetry] = p.NextRetry.UTC().Format(time.RFC3339Nano)
+	}
+}
 
 // addPathsLimitFields serves both inspection commands and their standard text
 // and JSON renderers. The maps contain only nonzero negotiated limits.

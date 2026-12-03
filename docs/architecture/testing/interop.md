@@ -423,22 +423,23 @@ writes each peer's native `local_id` into its OPEN.
 
 No test route is originated from the producer's startup configuration. The checker
 first requires both native FRR sessions to be `Established` and both Ze peers
-to report `established` through `show bgp peer list | json`. These two-sided
-observations share one 60-second readiness deadline. Only then does it originate
-the baseline once through FRR's existing `vtysh` path and require its decoded path
-at the consumer. Large and later control routes follow through the same origin
-path. This is a first-origination barrier, not a route retry or session replacement.
+to report `peer-state: established` through `show bgp peer list | json`. These
+two-sided observations share one 60-second readiness deadline. Only then does
+it originate the baseline once through FRR's existing `vtysh` path and require
+its decoded path at the consumer. Large and later control routes follow
+through the same origin path. This is a first-origination barrier, not a route
+retry or session replacement.
 The source relay starts before the sink relay. A startup `network` announcement
 could therefore reach `reactorForwardRSSection` before the sink has live
 `forwardFacts`, when that destination is correctly skipped. These live fast-path
 fixtures do not attach the route-server/Adj-RIB-In event consumers for retained
 peer-up replay, so waiting for the sink afterward cannot recover that earlier
 announcement. FRR's Established state alone is insufficient: FRR can receive Ze's
-initial KEEPALIVE before Ze processes FRR's KEEPALIVE. Ze's peer-list producer
-`handleBgpPeerList` serializes `reactorAPIAdapter.Peers`'s `Peer.State()`, not the
-raw session FSM state. `Peer.runOnce` publishes negotiated encoding contexts and
-forwarding facts before publishing `PeerStateEstablished`, so that peer state
-is the local admission barrier. The checker reuses `waitZePeerState` for each
+initial KEEPALIVE before Ze processes FRR's KEEPALIVE. Ze's peer list reports
+the session FSM under `state` and `Peer.State()` under `peer-state`.
+`Peer.runOnce` publishes negotiated encoding contexts and forwarding facts
+before publishing `PeerStateEstablished`, so `zePeerState` reads `peer-state`
+as the local admission barrier. The checker reuses `waitZePeerState` for each
 original relay peer and retains the independent FRR observations. It changes
 neither AS-loop policy nor capability permissions.
 <!-- source: internal/le/interoplab/bgp/check_extended_message.go -- first baseline origination after two-sided peer readiness -->

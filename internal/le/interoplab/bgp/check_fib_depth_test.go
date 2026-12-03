@@ -227,7 +227,7 @@ func TestZeFIBDepthParsers(t *testing.T) {
 	})
 
 	t.Run("show bgp peer detail", func(t *testing.T) {
-		good := `{"peers":{"172.30.0.5":{"state":"established","connections-established":1,"connections-dropped":0}}}`
+		good := `{"peers":{"172.30.0.5":{"state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}}}`
 		counters, err := parseZePeerSession(good, "172.30.0.5")
 		if err != nil {
 			t.Fatalf("valid peer detail rejected: %v", err)
@@ -235,7 +235,7 @@ func TestZeFIBDepthParsers(t *testing.T) {
 		if counters.Established != 1 || counters.Dropped != 0 {
 			t.Fatalf("counters = %+v, want {1 0}", counters)
 		}
-		down := `{"peers":{"172.30.0.5":{"state":"active","connections-established":1,"connections-dropped":1}}}`
+		down := `{"peers":{"172.30.0.5":{"state":"active","peer-state":"passive","connections-established":1,"connections-dropped":1}}}`
 		if _, err := parseZePeerSession(down, "172.30.0.5"); err == nil {
 			t.Fatal("non-established peer accepted")
 		}

@@ -23,7 +23,7 @@ import (
 )
 
 // TestPassiveIncomingAcrossSessionStart keeps one real TCP connection through
-// the interval in which runOnce announces its first Active Peer state. That
+// the interval in which runOnce announces its first Passive peer state. That
 // callback currently precedes the Session start: accepting its published Idle
 // Session loses TCP-confirmed but still sends OPEN, then closes on remote OPEN.
 // An implementation may buffer this early socket or make the Session ready
@@ -55,7 +55,7 @@ func TestPassiveIncomingAcrossSessionStart(t *testing.T) {
 			})
 			if gateStart {
 				peer.SetCallback(func(_, next PeerState) {
-					if next == PeerStateActive {
+					if next == PeerStatePassive {
 						gate()
 					}
 				})
@@ -87,7 +87,7 @@ func TestPassiveIncomingAcrossSessionStart(t *testing.T) {
 			})
 			startBorrowedPeers(t, r, srv)
 			if gateStart {
-				incomingCorrectionAwait(t, entered, "initial Active publication")
+				incomingCorrectionAwait(t, entered, "initial Passive publication")
 			} else {
 				delayOpenAwait(t, func() bool { return peer.SessionState() == fsm.StateActive })
 			}

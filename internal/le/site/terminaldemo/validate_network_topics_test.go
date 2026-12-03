@@ -18,7 +18,7 @@ func TestNetworkBFDContinuityUsesIndependentFRRCounters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	zeBefore := networkBGPPeer{State: "established", ConnectionsEstablished: 1}
+	zeBefore := networkBGPPeer{PeerState: "established", ConnectionsEstablished: 1}
 	for _, tc := range []struct {
 		name          string
 		after         string
@@ -42,7 +42,7 @@ func TestNetworkBFDContinuityUsesIndependentFRRCounters(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			after, err := parseNetworkFRRSessionCounters([]byte(tc.after))
 			if err == nil {
-				zeAfter := networkBGPPeer{State: "established", ConnectionsEstablished: tc.zeConnections}
+				zeAfter := networkBGPPeer{PeerState: "established", ConnectionsEstablished: tc.zeConnections}
 				err = requireNetworkBFDContinuity(zeBefore, zeAfter, before, after)
 			}
 			if (err == nil) != tc.wantOK {

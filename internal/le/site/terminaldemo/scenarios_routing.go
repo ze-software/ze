@@ -155,7 +155,7 @@ func policyTransitConnections() (uint32, error) {
 	var answer struct {
 		Peers map[string]struct {
 			Name        string `json:"name"`
-			State       string `json:"state"`
+			PeerState   string `json:"peer-state"`
 			Connections uint32 `json:"connections-established"`
 		} `json:"peers"`
 	}
@@ -169,7 +169,7 @@ func policyTransitConnections() (uint32, error) {
 	if peer.Name != showcaseTransit {
 		return 0, fmt.Errorf("wrong peer at the transit address: %s", document)
 	}
-	if peer.State != peerEstablished {
+	if peer.PeerState != peerEstablished {
 		return 0, fmt.Errorf("transit is not established: %s", document)
 	}
 	if peer.Connections == 0 {

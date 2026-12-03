@@ -59,7 +59,7 @@ func bgpBFDDelayOpen(ctx context.Context, args []string) error {
 		if err := delayOpenFixtureRead(conn, 1); err != nil {
 			return fmt.Errorf("strict DelayOpen initial OPEN: %w", err)
 		}
-		if err := bfdDelayOpenFixtureState(ctx, plugin, "ACTIVE", "ACTIVE-DELAYOPEN-BFD-UP-PENDING"); err != nil {
+		if err := bfdDelayOpenFixtureState(ctx, plugin, stateActive, "ACTIVE-DELAYOPEN-BFD-UP-PENDING"); err != nil {
 			return err
 		}
 		// A completed pending-state observation is the readiness barrier. This
@@ -85,13 +85,13 @@ func bgpBFDDelayOpen(ctx context.Context, args []string) error {
 		if err := delayOpenFixtureRead(conn, 4); err != nil {
 			return fmt.Errorf("strict DelayOpen BFD release KEEPALIVE: %w", err)
 		}
-		if err := bfdDelayOpenFixtureState(ctx, plugin, "OPENCONFIRM", ""); err != nil {
+		if err := bfdDelayOpenFixtureState(ctx, plugin, stateOpenConfirm, ""); err != nil {
 			return err
 		}
 		if _, err := conn.Write(message.PackTo(&message.Keepalive{}, nil)); err != nil {
 			return err
 		}
-		if err := bfdDelayOpenFixtureState(ctx, plugin, "ESTABLISHED", ""); err != nil {
+		if err := bfdDelayOpenFixtureState(ctx, plugin, stateEstablished, ""); err != nil {
 			return err
 		}
 		detail, err = bfdSessionDetail(ctx, plugin, "127.0.0.2")
@@ -117,7 +117,7 @@ func bfdDelayOpenFixtureState(ctx context.Context, plugin *sdk.Plugin, state, su
 		for _, row := range rows {
 			last = row
 			gotSubstate, _ := row["bfd-sub-state"].(string)
-			if row["fsm-state"] == state && gotSubstate == substate {
+			if row[fieldState] == state && gotSubstate == substate {
 				return true
 			}
 		}

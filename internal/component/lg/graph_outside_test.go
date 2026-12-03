@@ -193,7 +193,7 @@ func TestNextHopGraphLeavesOutAPeerWithNoASYet(t *testing.T) {
 	engine := lgGraphTwoExits()
 	engine.summary = strings.TrimSuffix(engine.summary, "]}") +
 		`,{"address":"` + pending + `","name":"dynamic","description":"","group":"dyn",` +
-		`"peer-type":"external","state":"active","connections-dropped":0}]}`
+		`"peer-type":"external","state":"active","peer-state":"passive","connections-dropped":0}]}`
 
 	want := "mode nexthop\n" +
 		"node 198.51.100.4 layer=2\n" +

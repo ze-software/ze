@@ -283,7 +283,7 @@ func releaseSRv6IdentitySource(ctx context.Context, check *interoplab.CheckConte
 func requireSRv6IdentityZeSession(output, address string) error {
 	var detail struct {
 		Peers map[string]struct {
-			State       string  `json:"state"`
+			PeerState   string  `json:"peer-state"`
 			EOR         *uint64 `json:"eor-sent"`
 			Established *uint64 `json:"connections-established"`
 			Dropped     *uint64 `json:"connections-dropped"`
@@ -296,8 +296,8 @@ func requireSRv6IdentityZeSession(output, address string) error {
 	if !found {
 		return errors.New("the Ze peer is absent")
 	}
-	if peer.State != peerStateEstablished {
-		return fmt.Errorf("the Ze peer %s is in state %s", address, peer.State)
+	if peer.PeerState != peerStateEstablished {
+		return fmt.Errorf("the Ze peer %s has peer-state %q", address, peer.PeerState)
 	}
 	for _, counter := range []*uint64{peer.EOR, peer.Established, peer.Dropped} {
 		if counter == nil {

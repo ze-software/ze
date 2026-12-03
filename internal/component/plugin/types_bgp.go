@@ -17,6 +17,7 @@ import (
 	"time"
 
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -57,11 +58,10 @@ type PeerState uint8
 const (
 	PeerStateStopped PeerState = iota
 	PeerStateConnecting
-	PeerStateActive
+	PeerStatePassive
 	PeerStateEstablished
-	// PeerStateIdleHold means the peer is deliberately down: a prefix limit
-	// stopped the session and the family that overflowed asked for no
-	// reconnect, so only an operator brings the peer back.
+	// PeerStateIdleHold means administrative shutdown or a prefix limit
+	// configured to never reconnect is holding the peer down.
 	PeerStateIdleHold
 )
 
@@ -71,14 +71,65 @@ func (s PeerState) String() string {
 		return "stopped"
 	case PeerStateConnecting:
 		return "connecting"
-	case PeerStateActive:
-		return "active"
+	case PeerStatePassive:
+		return "passive"
 	case PeerStateEstablished:
 		return "established"
 	case PeerStateIdleHold:
 		return "idle-hold"
 	default:
 		panic("BUG: unknown BGP peer state")
+	}
+}
+
+// PeerStateReason identifies why a BGP peer is in its current state. The zero
+// value identifies a snapshot that has not supplied a reason.
+type PeerStateReason uint8
+
+const (
+	PeerStateReasonUnspecified PeerStateReason = iota
+	PeerStateReasonNone
+	PeerStateReasonOperatorShutdown
+	PeerStateReasonPrefixLimit
+	PeerStateReasonBFDWait
+	PeerStateReasonNotificationReceived
+	PeerStateReasonNotificationSent
+	PeerStateReasonConnectRefused
+	PeerStateReasonConnectTimeout
+	PeerStateReasonConnectUnreachable
+	PeerStateReasonConnectFailed
+	PeerStateReasonPassiveWait
+)
+
+// String returns the stable code used by peer inspection commands.
+func (r PeerStateReason) String() string {
+	switch r {
+	case PeerStateReasonNone:
+		return "none"
+	case PeerStateReasonOperatorShutdown:
+		return "operator-shutdown"
+	case PeerStateReasonPrefixLimit:
+		return "prefix-limit"
+	case PeerStateReasonBFDWait:
+		return "bfd-wait"
+	case PeerStateReasonNotificationReceived:
+		return "notification-received"
+	case PeerStateReasonNotificationSent:
+		return "notification-sent"
+	case PeerStateReasonConnectRefused:
+		return "connect-refused"
+	case PeerStateReasonConnectTimeout:
+		return "connect-timeout"
+	case PeerStateReasonConnectUnreachable:
+		return "connect-unreachable"
+	case PeerStateReasonConnectFailed:
+		return "connect-failed"
+	case PeerStateReasonPassiveWait:
+		return "passive-wait"
+	case PeerStateReasonUnspecified:
+		panic("BUG: unspecified BGP peer state reason")
+	default:
+		panic("BUG: unknown BGP peer state reason")
 	}
 }
 
@@ -211,15 +262,15 @@ type PeerInfo struct {
 	ConnectRetry    time.Duration // Connect retry interval
 	Connect         bool          // Initiate outbound connections
 	Accept          bool          // Accept inbound connections
-	State           PeerState
-	// FSMState is the session's RFC 4271 Section 8.2.2 state, named as
-	// fsm.State prints it (IDLE ... ESTABLISHED), IDLE when no session runs.
-	// State above is the peer's lifecycle; this is where the open exchange
-	// stands, which State reports as connecting or active.
-	FSMState string
-	Uptime   time.Duration
+	State           PeerState     // Lifecycle of the configured peer.
+	Uptime          time.Duration
 
 	// Command snapshots carry these session facts. Event formats do not use them.
+	// FSMState is Idle when no session is attached to the peer.
+	FSMState           fsmstate.State  `json:"-"`
+	StateReason        PeerStateReason `json:"-"` // Stable code explaining the current state.
+	ReasonDetail       string          `json:"-"` // Present when there is more to report.
+	NextRetry          time.Time       `json:"-"` // Set only when a retry is scheduled.
 	EstablishedAt      time.Time       `json:"-"`
 	Downtime           time.Duration   `json:"-"`
 	HasEstablished     bool            `json:"-"`

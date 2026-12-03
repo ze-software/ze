@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-03 {
+        description "Declare BGP session state, peer lifecycle, and structured reason fields.";
+    }
+
     revision 2026-01-01 {
         description "Initial revision";
     }
@@ -404,6 +408,37 @@ module ze-types {
 
     // IPC groupings
 
+    grouping peer-session-state {
+        description "Current BGP session state, peer lifecycle and reason.";
+        leaf state {
+            type string;
+            description "The RFC 4271 Section 8.2.2 session state in lowercase. A peer with no session reports idle.";
+            ze:help "Session FSM state (idle, connect, active, opensent, openconfirm, established)";
+        }
+        leaf peer-state {
+            type string;
+            description "The lifecycle of the configured peer: stopped, connecting, passive, established, or idle-hold.";
+            ze:help "Peer lifecycle state";
+        }
+        leaf state-reason {
+            type string;
+            description "A stable code for the current condition: operator-shutdown, prefix-limit,
+                         bfd-wait, notification-received, notification-sent, connect-refused,
+                         connect-timeout, connect-unreachable, connect-failed, passive-wait, or none.";
+            ze:help "Current reason code";
+        }
+        leaf reason-detail {
+            type string;
+            description "Detail of the current reason, when available.";
+            ze:help "Current reason detail";
+        }
+        leaf next-retry {
+            type string;
+            description "UTC retry time in RFC 3339 format, present when a retry has been scheduled.";
+            ze:help "Scheduled retry time (UTC)";
+        }
+    }
+
     grouping peer-info {
         description "Peer information returned by peer-list and peer-show";
         leaf address {
@@ -452,12 +487,7 @@ module ze-types {
                 ze:help "Local bind address";
             }
         }
-        leaf state {
-            type string;
-            description "The current state of the BGP finite state machine (RFC 4271 Section 8), in
-                         lower case. Only established carries routes.";
-            ze:help "FSM state (idle, connect, active, opensent, openconfirm, established)";
-        }
+        uses peer-session-state;
         leaf router-id {
             type ipv4-address;
             description "The BGP identifier Ze uses on the session with this peer, as a dotted IPv4

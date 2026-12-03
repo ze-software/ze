@@ -185,7 +185,7 @@ func requireIRRCustomerCleared() error {
 	}
 	var peers struct {
 		Peers map[string]struct {
-			State string `json:"state"`
+			PeerState string `json:"peer-state"`
 		} `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(document), &peers); err != nil {
@@ -195,7 +195,10 @@ func requireIRRCustomerCleared() error {
 	if !found {
 		return fmt.Errorf("customer peer missing while waiting for session departure: %s", document)
 	}
-	if peer.State == peerEstablished {
+	if peer.PeerState == "" {
+		return fmt.Errorf("customer peer lacks peer-state while waiting for session departure: %s", document)
+	}
+	if peer.PeerState == peerEstablished {
 		return fmt.Errorf("previous customer session remains established")
 	}
 	document, err = showcaseCLI("show bgp adj-rib-in | json | no-more")

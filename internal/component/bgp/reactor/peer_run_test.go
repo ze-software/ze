@@ -363,6 +363,18 @@ func sessionDownRemoteClose(t *testing.T) {
 	_ = c.v.remote.Close() // The remote ends the session with no NOTIFICATION.
 	c.leftWithoutDown(t)
 	c.finish(t, 3)
+	rows := c.p.FSMHistory() // Newest first, so the exit precedes the entry in this slice.
+	entered := slices.IndexFunc(rows, func(row FSMTransition) bool {
+		return row.From == "OPENCONFIRM" && row.To == "ESTABLISHED" && row.Reason == "established"
+	})
+	if entered < 0 {
+		t.Fatalf("no earlier establishment transition in %+v", rows)
+	}
+	if !slices.ContainsFunc(rows[:entered], func(row FSMTransition) bool {
+		return row.From == "ESTABLISHED" && row.To == "IDLE" && row.Reason == "tcp-failure"
+	}) {
+		t.Fatalf("no later ESTABLISHED to IDLE transition with reason tcp-failure in %+v", rows)
+	}
 }
 
 // sessionDownContendedTeardown is case (1): Session.Teardown runs on another

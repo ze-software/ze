@@ -58,7 +58,7 @@ func TestRefreshOfRetainedDownSourceRelays(t *testing.T) {
 
 	// S's session ends: its delivery closes and the peer leaves Established.
 	original.closeSourceReceipt()
-	f.source.state.Store(int32(PeerStateActive))
+	f.source.state.Store(int32(PeerStatePassive))
 
 	// D grants the process its UPDATEs, and the bound request names D's
 	// established Session.

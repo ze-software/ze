@@ -312,7 +312,7 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if _, err := time.Parse(time.RFC3339Nano, establishedAt); err != nil {
 			return badEstablished()
 		}
-		if peer["fsm-state"] != "ESTABLISHED" {
+		if peer[fieldState] != stateEstablished {
 			return badEstablished()
 		}
 		if plugin15Number(peer["messages-received"]) < 2 {

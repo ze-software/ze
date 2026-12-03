@@ -266,7 +266,7 @@ ze cli -c "monitor traceroute 8.8.8.8 | log | resolve"
 <!-- source: internal/component/cli/model_ping_test.go -- parsePingMonitorArgs -->
 <!-- source: internal/component/cli/model_traceroute_test.go -- parseTracerouteMonitorArgs -->
 
-**Live peer dashboard:** `monitor bgp` in the interactive CLI opens a live dashboard showing router identity, a sortable colour-coded peer table with update rates, and a drill-down detail view. It refreshes every second. Use j/k to move, s/S to sort, Enter for detail, and Esc to exit. The state column renders green for `established`, yellow for the transitional states, and red for `stopped`, `idle`, and `idle-hold`. `idle-hold` is the state a prefix limit leaves a peer in when the family that overflowed asked for no reconnect, so it needs an operator and is coloured like the other down states.
+**Live peer dashboard:** `monitor bgp` in the interactive CLI opens a live dashboard showing router identity, a sortable colour-coded peer table with update rates, and a drill-down detail view. It refreshes every second. Use j/k to move, s/S to sort, Enter for detail, and Esc to exit. The State column shows the BGP session FSM in green for `established`, yellow for `connect`, `active`, `opensent` and `openconfirm`, and red for `idle`. A prefix limit that stops a session with no reconnect configured leaves the session in `idle` and the peer lifecycle in `idle-hold`.
 <!-- source: internal/component/cli/model_dashboard.go -- isDashboardCommand -->
 <!-- source: internal/component/cli/model_dashboard_render.go -- stateStyled -->
 

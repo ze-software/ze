@@ -84,7 +84,7 @@ func TestSessionStuckClearedOnStop(t *testing.T) {
 	clk := newTestClock()
 	sh := newTestSessionHealth("192.0.2.2", clk)
 
-	sh.onStateChange(PeerStateStopped, PeerStateActive)
+	sh.onStateChange(PeerStateStopped, PeerStatePassive)
 
 	clk.Add(testStuckTimeout + 20*time.Millisecond)
 
@@ -117,8 +117,8 @@ func TestSessionFlapDetection(t *testing.T) {
 
 	for range flapThreshold {
 		clk.Add(10 * time.Second)
-		sh.onStateChange(PeerStateEstablished, PeerStateActive)
-		sh.onStateChange(PeerStateActive, PeerStateEstablished)
+		sh.onStateChange(PeerStateEstablished, PeerStatePassive)
+		sh.onStateChange(PeerStatePassive, PeerStateEstablished)
 	}
 
 	warnings := report.Warnings()
@@ -283,13 +283,13 @@ func TestSessionHealthFlapLifetime(t *testing.T) {
 		t.Fatal("expected zero flap count initially")
 	}
 
-	sh.onStateChange(PeerStateEstablished, PeerStateActive)
+	sh.onStateChange(PeerStateEstablished, PeerStatePassive)
 	if sh.FlapCount() != 1 {
 		t.Fatalf("expected 1 flap, got %d", sh.FlapCount())
 	}
 
 	clk.Add(10 * time.Minute)
-	sh.onStateChange(PeerStateActive, PeerStateEstablished)
+	sh.onStateChange(PeerStatePassive, PeerStateEstablished)
 	sh.onStateChange(PeerStateEstablished, PeerStateConnecting)
 	if sh.FlapCount() != 2 {
 		t.Fatalf("expected 2 flaps, got %d", sh.FlapCount())
@@ -306,8 +306,8 @@ func TestSessionFlapNotTriggeredWithSlowTransitions(t *testing.T) {
 
 	for range flapThreshold + 1 {
 		clk.Add(flapWindow + time.Minute)
-		sh.onStateChange(PeerStateEstablished, PeerStateActive)
-		sh.onStateChange(PeerStateActive, PeerStateEstablished)
+		sh.onStateChange(PeerStateEstablished, PeerStatePassive)
+		sh.onStateChange(PeerStatePassive, PeerStateEstablished)
 	}
 
 	warnings := report.Warnings()

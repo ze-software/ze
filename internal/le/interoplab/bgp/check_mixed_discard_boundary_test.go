@@ -32,7 +32,7 @@ func (lab *mixedDiscardBoundaryLab) Query(_ context.Context, peer string, comman
 		return lab.capture, nil
 	}
 	if strings.Contains(query, "show bgp peer list") {
-		return `{"peers":{"172.30.0.9":{"state":"established"},"172.30.0.11":{"state":"established"}}}`, nil
+		return `{"peers":{"172.30.0.9":{"state":"established","peer-state":"established"},"172.30.0.11":{"state":"established","peer-state":"established"}}}`, nil
 	}
 	if strings.Contains(query, "show bgp neighbor") {
 		return "BGP neighbor is 172.30.0.11\nBGP state = Established\nBGP neighbor is 172.30.0.2\n", nil

@@ -100,7 +100,7 @@ func testMRTWinningCollision(t *testing.T, handoffPhase string, overlap bool) {
 		resume = make(chan struct{})
 		var active atomic.Int32
 		peer.SetCallback(func(_, to PeerState) {
-			if to != PeerStateActive {
+			if to != PeerStatePassive {
 				return
 			}
 			if active.Add(1) != 2 {

@@ -51,7 +51,7 @@ func releaseSynchronizedAIGPSource(ctx context.Context, check *interoplab.CheckC
 func aigpPeerSynchronized(output, address string) bool {
 	var detail struct {
 		Peers map[string]struct {
-			State       string  `json:"state"`
+			PeerState   string  `json:"peer-state"`
 			EOR         uint64  `json:"eor-sent"`
 			Established uint64  `json:"connections-established"`
 			Dropped     *uint64 `json:"connections-dropped"`
@@ -61,7 +61,7 @@ func aigpPeerSynchronized(output, address string) bool {
 		return false
 	}
 	peer := detail.Peers[address]
-	return strings.EqualFold(peer.State, "established") && peer.EOR > 0 && peer.Established > 0 && peer.Dropped != nil
+	return peer.PeerState == peerStateEstablished && peer.EOR > 0 && peer.Established > 0 && peer.Dropped != nil
 }
 
 func waitAIGPWire(ctx context.Context, check *interoplab.CheckContext, transitions int) error {

@@ -92,6 +92,7 @@ func runPTYFixtureObserved(environ []string, observe func() error, args ...strin
 
 func validateCLIDashboard() error {
 	const id = "cli-dashboard"
+	const established = `"peer-state": "established"`
 	defer func() { _ = runCLIDashboard(commandStop) }()
 	if err := runCLIDashboard(commandStart); err != nil {
 		return err
@@ -104,12 +105,12 @@ func validateCLIDashboard() error {
 		if hung := hungCommand(readErr); hung != nil {
 			return hung
 		}
-		if strings.Count(peers, `"state": "established"`) == 3 {
+		if strings.Count(peers, established) == 3 {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if strings.Count(peers, `"state": "established"`) != 3 {
+	if strings.Count(peers, established) != 3 {
 		return fmt.Errorf("validation failed: expected three established sessions\n%s", peers)
 	}
 	// The keystrokes are the tape's: the table opens in address order with
@@ -340,6 +341,7 @@ func validateRIBFIB() error {
 
 func validateHealthReports() error {
 	const id = "health-reports"
+	const peer = "stale-prefix-data"
 	defer func() { _ = runHealthReports(commandStop) }()
 	if err := runHealthReports(actionPrepare); err != nil {
 		return err
@@ -355,16 +357,19 @@ func validateHealthReports() error {
 	for range 100 {
 		var warningsErr, peersErr error
 		warnings, warningsErr = cli(env, "show warnings source bgp | no-more | yaml")
-		peers, peersErr = cli(env, "show bgp peer list | no-more | yaml")
+		peers, peersErr = cli(env, "show bgp peer list | no-more | json")
 		if hung := hungCommand(warningsErr, peersErr); hung != nil {
 			return hung
 		}
-		if strings.Contains(warnings, "doctor-bgp-prefix-stale") && strings.Contains(strings.ToLower(peers), "established") {
+		if strings.Contains(warnings, "doctor-bgp-prefix-stale") && requireShowcasePeers(peers, []string{peer}) == nil {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	if err := requireAll(warnings, "doctor-bgp-prefix-stale", "2024-01-01", loopbackPeerAddress); err != nil {
+		return err
+	}
+	if err := requireShowcasePeers(peers, []string{peer}); err != nil {
 		return err
 	}
 	health, _ := cli(env, "show health | no-more | yaml")

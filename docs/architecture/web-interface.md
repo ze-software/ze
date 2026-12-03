@@ -1712,6 +1712,11 @@ tokenizer keeps a double-quoted value as one token, but the engine's
 even quoted: the page writes the comma form.
 <!-- source: internal/component/lg/aspath_pattern.go -- parseASPathPattern -->
 
+For BGP peers, the peers page and peer route header display the lowercase
+session FSM from `show bgp`. `stateClass` applies the up class to `established`
+and the down class to `idle`, `connect`, `active`, `opensent` and `openconfirm`.
+<!-- source: internal/component/lg/render.go -- stateClass -->
+
 The peers page shows session history from three keys `show bgp` already
 answers for each peer: `state-changed`, `connections-dropped` and `last-error`.
 `extractPeers` copies them into `peerRow`, and `peerInfoFrom` into the peer

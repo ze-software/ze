@@ -68,8 +68,8 @@ func validateShowcaseLab() (err error) {
 	return requireShowcasePID(pid)
 }
 
-// awaitShowcasePeers matches each named peer's own state. An unrelated
-// established session cannot stand in for a missing or failed lab peer.
+// awaitShowcasePeers waits for each named peer's established lifecycle state,
+// which follows publication of its forwarding state.
 func awaitShowcasePeers(environ []string, names ...string) error {
 	var last error
 	for range 300 {
@@ -94,8 +94,8 @@ func awaitShowcasePeers(environ []string, names ...string) error {
 func requireShowcasePeers(document string, names []string) error {
 	var answer struct {
 		Peers map[string]struct {
-			Name  string `json:"name"`
-			State string `json:"state"`
+			Name      string `json:"name"`
+			PeerState string `json:"peer-state"`
 		} `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(document), &answer); err != nil {
@@ -105,8 +105,8 @@ func requireShowcasePeers(document string, names []string) error {
 		found := false
 		for _, peer := range answer.Peers {
 			if peer.Name == name {
-				if peer.State != peerEstablished {
-					return fmt.Errorf("showcase peer %s is %s, not established", name, peer.State)
+				if peer.PeerState != peerEstablished {
+					return fmt.Errorf("showcase peer %s has peer-state %q, want established", name, peer.PeerState)
 				}
 				found = true
 				break

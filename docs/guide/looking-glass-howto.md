@@ -140,7 +140,8 @@ The looking glass exposes birdwatcher-style read-only endpoints under `/api/look
 Additional endpoints exist for filtered, exported, and no-export routes, route counts, and BMP-derived tables.
 
 The BGP protocol entry is keyed by the configured peer name. It includes the
-last state transition, the last session error, and live route counts:
+lowercase BGP session FSM state, the last state transition, the last session
+error, and live route counts.
 
 ```json
 {

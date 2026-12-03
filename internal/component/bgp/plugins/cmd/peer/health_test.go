@@ -22,7 +22,7 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
 			{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), State: plugin.PeerStateEstablished},
-			{Address: netip.MustParseAddr("192.0.2.2"), State: plugin.PeerStateActive},
+			{Address: netip.MustParseAddr("192.0.2.2"), State: plugin.PeerStatePassive},
 		},
 	}
 

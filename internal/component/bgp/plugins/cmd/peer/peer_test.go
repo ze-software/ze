@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"encoding/json"
 	"net/netip"
 	"strings"
 	"testing"
@@ -12,8 +13,77 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// VALIDATES: every native per-peer command dispatches to a row carrying the
+// distinct FSM and lifecycle states and the same structured reason.
+func TestPeerAnswersCarryStateKeys(t *testing.T) {
+	const address = "192.0.2.1"
+	const detail = "connection refused"
+	retry := time.Date(2026, 12, 3, 13, 0, 11, 125000000, time.FixedZone("UTC+1", 3600))
+	ctx := newDispatchContext(&mockReactor{
+		peers: []plugin.PeerInfo{{
+			Address:            netip.MustParseAddr(address),
+			ConfiguredFamilies: []family.Family{family.IPv4Unicast},
+			State:              plugin.PeerStateConnecting,
+			FSMState:           fsmstate.Idle,
+			StateReason:        plugin.PeerStateReasonConnectRefused,
+			ReasonDetail:       detail,
+			NextRetry:          retry,
+		}},
+	})
+	for _, tc := range []struct {
+		path      string
+		unwrapped bool
+		keyed     bool
+	}{
+		{path: "show bgp peer list", keyed: true},
+		{path: "show bgp peer " + address + " detail", keyed: true},
+		{path: "show bgp health"},
+		{path: "show bgp peer " + address + " capabilities", unwrapped: true},
+		{path: "show bgp peer " + address + " statistics", unwrapped: true},
+		{path: "show bgp"},
+		{path: "show bgp family ipv4 unicast"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.path+" | json")
+			require.NoError(t, err)
+			raw, ok := resp.Data.(plugin.RawJSON)
+			require.True(t, ok)
+			// The JSON renderer unwraps a sole array, while aggregate and
+			// address-indexed answers retain their containing record.
+			rows := []byte(raw)
+			if !tc.unwrapped {
+				var payload struct {
+					Peers json.RawMessage `json:"peers"`
+				}
+				require.NoError(t, json.Unmarshal(rows, &payload))
+				rows = payload.Peers
+			}
+			var row map[string]any
+			if tc.keyed {
+				var peers map[string]map[string]any
+				require.NoError(t, json.Unmarshal(rows, &peers))
+				require.Len(t, peers, 1)
+				row = peers[address]
+			} else {
+				var peers []map[string]any
+				require.NoError(t, json.Unmarshal(rows, &peers))
+				require.Len(t, peers, 1)
+				row = peers[0]
+			}
+			assert.Equal(t, "idle", row["state"])
+			assert.Equal(t, "connecting", row["peer-state"])
+			assert.Equal(t, "connect-refused", row["state-reason"])
+			assert.Equal(t, detail, row["reason-detail"])
+			assert.Equal(t, "2026-12-03T12:00:11.125Z", row["next-retry"])
+			assert.NotContains(t, row, "fsm-state")
+		})
+	}
+}
 
 // TestBgpHandlerRPCs verifies BGP handler RPCs are registered via init().
 //

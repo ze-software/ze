@@ -513,7 +513,7 @@ func rfc7606Withdraw13(ctx context.Context, args []string) error {
 		plugin.SetEventFormat("parsed")
 	}, func(ctx context.Context, plugin *sdk.Plugin) error {
 		pollCommand13(ctx, plugin, "show bgp peer peer1 detail", 20, 250*time.Millisecond, func(result commandResult13) bool {
-			state, _ := peerField13(result, "state")
+			state, _ := peerField13(result, fieldPeerState)
 			return state == stateEstablished
 		})
 		if _, _, err := plugin.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri add 10.0.0.0/24"); err != nil {

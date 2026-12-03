@@ -41,7 +41,7 @@ func TestEVPNAPIOriginChecksRouteAfterPathIdentifier(t *testing.T) {
 
 func TestQueuedEVPNOriginRefusesInvalidRouteBeforeDraining(t *testing.T) {
 	peer, conn := newGroupUpdatesPeer(t, "10.0.0.2", "false")
-	peer.state.Store(int32(PeerStateActive))
+	peer.state.Store(int32(PeerStatePassive))
 	fam := family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
 	peer.negotiated.Store(&NegotiatedCapabilities{families: map[family.Family]bool{fam: true}})
 	peer.session.negotiated = forwardFixtureNegotiation(peer)
@@ -71,7 +71,7 @@ func TestQueuedEVPNOriginRefusesInvalidRouteBeforeDraining(t *testing.T) {
 // PREVENTS: the queued origin gate dropping the dedicated ES-Import community.
 func TestQueuedEVPNType4PreservesESImportThroughDrain(t *testing.T) {
 	peer, conn := newGroupUpdatesPeer(t, "10.0.0.2", "false")
-	peer.state.Store(int32(PeerStateActive))
+	peer.state.Store(int32(PeerStatePassive))
 	fam := family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
 	peer.negotiated.Store(&NegotiatedCapabilities{families: map[family.Family]bool{fam: true}})
 	peer.session.negotiated = forwardFixtureNegotiation(peer)

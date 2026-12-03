@@ -7,10 +7,13 @@ package cli
 
 import (
 	"cmp"
+	"math"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 )
 
 // dashboardSortColumn identifies which column the peer table is sorted by.
@@ -169,44 +172,13 @@ func compareUptime(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-// The peer state names the dashboard knows, spelled as the daemon prints them
-// (plugin.PeerState.String for the summary, the FSM names for the rest). They
-// are declared once here because two views read them: the rank below and the
-// color the peer table shows the state in (model_dashboard_render.go).
-const (
-	peerStateStopped     = "stopped"
-	peerStateIdle        = "idle"
-	peerStateIdleHold    = "idle-hold"
-	peerStateConnecting  = "connecting"
-	peerStateActive      = "active"
-	peerStateOpenSent    = "opensent"
-	peerStateOpenConfirm = "openconfirm"
-	peerStateEstablished = "established"
-)
-
-// stateRank orders a peer state by how far the session has progressed. That is
-// the order the state enum declares (plugin.PeerState) and the order an operator
-// reads the column in. The printed name instead puts "active" above
-// "established" and "idle-hold" between them, which is alphabet, not progress.
-//
-// A state this table does not know ranks after every state it does. A name the
-// daemon adds therefore shows up at one end, rather than sorting as "stopped".
-func stateRank(state string) int {
-	switch state {
-	case peerStateStopped:
-		return 0
-	case peerStateIdle, peerStateIdleHold:
-		return 1
-	case peerStateConnecting:
-		return 2
-	case peerStateActive:
-		return 3
-	case peerStateOpenSent:
-		return 4
-	case peerStateOpenConfirm:
-		return 5
-	case peerStateEstablished:
-		return 6
+// stateRank orders peers by the RFC 4273 session-state number, with unrecognized
+// values after every known state.
+func stateRank(state string) uint8 {
+	if sessionState, ok := fsmstate.FromText(state); ok {
+		if rank, ok := sessionState.Number(); ok {
+			return rank
+		}
 	}
-	return 7
+	return math.MaxUint8
 }

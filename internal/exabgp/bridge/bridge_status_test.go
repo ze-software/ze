@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // VALIDATES: the bridge answers ExaBGP's `status` with the pinned ExaBGP's bytes.
@@ -41,8 +43,8 @@ func TestStatusAnswersInJSONAsExaBGPDecides(t *testing.T) {
 // statusDetail is what `show bgp peer * detail` answers for two peers, cut to
 // the fields the status line reads.
 const statusDetail = `{"peers":{
- "192.0.2.9":{"remote-as":65002,"local-as":65001,"router-id":"10.0.0.1","fsm-state":"OPENSENT"},
- "127.0.0.1":{"remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","fsm-state":"ESTABLISHED"}}}`
+ "192.0.2.9":{"remote-as":65002,"local-as":65001,"router-id":"10.0.0.1","state":"opensent","peer-state":"connecting"},
+ "127.0.0.1":{"remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}}}`
 
 // TestStatusPeersNameEachPeerAsExaBGPDoes holds ExaBGP's peer key and state:
 // the key of reactor._peers is Neighbor.name() (src/exabgp/bgp/neighbor/neighbor.py,
@@ -62,22 +64,59 @@ func TestStatusPeersNameEachPeerAsExaBGPDoes(t *testing.T) {
 // TestStatusPeersRefuseARowWithoutItsState proves a peer row with no FSM state
 // is an error, never a peer printed with an empty or invented state.
 func TestStatusPeersRefuseARowWithoutItsState(t *testing.T) {
-	_, err := StatusPeers(json.RawMessage(`{"peers":{"127.0.0.1":{"remote-as":1,"local-as":1,"router-id":"1.1.1.1"}}}`))
+	_, err := StatusPeers(json.RawMessage(`{"peers":{"127.0.0.1":{"remote-as":1,"local-as":1,"router-id":"1.1.1.1","peer-state":"stopped"}}}`))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "fsm-state")
+	assert.Contains(t, err.Error(), "carries no state")
 }
 
-// TestStatusReplyIsExaBGPsBytes holds the answer reactor.py `status` writes at
+// VALIDATES: The native FSM state supplies all six ExaBGP state names.
+// PREVENTS: Using the peer lifecycle, shutdown reason, or an unknown state.
+func TestStatusPeersReadsFSMState(t *testing.T) {
+	for _, test := range []struct {
+		native string
+		want   string
+	}{
+		{"idle", "IDLE"},
+		{"connect", "CONNECT"},
+		{"active", "ACTIVE"},
+		{"opensent", "OPENSENT"},
+		{"openconfirm", "OPENCONFIRM"},
+		{"established", "ESTABLISHED"},
+		{"passive", ""},
+		{"ESTABLISHED", ""},
+	} {
+		t.Run(test.native, func(t *testing.T) {
+			detail := json.RawMessage(`{"peers":{"127.0.0.1":{"state":"` + test.native + `"}}}`)
+			peers, err := StatusPeers(detail)
+			if test.want == "" {
+				require.ErrorContains(t, err, "unrecognized state")
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, peers, 1)
+			assert.Equal(t, test.want, peers[0].State)
+		})
+	}
+
+	peers, err := StatusPeers(json.RawMessage(`{"peers":{"127.0.0.1":{"state":"idle","peer-state":"idle-hold","state-reason":"operator-shutdown"}}}`))
+	require.NoError(t, err)
+	require.Len(t, peers, 1)
+	assert.Equal(t, "IDLE", peers[0].State)
+}
+
+// TestStatusReplyUnchangedAcrossStateRename holds the answer reactor.py `status` writes at
 // the pinned ExaBGP, in both forms. Text: one processes.write per line.
 // JSON: json.dumps with its default separators, start_time a float.
-func TestStatusReplyIsExaBGPsBytes(t *testing.T) {
+func TestStatusReplyUnchangedAcrossStateRename(t *testing.T) {
+	peers, err := StatusPeers(json.RawMessage(`{"peers":{"127.0.0.1":{"remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}}}`))
+	require.NoError(t, err)
 	start := time.Unix(1760960000, 250000000)
 	info := statusInfo{
 		uuid:  "0b5c2c8e-7a4e-4f7e-9d2a-3c1e5f6a7b8c",
 		pid:   4242,
 		start: start,
 		now:   start.Add(3*time.Hour + 4*time.Minute + 5*time.Second + 900*time.Millisecond),
-		peers: []StatusPeer{{Name: "neighbor 127.0.0.1 local-ip 127.0.0.1 local-as 65535 peer-as 65535 router-id 127.0.0.1 family-allowed in-open", State: "ESTABLISHED"}},
+		peers: peers,
 	}
 
 	var text bytes.Buffer
@@ -111,4 +150,38 @@ func TestStatusReplyIsExaBGPsBytes(t *testing.T) {
 	text.Reset()
 	info.write(&text, false)
 	assert.True(t, bytes.HasSuffix(text.Bytes(), []byte("Peers: 0\n")), text.String())
+}
+
+// VALIDATES: ExaBGP status and state events carry their established API vocabulary.
+// PREVENTS: Ze peer lifecycle names leaking into an ExaBGP script's output.
+func TestBridgeOutputCarriesNoLifecycleName(t *testing.T) {
+	for _, state := range []string{"stopped", "connecting", "passive", "idle-hold"} {
+		t.Run(state, func(t *testing.T) {
+			peers, err := StatusPeers(json.RawMessage(`{"peers":{"127.0.0.1":{"state":"idle","peer-state":"` + state + `"}}}`))
+			require.NoError(t, err)
+			assert.NotContains(t, string(StatusReply(peers, false)), state)
+			assert.NotContains(t, string(StatusReply(peers, true)), state)
+
+			const base = `{"type":"bgp","bgp":{` + zePeerJSON + `,"peer-state":"`
+			for _, test := range []struct {
+				payload string
+				state   string
+				text    string
+			}{
+				{`"message":{"type":"connected"}`, "connected", "neighbor 10.0.0.2 connected\n"},
+				{`"message":{"type":"state"},"state":"up"`, "up", "neighbor 10.0.0.2 up\n"},
+				{`"message":{"type":"state"},"state":"down","reason":"tcp-failure"`, "down", "neighbor 10.0.0.2 down - closing connection\n"},
+				{`"message":{"type":"fsm"},"fsm":{"from":"CONNECT","to":"ACTIVE"}`, "ACTIVE", ""},
+			} {
+				event := readZeLine(t, base+state+`",`+test.payload+`}}`)
+				log := slogutil.DiscardLogger()
+				assert.Equal(t, test.text, string(event.Line(FormatV4Text, log)))
+				for _, format := range []Format{FormatV4JSON, FormatV6JSON} {
+					line := string(event.Line(format, log))
+					assert.Contains(t, line, `"state": "`+test.state+`"`, "%s: %s", format, test.payload)
+					assert.NotContains(t, line, state, "%s: %s", format, test.payload)
+				}
+			}
+		})
+	}
 }

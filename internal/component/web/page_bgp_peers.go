@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/ze-software/ze/internal/core/bgp/asn"
-
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -137,7 +137,7 @@ func extractPeerEntry(name string, peerTree *config.Tree, group string) peerEntr
 	return pe
 }
 
-// Peer state display strings (config-only v1; future spec adds FSM states).
+// Peer state display strings for rows without a live summary.
 const (
 	peerStateConfigured = "Configured"
 	peerStateDisabled   = "Disabled"
@@ -148,14 +148,22 @@ func peerFlagFromState(pe peerEntry, state string) (string, string) {
 	if pe.Disabled {
 		return "D", flagClassGrey
 	}
+	if sessionState, ok := fsmstate.FromText(state); ok {
+		if sessionState == fsmstate.Established {
+			return "E", flagClassGreen
+		}
+		if sessionState == fsmstate.Idle {
+			return "I", flagClassRed
+		}
+		return "A", flagClassRed
+	}
 	switch state {
-	case "Established":
-		return "E", flagClassGreen
-	case "Idle", "":
+	case "":
 		return "I", flagClassRed
 	case peerStateConfigured:
 		return "C", flagClassGreen
 	default:
+		// Keep the fallback flag for an unrecognized state from the dispatcher.
 		return "A", flagClassYellow
 	}
 }

@@ -262,15 +262,16 @@ func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil {
 		return fmt.Errorf("queue-rail guard: %w", err)
 	}
-	state, ok := row[fieldState].(string)
-	if !ok || (state != "stopped" && state != "connecting" && state != "active" && state != peerStateEstablished && state != "idle-hold") {
-		return fmt.Errorf("peer %s reports state=%v, which is not a peer state", birdAddress, row[fieldState])
-	}
-	if state == peerStateEstablished {
+	state, _ := row[fieldPeerState].(string)
+	switch state {
+	case peerStateEstablished:
 		sent, valid := number(row["eor-sent"])
 		if !valid || sent != 0 {
 			return fmt.Errorf("peer %s already established with eor-sent=%v; queue rail was not exercised", birdAddress, row["eor-sent"])
 		}
+	case "stopped", "connecting", "passive", "idle-hold":
+	default:
+		return fmt.Errorf("peer %s reports invalid peer-state=%v", birdAddress, row[fieldPeerState])
 	}
 	if _, _, err := plugin.UpdateRoute(ctx, "*", "update text "+attributes+" nlri add 10.55.0.0/24"); err != nil {
 		return err

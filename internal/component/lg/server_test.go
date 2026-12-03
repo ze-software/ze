@@ -36,7 +36,10 @@ func mockDispatch() CommandDispatcher {
 			// adds equal received/accepted counts and no filtered count.
 			out = `{"router-id":"1.2.3.4","local-as":65000,"uptime":"1h0m0s","peers-configured":1,"peers-established":1,` +
 				`"peers":[{"name":"peer1","address":"10.0.0.1","remote-as":65001,"description":"","group":"","peer-type":"external",` +
-				`"state":"established","state-changed":"2026-01-15T10:00:00Z","last-error":"","uptime":"1h0m0s",` +
+				`"bgp-version":4,"local-as":65000,"administrative-down":false,"connections-established":1,` +
+				`"state":"established","peer-state":"established","state-reason":"none",` +
+				`"established-at":"2026-01-15T10:00:00Z","state-changed":"2026-01-15T10:00:00Z",` +
+				`"last-error":"","uptime":"1h0m0s","up-down":"1h0m0s",` +
 				`"updates-received":0,"updates-sent":0,"keepalives-received":0,"keepalives-sent":0,` +
 				`"eor-received":0,"eor-sent":0,"connections-dropped":0,` +
 				`"routes-received":100,"routes-accepted":100,"routes-sent":50}]}`

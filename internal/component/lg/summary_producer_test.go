@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -87,11 +88,21 @@ type summaryContractReactor struct {
 }
 
 func (*summaryContractReactor) Peers() []plugin.PeerInfo {
+	establishedAt := time.Date(2026, time.January, 15, 10, 0, 0, 0, time.UTC)
 	return []plugin.PeerInfo{{
-		Name: "peer1", Address: netip.MustParseAddr("10.0.0.1"),
-		PeerAS: rpc.RemoteASOf(65001), PeerType: "external",
-		State: plugin.PeerStateEstablished, Uptime: time.Hour,
-		LastStateChange: time.Date(2026, time.January, 15, 10, 0, 0, 0, time.UTC),
+		Name:                   "peer1",
+		Address:                netip.MustParseAddr("10.0.0.1"),
+		LocalAS:                65000,
+		PeerAS:                 rpc.RemoteASOf(65001),
+		PeerType:               "external",
+		State:                  plugin.PeerStateEstablished,
+		FSMState:               fsmstate.Established,
+		StateReason:            plugin.PeerStateReasonNone,
+		HasEstablished:         true,
+		ConnectionsEstablished: 1,
+		EstablishedAt:          establishedAt,
+		LastStateChange:        establishedAt,
+		Uptime:                 time.Hour,
 	}}
 }
 

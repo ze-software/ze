@@ -19,14 +19,17 @@ func summaryFlat04(ctx context.Context, p *sdk.Plugin) error {
 	_, value, err := pollCommand04(ctx, p, 40, "show bgp", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		peer := findPeer04(data)
-		return status == statusDone && peer != nil && peer["state"] == stateEstablished
+		return status == statusDone && peer != nil && peer[fieldPeerState] == stateEstablished
 	})
 	if err != nil {
 		return err
 	}
 	data, _ := value.(map[string]any)
 	peer := findPeer04(data)
-	if peer == nil || peer["state"] != stateEstablished {
+	if peer == nil {
+		return fmt.Errorf("the peer never reached established: %v", data)
+	}
+	if peer[fieldPeerState] != stateEstablished {
 		return fmt.Errorf("the peer never reached established: %v", data)
 	}
 	if _, ok := data["summary"]; ok {

@@ -87,10 +87,11 @@ default page, rather than one flat switch in the workbench handler.
   row links to `/show/policy/<type>/<name>/`, and every deeper path, policy
   routing's included, falls through to the generic YANG view. The Policy
   section of the navigation lights up for every path under `policy`.
-- Operational columns (state, uptime, prefix counts, message counters) render
-  a placeholder. `peerFlag` colors from config alone: green for configured,
-  grey for disabled. When reactor state is wired in, that function changes to
-  FSM state and most peers stop being green.
+- The Peers and Summary pages read the lowercase session FSM in `state` from
+  `show bgp`. `peerFlagFromState` shows a green E for Established, a red I for
+  Idle and a red A for Connect, Active, OpenSent and OpenConfirm. With no
+  live row, an enabled peer shows a green C for Configured. A disabled peer
+  shows a grey D.
 - `buildPeerActionsHTML` sends the canonical escaped schema-token path in
   `context_path`; templ escapes its JSON attribute. Named links in peer, group,
   policy, user, sysctl and firewall tables use that same path transport, while

@@ -601,7 +601,7 @@ func (p *Peer) runOnce() (runErr error) {
 	if p.settings.Connection.IsActive() {
 		p.setState(PeerStateConnecting)
 	} else {
-		p.setState(PeerStateActive)
+		p.setState(PeerStatePassive)
 	}
 
 	// Consume the Peer-owned inbound slot before dialing. A collision winner

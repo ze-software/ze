@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"image/color"
 	"slices"
 	"testing"
 	"time"
@@ -59,18 +60,56 @@ func TestDashboardSortUptimeByDuration(t *testing.T) {
 }
 
 // VALIDATES: the state column orders by how far the session has progressed.
-// PREVENTS: alphabetical order, which puts "active" above "established" and
-// "idle-hold" between them.
+// PREVENTS: alphabetical order, which puts "idle" after "established".
 func TestDashboardSortStateByProgress(t *testing.T) {
 	peers := []dashboardPeer{
 		{Address: "10.0.0.1", State: "established"},
 		{Address: "10.0.0.2", State: "active"},
-		{Address: "10.0.0.3", State: "idle-hold"},
-		{Address: "10.0.0.4", State: "connecting"},
+		{Address: "10.0.0.3", State: "idle"},
+		{Address: "10.0.0.4", State: "connect"},
 	}
 
 	got := addressesOf(sortDashboardPeers(peers, sortColumnState, true, noRates))
 	assertOrder(t, "state ascending", got, []string{"10.0.0.3", "10.0.0.4", "10.0.0.2", "10.0.0.1"})
+}
+
+// VALIDATES: the dashboard colors all six lower-case session states from show bgp.
+// PREVENTS: a native state missing the color for its stage of the session.
+func TestDashboardColorsNativeFSMStates(t *testing.T) {
+	snapshot, err := parseDashboardSnapshot(`{"peers":[
+		{"state":"idle","peer-state":"connecting"},
+		{"state":"connect","peer-state":"connecting"},
+		{"state":"active","peer-state":"passive"},
+		{"state":"opensent","peer-state":"connecting"},
+		{"state":"openconfirm","peer-state":"connecting"},
+		{"state":"established","peer-state":"established"}
+	]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		state string
+		color color.Color
+	}{
+		{"idle", dashStateRed},
+		{"connect", dashStateYellow},
+		{"active", dashStateYellow},
+		{"opensent", dashStateYellow},
+		{"openconfirm", dashStateYellow},
+		{"established", dashStateGreen},
+	}
+	if len(snapshot.Peers) != len(want) {
+		t.Fatalf("parsed %d peers, want %d", len(snapshot.Peers), len(want))
+	}
+	for i, peer := range snapshot.Peers {
+		if peer.State != want[i].state {
+			t.Errorf("peer %d state: got %q, want %q", i, peer.State, want[i].state)
+		}
+		got, ok := stateColor(peer.State)
+		if !ok || got != want[i].color {
+			t.Errorf("stateColor(%q) = %v, %t, want %v, true", peer.State, got, ok, want[i].color)
+		}
+	}
 }
 
 // VALIDATES: rows whose sorted column holds the same value come out in address

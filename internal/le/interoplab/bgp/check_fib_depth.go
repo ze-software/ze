@@ -1113,7 +1113,7 @@ func requireBIRDRouteWinner(output, prefix, wantProtocol string, wantProtocols [
 }
 
 // parseZePeerSession extracts established/dropped counters from Ze's
-// `show bgp peer <peer> detail` JSON answer, requiring state "established".
+// `show bgp peer <peer> detail` JSON answer, requiring peer-state "established".
 func parseZePeerSession(output, peer string) (zePeerSessionCounters, error) {
 	var document struct {
 		Peers map[string]map[string]any `json:"peers"`
@@ -1125,8 +1125,8 @@ func parseZePeerSession(output, peer string) (zePeerSessionCounters, error) {
 	if !ok {
 		return zePeerSessionCounters{}, fmt.Errorf("ze peer detail omits peer %s", peer)
 	}
-	if row[fieldState] != peerStateEstablished {
-		return zePeerSessionCounters{}, fmt.Errorf("ze peer %s state is %v, want %s", peer, row[fieldState], peerStateEstablished)
+	if row[fieldPeerState] != peerStateEstablished {
+		return zePeerSessionCounters{}, fmt.Errorf("ze peer %s peer-state is %v, want %s", peer, row[fieldPeerState], peerStateEstablished)
 	}
 	established, estOK := number(row[zeFieldConnectionsEstablished])
 	if !estOK {

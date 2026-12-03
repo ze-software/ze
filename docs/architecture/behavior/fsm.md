@@ -44,15 +44,15 @@ buffering, and the replacement for RFC 4271's `ConnectRetryTimer`), see
 
 ## States
 
-| State | Value | Description |
-|-------|-------|-------------|
-| IDLE | 0x01 | Initial state, no connection |
-| ACTIVE | 0x02 | Listening for incoming connection |
-| CONNECT | 0x04 | Attempting outgoing connection |
-| OPENSENT | 0x08 | OPEN sent, waiting for peer OPEN |
-| OPENCONFIRM | 0x10 | OPEN received, waiting for KEEPALIVE |
-| ESTABLISHED | 0x20 | Session established, exchanging routes |
-<!-- source: internal/component/bgp/fsm/state.go -- StateIdle=0x01, StateActive=0x02, StateConnect=0x04, StateOpenSent=0x08, StateOpenConfirm=0x10, StateEstablished=0x20 -->
+| State | Internal value | Native peer `state` | RFC 4273 `bgpPeerState` | Description |
+|-------|----------------|-----------------------|-------------------------|-------------|
+| IDLE | 0x01 | `idle` | 1 | Initial state, no connection |
+| ACTIVE | 0x02 | `active` | 3 | Listening for incoming connection |
+| CONNECT | 0x04 | `connect` | 2 | Attempting outgoing connection |
+| OPENSENT | 0x08 | `opensent` | 4 | OPEN sent, waiting for peer OPEN |
+| OPENCONFIRM | 0x10 | `openconfirm` | 5 | OPEN received, waiting for KEEPALIVE |
+| ESTABLISHED | 0x20 | `established` | 6 | Session established, exchanging routes |
+<!-- source: internal/core/bgp/fsmstate/fsmstate.go -- Idle, Active, Connect, OpenSent, OpenConfirm, Established, stateSpecs, State.String, State.LowerString, State.Number -->
 
 ---
 

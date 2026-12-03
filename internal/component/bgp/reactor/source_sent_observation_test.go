@@ -27,7 +27,7 @@ func TestSentObservationRemovalJoinsOriginalSession(t *testing.T) {
 		joinSentObservations(context.Context) error
 	})
 	require.True(t, supported, "original Peer lacks SENT publication lifetime")
-	peer.state.Store(int32(PeerStateActive))
+	peer.state.Store(int32(PeerStatePassive))
 	require.Nil(t, peer.currentSession(), "pre-UP control must have no receipt-producing Session")
 	require.True(t, publication.BeginSentObservation(), "SENT before UP or receipt capture must remain observable")
 	held := true
@@ -101,7 +101,7 @@ func TestRawSentBeforeSourceReceiptCaptureReachesRouting(t *testing.T) {
 	writer := &observedBGPWriter{session: session, writer: conn}
 	session.wireWriter = writer
 	session.bufWriter = bufio.NewWriterSize(writer, 4096)
-	peer.state.Store(int32(PeerStateActive))
+	peer.state.Store(int32(PeerStatePassive))
 	peer.enterEstablished(session)
 	require.Equal(t, PeerStateEstablished, peer.State())
 	require.True(t, peer.shouldQueue(), "ordinary replay gate must still be closed")

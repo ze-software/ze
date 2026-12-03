@@ -129,16 +129,16 @@ func TestPeerEventsIncrementChurnCounters(t *testing.T) {
 	assert.Equal(t, 3.0, updates.Value(), "three received UPDATEs must count as three")
 
 	// Session churn: Active -> Established records an establishment + transition.
-	peer.updatePeerStateMetric(PeerStateActive, PeerStateEstablished)
+	peer.updatePeerStateMetric(PeerStatePassive, PeerStateEstablished)
 	est := reg.counterVec("ze_peer_sessions_established_total").get(label)
 	require.NotNil(t, est, "reaching Established must create the established series")
 	assert.Equal(t, 1.0, est.Value(), "reaching Established must increment the established counter")
-	trans := reg.counterVec("ze_peer_state_transitions_total").get(label, "active", "established")
-	require.NotNil(t, trans, "the active->established transition series must exist")
+	trans := reg.counterVec("ze_peer_state_transitions_total").get(label, "passive", "established")
+	require.NotNil(t, trans, "the passive->established transition series must exist")
 	assert.Equal(t, 1.0, trans.Value())
 
 	// Session churn: Established -> Active records a flap.
-	peer.updatePeerStateMetric(PeerStateEstablished, PeerStateActive)
+	peer.updatePeerStateMetric(PeerStateEstablished, PeerStatePassive)
 	flaps := reg.counterVec("ze_peer_session_flaps_total").get(label)
 	require.NotNil(t, flaps, "dropping from Established must create the flap series")
 	assert.Equal(t, 1.0, flaps.Value(), "one drop from Established must count as one flap")

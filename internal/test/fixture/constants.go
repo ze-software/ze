@@ -183,7 +183,8 @@ const (
 	fieldSeverity           = "severity"   // The severity field of a diagnostic, a doctor check or a finding.
 	fieldSource             = "source"     // The field in a payload.
 	fieldStage              = "stage"
-	fieldState              = "state" // The peer or interface field in a payload.
+	fieldState              = "state" // State in a command answer or event payload.
+	fieldPeerState          = "peer-state"
 	fieldStatus             = "status"
 	fieldTimeout            = "timeout"
 	fieldTop                = "top" // The field in a payload.
@@ -195,6 +196,7 @@ const (
 	fieldVRPCount           = "vrp-count"
 	fieldValue              = "value"
 	fieldWritten            = "written"
+	bgpStateEstablished     = "ESTABLISHED" // The spelling used by an FSM transition event.
 	linkStateDown           = "down"
 	messageTypeUpdateRPKI   = "update-rpki"
 	namespaceBGP            = "bgp"
@@ -207,9 +209,11 @@ const (
 	sourceConfig            = "config"  // The origin recorded for a config node.
 	sourceGroup             = "group"   // The origin recorded for a config node.
 	sourcePeer              = "peer"    // The origin recorded for a config node.
-	stateActive             = "active"  // The BGP peer state while it waits to accept or open its connection.
+	stateActive             = "active"
 	stateEstablished        = "established"
 	stateNotSynchronized    = "not-synchronized"
+	stateOpenConfirm        = "openconfirm"
+	statePassive            = "passive" // The BGP peer lifecycle while waiting for an incoming connection.
 	statusCommitted         = "committed"
 	statusDone              = "done"
 	statusError             = "error" // The status a dispatch returns.

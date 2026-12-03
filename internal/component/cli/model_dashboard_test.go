@@ -35,6 +35,7 @@ func TestDashboardParseSnapshot(t *testing.T) {
       "address": "10.0.0.2",
       "remote-as": 65002,
       "state": "active",
+      "peer-state": "passive",
       "uptime": "0s",
       "updates-received": 0,
       "updates-sent": 0,

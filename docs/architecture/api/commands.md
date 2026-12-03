@@ -2050,6 +2050,22 @@ request peer <sel> flush           # Wait for forward pool to drain (barrier)
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- peer RPCs -->
 
+`show bgp`, `show bgp family <afi> <safi>`, and the peer list, detail, health,
+capabilities and statistics answers report two states for each peer:
+
+| Key | Meaning |
+|-----|---------|
+| `state` | BGP session state: `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. A peer without a session reports `idle`. |
+| `peer-state` | Ze peer lifecycle: `stopped`, `connecting`, `passive`, `established` or `idle-hold`. A passive peer waiting for an inbound session can report `state` as `active` and `peer-state` as `passive`. |
+| `state-reason` | Reason code for the current state, or `none` when no reason applies. |
+| `reason-detail` | Additional reason text, when available. |
+| `next-retry` | The next retry deadline as an RFC 3339 timestamp, when available. |
+
+The peer history command reports recorded transitions with uppercase names in
+`from` and `to` and the recorded transition `reason`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, handleBgpPeerDetail, handlePeerHistory -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, handleBgpPeerCapabilities, handleBgpPeerStatistics -->
+
 `show bgp` answers one row per peer. Two of its keys carry what the operator
 configured to identify the peer, and each has one source:
 
@@ -4316,7 +4332,7 @@ either level.
 
 | Alias | Fields selected |
 |-------|-----------|
-| `summary` | Router and family aggregates and a peer table with session state, establishment time, wire counters, queue depths and prefix counts. |
+| `summary` | Router and family aggregates and a peer table with `state`, `peer-state`, `state-reason`, establishment time, wire counters, queue depths and prefix counts. |
 | `peers` | The complete peer rows under `peers`. |
 
 The BGP RPKI plugin declares a third, `summary` on `show bgp rpki`, over the

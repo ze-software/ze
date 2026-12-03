@@ -28,8 +28,8 @@ func init() {
 //
 // The answer carries one row for each peer under "peers", beside the two
 // aggregate counts (handleShowBGPHealth), so it is `tab` and the row operators
-// apply: `| count` answers the peer count and `| match Idle | count` answers
-// how many are not established.
+// apply: `| count` answers the peer count. The aggregate `not-established`
+// counts peers whose lifecycle has not reached established.
 //
 // The declaration sits on `show bgp health`, which is LONGER than the empty
 // declaration registerShapes writes for the same path as a child of `show bgp`
@@ -44,7 +44,10 @@ func registerHealthShape() {
 	// name with the row, so they order alphabetically and no second declaration
 	// is owed (tableStyle.declaredKeys, internal/component/command/pipe_table.go).
 	command.RegisterColumns([]string{cmdBgpHealth},
-		command.ColumnOrder{fieldPeer, fieldState, "as", fieldUptime},
+		command.ColumnOrder{
+			fieldPeer, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
+			"as", fieldUptime,
+		},
 	)
 
 	// "peer" holds the peer address as a bare string, which is the one form
@@ -61,15 +64,14 @@ func handleShowBGPHealth(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 	notEstablished := 0
 	for i := range peers {
 		p := &peers[i]
-		state := p.State.String()
 		if p.State != plugin.PeerStateEstablished {
 			notEstablished++
 		}
 		row := map[string]any{
 			fieldPeer:   p.Address.String(),
-			fieldState:  state,
 			fieldUptime: p.Uptime.Truncate(time.Second).String(),
 		}
+		addPeerStateFields(row, p)
 		// A dynamic peer whose OPEN has not arrived has no AS yet, so its row
 		// names none rather than AS 0.
 		if peerAS, known := p.PeerAS.ASN(); known {

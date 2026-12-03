@@ -196,7 +196,7 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		forwardWorkersActive: reg.Gauge("ze_forward_workers_active", "Active forward pool workers."),
 		poolUsedRatio:        reg.Gauge("ze_bgp_pool_used_ratio", "Overflow pool utilization (0.0 = empty, 1.0 = full)."),
 
-		peerState:     reg.GaugeVec("ze_peer_state", "Peer FSM state (0=stopped, 1=connecting, 2=active, 3=established).", []string{metricLabelPeer}),
+		peerState:     reg.GaugeVec("ze_peer_state", "Peer lifecycle state (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold).", []string{metricLabelPeer}),
 		peerMsgRecv:   reg.CounterVec("ze_peer_messages_received_total", "BGP messages received from peer.", []string{metricLabelPeer, metricLabelType}),
 		peerMsgSent:   reg.CounterVec("ze_peer_messages_sent_total", "BGP messages sent to peer.", []string{metricLabelPeer, metricLabelType}),
 		overflowItems: reg.GaugeVec("ze_bgp_overflow_items", "Items in per-destination overflow buffer.", []string{metricLabelPeer}),
@@ -205,7 +205,7 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		// Session lifecycle
 		sessionsEstablished: reg.CounterVec("ze_peer_sessions_established_total", "Times session reached Established.", []string{metricLabelPeer}),
 		sessionFlaps:        reg.CounterVec("ze_peer_session_flaps_total", "Sessions dropped from Established.", []string{metricLabelPeer}),
-		stateTransitions:    reg.CounterVec("ze_peer_state_transitions_total", "Peer state transitions.", []string{metricLabelPeer, "from", "to"}),
+		stateTransitions:    reg.CounterVec("ze_peer_state_transitions_total", "Peer lifecycle state transitions.", []string{metricLabelPeer, "from", "to"}),
 		notifSent:           reg.CounterVec("ze_peer_notifications_sent_total", "NOTIFICATION messages sent.", []string{metricLabelPeer, metricLabelCode, metricLabelSubcode}),
 		notifRecv:           reg.CounterVec("ze_peer_notifications_received_total", "NOTIFICATION messages received.", []string{metricLabelPeer, metricLabelCode, metricLabelSubcode}),
 		sessionDuration:     reg.GaugeVec("ze_peer_session_duration_seconds", "Seconds since session established.", []string{metricLabelPeer}),

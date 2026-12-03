@@ -59,8 +59,8 @@ const (
 	PeerStateStopped PeerState = iota
 	// PeerStateConnecting means the peer is attempting to connect.
 	PeerStateConnecting
-	// PeerStateActive means the peer is waiting for incoming connection.
-	PeerStateActive
+	// PeerStatePassive means the peer is waiting for an incoming connection.
+	PeerStatePassive
 	// PeerStateEstablished means the BGP session is established.
 	PeerStateEstablished
 	// PeerStateIdleHold means the peer is deliberately down and is trying
@@ -83,7 +83,7 @@ const (
 const (
 	peerStateNameStopped     = "stopped"
 	peerStateNameConnecting  = "connecting"
-	peerStateNameActive      = "active"
+	peerStateNamePassive     = "passive"
 	peerStateNameEstablished = "established"
 	peerStateNameIdleHold    = "idle-hold"
 )
@@ -94,8 +94,8 @@ func (s PeerState) String() string {
 		return peerStateNameStopped
 	case PeerStateConnecting:
 		return peerStateNameConnecting
-	case PeerStateActive:
-		return peerStateNameActive
+	case PeerStatePassive:
+		return peerStateNamePassive
 	case PeerStateEstablished:
 		return peerStateNameEstablished
 	case PeerStateIdleHold:

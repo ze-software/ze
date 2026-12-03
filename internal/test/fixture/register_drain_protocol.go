@@ -858,9 +858,9 @@ func awaitBGPPeerReady(ctx context.Context, plugin *sdk.Plugin, peerName string,
 			last = err.Error()
 			return false
 		}
-		state, _ := detail["state"].(string)
-		if !strings.EqualFold(state, "Established") {
-			last = peerName + " state=" + state
+		state, _ := detail[fieldPeerState].(string)
+		if state != stateEstablished {
+			last = peerName + " peer-state=" + state
 			return false
 		}
 		eorRaw, _ := detail["eor-sent"].(float64)

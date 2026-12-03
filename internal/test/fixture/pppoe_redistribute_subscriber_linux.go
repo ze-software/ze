@@ -75,7 +75,7 @@ func redistPPPoEScenario(ctx context.Context, plugin *sdk.Plugin, access, endpoi
 			return false
 		}
 		for _, row := range rows {
-			if row["fsm-state"] == "ESTABLISHED" {
+			if row[fieldState] == stateEstablished {
 				return true
 			}
 		}

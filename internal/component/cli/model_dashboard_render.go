@@ -9,10 +9,10 @@ import (
 	"image/color"
 	"strconv"
 
-	"github.com/ze-software/ze/internal/core/bgp/asn"
-
 	"charm.land/lipgloss/v2"
 
+	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -198,8 +198,10 @@ func renderPeerRow(p dashboardPeer, cols []dashboardColumnDef, ds *dashboardStat
 		if selected {
 			style = dashSelectedStyle
 		}
-		if fg, ok := stateColor(p.State); ok && c.col == sortColumnState {
-			style = style.Foreground(fg)
+		if c.col == sortColumnState {
+			if fg, ok := stateColor(p.State); ok {
+				style = style.Foreground(fg)
+			}
 		}
 		parts = append(parts, style.Render(cell))
 	}
@@ -247,15 +249,21 @@ func peerColumnValue(p dashboardPeer, col dashboardSortColumn, ds *dashboardStat
 // back to the terminal default. The peer table merges this color into the row's
 // own style, so one escape carries both and nothing resets mid-row.
 func stateColor(state string) (color.Color, bool) {
-	switch state {
-	case peerStateEstablished:
-		return dashStateGreen, true
-	case peerStateConnecting, peerStateActive, peerStateOpenSent, peerStateOpenConfirm:
-		return dashStateYellow, true
-	case peerStateStopped, peerStateIdle, peerStateIdleHold:
-		return dashStateRed, true
+	sessionState, ok := fsmstate.FromText(state)
+	if !ok {
+		return nil, false
 	}
-	return nil, false
+	switch sessionState {
+	case fsmstate.Established:
+		return dashStateGreen, true
+	case fsmstate.Connect, fsmstate.Active, fsmstate.OpenSent, fsmstate.OpenConfirm:
+		return dashStateYellow, true
+	case fsmstate.Idle:
+		return dashStateRed, true
+	default:
+		// An unrecognized state from the dispatcher has no color.
+		return nil, false
+	}
 }
 
 // stateStyled returns the state string with its color applied. The detail view

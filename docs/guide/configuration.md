@@ -1187,10 +1187,11 @@ the exemption does nothing, and Ze logs that at configure time naming the peer.
 
 The peer `shutdown` container holds the peer down while it is present. Ze opens
 no session, answers an inbound connection with Cease subcode 5 (Connection
-Rejected, RFC 4486 Section 4), and the peer state reads `idle-hold`. A commit
-that adds the container to a peer whose session is up closes it with Cease
-subcode 2 (Administrative Shutdown) carrying `message` as the RFC 9003
-Shutdown Communication. A commit that removes it lets the peer connect.
+Rejected, RFC 4486 Section 4), and reports `state: idle` and
+`peer-state: idle-hold`. A commit that adds the container to a peer whose
+session is up closes it with Cease subcode 2 (Administrative Shutdown)
+carrying `message` as the RFC 9003 Shutdown Communication. A commit that
+removes it lets the peer connect.
 
 ```
 peer edge1 {
@@ -1463,11 +1464,11 @@ withdrawals never reach consumers, so neither may change the installed count.
 
 #### After a prefix teardown, the peer stays down
 
-A session stopped by a prefix limit does not come back on its own. The peer
-state reads `idle-hold`, `ze show warnings` names the family that stopped it,
-and the log says `peer held down`. An operator brings the peer back by
-recreating it: raise that family's `maximum` and commit, or delete and add the
-peer.
+A session stopped by a prefix limit does not come back on its own. Peer
+commands report `state: idle` and `peer-state: idle-hold`. `ze show warnings`
+names the family that stopped it, and the log says `peer held down`. To
+recreate the peer, raise that family's `maximum` and commit, or delete and add
+the peer.
 
 This is the default because a peer that reconnects into the same limit exceeds
 it again and flaps. To ask for the reconnect anyway:

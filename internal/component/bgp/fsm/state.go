@@ -8,7 +8,10 @@
 // specified in Section 8.2.2.
 package fsm
 
-import "github.com/ze-software/ze/internal/core/textbuf"
+import (
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
 
 // State represents the BGP FSM state.
 // Values are bit flags for efficient comparison and logging.
@@ -20,58 +23,40 @@ import "github.com/ze-software/ze/internal/core/textbuf"
 //   - OpenSent: TCP connection established, OPEN sent, waiting for peer OPEN
 //   - OpenConfirm: OPEN received, waiting for KEEPALIVE
 //   - Established: Peers can exchange UPDATE, NOTIFICATION, KEEPALIVE
-type State int
+type State = fsmstate.State
 
 // FSM states per RFC 4271 Section 8.2.2.
 const (
 	// StateIdle: RFC 4271 Section 8.2.2 "Idle state"
 	// Initially, BGP FSM is in Idle state. In this state, BGP FSM refuses
 	// all incoming BGP connections. No resources are allocated to the peer.
-	StateIdle State = 0x01
+	StateIdle = fsmstate.Idle
 
 	// StateActive: RFC 4271 Section 8.2.2 "Active State"
 	// BGP FSM is trying to acquire a peer by listening for, and accepting,
 	// a TCP connection. Entered from Idle via ManualStart_with_PassiveTcpEstablishment.
-	StateActive State = 0x02
+	StateActive = fsmstate.Active
 
 	// StateConnect: RFC 4271 Section 8.2.2 "Connect State"
 	// BGP FSM is waiting for the TCP connection to be completed.
 	// Entered from Idle via ManualStart or AutomaticStart events.
-	StateConnect State = 0x04
+	StateConnect = fsmstate.Connect
 
 	// StateOpenSent: RFC 4271 Section 8.2.2 "OpenSent"
 	// BGP FSM waits for an OPEN message from its peer.
 	// Entered after TCP connection succeeds and OPEN message is sent.
-	StateOpenSent State = 0x08
+	StateOpenSent = fsmstate.OpenSent
 
 	// StateOpenConfirm: RFC 4271 Section 8.2.2 "OpenConfirm State"
 	// BGP waits for a KEEPALIVE or NOTIFICATION message.
 	// Entered after receiving a valid OPEN and sending KEEPALIVE.
-	StateOpenConfirm State = 0x10
+	StateOpenConfirm = fsmstate.OpenConfirm
 
 	// StateEstablished: RFC 4271 Section 8.2.2 "Established State"
 	// BGP FSM can exchange UPDATE, NOTIFICATION, and KEEPALIVE messages.
 	// Entered after receiving KEEPALIVE in OpenConfirm state.
-	StateEstablished State = 0x20
+	StateEstablished = fsmstate.Established
 )
-
-var stateNames = map[State]string{
-	StateIdle:        "IDLE",
-	StateActive:      "ACTIVE",
-	StateConnect:     "CONNECT",
-	StateOpenSent:    "OPENSENT",
-	StateOpenConfirm: "OPENCONFIRM",
-	StateEstablished: "ESTABLISHED",
-}
-
-// String returns a human-readable state name.
-func (s State) String() string {
-	if name, ok := stateNames[s]; ok {
-		return name
-	}
-	var b textbuf.Buffer
-	return b.Reset().Str("UNKNOWN(").Int(int64(s)).Byte(')').String()
-}
 
 // Event represents a BGP FSM event.
 //

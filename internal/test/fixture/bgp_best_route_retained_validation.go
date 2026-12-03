@@ -341,10 +341,9 @@ func bgpRetainedPurge(ctx context.Context, plugin *sdk.Plugin, address string, o
 	if err := restarted.Close(); err != nil {
 		return err
 	}
-	// The source is configured passive. Active means its preceding Session
-	// completed its DOWN and joins before this next accept cycle started.
-	if err := p12WaitPeerField(ctx, plugin, p12Peer{name: peerNameSource, addr: original.Peer}, "state",
-		func(value any) bool { return value == stateActive }, "empty GR successor to finish its DOWN"); err != nil {
+	// The next passive accept cycle follows DOWN and the joins of the preceding session.
+	if err := p12WaitPeerField(ctx, plugin, p12Peer{name: peerNameSource, addr: original.Peer}, fieldPeerState,
+		func(value any) bool { return value == statePassive }, "empty GR successor to finish its DOWN"); err != nil {
 		return err
 	}
 	return quiesce(ctx, plugin)

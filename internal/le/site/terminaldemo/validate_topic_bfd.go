@@ -24,7 +24,7 @@ type networkBFDSession struct {
 }
 
 type networkBGPPeer struct {
-	State                  string `json:"state"`
+	PeerState              string `json:"peer-state"`
 	ConnectionsEstablished uint64 `json:"connections-established"`
 	NegotiatedHoldTime     uint64 `json:"negotiated-hold-time"`
 	LastNotification       *struct {
@@ -43,6 +43,9 @@ func networkFRRPeer() (networkBGPPeer, error) {
 	peer, ok := answer.Peers[showcaseFRRPeerAddress]
 	if !ok {
 		return peer, fmt.Errorf("FRR BGP peer is absent")
+	}
+	if peer.PeerState == "" {
+		return peer, fmt.Errorf("FRR BGP peer lacks peer-state")
 	}
 	return peer, nil
 }
@@ -144,12 +147,12 @@ func observeTopicBFD(stage string) error {
 		}
 		switch stage {
 		case stageHealthy:
-			if session.State == "up" && session.Profile == "fast" && session.TXPackets > 0 && session.RXPackets > 0 && peer.State == peerEstablished {
+			if session.State == "up" && session.Profile == "fast" && session.TXPackets > 0 && session.RXPackets > 0 && peer.PeerState == peerEstablished {
 				return nil
 			}
 		case "failed":
 			for _, transition := range session.Transitions {
-				if transition.From == "up" && transition.To == "down" && transition.Diag == "control-detection-time-expired" && peer.State != peerEstablished && peer.LastNotification != nil && peer.LastNotification.Code == 6 && peer.LastNotification.Subcode == 10 {
+				if transition.From == "up" && transition.To == "down" && transition.Diag == "control-detection-time-expired" && peer.PeerState != peerEstablished && peer.LastNotification != nil && peer.LastNotification.Code == 6 && peer.LastNotification.Subcode == 10 {
 					return nil
 				}
 			}
@@ -183,7 +186,10 @@ func checkTopicBFD() error {
 	if err != nil {
 		return err
 	}
-	if before.State != peerEstablished || before.NegotiatedHoldTime <= 8 {
+	if before.PeerState != peerEstablished {
+		return fmt.Errorf("BFD needs an established peer with hold time longer than failure deadline: %+v", before)
+	}
+	if before.NegotiatedHoldTime <= 8 {
 		return fmt.Errorf("BFD needs an established peer with hold time longer than failure deadline: %+v", before)
 	}
 	frrBefore, err := readNetworkFRRSessionCounters()

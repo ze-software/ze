@@ -92,7 +92,7 @@ func (sh *sessionHealth) onStateChange(from, to PeerState) {
 		report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
 		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 
-	case PeerStateConnecting, PeerStateActive:
+	case PeerStateConnecting, PeerStatePassive:
 		if from == PeerStateEstablished {
 			sh.recordFlapLocked()
 		}

@@ -339,8 +339,8 @@ func plugin15SourceMissing(ctx context.Context, p *sdk.Plugin, message string) e
 	if !ok {
 		lastRead = "never"
 	}
-	return fmt.Errorf("%s; source session state=%v fsm-state=%v updates-received=%v keepalives-received=%v last-read=%v",
-		message, row["state"], row["fsm-state"], row["updates-received"], row["keepalives-received"], lastRead)
+	return fmt.Errorf("%s; source session state=%v peer-state=%v updates-received=%v keepalives-received=%v last-read=%v",
+		message, row[fieldState], row[fieldPeerState], row["updates-received"], row["keepalives-received"], lastRead)
 }
 
 // plugin15AssertRouteAbsent waits for Adj-RIB-In to hold no path for prefix.

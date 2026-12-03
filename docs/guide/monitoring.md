@@ -11,7 +11,7 @@ ze cli -c "monitor bgp"
 
 The dashboard refreshes every second and shows router identity plus a sortable, color-coded peer table with update rates. Keys: j/k moves, s/S sorts, Enter opens detail, and Esc exits.
 
-Each column sorts by the value it holds, not by the text it prints. Addresses sort numerically, so 10.0.0.9 comes before 10.0.0.10 and every IPv4 peer comes before every IPv6 one. Uptime sorts by duration, so 59s comes before 1m0s. State sorts by how far the session has progressed, from stopped to established. Rows that hold the same value in the sorted column come out in address order. The highlighted peer therefore stays under the cursor from one refresh to the next, and when you change the sort column or reverse the direction.
+Addresses sort numerically, so 10.0.0.9 comes before 10.0.0.10 and every IPv4 peer comes before every IPv6 one. Uptime sorts by duration, so 59s comes before 1m0s. State uses the session order from RFC 4273: Idle, Connect, Active, OpenSent, OpenConfirm, Established. Rows that hold the same value in the sorted column come out in address order. The highlighted peer stays under the cursor from one refresh to the next, and when you change the sort column or reverse the direction.
 <!-- source: internal/component/cli/model_dashboard.go -- isDashboardCommand, dashboardPollInterval -->
 <!-- source: internal/component/cli/model_dashboard_sort.go -- comparePeers -->
 
@@ -526,7 +526,7 @@ suppression counts as a completed batch because its old output was retired.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_peer_state` | gauge | `peer` | FSM state (0=stopped, 1=connecting, 2=active, 3=established) |
+| `ze_peer_state` | gauge | `peer` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
 | `ze_peer_messages_received_total` | counter | `peer`, `type` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
 | `ze_peer_messages_sent_total` | counter | `peer`, `type` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
 
@@ -536,13 +536,15 @@ suppression counts as a completed batch because its old output was retired.
 |--------|------|--------|-------------|
 | `ze_peer_sessions_established_total` | counter | `peer` | Times the session reached Established |
 | `ze_peer_session_flaps_total` | counter | `peer` | Sessions dropped from Established |
-| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to` | Peer FSM state transitions |
+| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to` | Peer lifecycle transitions. The state labels are `stopped`, `connecting`, `passive`, `established` and `idle-hold`. |
 | `ze_peer_notifications_sent_total` | counter | `peer`, `code`, `subcode` | NOTIFICATION messages sent |
 | `ze_peer_notifications_received_total` | counter | `peer`, `code`, `subcode` | NOTIFICATION messages received |
 | `ze_peer_session_duration_seconds` | gauge | `peer` | Seconds since the session established |
 | `ze_bgp_open_in_established_total` | counter | `peer` | OPEN messages refused because the connection was already in Established or OpenConfirm |
 | `ze_bgp_open_rejected_bad_peer_as_total` | counter | `peer` | OPEN messages refused with NOTIFICATION 2/2 Bad Peer AS |
 | `ze_bgp_connect_retry_counter` | gauge | `peer` | RFC 4271 ConnectRetryCounter: times this peer has tried to establish a session since the last operator start or stop |
+
+Match `passive` in lifecycle transition queries that used to match `active`.
 
 A non-zero `ze_bgp_open_in_established_total` names a peer that tried to
 re-negotiate mid-session. Ze answers it with a Cease and closes the connection.

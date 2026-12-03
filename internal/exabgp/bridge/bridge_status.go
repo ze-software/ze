@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -81,7 +82,7 @@ type statusDetailRow struct {
 	LocalAS  *asn.Number `json:"local-as"`
 	RemoteAS *asn.Number `json:"remote-as"`
 	RouterID string      `json:"router-id"`
-	FSMState string      `json:"fsm-state"`
+	State    string      `json:"state"`
 }
 
 // errStatusStandalone is the refusal of `status` by the standalone runner
@@ -102,8 +103,8 @@ var errStatusDetail = errors.New("the bridge cannot list the peers for `status`"
 //
 // `in-open` because ze negotiates no multi-session. ExaBGP lists its peers in
 // configuration order, which ze's answer, a map keyed by address, does not
-// carry, so the peers are ordered by address. A row without its FSM state is
-// an error: a peer printed with a state ze never reported would be a guess.
+// carry, so the peers are ordered by address. A missing or unrecognized FSM
+// state is an error.
 func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 	// The engine may carry the document as one JSON string; it is unwrapped
 	// once, as every other reader of a dispatch answer does.
@@ -130,12 +131,18 @@ func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 	peers := make([]StatusPeer, 0, len(addresses))
 	for _, address := range addresses {
 		row := answer.Peers[address.String()]
-		if row.FSMState == "" {
+		if row.State == "" {
 			var tb textbuf.Buffer
 			return nil, errors.Join(errStatusDetail,
-				errors.New(tb.Str("peer ").Addr(address).Str(" carries no fsm-state").String()))
+				errors.New(tb.Str("peer ").Addr(address).Str(" carries no state").String()))
 		}
-		peers = append(peers, StatusPeer{Name: statusPeerName(address, &row), State: row.FSMState})
+		state, ok := fsmstate.FromText(row.State)
+		if !ok {
+			var tb textbuf.Buffer
+			return nil, errors.Join(errStatusDetail,
+				errors.New(tb.Str("peer ").Addr(address).Str(" carries an unrecognized state: ").Str(row.State).String()))
+		}
+		peers = append(peers, StatusPeer{Name: statusPeerName(address, &row), State: state.String()})
 	}
 	return peers, nil
 }

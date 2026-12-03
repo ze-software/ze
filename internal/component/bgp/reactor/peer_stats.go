@@ -528,7 +528,7 @@ func (p *Peer) ClearStats() {
 
 // peerStateNames lists all PeerState.String() values for metric label cleanup.
 var peerStateNames = []string{
-	peerStateNameStopped, peerStateNameConnecting, peerStateNameActive,
+	peerStateNameStopped, peerStateNameConnecting, peerStateNamePassive,
 	peerStateNameEstablished, peerStateNameIdleHold,
 }
 

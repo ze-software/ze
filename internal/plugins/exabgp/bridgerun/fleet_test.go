@@ -584,7 +584,7 @@ func TestFleetAnswersStatusFromZesPeerList(t *testing.T) {
 
 	rec := &recorder{answers: map[string]json.RawMessage{
 		bridge.StatusPeerCommand: json.RawMessage(`{"peers":{"192.0.2.9":{"local-ip":"192.0.2.1",` +
-			`"local-as":65001,"remote-as":65002,"router-id":"10.0.0.1","fsm-state":"OPENCONFIRM"}}}`),
+			`"local-as":65001,"remote-as":65002,"router-id":"10.0.0.1","state":"openconfirm","peer-state":"connecting","state-reason":"none"}}}`),
 	}}
 	fleet := New(slogutil.DiscardLogger(), testFamilies, []Script{
 		{Name: "status", Argv: []string{script}, Encoder: bridge.EncoderText},
@@ -612,6 +612,39 @@ func TestFleetAnswersStatusFromZesPeerList(t *testing.T) {
 
 	cancel()
 	fleet.Stop()
+}
+
+// VALIDATES: A status request with a peer missing its FSM state returns the error marker.
+// PREVENTS: Printing an invented state or acknowledging an unreadable detail answer.
+func TestFleetStatusRefusesMissingFSMState(t *testing.T) {
+	dir := t.TempDir()
+	answered := filepath.Join(dir, "answered")
+	script := writeScript(t, dir, "status.sh",
+		"echo 'status'\n"+
+			"while IFS= read -r line; do echo \"$line\" >> "+answered+"; case \"$line\" in done|error) break;; esac; done\n"+
+			"read never\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rec := &recorder{answers: map[string]json.RawMessage{
+		bridge.StatusPeerCommand: json.RawMessage(`{"peers":{"192.0.2.9":{"peer-state":"passive"}}}`),
+	}}
+	fleet := New(slogutil.DiscardLogger(), testFamilies, []Script{
+		{Name: "status", Argv: []string{script}, Encoder: bridge.EncoderText},
+	})
+	if err := fleet.Start(ctx, rec); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		fleet.Stop()
+	})
+	waitFor(t, "the status refusal", func() bool {
+		answer := readFile(t, answered)
+		return strings.HasSuffix(answer, "error\n") || strings.HasSuffix(answer, "done\n")
+	})
+	if got := readFile(t, answered); got != "error\n" {
+		t.Errorf("status with no FSM state = %q, want bare error", got)
+	}
 }
 
 // TestFleetPutsTheNegotiatedBlockOnlyWhereGranted checks that an UPDATE line

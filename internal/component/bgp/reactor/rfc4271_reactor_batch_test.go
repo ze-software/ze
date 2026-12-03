@@ -5,18 +5,17 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/bgp/route"
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
-	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/selector"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/route"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // TestBuildBatchASPath_eBGP verifies AS_PATH for eBGP peers.
@@ -324,7 +323,7 @@ func TestAnnounceNLRIBatch_QueueForNonEstablished(t *testing.T) {
 	}
 	peer := NewPeer(settings)
 	// NOT established - should queue
-	peer.state.Store(int32(PeerStateActive))
+	peer.state.Store(int32(PeerStatePassive))
 
 	r := &Reactor{
 
@@ -368,7 +367,7 @@ func TestWithdrawNLRIBatch_QueueForNonEstablished(t *testing.T) {
 	}
 	peer := NewPeer(settings)
 	// NOT established - should queue
-	peer.state.Store(int32(PeerStateActive))
+	peer.state.Store(int32(PeerStatePassive))
 
 	r := &Reactor{
 

@@ -300,7 +300,7 @@ func TestRFC8212DynamicTemplateRelaxation(t *testing.T) {
 					peer.negotiated.Store(tc.negotiated)
 				}
 			} else {
-				peer.state.Store(int32(PeerStateActive))
+				peer.state.Store(int32(PeerStatePassive))
 			}
 			next := dynamicReloadGroup(t)
 			next.Settings.ImportPolicy = tc.to

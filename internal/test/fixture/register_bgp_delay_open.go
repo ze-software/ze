@@ -31,7 +31,7 @@ func bgpDelayOpen(ctx context.Context, args []string) error {
 		}
 		// Wait for the first read loop to retire before opening a distinct
 		// cycle; otherwise the new socket is a collision candidate.
-		if err := delayOpenFixtureState(ctx, plugin, "ACTIVE"); err != nil {
+		if err := delayOpenFixtureState(ctx, plugin, stateActive); err != nil {
 			return err
 		}
 		if err := delayOpenFixtureExchange(ctx, plugin, args[0], true); err != nil {
@@ -56,7 +56,7 @@ func delayOpenFixtureExchange(ctx context.Context, plugin *sdk.Plugin, address s
 		if err := delayOpenFixtureRead(conn, 1); err != nil {
 			return fmt.Errorf("DelayOpen expiry OPEN: %w", err)
 		}
-		if err := delayOpenFixtureState(ctx, plugin, "OPENSENT"); err != nil {
+		if err := delayOpenFixtureState(ctx, plugin, "opensent"); err != nil {
 			return err
 		}
 	} else {
@@ -78,7 +78,7 @@ func delayOpenFixtureExchange(ctx context.Context, plugin *sdk.Plugin, address s
 		if err := conn.SetReadDeadline(time.Now().Add(12 * time.Second)); err != nil {
 			return err
 		}
-		if err := delayOpenFixtureState(ctx, plugin, "ACTIVE"); err != nil {
+		if err := delayOpenFixtureState(ctx, plugin, stateActive); err != nil {
 			return err
 		}
 	}
@@ -94,13 +94,13 @@ func delayOpenFixtureExchange(ctx context.Context, plugin *sdk.Plugin, address s
 	if err := delayOpenFixtureRead(conn, 4); err != nil {
 		return fmt.Errorf("OPEN must be followed by KEEPALIVE: %w", err)
 	}
-	if err := delayOpenFixtureState(ctx, plugin, "OPENCONFIRM"); err != nil {
+	if err := delayOpenFixtureState(ctx, plugin, stateOpenConfirm); err != nil {
 		return err
 	}
 	if _, err := conn.Write(message.PackTo(&message.Keepalive{}, nil)); err != nil {
 		return err
 	}
-	return delayOpenFixtureState(ctx, plugin, "ESTABLISHED")
+	return delayOpenFixtureState(ctx, plugin, stateEstablished)
 }
 
 func delayOpenFixtureState(ctx context.Context, plugin *sdk.Plugin, want string) error {
@@ -115,7 +115,7 @@ func delayOpenFixtureState(ctx context.Context, plugin *sdk.Plugin, want string)
 			return false
 		}
 		for _, row := range rows {
-			last = row["fsm-state"]
+			last = row[fieldState]
 			if last == want {
 				return true
 			}

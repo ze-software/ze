@@ -25,9 +25,9 @@
       card.appendChild(nameEl);
 
       var stateEl = document.createElement("div");
-      var stateClass = (p.state || "").toLowerCase();
-      stateEl.className = "state " + stateClass;
-      stateEl.textContent = (p.state || "unknown") + " — AS " + (p.asn || "?");
+      var state = p.state || "unknown";
+      stateEl.className = "state " + state;
+      stateEl.textContent = state + " — AS " + (p["remote-as"] || "?");
       card.appendChild(stateEl);
 
       peersEl.appendChild(card);
@@ -35,8 +35,14 @@
   }
 
   if (window.McpHost) {
-    window.McpHost.callTool("ze_bgp_peer", { action: "show" })
-      .then(function (result) { renderPeers(JSON.parse(result.content[0].text)); })
+    window.McpHost.callTool("ze_execute", { command: "show bgp" })
+      .then(function (result) {
+        var answer = result.content[0].text;
+        if (result.isError) {
+          throw new Error(answer);
+        }
+        renderPeers(JSON.parse(answer));
+      })
       .catch(function (err) { showError("Tool call failed: " + err.message); });
   } else {
     peersEl.textContent = "Waiting for MCP host connection.";

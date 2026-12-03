@@ -151,9 +151,47 @@ func TestBGPPeersStateColorCoding(t *testing.T) {
 
 func TestBGPPeersDisabledFlag(t *testing.T) {
 	pe := peerEntry{Name: "test", Disabled: true}
-	flags, class := peerFlagFromState(pe, "Established")
+	flags, class := peerFlagFromState(pe, "established")
 	assert.Equal(t, "D", flags)
 	assert.Equal(t, flagClassGrey, class)
+}
+
+// VALIDATES: each native FSM state gives the same flag on the peers and summary pages.
+// PREVENTS: lower-case states falling through to the unknown flag.
+func TestBGPPeersNativeFSMFlags(t *testing.T) {
+	tree := buildTestBGPTree()
+	peers := collectPeers(tree)
+	for _, tc := range []struct {
+		state string
+		flag  string
+		tone  string
+	}{
+		{"established", "E", flagClassGreen},
+		{"idle", "I", flagClassRed},
+		{"connect", "A", flagClassRed},
+		{"active", "A", flagClassRed},
+		{"opensent", "A", flagClassRed},
+		{"openconfirm", "A", flagClassRed},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			live := map[string]bgpSummaryPeer{"peer-a": {State: tc.state}}
+			tables := []WorkbenchTableData{
+				buildBGPPeersTableData(peers, "", live),
+				buildBGPSummaryTableData(tree, live),
+			}
+			for _, table := range tables {
+				found := false
+				for _, row := range table.Rows {
+					if row.Key == "peer-a" {
+						found = true
+						assert.Equal(t, tc.flag, row.Flags, table.Title)
+						assert.Equal(t, tc.tone, row.FlagClass, table.Title)
+					}
+				}
+				assert.True(t, found, "%s did not render peer-a", table.Title)
+			}
+		})
+	}
 }
 
 func TestBGPPeersFilterByGroup(t *testing.T) {
@@ -286,7 +324,7 @@ func TestBGPSummaryPageRenders(t *testing.T) {
 func TestBGPSummaryWithLiveData(t *testing.T) {
 	tree := buildTestBGPTree()
 	live := map[string]bgpSummaryPeer{
-		"peer-a": {State: "Established", Uptime: "1h30m", MsgIn: "42", MsgOut: "10"},
+		"peer-a": {State: "established", Uptime: "1h30m", MsgIn: "42", MsgOut: "10"},
 	}
 	data := buildBGPSummaryTableData(tree, live)
 
@@ -298,7 +336,7 @@ func TestBGPSummaryWithLiveData(t *testing.T) {
 			break
 		}
 	}
-	assert.Equal(t, "Established", peerARow.Cells[3])
+	assert.Equal(t, "established", peerARow.Cells[3])
 	assert.Equal(t, "1h30m", peerARow.Cells[4])
 	assert.Equal(t, "42", peerARow.Cells[5])
 	assert.Equal(t, "E", peerARow.Flags)
@@ -312,9 +350,9 @@ func TestFetchBGPSummaryPeersJSON(t *testing.T) {
 	// resp.Data = {"router-id": ..., "peers": [...]}, aggregates and rows as
 	// siblings. The dispatcher marshals resp.Data, so the output is this record.
 	jsonOutput := `{"router-id":"10.0.0.1","local-as":65000,"peers":[` +
-		`{"name":"peer-a","state":"Established","uptime":"1h30m",` +
+		`{"name":"peer-a","state":"established","peer-state":"established","uptime":"1h30m",` +
 		`"updates-received":40,"updates-sent":8,"keepalives-received":2,"keepalives-sent":2},` +
-		`{"name":"peer-b","state":"Idle","uptime":"0s",` +
+		`{"name":"peer-b","state":"idle","peer-state":"connecting","uptime":"0s",` +
 		`"updates-received":0,"updates-sent":0,"keepalives-received":0,"keepalives-sent":0}` +
 		`]}`
 	dispatch := func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
@@ -327,13 +365,13 @@ func TestFetchBGPSummaryPeersJSON(t *testing.T) {
 	require.Len(t, live, 2)
 
 	a := live["peer-a"]
-	assert.Equal(t, "Established", a.State)
+	assert.Equal(t, "established", a.State)
 	assert.Equal(t, "1h30m", a.Uptime)
 	assert.Equal(t, "42", a.MsgIn)
 	assert.Equal(t, "10", a.MsgOut)
 
 	b := live["peer-b"]
-	assert.Equal(t, "Idle", b.State)
+	assert.Equal(t, "idle", b.State)
 	assert.Equal(t, "0", b.MsgIn)
 }
 

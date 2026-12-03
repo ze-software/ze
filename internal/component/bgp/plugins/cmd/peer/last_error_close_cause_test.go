@@ -54,6 +54,15 @@ func TestLastErrorNamesCloseWithoutNotification(t *testing.T) {
 			want: "Cease/Administrative Shutdown",
 		},
 		{
+			name: "write budget close and notification at the same time",
+			info: plugin.PeerInfo{
+				LastNotifCode: 6, LastNotifSubcode: 2,
+				LastNotifDirection: plugin.NotifSent, LastNotifTime: later,
+				LastCloseCause: plugin.CloseCauseWriteBudget, LastCloseCauseTime: later,
+			},
+			want: budgetClose,
+		},
+		{
 			name: "no close recorded leaves the notification",
 			info: plugin.PeerInfo{
 				LastNotifCode: 4, LastNotifSubcode: 0,

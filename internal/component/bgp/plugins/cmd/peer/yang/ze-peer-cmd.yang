@@ -8,6 +8,7 @@ module ze-peer-cmd {
     // and delete bgp peer command surface. Its show, create and delete subtrees
     // container-merge onto the show, create and delete verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-03 { description "Document the session FSM state, peer lifecycle and current reason on peer inspection commands."; }
     revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-peer read-only sample producer."; }
     revision 2026-11-20 { description "show bgp peer rib declares no scope leaf: the direction of the routes is a pipe operation the RIB command declares, typed after a pipe, and the argument form is refused with the pipe form as its fix."; }
@@ -68,7 +69,9 @@ to one address family.";
                 ze:command "ze-bgp:overview-family";
                 ze:rpc "ze-bgp-api:overview-family";
                 description "Lists sessions configured to carry the selected AFI and SAFI,
-including peers whose sessions are down or have not negotiated that family.";
+including peers whose sessions are down or have not negotiated that family.
+Each row shows the session FSM state, peer lifecycle and current reason, and
+reports whether the session negotiated the selected family.";
                 ze:help "Show the BGP peer overview for one address family.";
                 uses bgpapi:overview-family-input;
             }
@@ -99,8 +102,9 @@ except 'list', which reads every peer.";
                     ze:command "ze-bgp:peer-list";
                     ze:rpc "ze-bgp-api:peer-list";
                     ze:inherit "none";
-                    description "Shows name, address, ASN, state, and uptime. Quick overview without
-the per-peer detail.";
+                    description "Shows name, address, ASN, session FSM state, peer lifecycle, current
+reason and uptime. When available, the row also shows the reason detail and
+scheduled retry time.";
                     ze:help "List your peers, one line each.";
                 }
 
@@ -108,11 +112,13 @@ the per-peer detail.";
                     config false;
                     ze:command "ze-bgp:peer-detail";
                     ze:rpc "ze-bgp-api:peer-show";
-                    description "Each peer row carries the remote and local ASN, the router ID, the peer type,
-'state' (the peer's lifecycle) and 'fsm-state' (the session's RFC 4271 Section 8.2.2
-state, IDLE, ACTIVE, CONNECT, OPENSENT, OPENCONFIRM or ESTABLISHED),
-and four timers: receive hold time, send hold time, keepalive, and connect
-retry. The 'connect' and 'accept' flags say which directions this session opens.
+                    description "Each peer row carries the remote and local ASN, the router ID and the peer type.
+'state' holds the lowercase RFC 4271 Section 8.2.2 session state. It reads 'idle'
+when the peer has no session. 'peer-state' holds the configured peer's lifecycle
+and 'state-reason' gives its current reason. 'reason-detail' and 'next-retry'
+are included when available. The row carries the receive hold, send hold,
+keepalive and connect retry timers. The 'connect' and 'accept' flags say which
+directions this session opens.
 A 'messages' map counts OPEN, UPDATE, NOTIFICATION, KEEPALIVE, ROUTE-REFRESH and
 End-of-RIB in each direction. Negotiated nonzero PATHS-LIMIT values appear
 under capabilities.paths-limit, keyed by family: send is the peer's maximum
@@ -127,8 +133,9 @@ hostname and domain appear on the peer row and under capabilities.fqdn.";
                     config false;
                     ze:command "ze-bgp:peer-capabilities";
                     ze:rpc "ze-bgp-api:peer-show-capabilities";
-                    description "The row carries the peer address and the FSM state. Once the OPEN exchange
-completed, a negotiated map follows with the address families, the extended
+                    description "The row carries the peer address, the session FSM state, the peer lifecycle
+and the current reason. Once the OPEN exchange completed, a negotiated map
+follows with the address families, the extended
 message capability, enhanced route refresh, and 4-byte ASN support.
 negotiated.paths-limit carries nonzero limits keyed by family: send is the
 peer's maximum paths per prefix enforced on our outbound updates; receive is
@@ -144,8 +151,9 @@ troubleshooting display. A selector that matches no peer is refused with
                     config false;
                     ze:command "ze-bgp:peer-statistics";
                     ze:rpc "ze-bgp-api:peer-show-statistics";
-                    description "Each row carries the peer address, its ASN, the FSM state, and the session
-uptime. Six counters follow, for UPDATE, KEEPALIVE and End-of-RIB messages in
+                    description "Each row carries the peer address, its ASN, the session FSM state, the peer
+lifecycle, the current reason and the session uptime. Six counters follow,
+for UPDATE, KEEPALIVE and End-of-RIB messages in
 each direction. Each rate is the cumulative counter divided by the uptime in
 seconds, so a session that is not established reports 0.";
                     ze:help "Show UPDATE throughput for your peers.";
@@ -197,9 +205,9 @@ up and advertised nothing: it separates a hold that is working from a daemon tha
                 config false;
                 ze:command "ze-bgp:show-health";
                 ze:rpc "ze-bgp-api:bgp-health";
-                description "Lists every peer with address, state, ASN, and uptime. Reports how
-many are not Established. Much faster than 'show bgp peer *' when
-you just need a status overview.";
+                description "Lists each peer with its address, session FSM state, peer lifecycle,
+current reason, ASN and uptime. Also counts all peers and the peers whose
+lifecycle has not reached established.";
                 ze:help "Quick health check for all your BGP peers.";
             }
         }

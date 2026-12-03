@@ -9,7 +9,40 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 )
+
+// VALIDATES: Peers reports the currently owned session's FSM and the peer's
+// lifecycle separately, with Idle between sessions and no invented reason.
+func TestPeersInfoCarriesFSMStateAndReason(t *testing.T) {
+	r := New(&Config{})
+	settings := NewPeerSettings(mustParseAddr("192.0.2.1"), 65000, 65001, 0x01010101)
+	peer := NewPeer(settings)
+	r.peers[settings.PeerKey()] = peer
+	adapter := &reactorAPIAdapter{r: r}
+
+	peer.state.Store(int32(PeerStateConnecting))
+	peers := adapter.Peers()
+	require.Len(t, peers, 1)
+	assert.Equal(t, plugin.PeerStateConnecting, peers[0].State)
+	assert.Equal(t, fsmstate.Idle, peers[0].FSMState)
+	assert.Equal(t, plugin.PeerStateReasonNone, peers[0].StateReason)
+	assert.Empty(t, peers[0].ReasonDetail)
+	assert.True(t, peers[0].NextRetry.IsZero())
+
+	peer.session = peer.newSession()
+	t.Cleanup(peer.session.timers.StopAll)
+	require.NoError(t, peer.session.fsm.Event(fsm.EventManualStart))
+	require.NoError(t, peer.session.fsm.Event(fsm.EventTCPConnectionConfirmed))
+	peers = adapter.Peers()
+	require.Len(t, peers, 1)
+	assert.Equal(t, plugin.PeerStateConnecting, peers[0].State)
+	assert.Equal(t, fsmstate.OpenSent, peers[0].FSMState)
+	assert.Equal(t, plugin.PeerStateReasonNone, peers[0].StateReason)
+}
 
 // TestPeerInfoPopulatesStats verifies that Peers() populates message and route counters.
 //

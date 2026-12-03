@@ -26,7 +26,7 @@ var zzAnsiRe = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // the raw string is the defect.
 func TestDashboardRowColumnsAlignWithHeader(t *testing.T) {
 	t.Parallel()
-	for _, state := range []string{"established", "idle", "connecting", "opensent", "stopped"} {
+	for _, state := range []string{"established", "idle", "connect", "active", "opensent", "openconfirm"} {
 		peers := []dashboardPeer{{Address: "10.0.0.1", RemoteAS: asn.Of(65001), State: state, Uptime: "1h2m"}}
 		table := renderDashboardPeerTable(peers, &dashboardState{}, sortColumnAddress, true, 200, 0)
 		lines := strings.Split(table, "\n")

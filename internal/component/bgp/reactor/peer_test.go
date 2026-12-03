@@ -231,7 +231,7 @@ func TestPeerStateTransitions(t *testing.T) {
 	// Should transition to Connecting
 	require.Eventually(t, func() bool {
 		s := peer.State()
-		return s == PeerStateConnecting || s == PeerStateActive
+		return s == PeerStateConnecting || s == PeerStatePassive
 	}, time.Second, time.Millisecond, "state should be Connecting or Active")
 
 	peer.Stop()

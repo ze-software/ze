@@ -121,7 +121,7 @@ func TestUpdatePeerStateMetric_EstablishedTransition(t *testing.T) {
 	peer, reg := newPeerWithMetrics()
 	addr := peer.peerAddrLabel()
 
-	peer.updatePeerStateMetric(PeerStateActive, PeerStateEstablished)
+	peer.updatePeerStateMetric(PeerStatePassive, PeerStateEstablished)
 
 	// peerState gauge should reflect Established (3).
 	peerStateVec := reg.gaugeVec("ze_peer_state")
@@ -140,8 +140,8 @@ func TestUpdatePeerStateMetric_EstablishedTransition(t *testing.T) {
 	// stateTransitions counter should be 1 for Active->Established.
 	transVec := reg.counterVecs["ze_peer_state_transitions_total"]
 	require.NotNil(t, transVec)
-	tc := transVec.get(addr, "active", "established")
-	require.NotNil(t, tc, "stateTransitions counter should exist for active->established")
+	tc := transVec.get(addr, "passive", "established")
+	require.NotNil(t, tc, "stateTransitions counter should exist for passive->established")
 	assert.Equal(t, 1.0, tc.Value())
 
 	// sessionFlaps should NOT have been incremented.
@@ -161,7 +161,7 @@ func TestUpdatePeerStateMetric_Flap(t *testing.T) {
 	addr := peer.peerAddrLabel()
 
 	// First reach Established so the counters are primed.
-	peer.updatePeerStateMetric(PeerStateActive, PeerStateEstablished)
+	peer.updatePeerStateMetric(PeerStatePassive, PeerStateEstablished)
 
 	// Now flap: Established -> Stopped.
 	peer.updatePeerStateMetric(PeerStateEstablished, PeerStateStopped)
@@ -198,8 +198,8 @@ func TestUpdatePeerStateMetric_NonEstablished(t *testing.T) {
 	addr := peer.peerAddrLabel()
 
 	peer.updatePeerStateMetric(PeerStateStopped, PeerStateConnecting)
-	peer.updatePeerStateMetric(PeerStateConnecting, PeerStateActive)
-	peer.updatePeerStateMetric(PeerStateActive, PeerStateStopped)
+	peer.updatePeerStateMetric(PeerStateConnecting, PeerStatePassive)
+	peer.updatePeerStateMetric(PeerStatePassive, PeerStateStopped)
 
 	// sessionsEstablished should not have been touched.
 	estVec := reg.counterVecs["ze_peer_sessions_established_total"]
@@ -217,8 +217,8 @@ func TestUpdatePeerStateMetric_NonEstablished(t *testing.T) {
 	transVec := reg.counterVecs["ze_peer_state_transitions_total"]
 	require.NotNil(t, transVec)
 	assert.NotNil(t, transVec.get(addr, "stopped", "connecting"))
-	assert.NotNil(t, transVec.get(addr, "connecting", "active"))
-	assert.NotNil(t, transVec.get(addr, "active", "stopped"))
+	assert.NotNil(t, transVec.get(addr, "connecting", "passive"))
+	assert.NotNil(t, transVec.get(addr, "passive", "stopped"))
 
 	// peerState gauge should reflect last state: Stopped (0).
 	peerStateVec := reg.gaugeVec("ze_peer_state")

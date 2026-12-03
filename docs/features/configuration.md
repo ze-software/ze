@@ -97,7 +97,12 @@ framing. See [what the count holds](../guide/configuration.md#what-the-count-hol
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry, prefixSetWalk.identity -->
 
 
-A peer stopped by a prefix limit STAYS DOWN by default. Its state reads `idle-hold`, `ze show warnings` carries a `doctor-bgp-prefix-hold` warning that names the family, and the log line says `peer held down`. The peer comes back when an operator recreates it: change that peer's config and commit, or delete and add the peer. This is what Cisco and Juniper do for the same event.
+A peer stopped by a prefix limit stays down by default. Peer commands report
+`state: idle` and `peer-state: idle-hold`. `ze show warnings` carries a
+`doctor-bgp-prefix-hold` warning that names the family, and the log line says
+`peer held down`. The peer comes back when an operator recreates it by changing
+its configuration and committing, or by deleting and adding the peer. This is
+what Cisco and Juniper do for the same event.
 
 `reconnect backoff` asks for the opposite: the peer comes back on its usual connect backoff, 5 to 60 seconds. `reconnect timer`, or an `idle-timeout` above 0, waits idle-timeout x 2^(N-1), capped at 1 hour. The wait comes from the family that exceeded its maximum, and resets on a stable session. A `reconnect` value that contradicts `idle-timeout` in the same block is a config error.
 

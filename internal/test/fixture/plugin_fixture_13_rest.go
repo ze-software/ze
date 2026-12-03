@@ -307,7 +307,7 @@ func peerState13(ctx context.Context, plugin *sdk.Plugin, address string) (strin
 	if !ok {
 		return "", false
 	}
-	state, _ := row["state"].(string)
+	state, _ := row[fieldPeerState].(string)
 	return state, true
 }
 

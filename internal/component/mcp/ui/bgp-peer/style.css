@@ -42,7 +42,11 @@ h1 {
 }
 
 .peer-card .state.established { color: var(--ok); }
-.peer-card .state.idle { color: var(--warn); }
+.peer-card .state.idle,
+.peer-card .state.connect,
+.peer-card .state.active,
+.peer-card .state.opensent,
+.peer-card .state.openconfirm { color: var(--warn); }
 
 .error {
   color: var(--accent);
