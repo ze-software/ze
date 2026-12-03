@@ -8,11 +8,14 @@
 | Release reason | Private CA identity storage must not depend on the process working directory. |
 | Scope | config |
 | Depends | - |
-| Phase | research complete, design complete, nothing implemented |
+| Phase | disposition complete, design needs rework against current startup and storage |
 | Handoff | - |
-| Updated | 2026-09-04 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+The September design below records the original proposal. See [Disposition](#disposition)
+for the current behavior and the scope that still needs design.
 
 ## Task
 
@@ -139,6 +142,17 @@ one stops the daemon rather than being read or replaced.
 - A daemon that finds `cert` or `key` under `<cwd>/meta/ca/` refuses to start on every arm, where today it reads or replaces that pair.
 - The doctor check reads the configured location, so it moves from the pre-config phase to the post-config phase.
 - `startManagedServer` takes the loaded root rather than resolving one.
+
+## Existing Mechanisms
+
+| Mechanism | Where | What it does today | Relationship to the remaining work |
+|-----------|-------|--------------------|------------------------------------|
+| Live database and explicit blob import | `internal/core/resolve/resolve.go` `StorageFor`, `internal/component/config/storage/open.go` `Open`, `internal/component/config/storage/import.go` `ImportBlob` and `buildStage` | Daemon writes go through the owned `database/` tree. Legacy blobs are imported explicitly, including their registered CA keys. | Extends the owned live-store path for the default authority. Automatic opening of a legacy blob is obsolete. |
+| File ownership and private writes | `internal/component/config/storage/tree.go` `openNode` and `secureNode`, `pkg/zefs` `OpenDirectory`, `internal/appliance/ca.go` `applianceRootStore` | The live tree opens descriptor-relative paths and checks node type, mode and owner. The appliance already maps the CA pair to `ca-cert.pem` and `ca-key.pem` and encrypts its key. | Reuse the path safety and pair-naming precedents when judging the directory option. Keep the appliance's separate storage and encryption contract. |
+| First-pass schema and hub authority | `internal/component/config/first_pass.go` `FirstPass`, `internal/component/config/yang_schema.go` `PluginOnlySchema`, `cmd/ze/hub/declared_plugins.go` `loadHubAuthority` | Boot selects the authority before forking declared external plugins and retains it through the full parse. The first pass uses roots registered in the schema. | Extends the existing first pass where needed for configured authority selection. Check the restrictions on plugin augmentations before choosing the first-pass boundary. |
+| Root load, lifetime and export | `internal/component/pki/ca.go` `LoadOrGenerateRootFor`, `NewEphemeralRoot` and `loadedRoot` | Reads and retains a stored pair, refuses a partial or unreadable pair, or creates a process-lifetime root for eligible storeless startup. Certificate export reads the root the daemon actually loaded. | Extends authority selection while preserving existing trust and certificate-only export. Reconcile the September storeless refusal with the current explicit ephemeral mode. |
+| Managed listener issuance | `internal/component/plugin/server/managed_serve.go` `managedCertificate`, `cmd/ze/hub/managed_server.go` `startManagedServer` | Named certificates take precedence. Unnamed listeners accept an injected authority, and the hub currently supplies a lazy loader. | Extends the existing injection point so unnamed listeners use the boot-selected authority, including on reload. |
+| PKI diagnostics | `internal/component/pki/doctor.go` `checkCARoot`, `internal/component/pki/tls.go` `CheckCertReference`, `docs/architecture/doctor-and-health-checks.md` | The CA check reads the store before config validation. The certificate reference check already uses parsed config. Doctor can answer in the daemon or through its local fallback. | Extends PKI's registered checks using the information each route holds. Both routes need to distinguish a genuinely absent pair from a partial pair that blocks startup. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -526,7 +540,7 @@ N-A. No protocol requirement is implemented or changed. The certificates the aut
 - [ ] AC-1..AC-18 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes. It runs every stage against a COMMIT in a throwaway worktree, which is the pre-commit gate (`ai/rules/git-safety.md`). An in-place `./le verify current` is void the moment the tree moves under it
+- [ ] Scoped tests demonstrate the affected paths. GitHub CI records release verification against the pushed commit, per `ai/rules/precommit-verify.md`.
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
@@ -562,3 +576,32 @@ N-A. No protocol requirement is implemented or changed. The certificates the aut
 ### Round 2
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
+
+## Disposition
+
+| Field | Evidence |
+|-------|----------|
+| Date | 2026-12-03 |
+| Checked at | `f4dd1e00d3` |
+| Verdict | REWORK |
+| Design baseline | `e554359ea6` records the September design. `528855976a` updates release metadata. |
+| Original write path | `ba67a8b89c` removes the loose-file backend. `resolve.StorageFor` opens the live tree in the resolved config folder. `store.WriteFile` sends the registered CA keys through the opened tree, under `database/`. Eligible stdin starts with no store use `NewEphemeralRoot`, which holds the authority in memory. The hub test named in the original report now creates its own temporary live store. |
+| Startup order | `runYANGConfig` can call `loadHubAuthority` while preparing the external plugin fork, before `preparePKIConfig` can read the fully parsed config. See `c12ae908a5`. The hub retains that root across boot. Managed issuance still has a separate lazy load. |
+| Configuration and diagnostics | `ze-pki-conf.yang` has no configurable `pki local-ca` source. `checkCARoot` still reads the store before config validation, and `caRootHalfWritten` says the next start replaces the surviving half even though `LoadOrGenerateRootFor` refuses to do so. The access-security doctor spec already owns the runtime warning for ephemeral roots. |
+| Existing local artifacts | The two ignored loose files under `cmd/ze/hub/meta/ca/` still exist in this checkout. Their contents and provenance were not inspected. |
+| Scoped baseline checks | `./le test unit pkg path ./internal/component/pki/ run 'TestEphemeralRootLifetime\|TestPersistentRootFailureNeverGeneratesReplacement'` and `./le test unit pkg path ./cmd/ze/hub/ run '^TestAPIBootWarnsExactlyWhenNoUsersAndNoToken$'` each passed. The unit test covers partial-pair refusal and the lifetime of an in-memory root. The hub test exercises boot with a temporary live store. |
+
+Keep the selected `location` and `blob` options in scope. Rework the
+default around the current owned tree and its explicit import path, and
+account for storeless stdin separately. Ze no longer writes loose CA keys
+relative to the process directory. An operator-selected relative config path
+or `ze.config.dir` can still resolve from that directory. The configured
+source needs to be available before external plugins receive their trust
+anchor, and the root selected there needs to reach later consumers through
+their existing authority inputs.
+
+Reconcile the legacy loose-root refusal with the current startup and
+management recovery rules. The rework must preserve existing trust and give
+the operator an accurate recovery path for loose or partial pairs, with
+boot, validation and doctor using the same authority policy. The spec stays
+in design until those contracts and their checks are resolved.
