@@ -59,8 +59,7 @@ const (
 	serialBits = 128
 )
 
-// rootSubjectCN names the issuer in every chain Ze validates. It is not a
-// hostname and is never matched against one.
+// rootSubjectCN is the distinguished name's common name for generated roots.
 const rootSubjectCN = "Ze Local CA"
 
 var (
@@ -73,10 +72,10 @@ var (
 	errIssueLeafNoCommonName = errors.New("pki: leaf certificate needs a common name")
 	errIssueLeafNoHosts      = errors.New("pki: a leaf with no subject alternative name identifies nothing")
 
-	// ErrIssueLeafNamesTheRoot refuses a leaf whose common name compares equal
-	// to the root's own. It is exported so a caller that took the name from an
-	// operator can name the field to edit; the refusal itself carries the name.
-	ErrIssueLeafNamesTheRoot = errors.New("a leaf may not take the name of the certificate authority itself, " + rootSubjectCN + ", in any letter case or spacing")
+	// ErrIssueLeafNamesTheRoot refuses a leaf with the authority's distinguished
+	// name. Callers that take the leaf name from a setting use it to name the
+	// field to edit.
+	ErrIssueLeafNamesTheRoot = errors.New("a leaf must have a distinguished name different from its certificate authority")
 
 	errRootNoValidity  = errors.New("pki: root certificate needs a validity longer than zero")
 	errIssueNoValidity = errors.New("pki: leaf certificate needs a validity longer than zero")
@@ -88,7 +87,7 @@ var caLog = slogutil.LazyLogger("pki.ca")
 // callers MUST already own their storage handle's lifetime writer lock.
 var rootGenerationMu sync.Mutex
 
-// RootStore is the persistence the certificate authority needs: three
+// RootStore is the persistence the certificate authority needs: two
 // operations over the two registered zefs keys. storage.Storage satisfies it, so
 // the daemon passes its own store handle with no adapter.
 //
@@ -114,8 +113,9 @@ type RootStore interface {
 // Every field is written before construction returns and is read-only after,
 // so a Root is safe for concurrent use.
 type Root struct {
-	cert *x509.Certificate
-	key  *ecdsa.PrivateKey
+	cert     *x509.Certificate
+	key      *ecdsa.PrivateKey
+	explicit bool
 }
 
 // Certificate returns the root certificate. It is public material: a peer needs
@@ -156,13 +156,21 @@ func LoadOrGenerateRoot(store RootStore) (*Root, error) {
 // never a fallback for an unreadable persistent authority. The caller MUST
 // retain this root for every listener, plugin trust anchor and renewal.
 func NewEphemeralRoot() (*Root, error) {
+	root, err := generateEphemeralLocalCA()
+	if err != nil {
+		return nil, err
+	}
+	currentRoot.Store(root)
+	return root, nil
+}
+
+func generateEphemeralLocalCA() (*Root, error) {
 	rootGenerationMu.Lock()
 	defer rootGenerationMu.Unlock()
 	root, _, _, err := generateRoot(rootValidity)
 	if err != nil {
 		return nil, err
 	}
-	currentRoot.Store(root)
 	caLog().Warn("using ephemeral local CA: authority changes on restart")
 	return root, nil
 }
@@ -185,43 +193,30 @@ func LoadOrGenerateRootFor(store RootStore, validity time.Duration) (*Root, erro
 	rootGenerationMu.Lock()
 	defer rootGenerationMu.Unlock()
 
-	certKey := zefs.KeyCACert.Pattern
-	keyKey := zefs.KeyCAKey.Pattern
-
-	// Read both halves even when Exists would hide an I/O or integrity error.
-	// A partial persistent pair is corruption, never permission to rotate trust.
-	_, certErr := store.ReadFile(certKey)
-	_, keyErr := store.ReadFile(keyKey)
-	if certErr == nil {
-		if keyErr != nil {
-			return nil, fmt.Errorf("pki: read root private key: %w", keyErr)
-		}
-		root, err := loadRoot(store, certKey, keyKey)
+	root, err := inspectStoredLocalCA(store)
+	if err != nil {
+		return nil, err
+	}
+	if root == nil {
+		root, err = generateStoredLocalCA(store, validity)
 		if err != nil {
 			return nil, err
 		}
-		currentRoot.Store(root)
-		return root, nil
 	}
-	if !errors.Is(certErr, fs.ErrNotExist) {
-		return nil, fmt.Errorf("pki: read root certificate: %w", certErr)
-	}
-	if keyErr == nil {
-		return nil, errors.New("pki: stored root private key has no certificate")
-	}
-	if !errors.Is(keyErr, fs.ErrNotExist) {
-		return nil, fmt.Errorf("pki: read root private key: %w", keyErr)
-	}
+	currentRoot.Store(root)
+	return root, nil
+}
 
+func generateStoredLocalCA(store RootStore, validity time.Duration) (*Root, error) {
 	root, certPEM, keyPEM, err := generateRoot(validity)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := store.WriteFile(certKey, certPEM, 0o600); err != nil {
+	if err := store.WriteFile(zefs.KeyCACert.Pattern, certPEM, 0o600); err != nil {
 		return nil, fmt.Errorf("pki: store root certificate: %w", err)
 	}
-	if err := store.WriteFile(keyKey, keyPEM, 0o600); err != nil {
+	if err := store.WriteFile(zefs.KeyCAKey.Pattern, keyPEM, 0o600); err != nil {
 		return nil, fmt.Errorf("pki: store root private key: %w", err)
 	}
 
@@ -229,12 +224,11 @@ func LoadOrGenerateRootFor(store RootStore, validity time.Duration) (*Root, erro
 		"subject", root.cert.Subject.CommonName,
 		"serial", root.cert.SerialNumber.String(),
 		"expires", root.cert.NotAfter.Format(time.RFC3339))
-	currentRoot.Store(root)
 	return root, nil
 }
 
-// currentRoot is the authority this process loaded, published by
-// LoadOrGenerateRoot for a surface that reads the root and holds no store
+// currentRoot is the authority this process loaded, published for a surface
+// that reads the root and holds no store
 // handle. The export command is that surface: it answers inside the daemon, and
 // a command context carries no storage.
 //
@@ -243,13 +237,19 @@ func LoadOrGenerateRootFor(store RootStore, validity time.Duration) (*Root, erro
 // from a real one.
 var currentRoot atomic.Pointer[Root]
 
-// loadedRoot returns the certificate authority this process loaded, or nil when
-// LoadOrGenerateRoot has not run here. A caller MUST branch on nil: there is no
+// PublishLocalCARoot makes the daemon's retained issuer available for public
+// certificate export. The caller MUST run the returned function on teardown.
+func PublishLocalCARoot(root *Root) func() {
+	currentRoot.Store(root)
+	return func() { currentRoot.CompareAndSwap(root, nil) }
+}
+
+// loadedRoot returns the published certificate authority, or nil before one
+// is published. A caller MUST branch on nil: there is no
 // certificate to answer with before a root exists.
 //
 // It is unexported because the only surface that needs it is the export command
-// in this package. A caller outside pki holds the store handle and calls
-// LoadOrGenerateRoot, which is the constructor and never a second lookup.
+// in this package. Callers outside pki retain the authority they activated.
 //
 // Safe for concurrent use.
 func loadedRoot() *Root {
@@ -270,10 +270,22 @@ func loadRoot(store RootStore, certKey, keyKey string) (*Root, error) {
 		return nil, fmt.Errorf("pki: read root private key: %w", err)
 	}
 
+	return parseRootMaterial(certPEM, keyPEM)
+}
+
+func parseRootMaterial(certPEM, keyPEM []byte) (*Root, error) {
 	certBlock, _ := pem.Decode(certPEM)
 	if certBlock == nil {
 		return nil, errRootCertNotPEM
 	}
+	keyBlock, _ := pem.Decode(keyPEM)
+	if keyBlock == nil {
+		return nil, errRootKeyNotPEM
+	}
+	return parseRootBlocks(certBlock, keyBlock)
+}
+
+func parseRootBlocks(certBlock, keyBlock *pem.Block) (*Root, error) {
 	cert, err := x509.ParseCertificate(certBlock.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("pki: parse root certificate: %w", err)
@@ -282,10 +294,6 @@ func loadRoot(store RootStore, certKey, keyKey string) (*Root, error) {
 		return nil, errRootNotCA
 	}
 
-	keyBlock, _ := pem.Decode(keyPEM)
-	if keyBlock == nil {
-		return nil, errRootKeyNotPEM
-	}
 	parsed, err := x509.ParsePKCS8PrivateKey(keyBlock.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("pki: parse root private key: %w", err)
@@ -400,13 +408,13 @@ func (r *Root) IssueLeafFor(commonName string, hosts []string, validity time.Dur
 	if commonName == "" {
 		return tls.Certificate{}, errIssueLeafNoCommonName
 	}
-	// The root certifies itself, so it is one of the subject entities this CA
-	// certifies, and a leaf carrying its name would share its DN.
+	// A leaf carrying the CA's subject name would share its DN. The generated
+	// authority certifies itself, and explicit authorities obey the same guard.
 	// RFC 5280 Section 4.1.2.6: "The DN MUST be unique for each subject entity
 	// certified by the one CA as defined by the issuer field."
 	// RFC 5280 Section 7.1: the comparison runs on the prepared form.
-	if prepareDNString(commonName) == prepareDNString(rootSubjectCN) {
-		return tls.Certificate{}, fmt.Errorf("pki: leaf common name %q: %w", commonName, ErrIssueLeafNamesTheRoot)
+	if sameCAName(r.cert, commonName) {
+		return tls.Certificate{}, fmt.Errorf("pki: leaf common name %q matches the CA subject %q: %w", commonName, r.cert.Subject.String(), ErrIssueLeafNamesTheRoot)
 	}
 	if len(hosts) == 0 {
 		return tls.Certificate{}, fmt.Errorf("pki: leaf for %s needs at least one host: %w", commonName, errIssueLeafNoHosts)
@@ -440,6 +448,9 @@ func (r *Root) IssueLeafFor(commonName string, hosts []string, validity time.Dur
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 	}
+	if r.explicit && template.NotAfter.After(r.cert.NotAfter) {
+		template.NotAfter = r.cert.NotAfter
+	}
 	for _, host := range hosts {
 		if ip := net.ParseIP(host); ip != nil {
 			template.IPAddresses = append(template.IPAddresses, ip)
@@ -451,6 +462,11 @@ func (r *Root) IssueLeafFor(commonName string, hosts []string, validity time.Dur
 	certDER, err := x509.CreateCertificate(rand.Reader, template, r.cert, &key.PublicKey, r.key)
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("pki: issue leaf for %s: %w", commonName, err)
+	}
+	if r.explicit {
+		if err := r.verifyLocalCALeaf(certDER, hosts, now); err != nil {
+			return tls.Certificate{}, err
+		}
 	}
 
 	return tls.Certificate{

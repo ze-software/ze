@@ -5,17 +5,22 @@ loaded from config, validated at load time, and served to any consumer that
 needs X.509 material. IPsec is the first consumer; TLS, SSH host certificates
 and managed-device authentication can use the same store.
 
-The package has a second half that config does not reach. `internal/component/pki/ca.go`
-is a certificate authority: it keeps one root and issues short-lived leaves from
-it, for Ze's own components. The store and the authority answer different
-questions. The store serves the certificate an operator CONFIGURED. The
-authority issues one when no operator configured any.
+The package also runs the local certificate authority. It keeps one signing
+pair for the life of the daemon and issues short-lived leaf certificates for
+Ze's own listeners. A listener with a named certificate uses its certificate
+from the store. The `pki local-ca` block selects the issuer for listeners that
+use locally issued certificates.
 
 A TLS listener that serves one of these certificates with its full chain is
 [`tls-listeners.md`](tls-listeners.md).
 
 <!-- source: internal/component/pki/store.go -- Load, Validate, GetCA, GetCertificate, CertCN, CAPool, IntermediatePool, ExportPEM, CleanupPEM -->
 <!-- source: internal/component/pki/ca.go -- RootStore, Root, LoadOrGenerateRoot, LoadOrGenerateRootFor, Root.IssueLeaf, Root.IssueLeafFor, Root.CertificatePEM, loadedRoot -->
+<!-- source: internal/component/pki/local_ca_config.go -- ParseLocalCASource, LocalCASource -->
+<!-- source: internal/component/pki/local_ca_source.go -- LocalCASource.Inspect, LocalCAInspection.Activate -->
+<!-- source: internal/component/pki/local_ca_directory_unix.go -- readLocalCAFile, publishLocalCAFile -->
+<!-- source: internal/component/pki/local_ca_legacy_unix.go -- CheckLegacyLocalCA -->
+<!-- source: internal/component/pki/local_ca_issuer.go -- checkLocalCAProfile, sameCAName, Root.verifyLocalCALeaf -->
 <!-- source: internal/component/pki/config.go -- ParseConfig, parseCACert, parseDeviceCert, parsePrivateKey, certificateDER, privateKeyDER, revocationListDER, verifyKeyMatchesCert -->
 <!-- source: internal/component/plugin/leaf.go -- ServingLeaf, ServingLeaf.Certificate, renewalDeadline -->
 <!-- source: internal/component/pki/types.go -- CACertEntry, CertificateEntry, PKIConfig, CertSummary -->
@@ -140,16 +145,41 @@ removes them.
 Web TLS, SSH host certificates and managed-device authentication are all
 plausible consumers.
 
-**The root is persistent runtime state.** The daemon stores its certificate and
-private key at `meta/ca/cert` and `meta/ca/key` in the live tree. The tree's
-directories are 0700 and its framed files are 0600, owned by the process user.
-The key is unencrypted at rest. It is absent from configuration displays.
+**The default source is the daemon's live store.** Without a `pki local-ca`
+block, the daemon uses the root certificate and key under the ZeFS keys
+`meta/ca/cert` and `meta/ca/key`. The live store follows the resolved config
+folder even when starts run from different working directories. An imported
+artifact can carry this pair. The store's directories are mode `0700` and its
+framed files are mode `0600`. The key is unencrypted at rest and omitted from
+configuration displays.
 
-**The root is generated once and read afterwards.** `LoadOrGenerateRoot` reads
-before it writes, so a restart presents the root an operator already
-distributed. Generation is serialized inside the process; the live store's
-lifetime ownership lock excludes another writer. An unreadable certificate or
-key, including a partial pair, stops startup rather than generating new trust.
+**An explicit source requires a type.** `pki local-ca type location` uses
+`ca-cert.pem` and `ca-key.pem` in the absolute directory named by `location`.
+The boot account must own the directory and both regular files. The reader
+uses open directory and file descriptors, refuses symlinks and group or other
+access, and limits each file to 1 MiB. `pki local-ca type blob` uses the `blob`
+setting for one PEM CA certificate and one matching ECDSA PKCS#8 PEM private
+key in either order. The blob has a 1 MiB limit. Configuration displays mask
+it and plugin config views omit the whole `local-ca` block. Authorized config
+files and backups can carry the reversible `$9$` encoding, so readers with
+access to those bytes can recover the key.
+
+**Inspection reads both halves before activation.** A valid pair is reused.
+An unreadable or incomplete pair blocks that source and preserves any
+surviving material. A genuinely empty default store or configured directory
+can generate a first pair. When the location needs initial generation, the
+inspection checks create access in the directory or its closest existing
+parent without writing. The daemon checks for retired loose CA names under
+`<cwd>/meta/ca` before generation. An entry at `cert` or `key`, or an
+inconclusive check, requires the operator to verify and install the matching
+pair. The check reads names only and leaves them in place.
+
+Default generation is serialized inside the process and uses the live store's
+lifetime ownership lock. Directory generation holds an exclusive lock on the
+opened directory, creates missing directories at mode `0700`, and publishes
+each complete, synced file at mode `0600` without replacing an existing name.
+If only one file was published, the next start reports the missing half and
+requires the matching backup or a known complete pair.
 
 **The authority borrows the daemon's owned handle through a narrow interface.**
 `RootStore` names `ReadFile`, `WriteFile` and `Exists`, which `storage.Storage`
@@ -157,24 +187,18 @@ satisfies, so the daemon passes its own handle with no adapter. A certificate
 authority has no business reaching a config path, a write lock, or a version
 history, so it is given none.
 
-**Storeless stdin selects an ephemeral authority explicitly.** When the resolved
-folder genuinely has no store, the hub calls `NewEphemeralRoot`, which uses the
-same root-generation code and writes no material to disk. It publishes the root
-for `show pki local-ca pem`, passes the same authority to the plugin manager,
-and retains it for leaf renewal until exit. Startup warns that the authority
-changes on restart and names the persistence-dependent features it cannot offer.
-A corrupt or permission-refused store or CA is fatal and cannot select this path.
-<!-- source: internal/component/pki/ca.go -- NewEphemeralRoot, LoadOrGenerateRootFor -->
+**Storeless stdin can use a process-lifetime authority.** This applies when
+the resolved folder genuinely has no store and the config selects the default
+source. It uses the same generation and historical-name checks, then retains
+the authority in memory for leaf renewal until exit. Startup warns that the
+authority changes on restart and names the persistence-dependent features it
+cannot offer.
 <!-- source: cmd/ze/hub/main.go -- run, runYANGConfig -->
 
-**The export command answers from the root this process loaded, not from the
-store.** `LoadOrGenerateRoot` publishes the root it returns, and
-`show pki local-ca pem` reads it back through `loadedRoot`. A command context
-carries no storage handle, so the command answers from the authority the daemon
-is signing with. The
-answer is the certificate, the subject and the expiry. There is no accessor for
-the root private key and there will be none: it leaves this package only into a
-signing operation.
+**The export command answers from the active issuer.** The hub publishes the
+authority it passes to its listeners and clears it at daemon teardown.
+`show pki local-ca pem` presents its certificate, subject and expiry. The root
+key stays inside the authority for signing.
 
 **The doctor check reads the store, because `ze doctor` is a different
 process.** It runs pre-config, since the root depends on no config and a daemon
@@ -230,13 +254,18 @@ rotate.
   (`architecture/appliance/builder.md`). A validity of zero or less is refused,
   because a certificate that is expired when it is issued reads as a daemon that
   minted it wrong.
-- `IssueLeafFor` refuses a leaf whose common name is the root's own, `Ze Local
-  CA`, compared as RFC 5280 Section 7.1 requires through RFC 4518 preparation:
-  compatibility-normalized, case folded, with leading and trailing space dropped
-  and inner runs of space read as one. The root certifies itself, so such a leaf
-  would share its DN (RFC 5280 Section 4.1.2.6). `ze-local-ca` is a different
-  name; `ze local ca` and `Ze  Local CA` are not. The appliance build host turns
-  the refusal into one that names `identity.hostname` and where to edit it.
+- `IssueLeafFor` compares the leaf's CN-only distinguished name with the complete
+  CA subject. RFC 5280 Sections 4.1.2.6 and 7.1 require distinct names and use
+  RFC 4518 preparation for comparison. A generated root's `Ze Local CA` subject
+  collides with `ze local ca` and `Ze  Local CA`. A configured root with the same
+  common name as a leaf can issue it when the root subject has another attribute.
+  The appliance build host names `identity.hostname` when this guard refuses it.
+- An explicit issuer must be a currently valid CA with a matching signing key
+  and no unhandled critical extensions. If it carries Key Usage, that usage
+  must permit certificate signing. The issuer verifies each issued leaf for TLS
+  server use against the actual CA and checks the listener's host names before
+  returning the certificate to the caller. The leaf lifetime ends by the CA's
+  own expiry.
 - A 24-hour leaf is short because it is RENEWED, not because a daemon restarts
   daily. `ServingLeaf` (`internal/component/plugin/leaf.go`) holds the leaf a
   listener presents and reissues it once two thirds of its life is spent, from
