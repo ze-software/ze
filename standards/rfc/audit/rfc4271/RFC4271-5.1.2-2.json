@@ -14,8 +14,8 @@
     "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits": "755711b751a3817b",
     "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits#2": "755711b751a3817b",
     "internal/component/bgp/reactor/rfc4271_stale_aspath_export_test.go::TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers": "1eeaf74886edb437",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "2938df3613a2f405",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "2938df3613a2f405"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "5fb7fd57e0a480c4",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "5fb7fd57e0a480c4"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict": "d95ae20500c90ef6",

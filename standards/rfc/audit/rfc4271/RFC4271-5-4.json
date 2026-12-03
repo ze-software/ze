@@ -7,7 +7,7 @@
     "internal/component/bgp/reactor/rfc4271_partial_negative_test.go::TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire": "d9a714c3fdea476a",
     "internal/component/bgp/reactor/rfc4271_partial_protocol_rewrite_test.go::TestPrefixSIDPartialSurvivesNextHopCleanup": "d5a87d3b5bc9d0bb",
     "internal/component/bgp/reactor/rfc4271_partial_session_wire_test.go::TestReceivedPartialSurvivesOrdinarySessionWire": "0853a0d19418dff4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialFromPreviousASNeverCleared": "2938df3613a2f405",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialFromPreviousASNeverCleared": "5fb7fd57e0a480c4",
     "internal/core/bgp/attribute/rfc4271_test.go::TestRFC4271PartialFromPreviousASNotCleared": "c7ba696c3128b187"
   },
   "units": {

@@ -935,13 +935,6 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. RFC 
 | RFC 7313 Section 4 | Enhanced Route Refresh brackets refresh with BoRR/EoRR; without RFC 7313, a route denied on refresh is explicitly withdrawn | Enhanced refresh BoRR/EoRR markers remain intact | `TestOrdinaryRefreshDenialWithdrawsHeldRoute`, `test/plugin/route-refresh-export-denied.ci` | Existing RFC 7313 BoRR/EoRR tests in `reactor/` and `plugins/rib/` |
 | RFC 9494 Sections 4.3, 4.6 | Opted-only stale passes keep reading the sent body; whole-chain stale passes for a superseded held judgment or a live W evaluate pre-policy attributes and run opted-in members last | `llgr-egress` suppress and withdraw semantics preserved | `TestStaleRailReadsPrePolicyOnWholeRun`, `TestStaleDenialWithdrawsHeldRoute`, `TestStaleDenialOnNewSessionSendsNothing` | Existing `stale_export_stamp_test.go` LLGR tests |
 
-## Review Gate
-
-| Field | Value |
-|-------|-------|
-| Artifact | pending implementation and independent `/ze-review` |
-| Verdict | pending |
-
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
@@ -983,3 +976,186 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. RFC 
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Pre-policy export input capture and Adj-RIB-Out retention (D-1, AC-1..AC-4):**
+  - Captured pre-policy export inputs before filter execution or buffer reuse on local announce (`Session.capturePrePolicy` / `installPrePolicy` in `internal/component/bgp/reactor/sent_prepolicy.go`, wired in `session_write.go::writeUpdateGated` and `SendAnnounce`) and on both forward rails (`newForwardPrePolicy` / `forwardPrePolicy.own` in `internal/component/bgp/reactor/forward_prepolicy.go`, wired in `reactor_api_forward.go`, `forward_rs.go`, `forward_pool.go`, `forward_body.go`, and `received_update.go`).
+  - Published owned pre-policy fields (`pre-policy-rail`, `pre-policy-asn4`, `pre-policy-attributes`, `pre-policy-mp-next-hop`) and writer-owned transition feedback (`replay-transition`, `replay-prior-receipt`) identically on structured `RawMessage` (`types/rawmessage.go`, `wireu/sent_input.go`, `reactor_notify.go`, `server/events.go`) and `format=full` JSON (`format/text_update.go`, `event.go`, with lossless `uint64` `source-message-id` decoding).
+  - Retained pre-policy input beside the sent view in `bgp-rib` (`ribout_entry.go`, `rib_sent_input.go`, `rib.go`, `rib_structured.go`), sharing the sent `pool.RibOut` handle when non-MP attributes match, interning once per distinct nonempty block, representing empty input explicitly without a second handle, preserving original MP next-hop octets and shared immutable registered policy metadata, and refusing unrecorded entries in RIB replay collectors (`rib_replay_input.go`).
+  - Dispatched replay requests (`plugins/cmd/update/replay_input.go`, `replay_control.go`, `update_text.go`) back to the producing rail: announce rail restating pre-policy attributes and raw MP next hops (`reactor/replay_input.go`), and received-route replay sharing general/route-server per-destination forwarding rules (`reactor/replay_forward.go`, `reactor_api_forward.go`, `forward_rs.go`).
+- **Ordinary refresh denial withdrawal, transactional settlement, and pending desire (D-2, AC-7, AC-13, AC-14):**
+  - Added Stage 1 `replay-result-version=1` negotiation, optional `current-export-offer` callback (`ze-plugin-callback.yang`, `pkg/plugin/rpc/current_export_offer.go`, `pkg/plugin/sdk/sdk_current_export_offer.go`, `internal/component/plugin/server/current_export_offer.go`), and `UpdateRouteOutput.ReplayResult` + AC-14 `validateFailureCause` refusal of `failure-cause` 1 beside `replay-result` (`pkg/plugin/rpc/update_route_result.go`).
+  - Implemented per-Session monotonic output cut, domain-separated random 32-byte HMAC-SHA256 denial certificates, one fixed settlement register per Session, and `renew`/`offer`/`commit`/`status`/`cancel`/`ack` controls in `internal/component/bgp/reactor/replay_transition.go`, `adj_rib_out.go`, `session_ownership.go`, and `session_write.go`.
+  - Implemented RS and RR `current-export-offer` handlers (`plugins/rs/retained_membership.go`, `plugins/rr/stored_admission.go`) and `bgp-rib` bounded pending-desired store, single-destination transactional replay worker, source/destination invalidation, and AC-13 retired-session settlement (`plugins/rib/rib_replay_pending.go`, `rib_replay_tx.go`, `rib_selected_refresh.go`, `rib_selected_refresh_configured.go`, `rib_resend_excluding_owner.go`).
+- **Stale rail pre-policy evaluation & `writeMu` generation fence (D-5, AC-5, AC-6, AC-11):**
+  - Updated `internal/component/bgp/reactor/stale_readvertise_chain.go` and `reactor_api_batch.go` so whole-chain stale runs (`judgeAll`) and pending W restorations evaluate pre-policy input through the producing rail (opted members last), while current-S opted-only runs retain the sent view.
+  - Added pre-write `exportGeneration` re-check under `writeMu` (`errExportGenerationChanged`) with bounded 8-attempt re-decision outside `writeMu` (`staleExportRetryMax = 8`, logging WARN under `code=doctor-bgp-route-not-sent` fail-closed on exhaustion).
+- **Watermark truth, external filter notifications, and raw diagnostic writes (D-3, D-4, D-7, AC-8..AC-10, AC-12):**
+  - Added `Policy.NamesExternalFilter` (`filterapi/policy.go`, `policychain/chain.go`), `bgpevents.EventFilterDefinitionChanged` (`internal/core/bgp/events/events.go`), compiled + Stage 1 `Sends` and synchronous `EmitEvent` with rollback/compensation across all 5 mutable export filter plugins (`filter_community`, `filter_family`, `filter_modify`, `filter_remove_private_as`, `role`), and lock-free `Reactor.onFilterDefinitionChanged` reading `r.publishedPeers()` (`reactor_filter_events.go`, `reactor_peer_list.go`, per owner ruling `plan/records/ruling-filter-definition-subscriber-peer-list.md`).
+  - Replaced `reflect.DeepEqual` over policy funcs/counters in `peerSettingsEqual` (`reactor_api.go`) and `peerSettingsSwapPlan` (`peer_settings_apply.go`) with `policiesEqual` (`SameDecisions` + `Implied()`).
+  - Skipped `Session.noteExportWrite` on explicit `raw == true` writes in `session_write.go::writeUpdateBody` (AC-12).
+- **Interop, functional tests, and RFC proof hygiene:**
+  - Promoted `test/plugin/route-refresh-export-prepend.ci`, `test/plugin/route-refresh-export-denied.ci` (80/80 `stress-repro` under load + revert-discriminated RED), `test/reload/export-policy-noop.ci`, and FRR interop scenario `bgp-route-refresh-prepend-frr` (verified RED `sha256:d699e1da3695` -> PASS `sha256:7525e0efff1a` on `claude`).
+  - Replaced isolated `TestOrdinaryRefreshDoesNotDoublePrepend` and narrowed `TestRFC4271LocalPrefIncludedForInternalPeers` `RFC4271-9.1.1-2` claim under independent `ze-test-judge` approval (`4c9f7d0592`).
+
+### Bugs Found/Fixed
+- **Attribute ordering on forward merge (`9297a1626e`):** Added attribute placement followed the source MP attribute slot instead of ascending type-code order; fixed in `internal/component/bgp/reactor/forward_build.go` with regression test `forward_build_merge_test.go`.
+- **Filter-definition subscriber deadlock cycle (`1492fb01c1`):** Synchronous `onFilterDefinitionChanged` taking `r.mu.RLock()` via `Reactor.Peers` deadlocked with reload waiting on `r.mu.Lock()` behind a refresh waiting on a forked filter plugin; resolved per Thomas's ruling (`plan/records/ruling-filter-definition-subscriber-peer-list.md`) by publishing an atomic immutable peer slice (`reactor_peer_list.go`) with `reactor_peer_list_test.go`.
+- **Legacy refresh markers and GR-retained refresh (`794aac5ea3`):** Bound legacy refresh BoRR/EoRR markers and added `test/plugin/gr-retained-refresh.ci`.
+- **Interop scenario vacuity (`f6c7b8b7c8`):** Initial `bgp-route-refresh-prepend-frr` used `announce-routes` which bypassed `ribOut` via `selectedDispatch.scoped`; caught by revert discrimination and switched to peer-configured static `update` in `test/interop/scenarios/bgp-route-refresh-prepend-frr/ze.conf`.
+- **Closure doc-review catch:** `docs/guide/bgp-policy.md:304-308` still described D-1 and D-3 as open defects and linked to this spec, and `internal/component/bgp/reactor/replay_input.go:32-34` kept a stale comment saying unrecorded-input refusal was a later step; both repaired in Commit A.
+
+### Documentation Updates
+- All 9 departed pages from `## Design documents` updated across the `Spec-work: bgp-refresh-reapplies-export-policy` commits:
+  - `docs/architecture/core-design.md` (`331c9bbd73`, `1492fb01c1`, `6f5d74de8f`, `68cbddba8f`) — Policy Filter Chain, 18a. BGP Peer Reload, stale/external-filter/raw watermark rules.
+  - `docs/architecture/api/process-protocol.md` (`1492fb01c1`, `ff7b1eb95c`, `68cbddba8f`) — Cached-write errors and joined output, Update-route command and admission results (`replay-result`, AC-14 validation refusal), 5-Stage Startup Protocol, `bgp:filter-definition-changed`.
+  - `docs/architecture/bgp/replay-cursor.md` (`331c9bbd73`, `6f5d74de8f`, `5ed2251524`) — What it buys (pre-policy retention, pending desire, authoritative feedback transitions, cut invalidation, transactional staging).
+  - `docs/architecture/buffer-architecture.md` (`331c9bbd73`, `0d0df9b8fa`) — When a copy is deliberate, Who owns the buffer at each stage.
+  - `docs/architecture/plugin/rib-storage-design.md` (`794aac5ea3`, `6f5d74de8f`, `5ed2251524`) — Adj-RIB-Out native inventory, Bounded selected output, Owner-excluded operational replay.
+  - `docs/architecture/update-building.md` (`331c9bbd73`, `5ed2251524`) — Design decisions row on replay owner/revision under denial and restoration.
+  - `docs/guide/config-reload.md` (`331c9bbd73`, `68cbddba8f`) — What Can Change Live (`Plugin config changed`).
+  - `docs/guide/graceful-restart.md` (`331c9bbd73`, `5ed2251524`) — Readvertising a Stale Route.
+  - `docs/guide/command-reference.md` (`5ed2251524`) — RIB Commands (`clear bgp rib out-excluding-owner`).
+- Companion pages updated: `docs/architecture/api/json-format.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/forward-congestion-pool.md`, `docs/architecture/plugin/plugin-relationships.md`, `docs/plugin-development/handlers.md`, `docs/plugin-development/protocol.md`, `docs/architecture/testing/interop.md` (row 72), `docs/guide/bgp-policy.md` (repaired in Commit A with `<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- Reactor.onFilterDefinitionChanged -->` and `<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->`), `standards/rfc/short/rfc2918.md`.
+- `./le rfc update` produced zero diff on `docs/features/rfc-status.md`; `./le doc check all` passed Source anchors, YANG/handler contract, Command usage/help contracts, Rules checks, and Digest anchors (the only failures in sandbox were pre-existing `docs/guide/dataplane-features.md` and sandbox permission errors reading sibling `../wiki` and `../gh-pages`).
+
+### Deviations from Plan
+- **D-6 retired on HEAD:** `joinExportWriters` and `MaxUint64` had already been replaced on HEAD by lock-free atomic `noteExportPolicyChangeLocked`, as recorded during the 2026-11-26 rebase.
+- **Stage 1 `CurrentExportOffer` declaration (`df22bbc901`):** `registry.Registration` has no `CurrentExportOffer` field (matching `CurrentSelection` and other Stage-1-only capabilities); `rs/register.go` and `rr/register.go` required no change while Stage 1 `routeServerRegistration()` / `routeReflectorRegistration()` declare `CurrentExportOffer: true`.
+- **Two residual Known Limitations items homed in `Work Not Done`:** Raw external import override omitting `LLGR_STALE` is owned by `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` (D5a/AC-4), and unowned `SentOwnerMessage == 0` stale-rail withdrawal across two originated routes under one key is homed in new skeleton spec `plan/release/fixes/spec-bgp-unowned-stale-withdrawal-origin-fence.md` carried in Commit A.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initial `bgp-route-refresh-prepend-frr` scenario originated `10.10.0.0/24` via `announce-routes`, which bypassed `ribOut` through `selectedDispatch.scoped` | Peer-configured static `update` routes replay from `ribOut` via `replayConfiguredSent` and truly discriminate pre-policy retention | Revert-discrimination probe on `rib_sent_input.go` stayed green before the fix | Switched `ze.conf` to peer-configured static `update` (`f6c7b8b7c8`), verified RED `sha256:d699e1da3695` -> PASS `sha256:7525e0efff1a` |
+| approach | `Reactor.onFilterDefinitionChanged` initially called `Reactor.Peers` taking `r.mu.RLock()`, creating a 4-step lock cycle with config reload and forked filter plugins | Publishing an atomic immutable peer slice (`r.publishedPeers()`) lets the subscriber take only per-peer `p.mu` | Phase 4 deadlock trace, resolved by Thomas's 2026-11-30 ruling (`plan/records/ruling-filter-definition-subscriber-peer-list.md`) | Implemented `reactor_peer_list.go` (`1492fb01c1`) with deadlock regression test |
+| approach | Closure review found `docs/guide/bgp-policy.md:304-308` still listed D-1 and D-3 as open defects linking to this spec, and `reactor/replay_input.go:32-34` kept a stale comment about unrecorded replay refusal | Both defects and unrecorded-input refusal in RIB collectors had already landed in `331c9bbd73`, `6f5d74de8f`, and `68cbddba8f` | `/ze-close` step 4 documentation & citer sweep | Updated `docs/guide/bgp-policy.md` with accurate behavior + source anchors and updated `reactor/replay_input.go` comment in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| D-1: Pre-policy input retained beside sent view; refresh & whole-chain stale evaluate policy once | Done | `internal/component/bgp/reactor/sent_prepolicy.go`, `forward_prepolicy.go`, `replay_input.go`, `replay_forward.go`, `plugins/rib/rib_sent_input.go`, `ribout_entry.go` | Verified across local, forwarded (eBGP/iBGP/RS), MP next hops, structured + full JSON, and FRR interop |
+| D-2: Policy denial on ordinary refresh and whole-chain stale withdraws held receipt & tracks live pending desire | Done | `internal/component/bgp/reactor/replay_transition.go`, `session_write.go`, `plugins/rib/rib_replay_pending.go`, `rib_replay_tx.go`, `plugins/rs/retained_membership.go`, `plugins/rr/stored_admission.go` | Proven by unit tests and `test/plugin/route-refresh-export-denied.ci` (80/80 stress-repro + revert RED) |
+| D-3: External filter definition changes propagate to export policy watermarks | Done | `internal/core/bgp/events/events.go`, `filterapi/policy.go`, `policychain/chain.go`, `reactor/reactor_filter_events.go`, `reactor/reactor_peer_list.go`, `plugins/filter_*/`, `plugins/role/config_tx.go` | Synchronous inline engine subscriber; compiled + Stage 1 `Sends` on all 5 senders |
+| D-4: Rebuilt unchanged policy chain compares equal without moving watermark | Done | `internal/component/bgp/reactor/reactor_api.go::peerSettingsEqual`, `policiesEqual`, `peer_settings_apply.go::peerSettingsSwapPlan` | Uses `Policy.SameDecisions` + `Implied()`; proven by `test/reload/export-policy-noop.ci` |
+| D-5: Pre-write `exportGeneration` check under `writeMu` with bounded re-decision | Done | `internal/component/bgp/reactor/stale_readvertise_chain.go`, `reactor_api_batch.go` (`errExportGenerationChanged`, `staleExportRetryMax = 8`) | Keeps `noteExportWrite` guard; retries up to 8 attempts fail-closed |
+| D-6: Lock-free `exportGeneration` / `raiseExportPolicyFrom` | Done (HEAD) | `internal/component/bgp/reactor/stale_readvertise_chain.go::noteExportPolicyChangeLocked` | Already resolved on HEAD; journal row closed in `2126ee8025` |
+| D-7: Accountable raw diagnostic UPDATE skips `noteExportWrite` | Done | `internal/component/bgp/reactor/session_write.go::writeUpdateBody` (`if !raw`) | Proven by `TestRawWriteDoesNotRaiseExportWatermark` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRefreshReplaysPrePolicyAttributes`, `test/plugin/route-refresh-export-prepend.ci`, interop `bgp-route-refresh-prepend-frr` | Exact single-prepend AS_PATH across repeated ROUTE-REFRESHes |
+| AC-2 | Done | `TestRefreshReplaysPrePolicyAttributes`, `TestRefreshReceivedAttributeProvenance`, `TestOwnerExcludedReofferUsesCurrentExportInput` | Updated export policy produces new attributes from stored pre-policy input |
+| AC-3 | Done | `TestSentEventCarriesPrePolicyAttributes`, `TestRefreshReplaysPrePolicyAttributes`, `TestRefreshOriginalMPNextHop`, `BenchmarkRefreshInputStorage` | Shared handle on equal non-MP bytes, 1 extra ref on distinct nonempty, 0 extra on empty/MP-only, 0 `post-purge-slots-delta` |
+| AC-4 | Done | `TestRefreshForwardedRouteKeepsRailOrder`, `TestRefreshReceivedAttributeProvenance`, `TestRefreshOriginalMPNextHop`, `replay_forward_matrix_test.go` | eBGP/iBGP/RS, mixed 2/4-octet ASNs, MED/LOCAL_PREF/NH provenance, missing-fence refusal |
+| AC-5 | Done | `TestStaleRailReadsPrePolicyOnWholeRun`, `TestOwnerExcludedReofferUsesCurrentExportInput`, `TestOwnerExcludedResendRegisteredKeepsSameAddressSibling` | Whole-chain pre-policy + opted-last; current-S opted-only sent view; W forces whole-chain |
+| AC-6 | Done | `TestStaleDenialWithdrawsHeldRoute`, `TestStaleDenialOnNewSessionSendsNothing` | Held stale denial withdraws; new session with no receipt sends nothing |
+| AC-7 | Done | `TestOrdinaryRefreshDenialWithdrawsHeldRoute`, `TestRefreshPolicyDenialAndRestorationFeedback`, `TestRefreshDeniedDesiredSourceLifetime`, `TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput`, `test/plugin/route-refresh-export-denied.ci` | Permit -> deny -> repeated deny -> permit -> source removal -> reconnect; cut gap `renew` + RS/RR `current-export-offer` |
+| AC-8 | Done | `TestPolicyNamesExternalFilter`, `TestFilterDefinitionEventRaisesWatermark`, `TestFilterDefinitionEventRegistration`, `TestRoleReloadSignalsChangedExportDefinitions`, `config_tx_notice_test.go` (5 plugins) | Synchronous watermark advance on matching active refs (static, library, dynamic template); zero unsolicited UPDATEs |
+| AC-9 | Done | `TestNoOpReloadKeepsExportWatermark`, `test/reload/export-policy-noop.ci` | Rebuilt unchanged chain (even with nonzero `refused`) stays equal and keeps watermark |
+| AC-10 | Done | `TestDefinitionChangeRaisesWatermark` | Add/remove/reorder/re-parameterize/final change moves generation and watermark |
+| AC-11 | Done | `TestStaleWriteRecheckedUnderWriteMu` | Pre-write generation mismatch suppresses old write and re-decides outside `writeMu`, capped at 8 retries fail-closed |
+| AC-12 | Done | `TestRawWriteDoesNotRaiseExportWatermark` | Nonopaque `raw=true` keeps receipt/ownership/SENT and skips `noteExportWrite` |
+| AC-13 | Done | `TestReplayRetiredSessionCauseSettlesAsNonDelivery` | All 7 controls on typed + framed transports settle cause 1 with 0 `status(T)` probes and baseline pool refs; contrasts stay unknown |
+| AC-14 | Done | `TestUpdateRouteRetiredCauseRefusesReplayResult` | `UpdateRouteOutput.Validate` & `Err` refuse cause 1 beside `ReplayResult`, cause with no failure, and unknown cause on both transports |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 31 unit tests & benchmarks (`TestSentEventCarriesPrePolicyAttributes` .. `TestUpdateRouteRetiredCauseRefusesReplayResult`, `BenchmarkRefreshInputStorage`) | Done | `reactor/`, `plugins/rib/`, `plugins/role/`, `plugins/filter_*/`, `plugins/rs/`, `plugins/rr/`, `filterapi/`, `plugin/`, `pkg/plugin/rpc/` | Every exact test name verified present in source and passed under `-race` in implementation commits |
+| Functional tests (`route-refresh-export-prepend.ci`, `route-refresh-export-denied.ci`, `export-policy-noop.ci`) | Done | `test/plugin/`, `test/reload/` | All 3 promoted and passing live (`route-refresh-export-denied.ci` 80/80 under load + revert RED) |
+| Interop test (`bgp-route-refresh-prepend-frr`) | Done | `test/interop/scenarios/bgp-route-refresh-prepend-frr/`, `internal/le/interoplab/bgp/check_route_refresh_prepend.go` | Verified RED `sha256:d699e1da3695` -> PASS `sha256:7525e0efff1a` on `claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All planned modified and created Go, YANG, `.ci`, interop, and doc files | Done | 20 `Spec-work: bgp-refresh-reapplies-export-policy` commits landed all feature, test, and doc updates; `rs/register.go` and `rr/register.go` needed no change because `CurrentExportOffer` is Stage-1-only |
+
+### Audit Summary
+- **Total items:** 14 ACs, 7 defects (D-1..D-7), 31 unit tests/benchmarks, 3 functional `.ci` tests, 1 FRR interop scenario, 9 departed design docs + 9 companion docs
+- **Done:** All in-scope items complete
+- **Partial:** 0
+- **Skipped:** 0 (2 residual Known Limitations items homed in `Work Not Done` with owning spec paths)
+- **Changed:** 2 (D-6 already resolved on HEAD; Stage-1-only `CurrentExportOffer` declaration)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| One export policy chain run over pre-policy attributes on every ROUTE-REFRESH and whole-chain stale pass (never double-prepending) | Interop + functional + unit | `bgp-route-refresh-prepend-frr` on `claude`: RED on revert `sha256:d699e1da3695` (FRR saw `"65001 65001 65001 64900"`) -> PASS `sha256:7525e0efff1a` (`5m32s`, 3 consecutive `clear bgp ... soft in` rounds keeping `"65001 65001 64900"`); `test/plugin/route-refresh-export-prepend.ci` PASS (`268ms`); `TestRefreshReplaysPrePolicyAttributes`, `TestRefreshForwardedRouteKeepsRailOrder`, `TestStaleRailReadsPrePolicyOnWholeRun` PASS (`-race`) |
+| Peer left holding what current policy produces (withheld or withdrawn on denial, restored once on renewed permit while source still desires it, no ghost revival) | Functional + unit | `test/plugin/route-refresh-export-denied.ci`: 80/80 `stress-repro` PASS under 32 CPU burners, live PASS (`9.0s`), discriminated RED at Stage 2 on revert; `TestOrdinaryRefreshDenialWithdrawsHeldRoute`, `TestRefreshPolicyDenialAndRestorationFeedback`, `TestRefreshDeniedDesiredSourceLifetime`, `TestStaleDenialWithdrawsHeldRoute`, `TestReplayRetiredSessionCauseSettlesAsNonDelivery`, `TestUpdateRouteRetiredCauseRefusesReplayResult` PASS (`-race`) |
+| Export policy watermark moves on real definition changes (including external filter plugins) and never on no-op rebuilds or raw diagnostic writes | Functional + unit | `test/reload/export-policy-noop.ci` PASS (`4.6s`); `TestNoOpReloadKeepsExportWatermark`, `TestDefinitionChangeRaisesWatermark`, `TestFilterDefinitionEventRaisesWatermark`, `TestFilterDefinitionEventRegistration`, `TestRoleReloadSignalsChangedExportDefinitions`, `TestStaleWriteRecheckedUnderWriteMu`, `TestRawWriteDoesNotRaiseExportWatermark` PASS (`-race`) |
+| Bounded pool and writer memory (shared handle on identical non-MP input, zero leaks on churn/retirement, one fixed settlement register per Session) | Benchmark + unit | `BenchmarkRefreshInputStorage` on Apple M4 Max: `0` `post-purge-slots-delta` across all 8 sub-benchmarks, `1.000` live-slots on `meta=none/unchanged` vs `2.000` on `meta=none/changed`; `TestReplayRetiredSessionCauseSettlesAsNonDelivery` verifies pool refs return to baseline |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Restoring `LLGR_STALE` if a raw whole-UPDATE external import rewrite omits it (`plan/journal/guard-added-to-one-half-of-a-pair.md:146`) | Typed `filter_community` AttrMod and export `runFinalJudges` are already protected; raw import-override restoration belongs to the GR/LLGR preserved-community architecture | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` |
+| Distinguishing two locally originated routes under one prefix key on an unowned (`SentOwnerMessage == 0`) stale-rail withdrawal (`plan/journal/policy-change-never-re-evaluates-what-it-admitted.md:8`) | Held RIB refresh/stale batches carry `SentOwnerMessage` (`adjOutExpected`); unowned stale-batch callers with `SentOwnerMessage == 0` are outside this spec's held-receipt scope | `plan/release/fixes/spec-bgp-unowned-stale-withdrawal-origin-fence.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-refresh-reapplies-export-policy-d69a5756-17c1-4d24-9426-e3e4df555f72.md` |
+| `./le spec review check` | `review_gate: OK (207 code files, clean, hashes match tmp/review/bgp-refresh-reapplies-export-policy-d69a5756-17c1-4d24-9426-e3e4df555f72.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring+spec-completeness, security+edge-cases+allocation, protocol+rfc+style+docs |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | Stale "Known defects" paragraph linked to this closing spec and described fixed D-1/D-3 defects as open | `docs/guide/bgp-policy.md:304-308` | Replaced with landed pre-policy stale run + `bgp:filter-definition-changed` behavior and source anchors in Commit A |
+| 2 | NOTE | Stale comment cited this spec path and stated unrecorded-input refusal was a later step (already landed in `6f5d74de8f`) | `internal/component/bgp/reactor/replay_input.go:32-34` | Updated comment to describe current RIB refusal (`ribOutEntry.replayInput`) and cleared spec path in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| Core pre-policy & replay Go files (`wireu/sent_input.go`, `reactor/{sent_prepolicy,forward_prepolicy,replay_input,replay_forward,replay_transition,reactor_filter_events}.go`, `plugins/cmd/update/{replay_input,replay_control}.go`, `plugins/rib/{rib_replay_pending,rib_replay_tx}.go`) | Yes | Verified via `ls -l`: all 11 files present on disk (3,389 B to 83,172 B) |
+| Functional & interop test files (`test/plugin/route-refresh-export-prepend.ci`, `test/plugin/route-refresh-export-denied.ci`, `test/reload/export-policy-noop.ci`, `test/interop/scenarios/bgp-route-refresh-prepend-frr/{ze,frr}.conf`, `internal/le/interoplab/bgp/check_route_refresh_prepend.go`) | Yes | Verified via `ls -l`: all 6 files present on disk |
+| Closure companion files (`website/changes/fragments/bgp-refresh-reapplies-export-policy.md`, `plan/release/fixes/spec-bgp-unowned-stale-withdrawal-origin-fence.md`) | Yes | Created in Commit A working tree |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-4 | Pre-policy capture, shared/distinct `pool.RibOut` storage, local & forwarded rail provenance, raw MP next-hop restatement | `rg` confirmed `TestSentEventCarriesPrePolicyAttributes` (`forward_prepolicy_test.go:151`), `TestPrePolicyInputSurvivesWriterReuse` (`forward_prepolicy_test.go:216`), `TestRefreshForwardedRouteKeepsRailOrder` (`replay_forward_test.go:122`), `TestRefreshReceivedAttributeProvenance` (`replay_forward_test.go:175`), `TestRefreshOriginalMPNextHop` (`rib_refresh_mp_nexthop_test.go:187`), `TestRefreshReplaysPrePolicyAttributes` (`rib_refresh_prepolicy_test.go:100`), `BenchmarkRefreshInputStorage` (`rib_refresh_prepolicy_test.go:758`); live `route-refresh-export-prepend.ci` + FRR `bgp-route-refresh-prepend-frr` PASS |
+| AC-5..AC-6, AC-11 | Whole-chain stale over pre-policy input, opted-only over sent view, stale denial withdrawal, pre-write `exportGeneration` check (`staleExportRetryMax = 8`) | `rg` confirmed `TestStaleRailReadsPrePolicyOnWholeRun` (`stale_export_change_test.go:231`), `TestStaleDenialWithdrawsHeldRoute` (`:626`), `TestStaleDenialOnNewSessionSendsNothing` (`:740`), `TestStaleWriteRecheckedUnderWriteMu` (`:780`); `staleExportRetryMax = 8` and `errExportGenerationChanged` verified in `stale_readvertise_chain.go:38-47` |
+| AC-7, AC-13, AC-14 | Ordinary refresh denial withdrawal, transactional settlement, RS/RR `current-export-offer`, retired-session non-delivery, AC-14 validation refusal | `rg` confirmed `TestOrdinaryRefreshDenialWithdrawsHeldRoute` (`replay_transition_test.go:148`), `TestRefreshDeniedDesiredSourceLifetime` (`:317`), `TestOwnerExcludedReofferUsesCurrentExportInput` (`:818`), `TestRefreshPolicyDenialAndRestorationFeedback` (`rib_refresh_prepolicy_test.go:248`), `TestReplayRetiredSessionCauseSettlesAsNonDelivery` (`rib_selected_retired_test.go:89`), `TestUpdateRouteRetiredCauseRefusesReplayResult` (`pkg/plugin/rpc/update_route_result_test.go:169`), `validateFailureCause` (`pkg/plugin/rpc/update_route_result.go:384-400`), `settleReplaySessionRetired` (`rib_replay_tx.go:281`); `route-refresh-export-denied.ci` 80/80 PASS |
+| AC-8..AC-10, AC-12 | `bgp:filter-definition-changed` watermark advance, `Policy.SameDecisions` no-op reload, raw diagnostic watermark skip | `rg` confirmed `TestPolicyNamesExternalFilter` (`policy_test.go:73`), `TestNoOpReloadKeepsExportWatermark` (`policy_reload_test.go:93`), `TestDefinitionChangeRaisesWatermark` (`:135`), `TestFilterDefinitionEventRaisesWatermark` (`:183`), `TestFilterDefinitionEventRegistration` (`filter_definition_event_registration_test.go:258`), `TestRoleReloadSignalsChangedExportDefinitions` (`config_tx_notice_test.go:111`), `TestRawWriteDoesNotRaiseExportWatermark` (`session_write_prepolicy_test.go:258`), `if !raw { s.noteExportWrite(receipt, body) }` (`session_write.go:1121-1126`); `export-policy-noop.ci` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| ROUTE-REFRESH with export `as-path-prepend 1` | `test/plugin/route-refresh-export-prepend.ci` | Yes — read lines 1-120: configures `bgp-rib` + `bgp-filter-modify` (`as-path-prepend 1`), asserts initial single-prepend hex and exact same hex across 2 consecutive ROUTE-REFRESHes |
+| Plain RFC 2918 ROUTE-REFRESH with export permit -> deny -> repeated deny -> permit -> source removal -> reconnect | `test/plugin/route-refresh-export-denied.ci` | Yes — read lines 1-120: drops capability 70, drives live `SIGHUP` reloads via `reload/live-stages`, asserts exact bare withdrawal hex `...001B02000418C0A8010000`, `show bgp rib \| sent`, restoration, and `reject=bgp:conn=2:pattern=18C0A801` |
+| No-op reload with in-process `match`/`prefix-list` export chain | `test/reload/export-policy-noop.ci` | Yes — read lines 1-120: reloads peer A description only, asserts peer B keeps single TCP connection and receives U2/U3 with zero re-send of U1 |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestPrePolicyInputSurvivesWriterReuse` (`forward_prepolicy_test.go:216`) PASS (`-race`, `331c9bbd73`, `848db19e8e`) |
+| A-2 | confirmed | `test/plugin/route-refresh-export-prepend.ci` PASS (`268ms`) + FRR interop `bgp-route-refresh-prepend-frr` RED `sha256:d699e1da3695` -> PASS `sha256:7525e0efff1a` (`5m32s`) |
+| A-3 | confirmed | `BenchmarkRefreshInputStorage` (`5ed2251524`): 0 `post-purge-slots-delta` across all 8 cases; `meta=none/unchanged` 1.000 live-slots / 672 B/op vs `meta=none/changed` 2.000 live-slots / 44 live-bytes |
+| A-4 | confirmed | `TestOrdinaryRefreshDenialWithdrawsHeldRoute` (`replay_transition_test.go:148`), `TestStaleDenialOnNewSessionSendsNothing` (`stale_export_change_test.go:740`) PASS (`-race`) |
+| A-5 | confirmed | `TestNoOpReloadKeepsExportWatermark` (`policy_reload_test.go:93`), `TestDefinitionChangeRaisesWatermark` (`:135`) PASS (`-race`) + `test/reload/export-policy-noop.ci` PASS (`4.6s`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All 9 departed pages in `## Design documents` (`core-design.md`, `process-protocol.md`, `replay-cursor.md`, `buffer-architecture.md`, `rib-storage-design.md`, `update-building.md`, `command-reference.md`, `config-reload.md`, `graceful-restart.md`) | `git log --grep="Spec-work: bgp-refresh-reapplies-export-policy"` confirms every departed page updated across `331c9bbd73`..`68cbddba8f` | Yes |
+| Companion docs (`json-format.md`, `pool-architecture.md`, `forward-congestion-pool.md`, `plugin-relationships.md`, `handlers.md`, `protocol.md`, `interop.md`, `docs/guide/bgp-policy.md`) and `standards/rfc/short/rfc2918.md` | Updated in `Spec-work:` commits + `bgp-policy.md` repaired in Commit A; `./le rfc update` produced zero drift; `./le doc check all` Source anchors and Digest anchors green | Yes |
+| Spec citations cleared across tracked tree | `rg -n "spec-bgp-refresh-reapplies-export-policy\.md"` returns zero remaining non-allowlist citers; `./le spec citation` OK (`681 specs, 72 baselined dangling, 96 line-token WARN`) | Yes |
+
+## Core Insight
+Export policy must always be a pure function of the route's pre-policy input, never of its own prior post-policy output, and every route transition across the plugin boundary must bind to a single destination session cut and fixed writer settlement register so the RIB owns all retryable route state while the engine stays O(1) per session.

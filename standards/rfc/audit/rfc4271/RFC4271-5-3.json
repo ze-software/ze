@@ -5,8 +5,8 @@
     "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitPreservedOnUnknownTransitive": "d8b54efb525e6be8",
     "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitSurvivesLengthReframing": "d8b54efb525e6be8",
     "internal/component/bgp/reactor/rfc4271_partial_unknown_session_wire_test.go::TestUnknownTransitivePartialSurvivesOrdinarySessionWire": "0fbaf498cd6f9b49",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialNotSetOnRecognizedOrNonTransitive": "2938df3613a2f405",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialSetOnUnrecognizedTransitiveOptional": "2938df3613a2f405",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialNotSetOnRecognizedOrNonTransitive": "5fb7fd57e0a480c4",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialSetOnUnrecognizedTransitiveOptional": "5fb7fd57e0a480c4",
     "internal/core/bgp/attribute/rfc4271_test.go::TestRFC4271PartialNotStampedOnExcludedClasses": "c7ba696c3128b187",
     "internal/core/bgp/attribute/rfc4271_test.go::TestRFC4271PartialStampedOnUnrecognizedTransitive": "c7ba696c3128b187",
     "test/plugin/rfc4271-partial-unknown-transitive.ci": "0e2d17af176a9a1c"

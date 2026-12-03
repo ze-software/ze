@@ -292,20 +292,21 @@ not doubled. A withdrawal decision remains a withdrawal. Writer ownership,
 message-size limits and origination admission still apply.
 
 The exception is a route sent before the peer's export policy last changed,
-whether by a reload that changed it or by the peer being restarted, and a route
-whose earlier send cannot be identified. It runs the whole export policy and its
-final, because the policy that passed it is no longer the one in force, the members
-that opted in running last. A reload that leaves the export policy as it was does
-not trigger this. A rejection withdraws the route from the peer, since leaving it
-would keep a copy with no LLGR_STALE mark until the purge. A route whose earlier send
-cannot be identified is withdrawn only while the prefix holds a route this router
-originated: a fresher route another source put under the same prefix stays.
-
-Known defects, owned by
-[`spec-bgp-refresh-reapplies-export-policy`](../../plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md):
-this run goes over the bytes already sent, so a non-idempotent set such as AS-path
-prepend applies a second time to that route, and a change inside an external
-plugin's own data is not seen as an export policy change and does not trigger it.
+whether by a reload that changed it, by an external filter plugin emitting
+`bgp:filter-definition-changed` for a member the peer's export chain runs, or
+by the peer being restarted, and a route whose earlier send cannot be
+identified. It runs the whole export policy and its final once over each
+route's recorded pre-policy export input rather than over the already-sent
+bytes, because the policy that passed it is no longer the one in force, with
+the members that opted in running last and additive edits such as AS-path
+prepend never doubling. A reload that leaves the export policy as it was does
+not trigger this. A rejection withdraws the route from the peer, since leaving
+it would keep a copy with no LLGR_STALE mark until the purge. A route whose
+earlier send cannot be identified is withdrawn only while the prefix holds a
+route this router originated: a fresher route another source put under the same
+prefix stays.
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- Reactor.onFilterDefinitionChanged -->
+<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->
 
 When `bgp-gr` runs, its required `llgr-egress` member answers again on a route
 RFC 9494 Section 4.3 binds, one Ze advertised the LLGR Capability for or attached

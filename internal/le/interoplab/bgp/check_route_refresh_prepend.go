@@ -32,8 +32,7 @@ const (
 
 // checkRouteRefreshPrependFRR proves that a ROUTE-REFRESH answer carries the
 // AS_PATH the export policy produced on the first send, every time it is
-// asked (RFC 2918 Section 4, AC-1 of
-// plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md).
+// asked (RFC 2918 Section 4; spec-bgp-refresh-reapplies-export-policy AC-1).
 //
 // Assertion 1 is the session and assertion 2 the first send's AS_PATH.
 // Assertion 3 reads FRR's message counters for ze. Each round then runs

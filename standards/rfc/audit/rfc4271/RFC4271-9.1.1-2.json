@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-11-06 by an independent auditor who authored none of the change; no test or record ran for this judgement. RFC 4271 Section 9.1.1: \"otherwise, the return value MUST be used as the LOCAL_PREF value in any IBGP readvertisement.\" The staleness is a doc comment: TestRFC4271LocalPrefIncludedForInternalPeers changed in its comment only, and reactor_wire.go:537-541 is the true citation (lpVal default, stored override, writeLocalPrefAttr). Its claim is wider than its body: it says the value is the stored LOCAL_PREF defaulting to 100, and the route it builds stores none, so it proves the default only; the claim should be narrowed or the tag dropped. The verdict rests on TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers, re-read: the source's real import chain computes 200, the internal destination is sent exactly 000000C8 and the external none, and with no policy the internal is sent 00000064, so no constant passes both; both polarities carry observed reach records. Bound: the unit drives the general forward rail. The route-server rail shares applyFactsLocalPref (forward_rs.go:553), and the rib plugin's readvertisement is not driven by it. Verdict unchanged: enforced. Earlier judgements are in this file's git history.",
+  "note": "Independent re-judgment against RFC 4271 Section 9.1.1 ('otherwise, the return value MUST be used as the LOCAL_PREF value in any IBGP readvertisement.'). Commit 4c9f7d0592 (approved by independent ze-test-judge) narrowed the RFC4271-9.1.1-2 positive tag claim on TestRFC4271LocalPrefIncludedForInternalPeers to match what its body proves (when no explicit LOCAL_PREF is supplied on an internal announce, writeAnnounceUpdate carries default degree of preference 100 at reactor_wire.go:536-542), resolving the prior audit's over-broad claim critique, and recorded its revert discrimination proof in standards/rfc/discrimination/rfc4271/RFC4271-9.1.1-2.json. Full import-policy return-value readvertisement remains enforced by TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers (unchanged): an external route passes through runIngressPolicyChain computing LOCAL_PREF=200 and the general forward rail sends 0x000000C8 to the internal peer and no LOCAL_PREF to the external peer, while the same route without modifying import policy sends 0x00000064 to the internal peer; both polarities carry verified discrimination records. Verdict remains enforced.",
   "requirement_sha": "a1b8e0c8297d0ee1",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers": "58ed5910a898b549",
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers#2": "58ed5910a898b549",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "2938df3613a2f405"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "5fb7fd57e0a480c4"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers": "dd1ed352098de2ea",
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers#2": "dd1ed352098de2ea",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "fba509eb8fe13369"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "fefd154d8ba3c8a8"
   },
   "verdict": "enforced"
 }

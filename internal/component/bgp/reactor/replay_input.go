@@ -29,9 +29,9 @@ import (
 // (replaysForwardInput, replay_forward.go), which is the producer that judged
 // it. Three replays that do reach this rail keep the sent view, each for a
 // reason of its own:
-//   - no recorded input (the zero rail): the route was sent before its writer
-//     recorded one, and it replays as it did then. Refusing that replay is a
-//     later step of plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md.
+//   - no recorded input (the zero rail): direct callers without a recorded
+//     pre-policy input keep batch.Wire; RIB replay collectors refuse unrecorded
+//     entries before issuing a replay command (ribOutEntry.replayInput).
 //   - a forward-rail input under a stale level or an initial replay: the two
 //     batches replaysForwardInput leaves here. This gate did not judge their
 //     first send, so it is handed what was sent, never the received input.

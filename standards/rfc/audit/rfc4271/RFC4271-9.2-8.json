@@ -2,7 +2,7 @@
   "note": "RFC 4271 Section 9.2 requires removing routes in Loc-RIB marked as unfeasible. TestLocRIBMirror installs a BGP route into Loc-RIB via checkBestPathChange, removes its sole Adj-RIB-In entry, re-runs checkBestPathChange, and asserts the prefix is absent from Loc-RIB. Both live route-server negative tests (TestRFC4271RouteServerStillFeasibleRouteIsNotWithdrawn and TestRFC4271RouteServerStillFeasibleRouteStaysInLocRIB) prove that announcing and withdrawing a worse route from peer B leaves peer A's still-feasible best route in Loc-RIB and sends no withdrawal or re-announcement on the client wire.",
   "requirement_sha": "27c8d5a8e4e59ab6",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror": "6e8026a784f2892c",
+    "internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go::TestLocRIBMirror": "f2d4f15782f8aabc",
     "internal/component/bgp/reactor/rfc4271_rs_replacement_test.go::TestRFC4271RouteServerStillFeasibleRouteIsNotWithdrawn": "babd071f406247aa",
     "internal/component/bgp/reactor/rfc4271_rs_replacement_test.go::TestRFC4271RouteServerStillFeasibleRouteStaysInLocRIB": "babd071f406247aa"
   },

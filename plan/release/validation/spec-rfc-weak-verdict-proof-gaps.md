@@ -26,7 +26,7 @@ is broken. This spec adds that proof. It changes no producer.
 The mechanism specs own the journal row and the producer. The proof is homed
 here because their edit gates refuse an edit today for gaps of their own:
 
-- `plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md` owns the
+- `spec-bgp-refresh-reapplies-export-policy` (closed) previously owned the
   RFC4271-5.1.2-2 journal row. Refused: "Incomplete section: ### Changed-Wire
   Census ... omits a speaker" and "AC-9 states only an absence".
 - `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md` owns the
