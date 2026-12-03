@@ -17,10 +17,11 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Every BGP peer view shows two things: the RFC 4271 Section 8.2.2 FSM state
-(Idle, Connect, Active, OpenSent, OpenConfirm, Established) and the reason the
-peer is in it, for example "connect refused, retry in 12s", "shut down by
-operator", "prefix limit", "waiting for BFD".
+Native BGP peer answers and `monitor bgp` show the RFC 4271 Section 8.2.2
+session FSM state and the reason the peer is in it. Reasons include a refused
+dial with the retry time, operator shutdown, a prefix limit and a BFD wait.
+Web and Looking Glass HTML use the FSM state for peer colour and status flags.
+The public Looking Glass BGP API shows the FSM state and the reason code.
 
 Owner decisions, in his words and choices:
 
@@ -51,20 +52,21 @@ cycling Connect to Idle (RFC 4271 Section 8.2.2, Connect state, Event 18:
 - [ ] `docs/architecture/behavior/peer-lifecycle.md` - lifecycle versus FSM table (lines 30-50)
   → Constraint: this page states the two-level model; it becomes wrong the moment `state` changes meaning, so it is edited in the same phase
 - [ ] `docs/architecture/api/birdwatcher-compat.md` - LG JSON contract
-  → Constraint: `state` and `last_error` MUST be present. `last_error` copies the BGP summary's `last-error`, which can be a fixed local close cause or a NOTIFICATION, including its unsent marker.
+  → Constraint: both BGP protocol endpoints report `state`. Full `protocols/bgp` also returns `last_error`, copying the summary's fixed local cause or NOTIFICATION text, including its unsent marker.
 - [ ] `ai/doors/system.md`, `bgp-engine.md`, `commands-cli.md`, `api-surfaces.md`, `plugin-infra.md`, `bgp-plugins.md`, `system-plugins.md`, `config-yang.md`, `le-tooling.md`
   → Constraint: a JSON key consumed by scripts, the LG, MCP and the ExaBGP bridge is a contract; it changes on purpose, with its page, and every consumer moves in the same change (no-layering: no period where both meanings exist)
   → Constraint: the LG and web hold no peer import; they read the `show bgp` command answer, so the new fields must be in that answer, not computed in the adapter
   → Constraint: the ExaBGP bridge can run as an external process; it reads peer state only through the `show bgp peer detail` command answer, so it follows the key rename and nothing else
 
-### RFC Summaries
+### Standards references
+- [ ] `docs/architecture/decisions/001-pull-model-metrics.md` (`Facts`) - Prometheus borrows the `bgpPeerState` numbers from RFC 4273 Section 4.
 - [ ] `standards/rfc/short/rfc4271.md` - Section 8.2.2 state names (display-only reference; `Scope: cli`, no wire change)
   → Constraint: RFC 4271 Section 8.2.2, Connect state, Event 18 with no DelayOpenTimer: "changes its state to Idle." A peer retrying an unreachable address is in Idle between attempts, and the display must say Idle, not a Ze-invented name
 
 **Key insights:** (minimal context to resume after compaction)
 - Two state values exist per peer: lifecycle `plugin.PeerState` and session FSM `PeerInfo.FSMState`. Global and family summaries and peer detail already emit both under `state` (lifecycle) and `fsm-state` (uppercase session FSM).
 - `Peer.SessionState()` returns Idle whenever no session object exists, which is the whole backoff wait: hence "connecting" beside IDLE
-- The outbound dial error is preserved as a wrapped `net.OpError` up to `Peer.run`, logged at Debug and dropped; the backoff deadline is a local in `Peer.run` and never stored
+- `Session.Connect` returns both a wrapped TCP dial error and failures after a successful dial. Only an error from `DialContext` records a new dial reason. The backoff deadline is currently local to `Peer.run`.
 - `idle-hold` covers both operator shutdown and prefix-limit hold; the two cannot be told apart from any output today
 - Three consumers already expect FSM names nothing produces: LG `stateClass`, web `peerFlagFromState` (capitalised), dashboard `stateRank` (`idle`, `opensent`, `openconfirm`)
 
@@ -74,19 +76,20 @@ cycling Connect to Idle (RFC 4271 Section 8.2.2, Connect state, Event 18:
 - [ ] `internal/component/bgp/reactor/peer.go` - lifecycle `PeerState` and its names; the names also label `ze_peer_state_transitions_total` and `peerStateNames` (`peer_stats.go`) must match them
 - [ ] `internal/component/bgp/reactor/reactor_api.go` - `reactorAPIAdapter.Peers` fills `PeerInfo.State` (lifecycle) and `FSMState` (`p.SessionState().String()`) for every peer
 - [ ] `internal/component/bgp/reactor/peer_connection.go` - `Peer.SessionState` returns `fsm.StateIdle` when `p.session == nil`
+- [ ] `internal/component/bgp/reactor/reactor_peer_list.go` - `putPeerLocked` and `dropPeerLocked` own map/list publication for configured and dynamic peers and reload rollback. `Reactor.Start` in `reactor.go` binds metrics after peers can already exist.
 - [ ] `internal/component/bgp/reactor/peer_run.go` - `Peer.run` backoff loop: local `delay`, `p.clock.After(fsm.Jitter(delay))`, prefix-limit timer `plan.Delay`; dial errors logged at Debug only
-- [ ] `internal/component/bgp/reactor/session_connection.go` - `Session.Connect` dials, fires Event 18 on failure, returns the wrapped error
+- [ ] `internal/component/bgp/reactor/session_connection.go` - `Session.Connect` fires Event 18 and wraps a `DialContext` failure. It can also return early or fail to install a socket after a successful dial.
 - [ ] `internal/component/bgp/plugins/cmd/peer/summary.go` - `handleBgpSummary` uses `addSummarySessionFields` for both `show bgp` and `show bgp family <afi> <safi>` (`cf5795bee0`). The shared rows carry lifecycle `state`, uppercase `fsm-state`, `last-error` and `state-changed`. `lastErrorString` and `closedWithoutNotification` select the last error.
 - [ ] `internal/component/bgp/plugins/cmd/peer/peer.go` - `handleBgpPeerList` (`state`, `bfd-sub-state`), `handleBgpPeerDetail` (`state`, `fsm-state`), `handlePeerHistory` (returns recorded transitions). `registerAliases` selects `fsm-state` in `| summary` and returns the full peer rows in `| peers` on both summary commands.
 - [ ] `internal/component/bgp/plugins/cmd/peer/health.go` - `state` in `show bgp health`
 - [ ] `internal/component/cli/model_dashboard*.go` - `monitor bgp` parses `show bgp`, sorts by `stateRank`, colours by `stateColor`
-- [ ] `internal/component/lg/handler_api.go` - `transformProtocols` reads BGP summary `state` and passes `last-error` through as `last_error`.
+- [ ] `internal/component/lg/handler_api.go` - `transformProtocols` copies `state` and `last-error` into the full BGP API. `transformProtocolsShort` currently copies `state` into both `state` and `info` in the short API.
 - [ ] `internal/component/lg/render.go` - `stateClass` expects lower-case FSM names
 - [ ] `internal/component/web/page_bgp_peers.go` - `peerFlagFromState` matches `Established` and `Idle`, capitalised
 - [ ] `internal/exabgp/bridge/bridge_status.go` - `StatusPeers` reads `fsm-state` from detail and refuses a row without it
 - [ ] `internal/component/mcp/ui/bgp-peer/app.js` - lower-cases `state` into a CSS class
-- [ ] `internal/component/config/yang/modules/ze-types.yang` - `grouping peer-info` already describes `leaf state` as lower-case RFC 4271 FSM state; lacks `peer-state`, `state-reason`, `reason-detail`, `next-retry`
-- [ ] `internal/component/bgp/yang/ze-bgp-api.yang` - `overview-output` uses `zt:peer-info` for each peer and declares a separate `fsm-state` leaf. Both the global `overview` and `overview-family` RPCs use this grouping.
+- [ ] `internal/component/config/yang/coreyang/ze-types.yang` - `grouping peer-info` already describes `leaf state` as lower-case RFC 4271 FSM state; lacks `peer-state`, `state-reason`, `reason-detail`, `next-retry`
+- [ ] `internal/component/bgp/yang/ze-bgp-api.yang` - `overview-output` uses `zt:peer-info` for each peer and declares a separate `fsm-state` leaf. Both the global `overview` and `overview-family` RPCs use this grouping. `peer-show-capabilities` and `peer-show-statistics` declare their own output `state` leaves. `bgp-health` describes the table in prose.
 - [ ] `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang` - `show bgp peer detail` description currently describes `'state'` as lifecycle and `'fsm-state'` as RFC 4271 state
 - [ ] `internal/le/interoplab/bgp/check_special.go`, `check_delayopen.go`, `helper.go` - `zePeerState` reads `state` from `show bgp peer list` as the local admission barrier (`PeerStateEstablished` published after encoding contexts and forward facts) and `check_delayopen.go` checks `idle-hold`; moving `zePeerState` to `peer-state` preserves both
 
@@ -99,7 +102,7 @@ cycling Connect to Idle (RFC 4271 Section 8.2.2, Connect state, Event 18:
 
 **Behavior to change:**
 - JSON `state` becomes the RFC 4271 FSM state on global and family summaries, list, detail, health, statistics and capabilities. Ze's lifecycle moves to `peer-state`. Both summary commands migrate their raw answers, `| summary` and `| peers` together.
-- A reason is added to every peer answer and shown beside the state in `monitor bgp`, the summary table, the web and LG views
+- Native peer answers carry the structured reason. `monitor bgp` and the summary table show the reason beside the state. Full and short Looking Glass BGP API `info` use the state and reason code. Web and Looking Glass HTML use the FSM state to colour or flag peers.
 - The last outbound connect failure and the next retry time are recorded per peer and reach the reason
 - Operator shutdown and prefix-limit hold become distinguishable
 - Consumers that read `state` or `fsm-state` move to the new keys in the same change: dashboard, web, LG, MCP app, ExaBGP bridge, interop helper, terminal demo validators, fixtures, `.ci` tests
@@ -133,14 +136,14 @@ bridge's peer detail read.
 | Session FSM state | `fsm/state.go` `State.String`, `PeerInfo.FSMState`, `addSummarySessionFields`, peer detail | Uppercase RFC state in `fsm-state` on global and family summaries and peer detail | Extends: move the RFC 4271/4273 vocabulary to `internal/core/bgp/fsmstate` for gated and always-on consumers. `state` reports the lowercase name on every peer answer and replaces `fsm-state`. |
 | BFD sub-state display | `Peer.bfdSubState`, `PeerInfo.BFDSubState`, `peer list`/`detail` `bfd-sub-state` | Explains why OpenSent is waiting | Extends: the reason derivation reads it for "waiting for BFD"; the key stays |
 | Last error and NOTIFICATION record | `peer_stats.go` `recordNotification`, `PeerInfo.LastNotif*`, `summary.go` `lastErrorString` and `closedWithoutNotification`, `lg/handler_api.go` `transformProtocols` | The summary selects a fixed local close cause or the latest NOTIFICATION and LG copies its text. | Extends: the reactor formats the selected NOTIFICATION directly for the current reason. The last-error selector and LG pass-through keep both branches. |
-| Admin hold | `Peer.adminDown`, `settings.AdminShutdown.Message` (`peer_admin.go`) | Sets lifecycle `idle-hold` | Extends: surfaced as a distinct reason, with the operator's shutdown message |
+| Admin hold | `NewPeer`, `Peer.Disable`, `Peer.Enable`, `applyAdminShutdownChange` | Starts held when configured and holds or releases on the existing runtime and config paths. | Extends: seed the reason detail from the startup shutdown message, record the message supplied when the hold is applied, and clear the detail when released. |
 | Prefix-limit hold and timer | `holdDownAfterPrefixTeardown`, `raisePrefixHold`, `prefixReconnectDecision` (`peer_run.go`) | Sets `idle-hold` or waits `plan.Delay`; the family reaches `ze show warnings` only | Extends: the family and the wait deadline are stored on the peer so the reason can name them |
 | Reconnect backoff | `Peer.run` local `delay`, `reconnectMin`/`reconnectMax` | Waits with jitter, deadline not stored | Extends: the deadline is stored so the reason can say "retry in Ns" |
-| Dial error | `Session.Connect` returns the wrapped `net.OpError` | Logged at Debug, dropped | Extends: classified (refused, timeout, unreachable, other) and stored on the peer |
+| Dial error | `Session.Connect` | Wraps a failed `DialContext` call and passes post-dial setup errors through separately. | Extends: only the actual outbound TCP dial failure branch supplies a new dial error to the peer reason. |
 | FSM transition history | `Peer.runOnce`, `Peer.leaveSession`, `Peer.sessionDown`, `fsmHistory`, `handlePeerHistory` | Records uppercase session FSM transitions and their reasons. | Reuse the existing history and keep its output contract. The new reason is part of the current peer answer. |
 | Command columns and projections | `cmd/peer/peer.go` `registerColumns`, `registerAliases`, and `summary.go` column orders | Registers columns and the `summary` and `peers` pipes for global and family summaries. | Extends: register and select the new state and reason columns. The `peers` pipe carries the complete rows. |
-| YANG peer-info grouping | `internal/component/config/yang/modules/ze-types.yang` `grouping peer-info`; `cmd/peer/yang/ze-peer-cmd.yang` | Models `state` as lower-case RFC 4271 FSM state on `peer-list`, `peer-show`, `overview`; `ze-peer-cmd.yang` prose names `'state'` lifecycle and `'fsm-state'` | Extends: adds `peer-state`, `state-reason`, `reason-detail`, `next-retry` to `grouping peer-info` and updates `ze-peer-cmd.yang` prose |
-| Prometheus peer-state metrics | `internal/component/bgp/reactor/reactor_metrics.go` (`ze_peer_state`, `ze_peer_state_transitions_total`), `internal/component/bgp/reactor/peer_stats.go` (`peerStateNames`, `updatePeerStateMetric`), backed by `docs/architecture/decisions/001-pull-model-metrics.md` | Push-model `metrics.Registry` lifecycle gauge and transition counter labelled `stopped`, `connecting`, `active`, `established`, `idle-hold` (help text omits `idle-hold`) | Extends: keeps both lifecycle metrics on the push-model registry, renames label `active` → `passive`, fixes help text to list `idle-hold`, and adds push-model gauge `ze_peer_fsm_state{peer}` reporting RFC 4273 `bgpPeerState` 1..6 on every FSM transition |
+| YANG peer-info grouping | `internal/component/config/yang/coreyang/ze-types.yang` `grouping peer-info`; `cmd/peer/yang/ze-peer-cmd.yang` | Models `state` as lower-case RFC 4271 FSM state on `peer-list`, `peer-show`, `overview`; `ze-peer-cmd.yang` prose names `'state'` lifecycle and `'fsm-state'` | Extends: adds `peer-state`, `state-reason`, `reason-detail`, `next-retry` to `grouping peer-info` and updates `ze-peer-cmd.yang` prose |
+| Prometheus peer-state metrics | `reactor_metrics.go`, `peer_stats.go`, `Reactor.Start`, `putPeerLocked`, `dropPeerLocked`, `Peer.runOnce` | The push-model registry holds `ze_peer_state` and `ze_peer_state_transitions_total` for the lifecycle. | Extends: rename their `active` label value to `passive` and include `idle-hold` in help at the key cutover. Add a push-model `ze_peer_fsm_state{peer}` gauge owned by the current peer and session. |
 
 ## Design documents
 
@@ -150,13 +153,14 @@ bridge's peer detail read.
 | `ai/doors/bgp-engine.md` | Where it sits | the door covering `reactor/*.go`, `fsm/state.go`, `internal/core/bgp/fsmstate/*` | Every package under `internal/component/bgp` is gated by `ze_bgp` through the generated `internal/component/plugin/all/all_ze_bgp.go`. | agrees | Lifting the pure six-state RFC 4271/4273 vocabulary into `internal/core/bgp/fsmstate` (parallel to `internal/core/bgp/msgtype`) keeps `internal/component/bgp` compile-out clean |
 | `ai/doors/plugin-infra.md` | Where it sits | the door covering `internal/component/plugin/types_bgp.go` | Outside the generated `all/` files, no package under `internal/component/plugin/` imports `internal/component/bgp/` | agrees | `plugin.PeerInfo` gains only plain string and `time.Time` value fields (`StateReason`, `ReasonDetail`, `NextRetry`) and renames `PeerStateActive` to `PeerStatePassive`, with zero `bgp` import |
 | `ai/doors/bgp-plugins.md` | Boundaries | the door covering `internal/component/bgp/plugins/cmd/peer/*` | Reach the engine through the bus, DirectBridge or a text command, never a plain call into `reactor` or another component. | agrees | `cmd/peer` reads `PeerInfo` through the existing `reactorAPIAdapter.Peers` boundary and does not call into `Peer` directly |
-| `ai/doors/config-yang.md` | Where it sits | the door covering `internal/component/config/yang/modules/ze-types.yang` | It holds zero BGP imports: the dependency runs from the generic loader into `bgp/config` | agrees | `ze-types.yang` adds pure YANG output leaves to `grouping peer-info` with no Go import change |
+| `ai/doors/config-yang.md` | Where it sits | the door covering `internal/component/config/yang/coreyang/ze-types.yang` | It holds zero BGP imports: the dependency runs from the generic loader into `bgp/config` | agrees | `ze-types.yang` adds pure YANG output leaves to `grouping peer-info` with no Go import change |
 | `ai/doors/commands-cli.md` | Boundaries | the door covering `internal/component/cli/model_dashboard*.go` | A handler answers data, never text. | agrees | `cmd/peer` emits structured fields (`state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`) through `ApplyPipes`; the dashboard formats "retry Ns" only at render time |
 | `ai/doors/api-surfaces.md` | Boundaries | the door covering `internal/component/lg/*`, `internal/component/web/*` | **Never import a protocol package to read state.** Ask the dispatcher. The LG and the web UI hold no RIB or peer import | agrees | LG and web continue querying `show bgp` through `CommandDispatcher` and import only the ungated `internal/core/bgp/fsmstate` vocabulary leaf, matching `internal/core/bgp/asn` |
 | `ai/doors/system-plugins.md` | Boundaries | the door covering `internal/exabgp/bridge/bridge_status.go` | **Always-on code never imports a gated plugin.** Extract a shared helper to an `internal/core/` leaf first | agrees | `bridge_status.go` maps `state` back to ExaBGP's upper-case FSM spelling through the ungated `internal/core/bgp/fsmstate` leaf, never importing gated `internal/component/bgp/fsm` |
 | `ai/doors/le-tooling.md` | Where it sits | the door covering `internal/le/interoplab/bgp/*`, `test/plugin/*.ci` | A shipped `ze` never links an `internal/le` package. | agrees | Interop helper updates (`check_special.go`, `check_delayopen.go`, `helper.go`, `names.go`) and `.ci` tests stay strictly under `internal/le/` and `test/` |
 | `docs/architecture/behavior/peer-lifecycle.md` | Peer states (distinct from FSM states) | anchored to `reactor/peer.go`, `peer_run.go`, `reactor_api.go`, `peer_stats.go` | `Peer` has its own state enum that is coarser than `fsm.State` and reflects operator-visible peer status, not protocol detail. | departs | Owner approved showing RFC 4271 FSM state under `state`, moving lifecycle `PeerState` to `peer-state`, and renaming `PeerStateActive` (`active`) to `PeerStatePassive` (`passive`). This page is updated in the same phase |
 | `docs/architecture/behavior/fsm.md` | TL;DR (Read This First) | `// Design:` page of `fsm/state.go`; anchored to `reactor/*`, `cmd/peer/peer.go` | IDLE→ACTIVE→CONNECT→OPENSENT→OPENCONFIRM→ESTABLISHED | agrees | Every peer answer's `state` uses these exact six RFC 4271 Section 8.2.2 states derived from one table (`internal/core/bgp/fsmstate` delegated by `fsm/state.go`); the page is updated only to document the derived lower-case spelling and RFC 4273 numbering |
+| `docs/architecture/api/birdwatcher-compat.md` | 4. Response envelope | full and short BGP protocol adapters | A client MUST ignore members it does not recognize. | agrees | The full response gains `info`. Both BGP responses present the FSM state and reason code in that field. |
 | `docs/architecture/api/birdwatcher-compat.md` | 5. Protocol object | `lastErrorString`, `closedWithoutNotification`, `transformProtocols` | The local close wins when no NOTIFICATION exists or the close is at least as recent. | agrees | `last_error` keeps both branches and the empty value. `state` stays present. `info` includes the FSM state and reason code only. |
 | `docs/architecture/api/birdwatcher-compat.md` | Facts | `lastErrorString`, `transformProtocols` | The BGP Looking Glass `last_error` copies the peer summary's `last-error` without a change to its text. | agrees | The adapter passes `last-error` through for both a fixed local close and a NOTIFICATION, including the unsent marker. |
 | `docs/architecture/api/commands.md` | Command Verb Taxonomy | `// Design:` page of `cmd/peer/*`, `cli/model_dashboard*.go`; anchored to `reactor/*`, `ze-peer-cmd.yang` | `monitor bgp` polls summary data every second and renders a dashboard. | agrees | `monitor bgp` keeps polling `show bgp` data and renders the new State and Reason columns from registered command columns; page example outputs are updated in the same phase |
@@ -168,8 +172,9 @@ bridge's peer detail read.
 | `docs/architecture/api/architecture.md` | RIB Ownership | `// Design:` page of `reactor/peer_stats.go`; anchored to `reactor/*`, `plugin/types_bgp.go` | **API programs own all RIB data and logic.** The engine is a minimal BGP speaker. | agrees | Only session/peer display state and failure reasons owned by the reactor are surfaced; no RIB or policy logic enters the engine |
 | `docs/architecture/api/process-protocol.md` | Overview | `// Design:` page and anchor of `plugin/types_bgp.go`; anchored to `reactor/*` | The protocol is the same for all invocation modes (internal goroutine, external subprocess). | agrees | Plugin events (`up`/`down` and FSM `from`/`to`) are untouched (A-1 confirmed), and external plugins receive the updated command answers identically over RPC |
 | `docs/architecture/api/json-format.md` | Field naming | anchored to `reactor/peer.go` | JSON keys are lowercase kebab-case, never camelCase and never snake_case. | agrees | All new and updated command keys (`state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`) and reason codes are lowercase kebab-case; LG keeps its documented `snake_case` exception |
-| `docs/architecture/decisions/001-pull-model-metrics.md` | Consequences | anchored to `reactor/reactor_metrics.go` | New Ze Prometheus metrics should follow the registry-backed push model unless this decision is explicitly reopened. | agrees | New gauge `ze_peer_fsm_state` registers on the existing `metrics.Registry` and is pushed from the FSM transition callback in `peer_run.go` / `peer_stats.go` |
-| `docs/architecture/config/yang-config-design.md` | Type Library: `ze-types.yang` | anchored to `internal/component/config/yang/modules/ze-types.yang` | Defines reusable types and groupings imported by other modules. Contains no tree nodes (no containers, lists, or leaves). | agrees | New peer output leaves are added inside the existing reusable `grouping peer-info` in `ze-types.yang` with no top-level tree nodes |
+| `docs/architecture/decisions/001-pull-model-metrics.md` | Consequences | anchored to `reactor/reactor_metrics.go` | New Ze Prometheus metrics should follow the registry-backed push model unless this decision is explicitly reopened. | agrees | Register the gauge with `metrics.Registry`. Its peer and session owners push values at publication, transition and release. |
+| `docs/architecture/decisions/001-pull-model-metrics.md` | Facts | RFC 4273 Section 4 `bgpPeerState` | RFC 4273 Section 4 defines the BGP4-MIB `bgpPeerState` values as `idle(1)`, `connect(2)`, `active(3)`, `opensent(4)`, `openconfirm(5)` and `established(6)`. | agrees | The Prometheus gauge borrows this numbering for the six FSM states. |
+| `docs/architecture/config/yang-config-design.md` | Type Library: `ze-types.yang` | anchored to `internal/component/config/yang/coreyang/ze-types.yang` | Defines reusable types and groupings imported by other modules. Contains no tree nodes (no containers, lists, or leaves). | agrees | New peer output leaves are added inside the existing reusable `grouping peer-info` in `ze-types.yang` with no top-level tree nodes |
 | `docs/architecture/cli/command-verbs.md` | The axis: does the command change the system | anchored to `ze-peer-cmd.yang`, `ze-types.yang` | `show`, `monitor` and `resolve` change nothing. | agrees | All updated peer views (`show bgp`, `show bgp peer *`, `show bgp health`, `monitor bgp`) remain strictly read-only snapshots/polls |
 | `docs/architecture/api/capability-contract.md` | Implementation Status | anchored to `reactor/peer.go` | - | silent | Governs OPEN capability injection via `rpc.CapabilityDecl`; this spec does not change capability negotiation or wire OPENs |
 | `docs/architecture/api/ipc_protocol.md` | Overview | anchored to `reactor/peer.go` | - | silent | Governs IPC request/answer wire framing; command answers keep the same framing and change only peer-row payload fields |
@@ -252,6 +257,10 @@ bridge's peer detail read.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache | agrees | The changed YANG inputs use the existing source hash and regeneration check. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator. | agrees | Update the source schema. The first build produces the cache through the existing generator. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | Ctrl+C cancels active overlays or confirmation prompts and clears the input line without quitting | agrees | The peer answer and output schema change keeps the editor's input and prompt handling. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. | agrees | The gauge tracks the current FSM and does not affect route decisions. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | Interface and neighbor change re-advertisement runs the first flip immediately | agrees | The gauge updates alongside the existing peer and session state with no new re-advertisement timer. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed | agrees | The peer metric reads session state and keeps the existing family re-advertisement path. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | A peer's link scope is published by the watch fan-out, the configuration reload and the establishment | agrees | Gauge publication follows peer and session custody. Link scope keeps its existing publication rules. |
 
 ## ExaBGP Bridge Requirements
 
@@ -280,13 +289,13 @@ The bridge must not invent DISABLED there.
 - Prometheus scrape of the reactor metrics registry
 
 ### Transformation Path
-1. Outbound dial fails in `Session.Connect`; the error returns through `runOnce` to `Peer.run`, which classifies it and stores the class, the OS error text and the time under `p.mu` on the Peer
+1. Only an error returned by `DialContext` inside `Session.Connect` supplies a new dial reason. Record its class, bounded OS text and time under `p.mu`. Keep the existing FSM event and error propagation. A failure while installing an already-dialed socket retains its existing error path.
 2. `Peer.run` stores the backoff deadline (and the prefix-limit timer deadline) on the Peer before it waits, and clears it when the wait ends
-3. Admin hold and prefix-limit hold store which hold applies, with the shutdown message or the family
+3. Startup configuration seeds the administrative hold and its exact message. Runtime `Disable` and reload adding a shutdown container update the hold and its message. `Enable` releases it and clears the detail. Prefix-limit hold records the family.
 4. `reactorAPIAdapter.Peers` builds `plugin.PeerInfo`: `FSMState` (already), lifecycle `State` (already), and a derived reason (code, detail, next retry). The derivation is ONE function in the reactor, reading Peer state in a fixed precedence
 5. The `cmd/peer` handlers write lowercase FSM `state`, lifecycle `peer-state` and the three reason fields, replacing `fsm-state`. Both global and family `| summary` projections select `state`, `peer-state`, and `state-reason` while retaining their existing session columns. `| peers` on both paths keeps each full peer row.
-6. The dashboard renders State and Reason columns. Web and LG colour and flag from `state`. LG writes `info` from the FSM state and reason code and copies `last-error` to `last_error`. The ExaBGP bridge reads `state` and maps it to the uppercase FSM name.
-7. Reactor metrics: `ze_peer_state` and `ze_peer_state_transitions_total` keep lifecycle labels (with `passive`); new gauge `ze_peer_fsm_state` set on every FSM transition
+6. The dashboard renders State and Reason columns. Web and LG HTML colour and flag from `state`. Full and short LG BGP API adapters write `info` from the FSM state and reason code. The full answer copies `last-error` to `last_error`. The ExaBGP bridge maps `state` to its uppercase FSM name.
+7. Keep the existing lifecycle metrics and update their labels at the cutover. The FSM gauge seeds Idle when a peer becomes visible without a session, including existing peers when the registry binds. Attaching a session seeds its current FSM state. The transition observer samples the actual FSM state while it owns the current peer and published session, so a queued callback cannot overwrite an attachment seed with an older transition value. Releasing the session restores Idle. Removing the peer revokes its write rights and deletes its series.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -300,7 +309,7 @@ The bridge must not invent DISABLED there.
 - `reactorAPIAdapter.Peers` (`reactor_api.go`) - fills the new `PeerInfo` reason fields beside `State` and `FSMState`
 - `cmd/peer` `registerColumns`, `registerAliases` and summary column orders register the new keys for both summary commands and align their `| summary` and `| peers` projections.
 - `internal/core/bgp/fsmstate` (backed into `fsm/state.go`) - the single ungated pure-stdlib table for upper-case FSM names, lower-case JSON spellings, RFC 4273 numbers (1..6), and consumer lookup (`cli`, `lg`, `web`, `exabgp/bridge`) without crossing the `ze_bgp` compile-out gate
-- `peer_stats.go` `updatePeerStateMetric` and the FSM callback in `runOnce` - where the new FSM gauge is set
+- `reactor_metrics.go`, `Reactor.Start`, `putPeerLocked`, `dropPeerLocked` and the session publication, transition and release paths in `Peer.runOnce` own FSM gauge updates. The `peer` label uses `PeerSettings.PeerKey` in host-and-port form, including the default port 179 and brackets around IPv6 addresses. Configured, dynamic and reloaded peers use the same ownership rules.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -318,7 +327,7 @@ The bridge must not invent DISABLED there.
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | No plugin event serialises the lifecycle `PeerState`, so renaming the JSON key leaves the plugin event contract intact | `internal/component/bgp/format/text.go` (`appendPeerJSON` emits only `group`, `local`, `name`, `router-id`, `remote`, `peer-owner`, `connection-id`); `format/session_events.go` (`AppendFSM` uses `fsm.State.String()`); `server/events.go` (`deliverPeerState` emits `rpc.SessionState` `"up"`/`"down"`) | A third-party plugin breaks silently | Audited `format/`, `server/`, and `pkg/plugin/` for `PeerState` and lifecycle names: zero hits | confirmed |
-| A-2 | Birdwatcher clients (Alice-LG) accept FSM-style values in `state` and free text in `info` | `docs/architecture/api/birdwatcher-compat.md` Section 4 (server MAY add members; clients MUST ignore unrecognized members) and Section 5 (`state` MUST be present with no lifecycle enum); `lg/render.go` `stateClass` already expects lower-case FSM names; `lg/handler_api.go` `transformProtocolsShort` already writes `info`; upstream `alice-lg/birdwatcher` reads BIRD's `BGP state` (`Established`, `Active`, `Connect`, `Idle`) | Alice-LG shows peers wrongly | Audited `birdwatcher-compat.md`, `lg/handler_api.go`, `lg/render.go`; `transformProtocols` adds `info` with FSM state and reason code only (never `reason-detail`) and Section 5 records it | confirmed |
+| A-2 | The documented Ze API is the compatibility boundary for the BGP protocol answers. | Sections 4 and 5 of `docs/architecture/api/birdwatcher-compat.md` allow extension members and require `state`. Phase 3 documents the exact `info` contents on both endpoints. | A third-party client can impose extra display assumptions. | Exercise Ze's full and short endpoints and adapters. Assert `state`, `info` limited to the FSM state and reason code, and exact full `last_error` text. | Validate Ze contract at implementation |
 | A-3 | gNMI, telemetry and doctor read no peer state value | Direct grep of `internal/component/{gnmi,telemetry,doctor}` for `PeerState`, `PeerInfo`, `fsm-state`, `show bgp`, `idle-hold`, `connecting` | A collector silently changes meaning | Zero hits across all three packages | confirmed |
 | A-4 | `net.OpError` from the dialer can be classified into refused, timeout, unreachable on both Linux and macOS | `internal/core/network/network.go` (`RealDialer.DialContext` delegates directly to stdlib `net.Dialer.DialContext`); `reactor/session_connection.go` (`Session.Connect` wraps with `fmt.Errorf("connect to %s: %w", addr, err)`) | Reason reads "other" on one platform | Source verified; standard POSIX `syscall.ECONNREFUSED`/`ETIMEDOUT`/`EHOSTUNREACH`/`ENETUNREACH`, `os.ErrDeadlineExceeded`/`context.DeadlineExceeded`, and `net.Error.Timeout()` work on Linux and darwin; unknown errors map to `connect-failed` with bounded OS text | confirmed |
 | A-5 | A passive peer (connect false) waiting for inbound is in RFC Active while listening on a session and Idle when stopped/held/between cycles | Traced `peer_run.go`, `session.go`, `peer_connection.go`, `fsm/fsm.go`: `runOnce` creates passive `Session` (`f.passive = true`), fires start → FSM enters `Active`, publishes `p.session`, skips outbound dial (`!IsActive()`), and awaits `Accept` (`SessionState()` returns `Active`); while stopped, admin-held (`holdAdminDown`), prefix-held (`holdDownAfterPrefixTeardown`), or between cycles, `p.session == nil` so `SessionState()` returns `Idle` | The display contradicts the RFC for passive peers | Traced passive path across `peer_run.go`, `session.go`, `peer_connection.go`, `fsm.go`: matches RFC 4271 Section 8.2.2 in every state (`state: active`, `peer-state: passive`, `state-reason: passive-wait` while listening; `state: idle` while held/stopped) | confirmed |
@@ -326,14 +335,15 @@ The bridge must not invent DISABLED there.
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | The ExaBGP bridge `status` changes what an ExaBGP script sees when its source key changes from upper-case `fsm-state` to lower-case `state` | `./le test functional exabgp` status case shows a changed state spelling | The bridge maps `state` back through `internal/core/bgp/fsmstate`; a bridge unit test pins the exact output spelling before and after |
+| R-1 | ExaBGP `status` output changes after the input key migration. | Runner test `TestFleetAnswersStatusFromZesPeerList` or byte comparison fails. | The bridge reads `state` and maps it to the existing uppercase spelling. Pin exact text and JSON before and after. |
 | R-2 | A consumer still reads `state` as the lifecycle (an `established` match keeps working by coincidence, `connecting`/`idle-hold` matches silently never fire) | grep for the lifecycle names outside `peer-state` readers finds a hit | Phase 1 inventory: every reader in the research table moves in the same phase; a review grep for the five lifecycle literals |
 | R-3 | The reason derivation reads Peer fields set by different goroutines and shows a stale or contradictory reason (retry deadline from a cycle that already ended) | A reason with a `next-retry` in the past, or `connect-refused` beside `established` | All reason fields written and read under `p.mu`; the deadline is cleared when the wait ends; established clears connect error; a unit test drives the sequence |
 | R-4 | Reason precedence is wrong when several apply (admin hold while a connect error is still stored) | Unit table test of combinations | One fixed precedence, documented in the spec and the page: operator-shutdown, prefix-limit, bfd-wait, eligible NOTIFICATION, connect error, passive-wait, none (AC-17) |
 | R-5 | Renaming lifecycle `active` to `passive` breaks a Prometheus dashboard keyed on `to="active"` | Metric label change in the changelog | Owner approved the rename; `docs/guide/monitoring.md` states it |
 | R-6 | Classifying OS dial errors differs by platform (macOS vs Linux errno) | Unit test red on darwin | Classify with `errors.Is` on the `syscall` errno set and `os.ErrDeadlineExceeded`/`net.Error.Timeout()`; unknown errors map to `connect-failed` with the OS text in `reason-detail`, never to a guessed class |
 | R-7 | Golden or `.ci` expectations change (`peer-admin-shutdown.ci` matches `idle-hold` in `state`) | Functional red | Each changed expectation goes to an independent `ze-test-judge` before it lands (`ai/META-DECISIONS.md`, test changes) |
-| R-8 | The LG `info` field contents change for Alice-LG users | LG birdwatcher consumer reads unexpected text in `info` | A-2 confirmed; `transformProtocols` writes FSM state and reason code only (never `reason-detail`) into `info`, and Section 5 of `birdwatcher-compat.md` records both `state` and `info` |
+| R-8 | An LG client assumes the existing contents of `info`. | A client displays the new text incorrectly. | Document `info` in the Ze contract. Check full and short replies with the FSM state and reason code, and keep existing full `last_error` values. |
+| R-9 | A candidate, delayed callback or removed peer updates the gauge after the current owner changes. | An unpublished FSM appears in a scrape, a replacement's value regresses, or a deleted label reappears. | Gauge writes check peer and session custody under the same serialization as publication, release and removal. Test candidate overlap, queued notifications and removal followed by re-addition. |
 
 ## Blast Radius
 
@@ -352,8 +362,9 @@ The bridge must not invent DISABLED there.
 | `show bgp` summary over a peer held by a prefix limit with reconnect never | → | prefix-limit reason with family | `test/plugin/peer-state-prefix-limit-hold.ci` |
 | Global and family BGP summaries with established and down peers | → | `handleBgpSummary`, `addSummarySessionFields` and registered `summary` and `peers` projections | `TestBgpSummaryPipeKeepsSessionRows` |
 | `monitor bgp` dashboard | → | `parseDashboardSnapshot`, State and Reason columns | `TestDashboardRendersFSMStateAndReason` |
-| ExaBGP bridge `status` | → | `StatusPeers` reads `state` | `TestStatusPeersReadsFSMState` and the existing `./le test functional exabgp` status case |
-| Prometheus scrape | → | `ze_peer_fsm_state` set on FSM transition | `test/plugin/metrics-peer-fsm-state.ci` |
+| ExaBGP bridge `status` | → | The real runner dispatches peer detail and `StatusPeers` reads `state`. | `TestFleetAnswersStatusFromZesPeerList` and bridge unit byte checks |
+| `protocols/bgp` and `protocols/short` | → | Existing LG handlers read the summary and transform the BGP protocol objects. | `TestAPIBGPProtocolsCarryFSMStateAndReason` |
+| Prometheus scrape | → | Registration and publication seed `ze_peer_fsm_state`. The selected session owns updates until release. Peer removal deletes its series. | `TestPeerFSMStateGauge` and `test/plugin/metrics-peer-fsm-state.ci` |
 
 ## Acceptance Criteria
 
@@ -362,8 +373,8 @@ The bridge must not invent DISABLED there.
 | AC-1 | Peer list, detail, health, statistics, capabilities, and global and family summaries, including `\| summary` and `\| peers` | Each peer row carries the lowercase session FSM as `state` (`idle` with no session). The family command keeps the existing peer selection, family metadata and `family-negotiated` where applicable. The compact table retains its existing session columns. |
 | AC-2 | Same answers | Each peer row carries `peer-state` (`stopped`, `connecting`, `passive`, `established` or `idle-hold`) and `state-reason` so the lifecycle and reason remain available. The full rows retain applicable `reason-detail` and `next-retry`. The `state` field supersedes `fsm-state` throughout. |
 | AC-3 | Outbound peer to an address where nothing listens, read between attempts | `state` is `idle`, `state-reason` is `connect-refused`, `reason-detail` carries the OS error text, `next-retry` is an RFC 3339 time in the future |
-| AC-4 | Outbound dial times out / host or network unreachable | `state-reason` is `connect-timeout` / `connect-unreachable`; an unclassified error is `connect-failed` with the OS text |
-| AC-5 | Peer disabled by the operator, with a shutdown message | `state` `idle`, `peer-state` `idle-hold`, `state-reason` `operator-shutdown`, `reason-detail` the message; no `next-retry` |
+| AC-4 | Outbound dial times out / host or network unreachable | `state-reason` is `connect-timeout` / `connect-unreachable`; an unclassified error is `connect-failed` with the OS text. A successful dial followed by a session setup failure keeps its normal failure and retry handling without inventing a dial error. |
+| AC-5 | Peer held by startup shutdown config, a runtime disable, or a config commit that adds the shutdown container | Once held, reports `state` `idle`, `peer-state` `idle-hold` and `state-reason` `operator-shutdown`. `reason-detail` carries the exact message for that hold, empty when the hold has no message. There is no retry deadline while held. Releasing the hold clears its detail. |
 | AC-6 | Peer held by a prefix limit with reconnect never | `state` `idle`, `peer-state` `idle-hold`, `state-reason` `prefix-limit`, `reason-detail` names the family; distinguishable from AC-5 |
 | AC-7 | Peer waiting on the prefix-limit reconnect timer | `state-reason` `prefix-limit`, `next-retry` the timer deadline |
 | AC-8 | AC-17 selects a recorded NOTIFICATION as the current reason | `state-reason` is `notification-received` or `notification-sent`. Format `reason-detail` directly from that record's code and subcode and append ` (not sent)` for a failed send. This gives the selected NOTIFICATION's text even when an at-least-as-recent local close independently supplies `last-error`. |
@@ -372,11 +383,11 @@ The bridge must not invent DISABLED there.
 | AC-11 | Established peer | `state-reason` `none`; no `next-retry`; a stored connect error from an earlier attempt is cleared |
 | AC-12 | `monitor bgp` | Shows a State column with the FSM state and a Reason column with the reason code plus "retry Ns" when `next-retry` is set; sort and colour follow the FSM state |
 | AC-13 | Web peers page and LG HTML | An established peer is flagged and coloured up; idle/connect/active/opensent/openconfirm are coloured down; no peer falls into the unknown class |
-| AC-14 | BGP summary and LG birdwatcher API | LG `state` carries the FSM state. Public `info` contains only the FSM state and reason code. The summary emits the fixed cause text for a local close without a built NOTIFICATION if no NOTIFICATION exists or the close is at least as recent. Otherwise it emits the NOTIFICATION text, including ` (not sent)` if applicable. If neither exists, the summary emits an empty string. LG copies each value exactly into `last_error`, preserving both diagnostic branches. |
+| AC-14 | Full `protocols/bgp` and short `protocols/short` responses for BGP peers | Both report the native FSM state in `state` and contain only the FSM state and reason code in `info`. The full response copies the exact summary `last-error`, retaining the fixed cause when a local close without a built NOTIFICATION is at least as recent or there is no NOTIFICATION. Otherwise it keeps the NOTIFICATION text with the unsent marker if applicable. It is empty when neither record exists. |
 | AC-15 | ExaBGP bridge `status` / `daemon status`, text and JSON | For every peer, prints ExaBGP's `FSM.name()` spelling of the peer's FSM state (`IDLE`, `ACTIVE`, `CONNECT`, `OPENSENT`, `OPENCONFIRM`, `ESTABLISHED`), byte-identical to the answer before this spec for the same FSM state; a row without `state` still answers `error`, never a guessed state (E-1, E-2) |
 | AC-15b | ExaBGP `fsm` and `state` events (`connected`, `up`, `down`) through the bridge | Byte-identical before and after this spec, in text and JSON, for API 4.2, 5.0 and 6.0 scripts (E-3, E-4) |
 | AC-15c | Lifecycle rename `active` → `passive` | No ExaBGP-facing output contains a lifecycle name, before or after (E-5) |
-| AC-16 | Prometheus | `ze_peer_fsm_state{peer}` reports RFC 4273 `bgpPeerState` values (idle 1, connect 2, active 3, opensent 4, openconfirm 5, established 6); `ze_peer_state` and `ze_peer_state_transitions_total` keep lifecycle labels with `passive` instead of `active`, and their help text lists idle-hold |
+| AC-16 | Prometheus scrape before session attachment, during transitions and after release or removal | A published peer without a session reports Idle (1), including before the first session. Attaching a session reports its current state. Only the current session updates the gauge with RFC 4273 numbering, and release restores Idle. Peer removal deletes the series. Candidates and old sessions cannot overwrite or recreate it. Peers sharing an address on different ports have independent series. Existing lifecycle metrics keep their names and labels, with `passive` replacing the `active` lifecycle value and help listing `idle-hold`. |
 | AC-17 | The reason when several conditions hold | Follows the precedence operator-shutdown, prefix-limit, bfd-wait, eligible NOTIFICATION, connect error, passive-wait, none. A newer dial failure supersedes an older NOTIFICATION for the current reason. |
 | AC-18 | `show bgp peer <sel> history` after a session establishes and closes | Returns uppercase session FSM names and recorded reasons for the earlier transition and the exit from `ESTABLISHED`. Live `state`, `peer-state` and the reason fields describe the current peer only. |
 
@@ -387,8 +398,8 @@ The bridge must not invent DISABLED there.
 | 1 | Operator opens `monitor bgp` while a peer is unreachable | dial error → Peer → PeerInfo → `show bgp` → dashboard | `test/plugin/peer-state-connect-refused.ci` plus `TestDashboardRendersFSMStateAndReason` |
 | 2 | Operator shuts a peer down and checks why it is idle | `request peer disable` → admin hold → reason → `show bgp peer detail` | `test/plugin/peer-admin-shutdown.ci` |
 | 3 | Script polls `show bgp | json` for peers not established | `state` FSM value | `test/plugin/peer-state-connect-refused.ci` |
-| 4 | Alice-LG user views the looking glass | `show bgp` → LG `transformProtocols` | `TestTransformProtocolsCarriesFSMStateAndReason` |
-| 5 | ExaBGP script sends `status` | bridge → `show bgp peer * detail` → `StatusPeers` | `TestStatusPeersReadsFSMState` |
+| 4 | Looking Glass user reads a BGP protocol object | `show bgp` → full and short protocol adapters | Full and short BGP API and adapter tests |
+| 5 | ExaBGP script sends `status` | bridge → `show bgp peer * detail` → `StatusPeers` | `TestFleetAnswersStatusFromZesPeerList` and exact byte comparison |
 
 ## 🧪 TDD Test Plan
 
@@ -396,22 +407,26 @@ The bridge must not invent DISABLED there.
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestPeerReasonPrecedence` | `internal/component/bgp/reactor/peer_reason_test.go` | AC-5 to AC-11 and AC-17. Include sent, received and unsent NOTIFICATIONs, an at-least-as-recent fixed local close with a selected NOTIFICATION, and a newer dial failure. | |
-| `TestDialErrorClassification` | `internal/component/bgp/reactor/peer_reason_test.go` | AC-4: refused, timeout, host/net unreachable, unknown → class and text | |
+| `TestAdminShutdownChangeFollowsPresenceOnly` | `internal/component/bgp/reactor/peer_admin_test.go` | AC-5. Check the exact reason message when a commit adds the hold, clearance on release and the existing behavior when container presence stays the same. | |
+| `TestDialErrorClassification` | `internal/component/bgp/reactor/peer_reason_test.go` | AC-4. Check refused, timeout, host or network unreachable and an unknown dial error. Drive a successful TCP dial followed by a setup failure and assert it adds no dial reason for that attempt. | |
 | `TestBackoffDeadlineStoredAndCleared` | `internal/component/bgp/reactor/peer_run_test.go` | AC-3, AC-7, AC-11: deadline set before the wait, cleared after; connect error cleared on established | |
 | `TestPeersInfoCarriesFSMStateAndReason` | `internal/component/bgp/reactor/reactor_api_test.go` | AC-1, AC-2 at the adapter | |
 | `TestPeerAnswersCarryStateKeys` | `internal/component/bgp/plugins/cmd/peer/peer_test.go` | AC-1, AC-2 on every peer handler; no `fsm-state` | |
+| `TestPeerDetailCarriesTheFSMState` | `internal/component/bgp/plugins/cmd/peer/fsm_state_test.go` | AC-1, AC-2, E-1. Migrate peer detail from uppercase `fsm-state` to lowercase `state` while retaining the same session FSM. | |
 | `TestBgpSummaryPipeKeepsSessionRows` and `TestBgpSummarySumsMeasuredBuffersForSelectedPeers` | `internal/component/bgp/plugins/cmd/peer/summary_projection_test.go` | AC-1, AC-2. Cover both summary paths with raw JSON, `\| summary \| json` and `\| peers \| json`. Require lower-case `established` and `idle`, lifecycle and reason keys, preserved compact session columns and full peer rows. Verify family selection excludes an out-of-family peer and retains `family-negotiated`. | |
 | `TestSessionDownFollowsBufferedDeliveries` and `TestDispatchShowBGPPeerHistory` | `internal/component/bgp/reactor/peer_run_test.go`, `internal/component/bgp/plugins/cmd/peer/dispatch_test.go` | AC-18. Cover an earlier transition and the real exit from `ESTABLISHED` with the recorded reason. Verify dispatch returns the uppercase states and reason verbatim. | |
 | `TestLastErrorNamesCloseWithoutNotification`, `TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell` and `TestBgpSummaryStateChangedAndLastErrorEmpty` | `internal/component/bgp/plugins/cmd/peer` | AC-14 producer. Keep existing assertions and add an equal-time local close and NOTIFICATION case to pin precedence. | |
 | `TestDashboardRendersFSMStateAndReason` | `internal/component/cli/model_dashboard_test.go` | AC-12 | |
 | `TestStateClassCoversEveryFSMState` | `internal/component/lg/render_test.go` | AC-13 LG, derived from the FSM name table | |
-| `TestPeerFlagFromFSMState` | `internal/component/web/page_bgp_peers_test.go` | AC-13 web | |
-| `TestTransformProtocolsCarriesFSMStateAndReason` | `internal/component/lg/handler_api_test.go` | AC-14. Check exact `last_error` for the fixed local cause, sent and unsent NOTIFICATION, and empty input. Check that `info` carries only the FSM state and reason code with a dial error or shutdown message supplied as `reason-detail`. | |
+| `TestBGPPeersStateColorCoding` and `TestFetchBGPSummaryPeersJSON` | `internal/component/web/handler_bgp_test.go` | AC-13 web. Cover lowercase FSM acquisition and render checks for up and down peers. | |
+| `TestTransformProtocolsCarriesFSMStateAndReason` and `TestTransformProtocolsShortCarriesFSMStateAndReason` | `internal/component/lg/handler_api_test.go` | AC-14. Check `state` and exact `info` in both adapters with OS dial text and shutdown messages supplied as `reason-detail`. In the full adapter check exact fixed local cause, sent and unsent NOTIFICATION, and empty `last_error`. | |
+| `TestAPIBGPProtocolsCarryFSMStateAndReason` | `internal/component/lg/handler_api_test.go` | AC-14. Dispatch both HTTP endpoints to a BGP summary fixture. Require matching FSM state and safe `info` in both, and the summary's exact `last_error` in the full reply. | |
+| `TestFleetAnswersStatusFromZesPeerList` | `internal/plugins/exabgp/bridgerun/fleet_test.go` | AC-15. The running bridge requests peer detail with the new lowercase `state` and emits the existing uppercase answer. | |
 | `TestStatusPeersReadsFSMState` | `internal/exabgp/bridge/bridge_status_test.go` | AC-15, E-1: every FSM state in the new `state` key prints ExaBGP's upper-case name; an operator-disabled peer prints `IDLE`, not `DISABLED`; a row without `state` answers `error` | |
 | `TestStatusReplyUnchangedAcrossStateRename` | `internal/exabgp/bridge/bridge_status_test.go` | AC-15, E-1, E-2: text and JSON `status` answers for a fixed peer set are byte-identical to the answers pinned before the rename | |
 | `TestBridgeOutputCarriesNoLifecycleName` | `internal/exabgp/bridge/bridge_status_test.go` | AC-15c, E-5: status and event outputs contain none of `stopped`, `connecting`, `passive`, `idle-hold` | |
 | existing `fsm` / `state` event tests | `internal/exabgp/bridge/bridge_event_*_test.go` | AC-15b, E-3, E-4: run unchanged and stay green | |
-| `TestPeerFSMStateGauge` | `internal/component/bgp/reactor/peer_stats_test.go` | AC-16 | |
+| `TestPeerFSMStateGauge` | `internal/component/bgp/reactor/reactor_metrics_test.go` | AC-16. Scrape pre-start configured and newly published peers at Idle. Attach a session already advanced and check its state, transition and reset. Inject candidate and retired callbacks, including after removal and re-addition of the same endpoint. Assert removal deletes the series while another peer at the same IP with a different port keeps its value. | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -423,11 +438,11 @@ The bridge must not invent DISABLED there.
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `peer-state-connect-refused` | `test/plugin/peer-state-connect-refused.ci` | Peer to a closed loopback port: list and summary show `idle` or `connect`, reason `connect-refused`, a future `next-retry` | |
-| `peer-admin-shutdown` | `test/plugin/peer-admin-shutdown.ci` | Updated: `peer-state idle-hold`, `state idle`, `state-reason operator-shutdown` | |
+| `peer-admin-shutdown` | `test/plugin/peer-admin-shutdown.ci` | AC-5 at startup and runtime. Check the native reason fields and exact messages in both holds, enable the peer between them and retain the existing RFC 9003 wire assertion. | |
 | `peer-state-prefix-limit-hold` | `test/plugin/peer-state-prefix-limit-hold.ci` | Prefix limit with reconnect never: reason `prefix-limit` with the family | |
 | `metrics-peer-fsm-state` | `test/plugin/metrics-peer-fsm-state.ci` | Scrape shows `ze_peer_fsm_state` 6 once established | |
 | `metrics-session-lifecycle` | `test/plugin/metrics-session-lifecycle.ci` | Updated if it names `active` | |
-| ExaBGP suite | `./le test functional exabgp` | Every ExaBGP compatibility case, including the `status` answer and `fsm`/`state` events, passes unchanged (AC-15, AC-15b) | |
+| ExaBGP suite | `./le test functional exabgp` | Existing ExaBGP event and route cases retain their current behavior, including `fsm` and `state` events (AC-15b). Bridge runner and unit tests cover `status` (AC-15). | |
 
 ### Interop Tests
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -435,22 +450,24 @@ The bridge must not invent DISABLED there.
 | N-A | - | - | `Scope: cli` — no wire-visible change, only what Ze reports about its own state. Interop helpers (`zePeerState` in `check_special.go`, `helper.go`) move to `peer-state` to preserve the existing admission barrier | |
 
 ## Files to Modify
-- `internal/component/bgp/reactor/peer.go` - lifecycle name `active` → `passive`; reason fields on Peer
-- `internal/component/bgp/reactor/peer_run.go` - store dial error class, backoff and prefix-timer deadlines; clear on established
-- `internal/component/bgp/reactor/peer_admin.go` - record operator-shutdown reason
+- `internal/component/bgp/reactor/peer.go`, `peer_admin.go` - rename lifecycle `active` to `passive` and store reason fields. Seed and update the exact administrative shutdown message for startup, config and runtime holds. Release clears it.
+- `internal/component/bgp/reactor/peer_run.go`, `session_connection.go` - record actual `DialContext` failures, backoff and prefix-timer deadlines. Clear stale reasons after establishment. Publish the gauge on actual session attachment, transition and release.
 - `internal/component/bgp/reactor/reactor_api.go` - fill PeerInfo reason fields
-- `internal/component/bgp/reactor/peer_stats.go`, `reactor_metrics.go` - FSM gauge; lifecycle label names; help text
+- `internal/component/bgp/reactor/peer_stats.go`, `reactor_metrics.go` - existing lifecycle label cutover and help, plus FSM gauge registration.
+- `internal/component/bgp/reactor/reactor.go`, `reactor_peer_list.go` - seed existing peers at gauge registration. Keep series publication and removal aligned with peer custody across configured, dynamic and reload paths.
 - `internal/component/plugin/types_bgp.go` - PeerInfo reason fields; lifecycle `passive` name
 - `internal/component/bgp/fsm/state.go` - delegate upper-case, lower-case, and RFC 4273 number lookups to `internal/core/bgp/fsmstate`
 - `internal/component/bgp/plugins/cmd/peer/peer.go`, `summary.go`, `health.go`, `fields.go` - migrate peer keys, column registrations and global and family summary aliases together.
 - `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang` - update `show bgp peer detail` and peer command prose descriptions (`state` is FSM, `peer-state` is lifecycle, `fsm-state` removed, reason fields documented)
-- `internal/component/config/yang/modules/ze-types.yang` - add `peer-state`, `state-reason`, `reason-detail`, `next-retry` leaves to `grouping peer-info`
-- `internal/component/bgp/yang/ze-bgp-api.yang` - remove the separate `fsm-state` leaf from `overview-output` when the shared `peer-info` fields serve both `overview` and `overview-family`.
+- `internal/component/config/yang/coreyang/ze-types.yang` - add `peer-state`, `state-reason`, `reason-detail`, `next-retry` leaves to `grouping peer-info`
+- `internal/component/bgp/yang/ze-bgp-api.yang` - remove the separate `fsm-state` leaf from the shared `overview-output` grouping. Align the dedicated `peer-show-capabilities` and `peer-show-statistics` output leaves and `bgp-health` help with the new state and reason keys.
 - `internal/component/cli/model_dashboard.go`, `model_dashboard_sort.go`, `model_dashboard_render.go` - State and Reason columns using `internal/core/bgp/fsmstate`
 - `internal/component/lg/handler_api.go`, `render.go`, `handler_ui.go` - birdwatcher `state`/`info` fields and colouring using `internal/core/bgp/fsmstate`
 - `internal/component/web/page_bgp_peers.go`, `page_bgp_summary.go` - flag and colour from FSM state using `internal/core/bgp/fsmstate`
 - `internal/component/mcp/ui/bgp-peer/app.js` - CSS class from FSM state
 - `internal/exabgp/bridge/bridge_status.go` - read `state`, map back to ExaBGP's upper-case spelling via `internal/core/bgp/fsmstate`
+- `internal/component/bgp/plugins/cmd/peer/fsm_state_test.go`, `internal/plugins/exabgp/bridgerun/fleet_test.go` - migrate the detail producer and runner fixture checks to lowercase `state` while retaining ExaBGP output checks.
+- `internal/component/bgp/reactor/peer_admin_test.go`, `reactor_metrics_test.go`, `internal/component/lg/handler_api_test.go`, `internal/component/web/handler_bgp_test.go` - prove config-driven hold, gauge ownership, LG API answers and web colouring.
 - `internal/le/interoplab/bgp/check_special.go`, `check_delayopen.go`, `helper.go`, `names.go`; `internal/le/site/terminaldemo/*` validators; `internal/test/fixture/*` readers of `state`/`fsm-state` (`zePeerState` reads `peer-state` to preserve the admission barrier and `idle-hold` checks)
 - `test/plugin/peer-admin-shutdown.ci`, `test/plugin/metrics-session-lifecycle.ci`
 - Docs: `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/behavior/fsm.md`, `docs/architecture/diagnostics/event-history-rings.md`, `docs/architecture/api/birdwatcher-compat.md`, `docs/architecture/api/commands.md`, `docs/architecture/exabgp-bridge.md`, `docs/architecture/testing/interop.md`, `docs/architecture/web-interface.md`, `docs/architecture/web-workbench-pages.md`, `docs/guide/monitoring.md`, `docs/guide/bgp-peering.md`, `docs/guide/configuration.md`, `docs/guide/looking-glass-howto.md`, `docs/features/cli-commands.md`, `docs/features/configuration.md`
@@ -467,8 +484,8 @@ The bridge must not invent DISABLED there.
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/config/yang/modules/ze-types.yang` (`grouping peer-info` already defines `leaf state` as lower-case RFC 4271 FSM state; add `peer-state`, `state-reason`, `reason-detail`, `next-retry`), `internal/component/bgp/yang/ze-bgp-api.yang` (`overview-output` drops its separate `fsm-state` leaf), and `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang` (update prose descriptions, removing `fsm-state`) |
-| YANG validation constraints | Yes | `state`, `peer-state`, and `state-reason` leaves documented/typed in `ze-types.yang` `grouping peer-info` (read-only RPC output; no new config input) |
+| YANG schema (new RPCs/config) | Yes | `internal/component/config/yang/coreyang/ze-types.yang` (`grouping peer-info` already defines `leaf state` as lower-case RFC 4271 FSM state; add `peer-state`, `state-reason`, `reason-detail`, `next-retry`), `internal/component/bgp/yang/ze-bgp-api.yang` (migrate `overview-output`, `peer-show-capabilities`, `peer-show-statistics` and `bgp-health`), and `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang` (update prose descriptions, removing `fsm-state`) |
+| YANG validation constraints | Yes | Keep the `state` output as the lowercase FSM value. Add applicable lifecycle and reason leaves to the shared grouping and dedicated capabilities and statistics outputs. No config input changes. |
 | YANG custom validators | N-A | No new input |
 | CLI commands/flags | No | Existing commands; answers change |
 | CLI grammar (keyword before value) | N-A | No grammar change |
@@ -561,16 +578,17 @@ none
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- Create ungated `internal/core/bgp/fsmstate` leaf (wiring `fsm/state.go` to it), add `PeerInfo` reason fields (zero reason `none`), update `cmd/peer` answers to write `state` (FSM), `peer-state`, `state-reason`, `reason-detail`, `next-retry` and drop `fsm-state` in the global and family summary answers, projections, and peer commands, update `ze-types.yang`, `ze-bgp-api.yang` and `ze-peer-cmd.yang`, and move every reader in the research table in the same phase (dashboard, web, LG, MCP app, ExaBGP bridge, interop `zePeerState`/`helper.go`, demo validators, fixtures, `.ci`)
-   - Tests: `TestPeersInfoCarriesFSMStateAndReason`, `TestPeerAnswersCarryStateKeys`, the summary projection and history tests, `TestStatusPeersReadsFSMState`, `peer-state-connect-refused` (fails: reason still `none`)
+1. **Phase: Wiring (MANDATORY FIRST)** -- Create the ungated FSM vocabulary, add the `PeerInfo` reason fields and wire the answer keys and schemas. Move all consumers, summary projections and fixtures together. Rename the lifecycle `active` value to `passive` in this phase, including the existing metrics labels, help, consumers and docs.
+   - Tests: `TestPeersInfoCarriesFSMStateAndReason`, `TestPeerAnswersCarryStateKeys`, `TestPeerDetailCarriesTheFSMState`, summary projections, history, bridge runner and byte checks, and `metrics-session-lifecycle`.
    - Verify: no reader of the lifecycle under `state` remains (grep for the five lifecycle literals); `./le arch tier check` confirms no consumer imports gated `internal/component/bgp/fsm`
-2. **Phase: Reason recording** -- dial error classification, backoff and prefix-timer deadlines, admin and prefix holds on the Peer, the one derivation with its precedence; lifecycle `active` → `passive`
-   - Tests: `TestPeerReasonPrecedence`, `TestDialErrorClassification`, `TestBackoffDeadlineStoredAndCleared`, `peer-state-connect-refused`, `peer-admin-shutdown`, `peer-state-prefix-limit-hold`
+2. **Phase: Reason recording** -- Record failures at the actual dial error branch. Capture the wait deadlines and administrative and prefix-limit hold details. Derive one reason with the documented precedence.
+   - Tests: `TestPeerReasonPrecedence`, `TestAdminShutdownChangeFollowsPresenceOnly`, `TestDialErrorClassification`, `TestBackoffDeadlineStoredAndCleared`, `peer-state-connect-refused`, `peer-admin-shutdown`, `peer-state-prefix-limit-hold`
    - Verify: passive peer (`Connect: false`) reports `state: active`, `peer-state: passive`, `state-reason: passive-wait` while listening and `state: idle` while stopped/held
-3. **Phase: Views** -- dashboard State and Reason columns with "retry Ns"; web flag; LG colour, `info` (FSM state + reason code only, never `reason-detail`); MCP class; colour and sort derived from `internal/core/bgp/fsmstate`
-   - Tests: `TestDashboardRendersFSMStateAndReason`, `TestStateClassCoversEveryFSMState`, `TestPeerFlagFromFSMState`, `TestTransformProtocolsCarriesFSMStateAndReason`
-4. **Phase: Metrics** -- `ze_peer_fsm_state` gauge with RFC 4273 values; lifecycle label `passive`; help text
-   - Tests: `TestPeerFSMStateGauge`, `metrics-peer-fsm-state`, `metrics-session-lifecycle`
+3. **Phase: Views** -- Show State and Reason columns in the dashboard with the retry time. Web and LG HTML use the FSM for colour and peer flags. Both LG BGP protocol endpoints show state and reason code in `info`, and the full endpoint keeps `last_error`. The MCP app uses the FSM for its state class.
+   - Document the exact `info` contents for both BGP protocol endpoints in Section 5 of `docs/architecture/api/birdwatcher-compat.md`.
+   - Tests: dashboard state and reason, LG FSM classes, `TestBGPPeersStateColorCoding`, `TestFetchBGPSummaryPeersJSON`, full and short LG adapter tests, and `TestAPIBGPProtocolsCarryFSMStateAndReason`.
+4. **Phase: Metrics** -- Register the new push gauge `ze_peer_fsm_state{peer}` and seed it for published peers, including peers present before metrics bind. Update only for the current session, restore Idle on release, and remove the series when peer custody ends. An old peer or session cannot update a successor or resurrect a deleted series.
+   - Tests: `TestPeerFSMStateGauge` and `metrics-peer-fsm-state`.
 5. **Phase: Docs** -- each phase edits the pages its change makes wrong (Documentation Update Checklist); this phase only checks with `./le doc check all` and regenerates the example outputs. The showcase recording on the website is re-recorded so `monitor bgp` shows `Idle  connect-refused` for 127.0.0.4
 
 ### Critical Review Checklist
@@ -590,7 +608,7 @@ none
 | FSM `state` on every peer answer | `TestPeerAnswersCarryStateKeys` |
 | Reason recorded and derived | `TestPeerReasonPrecedence`, `peer-state-connect-refused.ci` |
 | Peer response schema and keys | Both overview RPCs and all registered projections use the migrated peer keys. Search writers, readers, schema and fixtures for the old `fsm-state` field and update the peer response contract together. |
-| FSM gauge | `metrics-peer-fsm-state.ci` |
+| FSM gauge | `TestPeerFSMStateGauge` proves publication, transition, release, isolation and removal. `metrics-peer-fsm-state.ci` scrapes an established peer. |
 | Showcase shows the reason | re-recorded cast shows `connect-refused` for 127.0.0.4 |
 
 ### Security Review Checklist
@@ -652,7 +670,10 @@ producers, then obtain a current judgment and owner approval.
 
 ## RFC Documentation
 
-`Scope: cli` — no wire-visible protocol behavior changes. Cite `// RFC 4271 Section 8.2.2` above the state vocabulary in `internal/core/bgp/fsmstate/fsmstate.go` and `// RFC 4273 Section 4` above the `bgpPeerState` numbering used by `ze_peer_fsm_state`.
+`Scope: cli`. RFC 4271 Section 8.2.2 supplies the state vocabulary. The Prometheus
+`ze_peer_fsm_state` gauge borrows the BGP4-MIB `bgpPeerState` numbering from
+RFC 4273 Section 4. Cite both sections in the shared vocabulary source. This
+scope leaves BGP wire behavior and SNMP support as they are.
 
 ## Checklist
 

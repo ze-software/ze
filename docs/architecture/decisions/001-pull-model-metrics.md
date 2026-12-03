@@ -172,3 +172,9 @@ no-effect retention behavior.
 <!-- source: internal/core/metrics/prometheus.go -- promGaugeVec.RetainSeries, promHistogramVec.RetainSeries, validatePrometheusSeriesLabels -->
 <!-- source: internal/core/metrics/series_custody.go -- SeriesCustody.Retain, seriesLabelsKey -->
 <!-- source: internal/core/metrics/nop.go -- nopGaugeVec.RetainSeries, nopHistogramVec.RetainSeries -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| RFC 4273 Section 4 defines the BGP4-MIB `bgpPeerState` values as `idle(1)`, `connect(2)`, `active(3)`, `opensent(4)`, `openconfirm(5)` and `established(6)`. | https://www.rfc-editor.org/rfc/rfc4273.html#section-4 RFC4273 bgpPeerState | verified: read the BGP4-MIB definition in Section 4 | 2026-12-03 |
