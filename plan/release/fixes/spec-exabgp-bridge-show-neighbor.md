@@ -91,6 +91,7 @@ uses the script's acknowledgment mode.
 | Peer-level authorization | `internal/component/plugin/server` `CompiledBus.MaySend`, `internal/component/bgp/reactor` `deliveryPeerPathForSettings`, `internal/plugins/exabgp/bridgerun` `deriveSendScope` | The compiled graph evaluates a message for a canonical target. The wrapper's route scope prioritizes the `cli:send bgp` rule. The `PermitSenderPeer` helper accepts an IP only. | Use the graph and the canonical peer path in the producer. The exact show target grant controls the result. |
 | Command-owned data operation | `internal/component/command` `RegisterPipeFilters` and `ValidatedArgs.PipeOperations`, `internal/component/plugin/server` `ReadDispatchLine` and `partitionPipeChain` | The dispatcher recognizes a declared operation and passes it to the command handler with validated arguments. | Use the existing registration and argument path to select the scoped projection before the answer records are serialized. |
 | Applied BGP settings | `internal/component/bgp/reactor` `GetConfigTree` and `PeersAndSkippedFromTree` | The running tree represents the applied configuration. The reactor snapshot walks built peers. The compiler reads resolved valid peer settings and separately reports skipped peers. | Join the authorized, resolved peer settings with the live snapshot to retain applicable configured-only rows. |
+| Read-only graph preview | `internal/component/plugin/server` `PreviewDeliveryGraph`, `BuildDeliveryGraph` and `txLock`, `internal/component/bgp/config` `disseminationPeersFromTree` | The configuration resolver produces canonical participant inputs. The preview delegates to the bus compiler. The server's transaction admission guard protects reload and rollback. | Compile an unpublished read graph from captured peer and bus inputs. Reuse the transaction guard to capture applied bus configuration and match the sender to its current endpoint declaration. |
 | Standalone response reader | `internal/exabgp/bridge` `muxRunner.Status` | Reads a verdict for standalone dispatch and gives a named refusal for a query that needs payload data. | Retain the named refusal pattern unless the design calls for adding standalone payload handling. |
 | API process reply modes | `internal/exabgp/bridge` `StatusInJSON`, `StatusReply`, and `AckMode` | Selects status JSON for API 6 or a trailing `json`, formats the payload, and handles the terminator separately from the payload. | Reuse shared conventions. Keep the neighbor response distinct from the daemon status object and the asynchronous event envelope. |
 
@@ -186,6 +187,7 @@ uses the script's acknowledgment mode.
 | `docs/architecture/exabgp-bridge.md` | Facts | Pinned ExaBGP reference | "ExaBGP 5.0.15 and 6.0 use a bare array for a JSON neighbor reply, with a top-level up/down state and a separate FSM label in each live row. The default plain acknowledgment follows the array on its own line." | agrees | The wrapper writes the bare payload before the normal acknowledgment. |
 | `docs/architecture/exabgp-bridge.md` | Facts | Pinned ExaBGP reference | "ExaBGP 5.0.15 and 6.0 derive JSON up/down from nonzero whole-second uptime. When the peer is down, their duration field is the last reset time minus peer creation time." | agrees | The renderer uses the same up/down predicate and documents the difference in what Ze measures for down duration. |
 | `docs/architecture/exabgp-bridge.md` | Facts | Delivery graph | "Ze uses canonical bus paths for named and grouped peers. The delivery graph drops the secondary IP path from both peers when two peers share an IP address." | agrees | Match the captured canonical path against the current command grant. |
+| `docs/architecture/exabgp-bridge.md` | Facts | Delivery graph | "The server's graph preview reads bus configuration and endpoint declarations. During a reload those configuration inputs can be from a candidate that the daemon has not applied." | agrees | Take immutable inputs under the transaction admission guard and give those to the compiler explicitly. |
 | `docs/architecture/exabgp-bridge.md` | `status` is answered by the bridge | Existing SDK query | "The peer list is read from `show bgp peer * detail`." | agrees | Use the status query pattern and give peer inspection an authorized projection. |
 | `docs/architecture/exabgp-bridge.md` | `--encoder` says which format a script reads | Version detection | "The encoder is read together with the script's API version" | agrees | The wrapper selects the command profile with the same per-script API version. |
 | `docs/architecture/api/commands.md` | A plugin declares a pipe operation the same way | Command data operation | "the plugin's counterpart of `RegisterPipeFilters`" | agrees | The built-in peer provider declares the observation operation on its existing path. |
@@ -223,6 +225,8 @@ only the verdict of the dispatch to its script runner.
 | R-4 | Tests pass after returning any successful line. | A test accepts a header or a bare acknowledgment with no peer data. | Assert selected peer rows and exact shape and acknowledgment order. Inspect the existing `api-v6-comprehensive` script and its native command list before changing their expected results. |
 | R-5 | Two Ze peers have the same address and different ports. | The address-keyed detail result overwrites a row or an IP-only grant check gives the wrong verdict. | Keep the canonical participant path with each identity through selection and producer authorization. Render one reply row for each permitted peer. |
 | R-6 | A query executes out of order within one read batch. | A query after a control command reports the previous state. | Verify command ordering at the script entry point and define what the read observes when a prior accepted command settles asynchronously. |
+| R-7 | The configured-only fallback repeatedly compiles the bus graph. | A normal live-only show request allocates or compiles a second graph. | Construct one read preview per eligible request only when a requested applied peer is absent from the live graph. Test an ordinary live-only query against the active graph. |
+| R-8 | The read preview uses an in-flight grant that a reload later rolls back. | A query emits a configured-only peer during a paused candidate that would widen the endpoint's read scope. | Capture applied inputs with the transaction admission guard, then recheck their identities before serialization. Exercise the failed candidate and subsequent rollback with the same sender. |
 
 ## Proposed design
 
@@ -251,7 +255,8 @@ using the existing answer and acknowledgment path.
 ### Selection and access
 
 - The daemon captures the compiled bus graph and checks the current sender,
-  normalized `cli:show bgp peer` command and each peer's canonical participant
+  full admitted `CommandContext.BusCLIMessage` under the `cli:show bgp peer`
+  prefix and each live peer's canonical participant
   path through `CompiledBus.MaySend`. Take that path from the resolved peer
   settings as `deliveryPeerPathForSettings` does. An address or synthesized
   address alias gives no authority over another named peer on the same IP.
@@ -260,15 +265,39 @@ using the existing answer and acknowledgment path.
   Missing graph or sender authority causes a refusal. If the effective graph
   changes before authorization has produced the response, discard that
   snapshot and retry once or return the scoped refusal.
-- For an API 6 configured-only row, read the immutable applied BGP tree
-  using `GetConfigTree` and the existing resolved peer settings path.
-  Include a resolved static peer with a concrete remote address and
-  canonical path present in the compiled grant when the live snapshot has
-  no corresponding peer. Match the live and configured sources by
-  canonical path and configured address and port. Use the configured
-  addresses and ASNs in the flat row. An incomplete skipped peer, an
-  addressless template, or a row absent from the graph contributes no
-  result. Use the existing config diagnostics for skipped definitions.
+- For API 6 and legacy configuration text, read resolved static peers
+  from the immutable applied BGP tree, through `GetConfigTree` and the
+  registered BGP configuration resolver. Match them to the live snapshot by
+  canonical path and configured address and port. The active graph contains
+  instantiated peers only, so a resolved peer with no live object needs a
+  separate read grant. Compile a read preview with `BuildDeliveryGraph`
+  using the live participants and missing resolved participants as input.
+  Deduplicate ambiguous secondary IP aliases across that combined set using
+  the reactor's `dedupSecondaryPaths` rule and keep the canonical paths.
+  Apply the compiler's target verdict to the configured peer's canonical
+  path using the full admitted command message.
+- Capture the applied peer tree, bus config, endpoint declarations, active
+  graph and exact requesting process registration together with the
+  server's existing configuration transaction guard. If the guard is held
+  or compensation is pending, refuse the read and tell the helper to retry
+  after the reload settles. Release the guard before compiling the captured
+  inputs. Before handing the answer to the record writer, verify under the
+  same guard that those applied input and sender identities are current,
+  or discard the response. A graph assembled with the live
+  `PreviewDeliveryGraph` accessor can include candidate bus settings, so
+  pass the captured inputs to the compiler. Keep the resulting read graph
+  local to the request.
+- A granted configured-only peer produces its configured addresses and ASNs
+  in API 6 JSON, or its allowed settings in legacy configuration text. An
+  incomplete skipped peer or addressless template contributes no result.
+  Use the existing config diagnostics for skipped definitions. A refused
+  graph preview cannot fall back to an unscoped configuration result.
+
+The normal live query uses one compiled graph and one peer snapshot. Compile
+one read preview only when a selected resolved peer needs the configured-only
+fallback. Reuse existing validated session accounting for message counts and
+NLRI iteration. The counter path must not allocate a temporary update or
+decode the same NLRI again for this view.
 - A bare query or an explicit wildcard considers every peer in that grant.
   API 6 accepts single and bracket-list selectors. Evaluate each entry's
   address or wildcard and its local address, local AS, peer AS, router ID,
@@ -376,12 +405,13 @@ other commands on their existing paths.
 | ID | Condition | Expected behavior | Permitted survivors and why |
 |----|-----------|-------------------|----------------------------|
 | AC-1 | API 4 script sends each text mode against an established peer and a down peer. | Produce the selected 5.0.15 format. Summary includes both peers. Extensive reports the specified session facts. Configuration returns the allowlisted settings for the selected peer. | An explicitly scoped request retains only matching authorized rows. Text settings outside the allowlist are excluded to keep the query within its read grant. |
-| AC-2 | API 4 uses `json` and API 6 uses bare show and each mode, with the event encoder set to text and JSON in separate runs. A granted configured peer has an applied setting and no live peer object. | Each receives its profile's valid array. The API 6 array has one configured-only record from the applied settings and separate live records from the reactor snapshot. | Include a configured-only record only for a resolved peer with a concrete address and the applicable canonical grant. A live row may use upstream unknown values for missing observations. |
+| AC-2 | API 4 uses `json` and API 6 uses bare show and each mode, with the event encoder set to text and JSON in separate runs. An applied static peer with a concrete address and a read grant has no live peer object and is absent from the active graph. | Each receives its profile's valid array. The API 6 array includes the configured-only record authorized by the read preview and separate live records authorized by the active graph. The same peer is visible as a legacy configuration stanza when selected. The active graph still holds only its original live peers. | A resolved configured-only peer survives only when its canonical grant permits the admitted message. Live rows may use upstream unknown values for missing observations. |
 | AC-3 | One peer is operator-disabled and Idle, one is ordinarily Idle, and one is Established. | API 6 `fsm` is `DISABLED`, `IDLE`, and `ESTABLISHED` respectively. API 4 uses `IDLE` for both Idle peers, with lowercase labels in summary. | An unavailable FSM in a configured-only row uses the existing configured-only shape because there is no runtime peer to describe. |
 | AC-4 | Two addresses share a prefix. Two named peer participants share one IP and different ports. The script has a read grant for exactly one participant at that IP. | A grant-scoped wildcard, exact address, qualified address, and mixed bracket selector return only the intended authorized rows in deterministic order. The other same-IP peer and its facts are absent before serialization. A scope reload that swaps the grants swaps the returned peer. | With both canonical participants granted and selected, both rows appear because the IP can name two distinct peers. |
 | AC-5 | An allowed peer has a synthetic TCP authentication key and a second script is attached. | Configuration shows the peer's address, ASNs, router ID and family with the allowed settings. The authentication key and other script's settings do not appear in payloads or diagnostics. | Authentication and other endpoint settings stay private. BGP session visibility remains available to the querying helper. |
 | AC-6 | Script mixes the query with other lines, turns off acknowledgments, sends a malformed selector, or invokes standalone mode. | A supported query emits its complete reply in sequence before its enabled acknowledgment. Turning acknowledgments off preserves replies. Malformed selectors and unsupported standalone queries give the appropriate refusal. | Valid adjacent route and control commands still dispatch because the query only separates runs at its own position. Other unknown commands retain the untranslated refusal. |
 | AC-7 | Send distinguishable announcements, re-announcements, withdrawals and EORs. Force an overlapping OPEN that loses collision resolution, then replace the session and deliver a late callback from the previous one. | The API 6 prefix section matches the validated additions and withdrawals on the selected session and resets on replacement. The winner's OPEN and EOR each count once in their message categories. Losing OPENs and late observations from earlier sessions contribute nothing to the winner's counts or OPEN facts. | The ordinary native lifetime and RIB counters remain distinct queries because they describe peer history and current routes. |
+| AC-8 | A configured-only and a live peer share an IP. Start a candidate reload that would grant the configured-only peer, pause after staging its bus inputs, then reject it. Send the query at each stage and after an accepted grant change. | The combined preview resolves canonical names even with a shared IP. The paused request reports reload in progress and reveals no candidate data. The rolled-back view includes the originally granted live peer. The configured-only row appears after the explicit grant is applied. | Authorized live rows remain visible in a settled view because live grants come from the active graph. An ambiguous secondary alias grants no read to either name. |
 
 ## Test plan
 
@@ -390,7 +420,8 @@ other commands on their existing paths.
 | `TestShowNeighborParsingAndProfiles` | Profile and mode selection, precise selectors, invalid input, and empty matches. |
 | `TestShowNeighborReplyBytes` | Individual 5.0.15 and 6.0 fixtures for both encoders, unknown values, labels, width, ordering, and the final newline. Compare the retained reference replies and the documented Ze differences. |
 | `TestPeerInspectionRespectsShowGrant` | The real command dispatcher enforces the canonical target grant, including two same-IP participants with different grants and swapping those grants on reload. |
-| `TestPeerInspectionPreservesConfiguredOnlyRows` | An authorized, resolved applied peer without a live object produces the four configured fields. An unresolved or ungranted definition produces no row. |
+| `TestPeerInspectionPreservesConfiguredOnlyRows` | A resolved applied peer absent from the live graph produces the four configured fields under the read-only preview. An unresolved or ungranted definition produces no row. Inspect both graphs so the test proves the read did not publish forwarding or event permissions. |
+| `TestPeerInspectionRejectsStagedBusGrants` | Pause the reload at the candidate bus input write, inspect during the pause, after rollback and after later publication. Include a shared IP between the granted live peer and the configured-only candidate. |
 | `TestPeerInspectionUsesCurrentSessionFacts` | Distinct local/remote OPEN offers, session-bound counts across a collision and reconnect, and one UPDATE count per End-of-RIB. |
 | `TestShowNeighborBatchOrder` | A query observes earlier completed commands and writes before its own ACK, including ACK disabled. |
 | `exabgp-bridge-show-neighbor.ci` | Migrated-style helper connected through TLS produces the actual reply data with a real peer and a down peer, while preserving a subsequent normal route or control request. |
@@ -398,8 +429,8 @@ other commands on their existing paths.
 ## Blast Radius
 
 A defect can misreport peer state, expose unauthorized peer data or reorder
-the script's answer stream. The BGP packet surface is not part of the
-release change. The peer-state spec changes the data source and the
+the script's answer stream. The change observes the existing BGP packet
+path and adds a script reply. The peer-state spec changes the data source and the
 untranslated-command spec shares the parser and refusal path. Keep the new
 query test independent of these specs' existing checks.
 
@@ -527,13 +558,16 @@ when the design is presented for approval.
 ## Design work remaining
 
 On 2026-12-03 an independent review identified three gaps in the proposed
-projection. AC-2 now gives the configured-only row an applied settings source
-and a grant. AC-4 requires canonical participant authorization with one
+projection. AC-2 now obtains configured-only settings and authorization
+through the applied settings resolver and an unpublished graph preview.
+AC-4 requires canonical participant authorization with one
 authorized peer at a shared IP. AC-7 requires selected-session counters across
-collision, End-of-RIB and reconnect.
+collision, End-of-RIB and reconnect. AC-8 adds the proof for staged and
+rolled-back grants and for an ambiguous secondary IP alias. The independent
+reviewer verified the targeted corrections in follow-up review.
 
-Record the current independent judgment before Thomas's terminal approval.
-The native judge requires read evidence from the judge's own session. It
-reported 24 missing section-read records in the Codex harness, even though
-the independent reviewer read the sections. The peer-state producer
-dependency remains open.
+Record an independent judgment in a harness that supplies the native judge's
+section-read evidence, then present the design for Thomas's terminal
+approval. The native judge reported 24 missing section-read records in
+Codex when the independent reviewer tried to record its initial verdict.
+The peer-state producer dependency remains open.
