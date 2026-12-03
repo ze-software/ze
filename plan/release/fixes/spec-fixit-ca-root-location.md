@@ -8,7 +8,7 @@
 | Release reason | Private CA identity storage must not depend on the process working directory. |
 | Scope | config |
 | Depends | - |
-| Phase | disposition complete, design needs rework against current startup and storage |
+| Phase | startup and storage research recorded, CA trust policy during downgrade recovery open |
 | Handoff | - |
 | Updated | 2026-12-03 |
 
@@ -605,3 +605,27 @@ management recovery rules. The rework must preserve existing trust and give
 the operator an accurate recovery path for loose or partial pairs, with
 boot, validation and doctor using the same authority policy. The spec stays
 in design until those contracts and their checks are resolved.
+
+### Rework research checkpoint
+
+Source read at `7eb71a4650`. No tests ran for this checkpoint.
+
+| Surface | Observed behavior | Constraint for the rework |
+|---------|-------------------|---------------------------|
+| First pass | `internal/component/config/first_pass.go` `parseFirstPass` handles brace, set, and set-with-metadata input. `internal/component/config/yang_schema.go` `PluginOnlySchema` derives a partial schema from annotated roots. | `internal/component/config/yang/join.go` `refuseFirstPassAddition` refuses external additions anywhere under a first-pass root. Marking all of `pki` would also reserve unrelated PKI config from external additions. |
+| External plugin trust | `cmd/ze/hub/main.go` `runYANGConfig` selects a root before the fork and retains it. `internal/component/plugin/process/process.go` `startChildCmd` hands the child that root's public certificate. | The root needed before Stage 1 and the root used for the accepted boot must agree. `internal/component/config/yang/publish.go` `swapModuleSet` refuses a different external module set after publication. |
+| Downgrade recovery | `runYANGConfig` can invoke `internal/component/config/stamp.go` `RecoverConfig` after the fork. The helper can publish a compatible older config from store history. `recoverableLoadError` excludes custom validation refusals. | Once config selects a CA, the rollback can select a different root after a plugin received the original one. The design must account for trust before accepting a rollback. |
+| Managed issuance | `cmd/ze/hub/managed_server.go` `startManagedServer` supplies a separate store loader. `internal/component/plugin/server/managed_serve.go` `managedCertificate` already accepts an injected `Authority` and gives a named certificate precedence. | Reuse the existing authority input and keep the named certificate precedence. |
+| Stored root diagnosis | `internal/component/pki/doctor.go` `checkCARoot` uses `Exists` before config validation. `internal/component/config/storage/tree.go` `treeEncoding.has` returns false for open errors. `internal/component/pki/ca.go` `LoadOrGenerateRootFor` treats a partial pair or a read error as a refusal. | Distinguish absence from failed reads and give the operator a recovery path that preserves the surviving material. The [access-security doctor spec](../validation/spec-doctor-coverage-3-access-security.md) owns the runtime warning for the ephemeral root. |
+| Legacy storage | `internal/core/resolve/resolve.go` `StorageFor` opens the owned live tree. `internal/component/config/storage/import.go` `ImportBlob`, `RestoreBlob`, and `buildStage` copy all keys from a ZeFS artifact. | Loose PEM halves need a recovery path of their own. A full restore would replace the whole tree. |
+
+The [Ze always starts ruling](../../records/ruling-ze-always-starts.md) keeps
+an unservable additional service down, requires its fix in the log and
+`ze doctor`, and leaves the running config in place after a refused reload.
+The rework must reconcile that ruling with the old unconditional refusal for
+loose files in the working directory, including when an explicit or stored
+source is valid, and with the CA dependency before Stage 1.
+
+**Open design question.** If the active config selects root A and a compatible
+downgrade rollback selects root B after a plugin received root A, when may Ze
+accept that rollback and change the trust anchor?
