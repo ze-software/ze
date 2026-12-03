@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/circuit"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/packet"
@@ -538,5 +539,13 @@ func TestISISDISElectionConcurrentReaction(t *testing.T) {
 	aNbrs := ownLSPNeighbors(t, a)
 	if _, points := aNbrs[pnAfter]; !points {
 		t.Errorf("A's own LSP no longer points at the pseudo-node %s (star broken)", pnAfter)
+	}
+	// Both the DIS (B) and non-DIS (A) circuits must advertise the elected
+	// pseudo-node LAN ID in their L1 LAN IIHs so neighbors link to it.
+	if got := bc.LANID(adjacency.Level1); got != pnAfter {
+		t.Errorf("DIS circuit LANID = %s, want %s", got, pnAfter)
+	}
+	if got := ac.LANID(adjacency.Level1); got != pnAfter {
+		t.Errorf("non-DIS circuit LANID = %s, want %s", got, pnAfter)
 	}
 }

@@ -112,13 +112,16 @@ func (e *engine) runElection(c *circuit.Circuit) (reoriginate bool) {
 			// pseudonode ID and originate the pseudo-node LSP.
 			pnid := e.allocatePseudonodeID(name, dl)
 			e.originatePseudonode(c, lvl, dl, pnid)
+			c.SetLANID(lvl, types.NewSourceID(res.Winner.SystemID, pnid))
 			reoriginate = true
 		case res.LostRole:
 			// Local node lost the DIS role: purge the pseudo-node LSP it originated
 			// before yielding (R-2), then record the NEW elected pseudo-node so the
 			// own LSP points at it.
 			e.purgeLocalPseudonode(dl, name)
-			e.recordElectedPseudonode(name, dl, res.Winner.SystemID, e.electedPseudonodeID(name, dl, res))
+			pnid := e.electedPseudonodeID(name, dl, res)
+			e.recordElectedPseudonode(name, dl, res.Winner.SystemID, pnid)
+			c.SetLANID(lvl, types.NewSourceID(res.Winner.SystemID, pnid))
 			reoriginate = true
 		default:
 			// Role unchanged for the local node, but the elected DIS (and thus the
@@ -128,6 +131,7 @@ func (e *engine) runElection(c *circuit.Circuit) (reoriginate bool) {
 			pnid := e.electedPseudonodeID(name, dl, res)
 			e.recordElectedPseudonode(name, dl, pnSys, pnid)
 			after, _ := e.lookupElectedPseudonode(name, dl)
+			c.SetLANID(lvl, after)
 			if res.IsLocalDIS {
 				// We are (still) the DIS: refresh the pseudo-node LSP so a membership
 				// change is reflected (AC-4).

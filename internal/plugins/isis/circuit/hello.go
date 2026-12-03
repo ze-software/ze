@@ -199,7 +199,7 @@ func (c *Circuit) buildLANHello(level adjacency.Level, snpas []adjacency.SNPA, p
 		SystemID:    c.systemID,
 		HoldingTime: types.HoldingTime(c.holdTime(level)),
 		Priority:    c.helloPriority(),
-		LANID:       c.lanID,
+		LANID:       c.LANID(level),
 		TLVs:        append(c.originationTLVs(), c.isNeighborsTLV(snpas)),
 	}
 	encodedLen := h.EncodedLen()

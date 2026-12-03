@@ -113,8 +113,8 @@ type Config struct {
 	Priority uint8
 	// LocalCircuitID is the 1-octet local circuit ID for the P2P IIH / TLV 240.
 	LocalCircuitID uint8
-	// LANID is the LAN ID (DIS SourceID) advertised in a LAN IIH; zero until a
-	// DIS is elected (isis-8 owns election; this spec sends zero).
+	// LANID is the initial LAN ID (DIS SourceID) advertised in a LAN IIH; zero
+	// until DIS election sets the per-level LAN ID via SetLANID.
 	LANID types.SourceID
 }
 
@@ -133,7 +133,6 @@ type Circuit struct {
 	kind           adjacency.CircuitKind
 	levels         []adjacency.Level
 	localCircuitID uint8
-	lanID          types.SourceID
 
 	// Committed circuit parameters, guarded by mu. They are set at construction
 	// and replaced in place when a commit changes them on a running circuit
@@ -142,6 +141,11 @@ type Circuit struct {
 	timersL1 LevelTimers
 	timersL2 LevelTimers
 	priority uint8
+
+	// Per-level LAN IDs (elected DIS SystemID + pseudonode octet) advertised in
+	// L1 and L2 LAN IIHs (ISO/IEC 10589 clause 9.5/9.6). Guarded by mu.
+	lanIDL1 types.SourceID
+	lanIDL2 types.SourceID
 
 	sender Sender
 	now    func() time.Time
@@ -194,7 +198,8 @@ func New(cfg Config, s Sender, now func() time.Time) *Circuit {
 		timersL2:       cfg.Level2,
 		priority:       cfg.Priority,
 		localCircuitID: cfg.LocalCircuitID,
-		lanID:          cfg.LANID,
+		lanIDL1:        cfg.LANID,
+		lanIDL2:        cfg.LANID,
 		sender:         s,
 		now:            now,
 		grace:          adjacency.DefaultGracePeriod,
@@ -279,6 +284,31 @@ func (c *Circuit) helloPriority() uint8 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.priority
+}
+
+// SetLANID records the elected DIS LAN ID (SystemID + pseudonode octet)
+// advertised in LAN IIHs at level (ISO/IEC 10589 clause 8.4.5 / 9.5 / 9.6).
+// L1 and L2 elect independently and carry distinct LAN IDs. Safe for concurrent
+// use.
+func (c *Circuit) SetLANID(level adjacency.Level, id types.SourceID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if level == adjacency.Level2 {
+		c.lanIDL2 = id
+		return
+	}
+	c.lanIDL1 = id
+}
+
+// LANID returns the LAN ID currently advertised in LAN IIHs at level. Safe for
+// concurrent use.
+func (c *Circuit) LANID(level adjacency.Level) types.SourceID {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if level == adjacency.Level2 {
+		return c.lanIDL2
+	}
+	return c.lanIDL1
 }
 
 // holdTime returns the holding time this circuit advertises in an IIH at level

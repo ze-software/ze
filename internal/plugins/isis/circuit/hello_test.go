@@ -344,3 +344,52 @@ func TestISISPadHelloNoMTU(t *testing.T) {
 		t.Errorf("padHello with mtu<len changed length: %d -> %d", len(pdu), len(got))
 	}
 }
+
+// TestLANHelloAdvertisesUpdatedPerLevelLANID verifies that SetLANID updates
+// the LAN ID field in subsequent L1 and L2 LAN IIHs independently (ISO/IEC
+// 10589 clause 8.4.5 / 9.5 / 9.6). Without this update, a broadcast DIS keeps
+// advertising a zero LAN ID and third-party neighbors (e.g. FRR isisd) never
+// link to its pseudonode in their own LSPs.
+func TestLANHelloAdvertisesUpdatedPerLevelLANID(t *testing.T) {
+	s := &fakeSender{}
+	c := lanCircuit(t, s)
+	c.levels = []adjacency.Level{adjacency.Level1, adjacency.Level2}
+
+	l1ID := types.NewSourceID(types.SystemID{0, 0, 0, 0, 0, 1}, 3)
+	l2ID := types.NewSourceID(types.SystemID{0, 0, 0, 0, 0, 2}, 4)
+	c.SetLANID(adjacency.Level1, l1ID)
+	c.SetLANID(adjacency.Level2, l2ID)
+
+	if err := c.SendHello(adjacency.Level1); err != nil {
+		t.Fatalf("SendHello L1: %v", err)
+	}
+	if err := c.SendHello(adjacency.Level2); err != nil {
+		t.Fatalf("SendHello L2: %v", err)
+	}
+
+	if len(s.sent) < 2 {
+		t.Fatalf("expected at least 2 sent PDUs, got %d", len(s.sent))
+	}
+	var gotL1, gotL2 types.SourceID
+	var sawL1, sawL2 bool
+	for _, sent := range s.sent {
+		p, err := packet.DecodePDU(sent.pdu)
+		if err != nil || p.LANHello == nil {
+			continue
+		}
+		if p.LANHello.PDUType == packet.PDUTypeL1LANHello {
+			gotL1 = p.LANHello.LANID
+			sawL1 = true
+		}
+		if p.LANHello.PDUType == packet.PDUTypeL2LANHello {
+			gotL2 = p.LANHello.LANID
+			sawL2 = true
+		}
+	}
+	if !sawL1 || gotL1 != l1ID {
+		t.Errorf("L1 LAN IIH LANID = %s (saw=%v), want %s", gotL1, sawL1, l1ID)
+	}
+	if !sawL2 || gotL2 != l2ID {
+		t.Errorf("L2 LAN IIH LANID = %s (saw=%v), want %s", gotL2, sawL2, l2ID)
+	}
+}
