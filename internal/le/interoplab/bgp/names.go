@@ -260,10 +260,11 @@ func isZeStepReloadConfig(relative string) bool {
 	return err == nil && matched
 }
 
-// The ze cli invocation that zeCommand builds, and the command that reads it
-// back out of an operation.
+// The ze invocations that zeCommand and opExec build, and the command that
+// reads them back out of an operation.
 const (
 	zeCLICommand       = "cli"
+	zeSignalCommand    = "signal"
 	zeShowBGPRIB       = "show bgp rib"
 	zeShowBGPRIBStatus = "show bgp rib status"
 	zeShowBMPPeers     = "show bmp peers"

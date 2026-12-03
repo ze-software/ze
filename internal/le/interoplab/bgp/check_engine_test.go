@@ -177,3 +177,38 @@ func TestPositiveWaitReadsAFinishedEmptyAnswerAsMeasured(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: queryEnvironment supplies ZE_SSH_PASSWORD for both `ze cli` and
+// `ze signal` against ze and ze-peer, and returns nil for other peers or commands.
+// PREVENTS: `ze signal --user interop restart` in ospf-graceful-restart-on-restart-frr
+// failing SSH authentication for lack of ZE_SSH_PASSWORD.
+func TestQueryEnvironmentCoversCLIAndSignal(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		peer    string
+		command []string
+		wantEnv bool
+	}{
+		{name: "ze cli", peer: "ze", command: []string{"ze", zeCLICommand, "show ospf"}, wantEnv: true},
+		{name: "ze signal", peer: "ze", command: []string{"ze", zeSignalCommand, "--user", "interop", "restart"}, wantEnv: true},
+		{name: "ze-peer signal", peer: peerZePeer, command: []string{"ze", zeSignalCommand, "--user", "interop", "restart"}, wantEnv: true},
+		{name: "ze other subcommand", peer: "ze", command: []string{"ze", "status"}, wantEnv: false},
+		{name: "frr vtysh", peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, wantEnv: false},
+		{name: "short command", peer: "ze", command: []string{"ze"}, wantEnv: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := queryEnvironment(tc.peer, tc.command)
+			if tc.wantEnv {
+				if len(env) != 1 || env[0].Name != "ZE_SSH_PASSWORD" || env[0].Value != "testpass" {
+					t.Fatalf("queryEnvironment(%q, %v) = %+v, want ZE_SSH_PASSWORD=testpass", tc.peer, tc.command, env)
+				}
+				return
+			}
+			if env != nil {
+				t.Fatalf("queryEnvironment(%q, %v) = %+v, want nil", tc.peer, tc.command, env)
+			}
+		})
+	}
+}

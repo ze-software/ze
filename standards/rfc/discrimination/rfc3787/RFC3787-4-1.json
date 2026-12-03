@@ -1,0 +1,14 @@
+[
+  {
+    "rid": "RFC3787-4-1",
+    "polarity": "positive",
+    "unit": "internal/le/interoplab/bgp/check_drain.go::checkISISDrainOnShutdownFRR",
+    "unit-sha": "3f267079c958a60e",
+    "claim-sha": "ecde83f92c5d62ee",
+    "route": "revert",
+    "producer": "internal/plugins/isis/drain.go::engine.drain",
+    "producer-sha": "63e97ce4e1bd4874",
+    "break": "body of engine.drain replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "3"
+  }
+]

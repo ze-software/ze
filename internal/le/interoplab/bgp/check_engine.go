@@ -478,10 +478,23 @@ func waitAbsent(ctx context.Context, lab interoplab.CheckerLab, peer string, com
 	return err
 }
 func queryEnvironment(peer string, command []string) []interoplab.EnvironmentVariable {
-	if (peer == "ze" || peer == peerZePeer) && len(command) >= 2 && command[0] == "ze" && command[1] == zeCLICommand {
-		return []interoplab.EnvironmentVariable{{Name: "ZE_SSH_PASSWORD", Value: "testpass"}}
+	switch peer {
+	case "ze", peerZePeer:
+	default:
+		return nil
 	}
-	return nil
+	if len(command) < 2 {
+		return nil
+	}
+	if command[0] != "ze" {
+		return nil
+	}
+	switch command[1] {
+	case zeCLICommand, zeSignalCommand:
+		return []interoplab.EnvironmentVariable{{Name: "ZE_SSH_PASSWORD", Value: "testpass"}}
+	default:
+		return nil
+	}
 }
 
 func waitJSONFields(ctx context.Context, lab interoplab.CheckerLab, peer string, command []string, timeout time.Duration, fields map[string]string, minimum map[string]int) error {

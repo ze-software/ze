@@ -1,16 +1,16 @@
 {
   "code": {
-    "internal/plugins/ospf/lsdb/link_scope.go::floodLink": "6d0cdb5cfd671474"
+    "internal/plugins/ospf/lsdb/link_scope.go::floodLink": "7576a4f0707afb71"
   },
-  "note": "Producer change re-read: floodLink now sends floodCopy(lsa, TransmitDelay) (RFC 2328 13.3 (5) age bump) on the restart branch instead of the database copy; the branch condition and destination (allSPFRoutersFor) are unchanged. floodLink sends a Grace-LSA originated in restart in a Link State Update even when no neighbor qualified for the retransmit list. TestRFC3623RestartGraceLSAFloodedToAllSPFRouters asserts one send with no neighbor while restarting and none outside restart; revert record on lsdb/link_scope.go::floodLink re-recorded against the new body and observed red. TestUnplannedGraceLSAPerActiveInterface pins one Grace-LSA per active interface. Single-polarity positive per the row annotation.",
+  "note": "Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): floodLink added recordSelfGraceQueued inside the neighbor retransmit loop while leaving the zero-adjacency restartGrace LSU send to allSPFRoutersFor unchanged; TestUnplannedGraceLSAPerActiveInterface strengthened its check to require res.Installed on eth0/eth1 while excluding passive0. Single-polarity positive.",
   "requirement_sha": "f5f95d9986f91745",
   "tests": {
     "internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go::TestRFC3623RestartGraceLSAFloodedToAllSPFRouters": "c18573d417c1737d",
-    "internal/plugins/ospf/rfc3623_gr_positive_test.go::TestUnplannedGraceLSAPerActiveInterface": "2aac178db13e197a"
+    "internal/plugins/ospf/rfc3623_gr_positive_test.go::TestUnplannedGraceLSAPerActiveInterface": "b1af4b7333357c17"
   },
   "units": {
     "internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go::TestRFC3623RestartGraceLSAFloodedToAllSPFRouters": "6dfb2571d64862cc",
-    "internal/plugins/ospf/rfc3623_gr_positive_test.go::TestUnplannedGraceLSAPerActiveInterface": "0d390a71680433a5"
+    "internal/plugins/ospf/rfc3623_gr_positive_test.go::TestUnplannedGraceLSAPerActiveInterface": "fdb9c5e025118dca"
   },
   "verdict": "enforced"
 }

@@ -1,0 +1,14 @@
+[
+  {
+    "rid": "RFC8326-4.3-1",
+    "polarity": "positive",
+    "unit": "internal/le/interoplab/bgp/check_drain.go::checkBGPGracefulShutdownDrainFRR",
+    "unit-sha": "316c9318ead62e5e",
+    "claim-sha": "9b22615aad8acebc",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugin/drain.go::handleBGPDrain",
+    "producer-sha": "8a47d89a8f8ead51",
+    "break": "body of handleBGPDrain replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "3"
+  }
+]
