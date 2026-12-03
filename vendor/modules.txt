@@ -242,6 +242,9 @@ github.com/butuzov/mirror/internal/checker
 # github.com/catenacyber/perfsprint v0.10.1
 ## explicit; go 1.24.0
 github.com/catenacyber/perfsprint/analyzer
+# github.com/cavaliergopher/cpio v1.0.1
+## explicit; go 1.17
+github.com/cavaliergopher/cpio
 # github.com/ccojocar/zxcvbn-go v1.0.4
 ## explicit; go 1.20
 github.com/ccojocar/zxcvbn-go
@@ -854,6 +857,9 @@ github.com/google/nftables/xt
 ## explicit; go 1.25
 github.com/google/renameio/v2
 github.com/google/renameio/v2/maybe
+# github.com/google/rpmpack v0.7.1
+## explicit; go 1.22
+github.com/google/rpmpack
 # github.com/gordonklaus/ineffassign v0.2.0
 ## explicit; go 1.23.0
 github.com/gordonklaus/ineffassign/pkg/ineffassign
@@ -918,6 +924,7 @@ github.com/kkHAIKE/contextcheck
 # github.com/klauspost/compress v1.20.4
 ## explicit; go 1.25
 github.com/klauspost/compress
+github.com/klauspost/compress/flate
 github.com/klauspost/compress/fse
 github.com/klauspost/compress/huff0
 github.com/klauspost/compress/internal/cpuinfo
@@ -926,6 +933,9 @@ github.com/klauspost/compress/internal/regmask
 github.com/klauspost/compress/internal/snapref
 github.com/klauspost/compress/zstd
 github.com/klauspost/compress/zstd/internal/xxhash
+# github.com/klauspost/pgzip v1.2.6
+## explicit
+github.com/klauspost/pgzip
 # github.com/kulti/thelper v0.7.1
 ## explicit; go 1.24.0
 github.com/kulti/thelper/pkg/analyzer
@@ -1392,6 +1402,12 @@ github.com/tommy-muehle/go-mnd/v2/config
 ## explicit; go 1.21
 github.com/u-root/uio/rand
 github.com/u-root/uio/uio
+# github.com/ulikunitz/xz v0.5.12
+## explicit; go 1.12
+github.com/ulikunitz/xz
+github.com/ulikunitz/xz/internal/hash
+github.com/ulikunitz/xz/internal/xlog
+github.com/ulikunitz/xz/lzma
 # github.com/ultraware/funlen v0.2.0
 ## explicit; go 1.22.0
 github.com/ultraware/funlen
