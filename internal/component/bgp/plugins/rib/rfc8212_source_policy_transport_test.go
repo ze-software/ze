@@ -175,7 +175,7 @@ func TestRFC8212SourcePolicyRIBTransport(t *testing.T) {
 			require.Equal(t, 1, transportCandidates(t, r, only))
 			announced := destinationUpdates(t, engine, written)
 			require.Len(t, announced, 1, "the copy's re-announcement reached the engine before the receipt")
-			require.Contains(t, announced[0].Command, transportShared)
+			require.Contains(t, announced[0].Command, "nlri ipv4/unicast add 180a0100", "abort re-announces 10.1.0.0/24 in wire hex")
 			require.NotEqual(t, withdrawn[0].Command, announced[0].Command, "abort announces, it does not withdraw again")
 			require.Equal(t, uint64(7), announced[0].SourcePolicyEpoch, "the copy is announced under NextPolicyEpoch")
 

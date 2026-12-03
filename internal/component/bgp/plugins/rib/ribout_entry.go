@@ -46,6 +46,8 @@ type ribOutEntry struct {
 	AttrHandle         attrpool.Handle
 	StaleLevel         uint8
 	ConfigStatic       bool
+	NextHopSelf        bool
+	Selected           bool
 	AddPath            bool
 	NativeNLRI         string
 	NextHop            string

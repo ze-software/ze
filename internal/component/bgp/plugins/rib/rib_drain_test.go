@@ -248,9 +248,8 @@ func TestRIBDrainWalkIncludesIneligible(t *testing.T) {
 	r.handleSentStructured(&rpc.StructuredEvent{
 		PeerAddress: peer.String(), PeerOwner: 1, DestinationSession: 11,
 		MessageID: 2,
-		Meta:      map[string]any{"config-static": true},
 		RawMessage: &bgptypes.RawMessage{
-			WireUpdate: wu2, AttrsWire: aw2, SourceLocal: true,
+			WireUpdate: wu2, AttrsWire: aw2, SourceLocal: true, ConfigStatic: true,
 			PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true},
 		},
 	})

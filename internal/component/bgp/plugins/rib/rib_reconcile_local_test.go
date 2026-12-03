@@ -129,22 +129,18 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 		wu := wireu.NewWireUpdate(body, ctxID)
 		aw, attrErr := wu.Attrs()
 		require.NoError(t, attrErr)
-		var meta map[string]any
-		if configStatic {
-			meta = map[string]any{"config-static": true}
-		}
 		rawMsg := &bgptypes.RawMessage{
-			WireUpdate:  wu,
-			AttrsWire:   aw,
-			SourceLocal: local,
-			PrePolicy:   prePolicy,
+			WireUpdate:   wu,
+			AttrsWire:    aw,
+			SourceLocal:  local,
+			ConfigStatic: configStatic,
+			PrePolicy:    prePolicy,
 		}
 		se := &rpc.StructuredEvent{
 			PeerAddress:        peer.String(),
 			PeerOwner:          owner,
 			DestinationSession: session,
 			MessageID:          msgID,
-			Meta:               meta,
 			RawMessage:         rawMsg,
 		}
 		if !local {

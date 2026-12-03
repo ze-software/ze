@@ -4701,7 +4701,8 @@ Two rules govern what such an entry carries.
   daemon already keeps one out of `VisibleCommandEntries` and out of completion.
   `./le cli list` keeps it, because that inventory answers what ze
   REGISTERS. The plugin-to-plugin plumbing is hidden this way, for example
-  `request bgp adj-rib-in claim-replay` and `request bgp adj-rib-in replay-routes`;
+  `request bgp adj-rib-in claim-replay`, `request bgp adj-rib-in replay-routes`,
+  `request bgp rib refeed-local`, and `request bgp rib refresh-selected`;
   `./le cli list` names every one. `request bgp adj-rib-in replay-routes`
   accepts its legacy sequence-paged forms (`<peer> <from-index> [<max-msg-id>]`),
   the independent source-progress projection (`<peer> 0 source-progress <json>`),
@@ -4709,7 +4710,14 @@ Two rules govern what such an entry carries.
   (`<peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>`),
   validating `<afi/safi>` through `family.LookupFamily` and returning
   `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
-  `last-cursor` tuple.
+  `last-cursor` tuple. `request bgp rib refeed-local` and
+  `request bgp rib refresh-selected` each declare `Hidden: true` and
+  `Shape: shapeMap` with the strict grammar
+  `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`:
+  `refeed-local` rebuilds direct local rows (`LocalOrigin && !ConfigStatic && !Selected`)
+  unbracketed as bound Expected non-replay writes preserving `nhop set self`,
+  while `refresh-selected` queues a family refresh on the ordinary selected
+  dispatcher and answers only after that destination settles.
 - The YANG node WINS wherever one exists. A plugin command can be modeled and
   still carry no wire method, `show vrrp interface` among them, so it arrives
   with an authored summary, long help and grammar already written. For a command

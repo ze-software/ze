@@ -59,9 +59,8 @@ func sendPrePolicy(t *testing.T, r *RIBManager, structured bool, message uint64,
 			t.Fatal(err)
 		}
 		r.handleSentStructured(&rpc.StructuredEvent{PeerOwner: 1, PeerAddress: prePolicyDestination, MessageID: message,
-			Meta: map[string]any{"config-static": true},
 			RawMessage: &bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: message, WireUpdate: update,
-				AttrsWire: attributes, SourceLocal: true, PrePolicy: input}})
+				AttrsWire: attributes, SourceLocal: true, ConfigStatic: true, PrePolicy: input}})
 		return
 	}
 	r.handleSent(&Event{PeerOwner: 1,
@@ -779,8 +778,8 @@ func BenchmarkRefreshInputStorage(b *testing.B) {
 		name string
 		meta map[string]any
 	}{
-		{"meta=none", map[string]any{"config-static": true}},
-		{"meta=nonempty", map[string]any{"config-static": true, "rebuilt": true}},
+		{"meta=none", nil},
+		{"meta=nonempty", map[string]any{"rebuilt": true}},
 	}
 	inputCases := []struct {
 		name  string
@@ -808,7 +807,7 @@ func BenchmarkRefreshInputStorage(b *testing.B) {
 						Meta: mc.meta,
 						RawMessage: &bgptypes.RawMessage{
 							Type: msgtype.TypeUPDATE, MessageID: uint64(i + 1),
-							WireUpdate: wu, AttrsWire: attrs, SourceLocal: true,
+							WireUpdate: wu, AttrsWire: attrs, SourceLocal: true, ConfigStatic: true,
 							PrePolicy: ic.input,
 						},
 					})

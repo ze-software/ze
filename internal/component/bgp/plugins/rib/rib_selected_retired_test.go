@@ -107,8 +107,8 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 			attrs, err := wire.Attrs()
 			require.NoError(t, err)
 			r.handleSentStructured(&rpc.StructuredEvent{PeerAddress: peer.String(), PeerOwner: owner,
-				DestinationSession: session, MessageID: 3252, Meta: map[string]any{"config-static": true},
-				RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attrs, SourceLocal: true,
+				DestinationSession: session, MessageID: 3252,
+				RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attrs, SourceLocal: true, ConfigStatic: true,
 					PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}})
 
 			d, err := newSelectedDispatch(ctx, func(_ context.Context, in rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {

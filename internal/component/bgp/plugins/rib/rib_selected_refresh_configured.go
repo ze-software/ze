@@ -28,10 +28,13 @@ type selectedConfiguredRefresh struct {
 	unsettled error
 }
 
-// The configured marker can be set across several writes on the same peer.
-// The final writer supplies LocalOrigin from the actual Adj-RIB-Out owner.
+// configuredForSession reports whether entry belongs to the Configured phase
+// of a selected refresh for session: every config-static or direct
+// (non-selected) local-origin SENT row of the captured session (RFC 7313 §4).
+// The final writer supplies LocalOrigin, ConfigStatic, and Selected from the
+// actual Adj-RIB-Out write.
 func (entry ribOutEntry) configuredForSession(session uint64) bool {
-	return entry.ConfigStatic && entry.LocalOrigin && entry.DestinationSession == session
+	return (entry.ConfigStatic || !entry.Selected) && entry.LocalOrigin && entry.DestinationSession == session
 }
 
 func (r *RIBManager) replayConfiguredRefresh(ctx context.Context, input rpc.SelectRefreshInput, state *selectedConfiguredRefresh) error {
@@ -115,7 +118,7 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 				family: fam,
 				entry:  replayPendingEntryKey(item),
 			}
-			if p, found := r.lookupPendingDesiredLocked(pk); found && p.configStatic && p.localOrigin {
+			if p, found := r.lookupPendingDesiredLocked(pk); found && p.configuredRefreshEligible() {
 				pendingCopy = p.clone()
 			}
 		}
@@ -149,7 +152,7 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 				family:        fam,
 				key:           item.key,
 				addPath:       heldCopy.AddPath,
-				configuredKey: true,
+				configuredKey: heldCopy.ConfigStatic && heldCopy.LocalOrigin,
 				route:         route,
 				held:          heldCopy,
 			}, send)
@@ -169,7 +172,7 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 				family:        fam,
 				key:           item.key,
 				addPath:       pendingCopy.addPath,
-				configuredKey: true,
+				configuredKey: pendingCopy.configStatic && pendingCopy.localOrigin,
 				route:         pendingRoute,
 				pending:       pendingCopy,
 			}, send)

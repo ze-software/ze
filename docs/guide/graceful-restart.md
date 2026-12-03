@@ -621,11 +621,19 @@ captured family only while its source lease and denial token W remain current.
 Full policy can restore it on that same session; continued denial sends no
 further withdrawal, and source or destination retirement removes it. An
 unchanged authenticated output cut permits a conditional restore; a cut gap
-refuses the old proof and requires a fresh current-owner offer. Continued churn
-or an unknown outcome cannot complete End. Replacing a destination refuses its
-remaining old-session output. The command reports refreshed and refused
-destination counts and returns an error if any captured operation remains
-unresolved. It sends no initial readiness report for this same-session replay.
+refuses the old proof and requires a fresh current-owner offer. Continued churn, an overtaken row that does not settle within the command's
+30 s budget, or an unknown outcome withholds EoRR (RFC 7313 Section 4). On an
+overtaken-receipt cancellation (transactional replay) or warning
+(non-transactional fallback), the resend waits 1 s, re-reads the current SENT
+row under the same destination session, and retries inside the open bracket
+(skipping any row that was withdrawn meanwhile) until every surviving row is
+written or the budget ends. Replacing a destination refuses its remaining
+old-session output. On success the command reports refreshed and refused
+destination counts; on any failed destination it returns one operator error
+counting the failed destinations, listing each failed peer, family, and cause,
+and naming the repair command on the last line, and `bgp-gr` reports the
+failure without dispatching a second resend. It sends no initial readiness
+report for this same-session replay.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- capture, resend, resendExcludedSent -->
 
 A neighbor that sends ROUTE-REFRESH while a restarting peer's routes are

@@ -630,7 +630,11 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	// that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message,
 	// based on its outbound route filtering policy."
 	// Config owns initial advertisement, but refresh needs its sent routes too.
-	_, configStatic := se.Meta["config-static"]
+	// Read send-scoped receipt provenance directly from RawMessage scalars,
+	// never from se.Meta, so policy metadata cannot spoof them.
+	configStatic := msg.ConfigStatic
+	nextHopSelf := msg.NextHopSelf
+	selected := msg.Selected
 	_, replay := se.Meta[metaKeyReplay]
 	_, recovery := se.Meta[bgptypes.RecoveryWriteMeta]
 	sourcePaths := msg.SentPathSources
@@ -641,7 +645,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	// stop-drain rewrite modified the wire body, UndrainedAttrs carries the
 	// undrained egress attribute block U so ribOut retains U while the wire
 	// body stays untouched for BMP and MRT.
-	var attrHandle attrpool.Handle
+	attrHandle := attrpool.InvalidHandle
 	if len(msg.UndrainedAttrs) > 0 {
 		attrHandle, _ = pool.RibOut.Intern(msg.UndrainedAttrs)
 	} else if msg.AttrsWire != nil {
@@ -696,7 +700,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	nlriData, err := wu.NLRI()
 	if err == nil && len(nlriData) > 0 {
 		addPath := ctx != nil && ctx.AddPath(ipv4Family)
-		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: msg.SourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, SourceMessageID: msg.SourceMessageID,
 			SourcePolicyEpoch: msg.SourcePolicyEpoch,
 			SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
 		input.stamp(&template, ipv4Family)
@@ -715,7 +719,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 			if fam == ipv4Family {
 				ordinal = ipv4Ordinal
 			}
-			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: msg.SourceMessageID,
+			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, SourceMessageID: msg.SourceMessageID,
 				SourcePolicyEpoch: msg.SourcePolicyEpoch,
 				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
 			input.stamp(&template, fam)

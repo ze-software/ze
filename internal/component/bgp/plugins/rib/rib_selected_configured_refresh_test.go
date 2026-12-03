@@ -34,29 +34,25 @@ func TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput(t *testing.T) {
 				refreshOwner: owner, refreshSession: session, refreshOrdinary: true}
 			encoding, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
 			require.NoError(t, err)
-			record := func(last byte, peerOwner, sentSession, message uint64, configured, local bool) {
+			record := func(last byte, peerOwner, sentSession, message uint64, configured, local, selected bool) {
 				t.Helper()
 				body := []byte{0, 0, 0, 14, 0x40, 1, 1, 0, 0x40, 2, 0,
 					0x40, 3, 4, 192, 0, 2, 1, 24, 198, 51, last}
 				wire := wireu.NewWireUpdate(body, encoding)
 				attrs, attrErr := wire.Attrs()
 				require.NoError(t, attrErr)
-				var meta map[string]any
-				if configured {
-					meta = map[string]any{"config-static": true}
-				}
 				r.handleSentStructured(&rpc.StructuredEvent{PeerAddress: peer.String(), PeerOwner: peerOwner,
-					DestinationSession: sentSession, MessageID: message, Meta: meta,
+					DestinationSession: sentSession, MessageID: message,
 					RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attrs,
-						SourceLocal: local, SourcePolicyEpoch: 99,
+						SourceLocal: local, ConfigStatic: configured, Selected: selected, SourcePolicyEpoch: 99,
 						PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}})
 			}
-			record(100, owner, session, receipt, true, true)
-			record(101, owner, session-1, receipt+1, true, true)
-			record(102, owner+1, session, receipt+2, true, true)
-			record(103, owner, session, receipt+3, false, true)
+			record(100, owner, session, receipt, true, true, false)
+			record(101, owner, session-1, receipt+1, true, true, false)
+			record(102, owner+1, session, receipt+2, true, true, false)
+			record(103, owner, session, receipt+3, false, true, true)
 			// A concurrent learned write can inherit the configured marker.
-			record(104, owner, session, receipt+4, true, false)
+			record(104, owner, session, receipt+4, true, false, false)
 
 			d, err := newSelectedDispatch(ctx, func(_ context.Context, in rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
 				return selectedDispatchAnswer(in, rpc.SelectedWritten), nil

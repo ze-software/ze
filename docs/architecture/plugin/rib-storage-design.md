@@ -852,6 +852,67 @@ with `Hidden: true` and `Shape: shapeMap` in `commandDecls()`, no YANG RPC):
 <!-- test: internal/component/bgp/plugins/rib/rib_reconcile_local_test.go -- TestReconcileExportLocalReplaysOnlyNonSelectedLocal -->
 <!-- test: internal/component/bgp/plugins/cmd/update/update_text_test.go -- TestUpdateTextReconcileMeta -->
 
+### Condition-flip direct-row refeed and settled selected family refresh
+
+`ribOutEntry` stores two plain boolean scalars beside `ConfigStatic` and
+`LocalOrigin` (separate from display `NextHop`, so `show bgp rib sent` stays
+unchanged): `NextHopSelf` (send-scoped next-hop-self origination intent) and
+`Selected` (true when the final writer's installed path record carries selected
+output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
+`NextHopSelf`, and `Selected` directly from `*types.RawMessage` and never from
+`se.Meta` so policy metadata cannot spoof them; on the JSON transport,
+`handleSent` reads the additive `route-meta` keys `config-static`,
+`next-hop-self`, and `selected`.
+
+- **Direct-row predicate in the Configured phase:** `ribOutEntry.configuredForSession`
+  matches `(ConfigStatic || !Selected) && LocalOrigin && DestinationSession == session`,
+  so a selected refresh's Configured phase (`replayConfiguredSent`) replays
+  direct rows alongside config-static rows (including an ADD-PATH direct path
+  beside a selected path of the same prefix). `pendingDesiredEntry` and
+  `replayInFlightStage` carry `selected` and `nextHopSelf`, and
+  `collectPendingDesiredLocked`, `configuredPendingFamiliesLocked`, and
+  `replayConfiguredSent` use `configuredRefreshEligible()` (`(configStatic || !selected) && localOrigin`)
+  while keeping `replayTransitionRequest.configuredKey` strictly
+  `ConfigStatic && LocalOrigin` so direct rows never invoke static/default
+  recipe renewal.
+- **Transactional overtaken-receipt retry:** when `executeReplayTransition`
+  receives `ReplayPhaseCancelled` for a held row (`req.held != nil`), it still
+  calls `sendReplayAck` (propagating any ACK error first) and returns
+  `errReplayReceiptOvertaken` instead of `nil`. `replayConfiguredSent` keeps
+  the key at the head of `state.pending` so the destination worker retries
+  after `selectedDispatchRetry` and re-reads the current SENT or pending row.
+- **Hidden `request bgp rib refeed-local`:** declared with `Hidden: true` and
+  `Shape: shapeMap` (`ribevents.RefeedLocalCommand`), taking
+  `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+  It validates the live tuple through `currentRefreshSession(..., true)` (for
+  both ordinary and non-ordinary destinations), selects direct rows
+  (`LocalOrigin && !ConfigStatic && !Selected`) for the captured session and
+  family, maps `NextHopSelf` to `route.NextHop = "self"` (so
+  `bgp.FormatAnnounceCommand` emits `nhop set self` on `update hex`; explicit
+  global otherwise), and rebuilds each row via one bound Expected write that
+  carries `sent-owner-message` and no `replay` marker, with no BoRR, EoRR, or
+  EoR markers. Warnings or writer errors report the row as not rebuilt with an
+  operator error.
+- **Hidden `request bgp rib refresh-selected`:** declared with `Hidden: true`
+  and `Shape: shapeMap` (`ribevents.RefreshSelectedCommand`), taking the same
+  `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`
+  grammar. It checks `r.selectedDispatch != nil` and `currentRefreshSession(..., true)`,
+  calls `selectedDispatch.requestRefresh`, and answers only after
+  `barrierDestinations` settles that destination (surfacing a fatal dispatcher
+  error with `ze request plugin restart <configured-name>`).
+<!-- source: internal/core/bgp/ribevents/replay.go -- RefeedLocalCommand, RefreshSelectedCommand -->
+<!-- source: internal/component/bgp/plugins/rib/ribout_entry.go -- ribOutEntry -->
+<!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- handleSentStructured -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- handleSent, commandDecls -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- parseBoundFamilyCommand, refeedLocalCommand, refreshSelectedCommand, refreshSelected -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectDirectRefeedRowsLocked, refeedLocal, refeedLocalRow -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- errReplayReceiptOvertaken, executeReplayTransition, replayInFlightStage -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, configuredRefreshEligible, collectPendingDesiredLocked, configuredPendingFamiliesLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go -- configuredForSession, replayConfiguredSent -->
+<!-- source: internal/component/bgp/format.go -- FormatAnnounceCommand -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refeed_local_test.go -- TestRIBRefeedLocalNextHopSelfAndExplicit -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_selected_test.go -- TestRIBRefreshSelectedCommand -->
+
 ### Source-DOWN replacement and sent ordering
 
 RS drains the departed source's workers and submits its existing native/text
@@ -4326,10 +4387,24 @@ source owner). Full policy can restore it on that same session; continued
 denial sends no further withdrawal, and source or destination retirement
 removes it. An unchanged authenticated output cut permits a conditional
 restore; a cut gap refuses the old proof and requires a fresh current-owner
-offer (`renew`). Continued churn beyond the admission cap or an unknown outcome
-cannot complete End. No same-session replay emits an initial readiness report.
-The command reports refreshed and refused destination counts and returns an
-error when any captured operation is unresolved; another destination's success
-does not clear it. A destination whose replay settles an engine refusal with
-`failure-cause` 1 counts as refused at once, never as refreshed.
+offer (`renew`). Continued churn beyond the admission cap, an overtaken held row that does not
+settle within the command's 30 s budget, or an unknown outcome withholds End
+(RFC 7313 Section 4: no EoRR). When a held row's replay is overtaken —
+`errReplayReceiptOvertaken` after `sendReplayAck` on `ReplayPhaseCancelled` on
+the transactional path (`resendExcludedGroupTransactional`), or a warning on
+`UpdateRouteOutput` on the non-transactional fallback (`resendExcludedGroupLegacy`)
+— the resend waits 1 s (`ownerExcludedRetryDelay`), re-checks
+`currentRefreshSession`, re-reads the current SENT row(s) under `peerMu`, and
+retries inside the same open bracket (skipping any row withdrawn meanwhile). No
+same-session replay emits an initial readiness report. On success the command
+reports refreshed and refused destination counts; when any destination fails
+(ordinary or auxiliary), it returns one `*opererr.Error` counting the failed
+destinations on the problem line, listing one why line per failed destination
+naming its peer, family, and cause, and selecting one fix command by strict
+precedence (plugin restart on fatal `selectedDispatch`, `ze clear bgp rib out
+<peer> <afi/safi>` for one live failure, the command as typed for two or more
+live failures, or `ze show bgp peer <peer> detail` when every failed session
+ended); another destination's success does not clear it. A destination whose
+replay settles an engine refusal with `failure-cause` 1 counts as refused at
+once, never as refreshed.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent -->

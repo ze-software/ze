@@ -4,6 +4,7 @@
 // Related: ../../../component/bgp/plugins/rs/server_handlers.go -- replayForPeer, the other owner
 // Related: ../../../component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand, the store that answers one path
 // Related: ../../../component/bgp/plugins/rib/rib_reconcile_local.go -- reconcileExportLocalCommand, local Adj-RIB-Out export reconciliation
+// Related: ../../../component/bgp/plugins/rib/rib_commands.go -- refeedLocalCommand and refreshSelectedCommand, condition-flip local rebuild and selected refresh
 
 package ribevents
 
@@ -74,6 +75,29 @@ const ReplayPathCommand = "request bgp adj-rib-in replay-path"
 // closed under doctor-bgp-selected-output and are counted in skipped_unrecorded
 // rather than replaying post-policy attributes.
 const ReconcileExportLocalCommand = "request bgp rib reconcile-export-local"
+
+// RefeedLocalCommand asks bgp-rib to rebuild direct locally originated
+// Adj-RIB-Out rows (LocalOrigin && !ConfigStatic && !Selected) for one
+// captured destination session and address family without BoRR/EoRR or EoR
+// markers.
+//
+// Arguments: "<peer> owner <peer-owner> session <destination-session> family <afi/safi>",
+// where <peer> is a valid IP address, <peer-owner> and <destination-session>
+// are nonzero unsigned integers, and <afi/safi> is a registered address family.
+//
+// Each direct row is sent as one bound Expected update-route write that is not
+// a replay (preserving NextHopSelf as "nhop set self" and explicit next hops
+// as themselves) so the reactor resolves the current next hop and the row's
+// receipt advances with its sent event.
+const RefeedLocalCommand = "request bgp rib refeed-local"
+
+// RefreshSelectedCommand asks an ordinary selecting owner (bgp-rib) to run its
+// selected refresh rail for one captured destination session and address family
+// and answer only after that destination settles.
+//
+// Arguments: "<peer> owner <peer-owner> session <destination-session> family <afi/safi>",
+// matching RefeedLocalCommand.
+const RefreshSelectedCommand = "request bgp rib refresh-selected"
 
 // ReplayPage is one answer to ReplayRoutesCommand or ReplayPathCommand.
 //

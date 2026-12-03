@@ -34,8 +34,7 @@ func TestRFC2918ConfigStaticRetainedForRefresh(t *testing.T) {
 	}
 	sent := rpc.StructuredEvent{
 		PeerAddress: peer.String(), PeerOwner: 1, DestinationSession: 11,
-		Meta:       map[string]any{"config-static": true},
-		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}},
+		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs, ConfigStatic: true, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}},
 	}
 	r.handleSentStructured(&sent)
 	var commands []string
@@ -66,6 +65,11 @@ func TestRFC2918ConfigStaticRetainedForRefresh(t *testing.T) {
 		t.Fatalf("config-static replayed on peer-up: %v", groups)
 	}
 	// The wire feedback from refresh lacks the config marker; origin must survive.
+	raw, ok := sent.RawMessage.(*bgptypes.RawMessage)
+	if !ok {
+		t.Fatalf("sent.RawMessage is %T, want *bgptypes.RawMessage", sent.RawMessage)
+	}
+	raw.ConfigStatic = false
 	sent.Meta = map[string]any{"replay": true}
 	r.handleSentStructured(&sent)
 	if groups := r.collectPeerUpReplay(1, true); len(groups) != 0 {
@@ -76,10 +80,6 @@ func TestRFC2918ConfigStaticRetainedForRefresh(t *testing.T) {
 	}
 	// A new plugin advertisement is not a refresh and takes ownership.
 	sent.Meta = nil
-	raw, ok := sent.RawMessage.(*bgptypes.RawMessage)
-	if !ok {
-		t.Fatalf("sent.RawMessage is %T, want *bgptypes.RawMessage", sent.RawMessage)
-	}
 	raw.SourceLocal = true
 	r.handleSentStructured(&sent)
 	if groups := r.collectPeerUpReplay(1, true); len(groups) != 1 {

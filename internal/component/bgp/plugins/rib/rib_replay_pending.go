@@ -61,6 +61,8 @@ type pendingDesiredEntry struct {
 	nextHop            string
 	staleLevel         uint8
 	configStatic       bool
+	nextHopSelf        bool
+	selected           bool
 	localOrigin        bool
 
 	sourcePeer         string
@@ -120,6 +122,8 @@ func (p *pendingDesiredEntry) asRibOutEntry() ribOutEntry {
 		AttrHandle:         attrpool.InvalidHandle,
 		StaleLevel:         p.staleLevel,
 		ConfigStatic:       p.configStatic,
+		NextHopSelf:        p.nextHopSelf,
+		Selected:           p.selected,
 		AddPath:            p.addPath,
 		NativeNLRI:         p.nativeNLRI,
 		NextHop:            p.nextHop,
@@ -280,6 +284,8 @@ func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, 
 		nextHop:            entry.NextHop,
 		staleLevel:         entry.StaleLevel,
 		configStatic:       entry.ConfigStatic,
+		nextHopSelf:        entry.NextHopSelf,
+		selected:           entry.Selected,
 		localOrigin:        entry.LocalOrigin,
 		sourcePeer:         entry.SourcePeer,
 		sourceOwner:        entry.SourceOwner,
@@ -704,11 +710,17 @@ func (r *RIBManager) retirePendingSourceAffectedLocked(source uint64, affected [
 	}
 }
 
+// configuredRefreshEligible reports whether p belongs to the Configured phase
+// of a selected refresh: config-static or direct (non-selected) local origin.
+func (p *pendingDesiredEntry) configuredRefreshEligible() bool {
+	return (p.configStatic || !p.selected) && p.localOrigin
+}
+
 // collectPendingDesiredLocked returns cloned snapshots of eligible pending
 // desired entries for (destOwner, destSession) and optional filterFam (zero =
-// all families). When configuredOnly is true, returns only configured static
-// local entries. The caller MUST hold peerMu and MUST call release() on every
-// returned entry after use.
+// all families). When configuredOnly is true, returns only configured-phase
+// local entries (config-static or direct non-selected local origin). The caller
+// MUST hold peerMu and MUST call release() on every returned entry after use.
 func (r *RIBManager) collectPendingDesiredLocked(destOwner, destSession uint64, filterFam family.Family, configuredOnly bool) []*pendingDesiredEntry {
 	if r.replayPending.count == 0 {
 		return nil
@@ -728,10 +740,7 @@ func (r *RIBManager) collectPendingDesiredLocked(destOwner, destSession uint64, 
 				continue
 			}
 			if configuredOnly {
-				if !entry.configStatic {
-					continue
-				}
-				if !entry.localOrigin {
+				if !entry.configuredRefreshEligible() {
 					continue
 				}
 			}
@@ -746,8 +755,9 @@ func (r *RIBManager) collectPendingDesiredLocked(destOwner, destSession uint64, 
 }
 
 // configuredPendingFamiliesLocked returns the families that have live
-// configured pending desired entries for (destOwner, destSession). Caller MUST
-// hold peerMu.
+// configured-phase pending desired entries (config-static or direct
+// non-selected local origin) for (destOwner, destSession). Caller MUST hold
+// peerMu.
 func (r *RIBManager) configuredPendingFamiliesLocked(destOwner, destSession uint64) []family.Family {
 	if r.replayPending.count == 0 {
 		return nil
@@ -759,7 +769,7 @@ func (r *RIBManager) configuredPendingFamiliesLocked(destOwner, destSession uint
 	var out []family.Family
 	for fam, entries := range fams {
 		for _, entry := range entries {
-			if entry.configStatic && entry.localOrigin && entry.denialReceipt != "" {
+			if entry.configuredRefreshEligible() && entry.denialReceipt != "" {
 				out = append(out, fam)
 				break
 			}

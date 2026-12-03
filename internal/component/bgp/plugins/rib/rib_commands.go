@@ -228,6 +228,8 @@ func doRegisterBuiltinCommands() {
 		{[]string{"request bgp rib recovery"}, "Read source-owned DOWN recovery", (*RIBManager).recoveryCommand},
 		{[]string{cmdDrainReplay}, "Replay Adj-RIB-Out for BGP graceful shutdown drain", (*RIBManager).drainReplayCommand},
 		{[]string{ribevents.ReconcileExportLocalCommand}, "Reconcile non-selected local Adj-RIB-Out entries after export policy change", (*RIBManager).reconcileExportLocalCommand},
+		{[]string{ribevents.RefeedLocalCommand}, "Rebuild direct local Adj-RIB-Out rows for one captured session and family", (*RIBManager).refeedLocalCommand},
+		{[]string{ribevents.RefreshSelectedCommand}, "Run a settled selected-output refresh for one captured ordinary session and family", (*RIBManager).refreshSelectedCommand},
 		{[]string{flowSpecGateCommand}, "Answer the FlowSpec lookup for another process", (*RIBManager).flowSpecGateAnswerCommand},
 		{[]string{cmdFleetSourceBGPRIB}, "Read BGP RIB route count for fleet sampling", (*RIBManager).fleetSourceCommand},
 		{[]string{"show bgp rib status"}, "Show RIB status (peer count, route counts)",
@@ -2094,4 +2096,186 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 	}
 
 	return c
+}
+
+const (
+	kwBoundOwner   = "owner"
+	kwBoundSession = "session"
+	kwBoundFamily  = "family"
+
+	fixShowRIBStatus      = "ze show bgp rib status"
+	fixRefeedLocalCmd     = "ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
+	fixRefreshSelectedCmd = "ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
+)
+
+// boundFamilyRequest carries the validated arguments of the hidden condition-flip
+// commands (`request bgp rib refeed-local` and `request bgp rib refresh-selected`):
+// `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+type boundFamilyRequest struct {
+	peer    netip.Addr
+	owner   uint64
+	session uint64
+	family  family.Family
+}
+
+// parseBoundFamilyCommand parses `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+func parseBoundFamilyCommand(cmdName, fixUsage string, args []string) (boundFamilyRequest, error) {
+	refuse := func(detail, why string) (boundFamilyRequest, error) {
+		var problem textbuf.Buffer
+		problem.Str(cmdName).Str(": ").Str(detail)
+		return boundFamilyRequest{}, opererr.New(problem.String(), why, fixUsage)
+	}
+	const whyGrammar = "Supply a peer IP address followed by owner <nonzero-owner>, session <nonzero-session>, and family <afi/safi>."
+	if len(args) != 7 {
+		return refuse("expected 7 arguments (<peer> owner <peer-owner> session <destination-session> family <afi/safi>)", whyGrammar)
+	}
+	peer, err := netip.ParseAddr(args[0])
+	if err != nil {
+		return refuse("peer address is not a valid IP address", whyGrammar)
+	}
+	if args[1] != kwBoundOwner {
+		return refuse("expected keyword \"owner\" before peer owner", whyGrammar)
+	}
+	owner, err := strconv.ParseUint(args[2], 10, 64)
+	if err != nil {
+		return refuse("peer owner must be an unsigned integer", whyGrammar)
+	}
+	if owner == 0 {
+		return refuse("peer owner must be nonzero", whyGrammar)
+	}
+	if args[3] != kwBoundSession {
+		return refuse("expected keyword \"session\" before destination session", whyGrammar)
+	}
+	session, err := strconv.ParseUint(args[4], 10, 64)
+	if err != nil {
+		return refuse("destination session must be an unsigned integer", whyGrammar)
+	}
+	if session == 0 {
+		return refuse("destination session must be nonzero", whyGrammar)
+	}
+	if args[5] != kwBoundFamily {
+		return refuse("expected keyword \"family\" before address family", whyGrammar)
+	}
+	fam, known := family.LookupFamily(args[6])
+	if !known {
+		var detail textbuf.Buffer
+		detail.Str("unknown address family ").Str(args[6])
+		return refuse(detail.String(), "The requested address family is not registered.")
+	}
+	return boundFamilyRequest{
+		peer:    peer,
+		owner:   owner,
+		session: session,
+		family:  fam,
+	}, nil
+}
+
+// refreshSelectedCommand handles the hidden internal command
+// `request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+func (r *RIBManager) refreshSelectedCommand(_ string, args []string) (string, any, error) {
+	req, err := parseBoundFamilyCommand(ribevents.RefreshSelectedCommand, fixRefreshSelectedCmd, args)
+	if err != nil {
+		return statusError, nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout)
+	defer cancel()
+	result, err := r.refreshSelected(ctx, req)
+	if err != nil {
+		return statusError, nil, err
+	}
+	return statusDone, result, nil
+}
+
+// refreshSelected queues a selected refresh for req on the ordinary deciding
+// dispatcher and waits for that destination to settle before returning.
+func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest) (map[string]any, error) {
+	if r.selectedDispatch == nil {
+		return nil, opererr.New(
+			"an ordinary destination has no deciding refresh worker",
+			"Selected family refresh requires an active deciding refresh dispatcher.",
+			r.advertiseRepair(),
+		)
+	}
+	if !r.currentRefreshSession(req.peer, req.owner, req.session, true) {
+		return nil, opererr.New(
+			"the captured ordinary destination session is no longer current",
+			"Selected refresh must preserve the destination's live captured owner and session.",
+			fixShowRIBStatus,
+		)
+	}
+	d := r.selectedDispatch
+	if err := d.requestRefresh(req.peer, req.owner, req.session, req.family); err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"selected family refresh was refused",
+			"The deciding dispatcher could not queue a refresh for the captured destination and family.",
+			fixShowRIBStatus,
+		)
+	}
+	d.mu.Lock()
+	if d.fatal != nil {
+		fatalErr := d.fatal
+		d.mu.Unlock()
+		return nil, r.refreshSelectedFatalError(fatalErr)
+	}
+	dest := d.destinations[selectedDestinationID{peer: req.peer, session: req.session}]
+	if dest != nil && dest.owner != req.owner {
+		dest = nil
+	}
+	d.mu.Unlock()
+	if dest == nil {
+		var fix textbuf.Buffer
+		fix.Str("ze show bgp peer ").Str(req.peer.String()).Str(" detail")
+		return nil, opererr.New(
+			"the captured ordinary destination has ended",
+			"The destination session ended before the selected family refresh could settle.",
+			fix.String(),
+		)
+	}
+	if err := d.barrierDestinations(ctx, []*selectedDestination{dest}); err != nil {
+		d.mu.Lock()
+		fatalErr := d.fatal
+		d.mu.Unlock()
+		if fatalErr != nil && errors.Is(err, fatalErr) {
+			return nil, r.refreshSelectedFatalError(fatalErr)
+		}
+		return nil, opererr.Wrap(
+			err,
+			"selected family refresh did not settle",
+			"The destination refresh did not finish before the command deadline or its captured session ended.",
+			fixShowRIBStatus,
+		)
+	}
+	return map[string]any{
+		rowKeyPeer:     req.peer.String(),
+		kwBoundOwner:   req.owner,
+		kwBoundSession: req.session,
+		rowKeyFamily:   req.family.String(),
+		"settled":      true,
+	}, nil
+}
+
+func (r *RIBManager) refreshSelectedFatalError(fatalErr error) error {
+	return opererr.Wrap(
+		fatalErr,
+		"the selected refresh dispatcher failed fatally",
+		"The dispatcher stopped deciding output for every destination, so no refresh can settle.",
+		r.advertiseRepair(),
+	)
+}
+
+// refeedLocalCommand handles the hidden internal command
+// `request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+func (r *RIBManager) refeedLocalCommand(_ string, args []string) (string, any, error) {
+	req, err := parseBoundFamilyCommand(ribevents.RefeedLocalCommand, fixRefeedLocalCmd, args)
+	if err != nil {
+		return statusError, nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout)
+	defer cancel()
+	result, err := r.refeedLocal(ctx, req, r.defaultReplaySend())
+	if err != nil {
+		return statusError, nil, err
+	}
+	return statusDone, result, nil
 }

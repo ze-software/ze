@@ -6,11 +6,14 @@
 package rib
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"hash/fnv"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp"
@@ -20,6 +23,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -882,4 +886,195 @@ func extCommunitiesEqual(a, b []attribute.ExtendedCommunity) bool {
 		}
 	}
 	return true
+}
+
+// collectDirectRefeedRowsLocked snapshots the direct locally originated
+// Adj-RIB-Out rows (LocalOrigin && !ConfigStatic && !Selected) of one captured
+// destination session and family, mapping NextHopSelf rows to route.NextHop =
+// "self" so FormatAnnounceCommand emits "nhop set self". Caller MUST hold peerMu.
+func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam family.Family) []*Route {
+	familyRoutes := r.ribOut[owner][fam]
+	// refuse-by-default: guards refeedLocal -- a peer/family with no sent routes has no direct rows to rebuild
+	if len(familyRoutes) == 0 {
+		return nil
+	}
+	type directCandidate struct {
+		key   ribOutKey
+		entry ribOutEntry
+		label string
+	}
+	var candidates []directCandidate
+	for key := range familyRoutes {
+		entry := familyRoutes[key]
+		if !entry.LocalOrigin {
+			continue
+		}
+		if entry.ConfigStatic {
+			continue
+		}
+		if entry.Selected {
+			continue
+		}
+		if entry.DestinationSession != session {
+			continue
+		}
+		candidates = append(candidates, directCandidate{
+			key:   key,
+			entry: entry,
+			label: ribOutKeyLabel(key, entry),
+		})
+	}
+	// refuse-by-default: guards refeedLocal -- no matching direct rows in this family and session
+	if len(candidates) == 0 {
+		return nil
+	}
+	slices.SortFunc(candidates, func(a, b directCandidate) int {
+		if c := cmp.Compare(a.label, b.label); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.key.PathID, b.key.PathID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.entry.MsgID, b.entry.MsgID)
+	})
+	routes := make([]*Route, 0, len(candidates))
+	for i := range candidates {
+		cand := &candidates[i]
+		route := reconstructRoute(cand.entry, fam, cand.key)
+		if cand.entry.NextHopSelf {
+			route.NextHop = "self"
+		}
+		routes = append(routes, route)
+	}
+	return routes
+}
+
+// refeedLocal rebuilds every direct locally originated Adj-RIB-Out row of req
+// through one bound Expected update-route write that carries no replay marker
+// and no BoRR/EoRR/EoR markers.
+func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, send replaySendFunc) (map[string]any, error) {
+	if !r.currentRefreshSession(req.peer, req.owner, req.session, true) {
+		return nil, opererr.New(
+			"the captured destination session is no longer current",
+			"Direct-row refeed must preserve the destination's live captured owner and session.",
+			fixShowRIBStatus,
+		)
+	}
+	r.peerMu.RLock()
+	rows := r.collectDirectRefeedRowsLocked(req.owner, req.session, req.family)
+	r.peerMu.RUnlock()
+
+	if len(rows) == 0 {
+		return map[string]any{
+			rowKeyPeer:     req.peer.String(),
+			kwBoundOwner:   req.owner,
+			kwBoundSession: req.session,
+			rowKeyFamily:   req.family.String(),
+			"rebuilt":      0,
+		}, nil
+	}
+	if send == nil {
+		return nil, opererr.New(
+			"direct-row refeed has no bound update-route sender",
+			"The RIB process cannot issue bound rebuild requests without an engine RPC sender.",
+			r.advertiseRepair(),
+		)
+	}
+
+	rebuilt := 0
+	for _, route := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, opererr.Wrap(
+				err,
+				"direct-row refeed did not complete before the deadline",
+				"The command deadline expired before every direct row was rebuilt.",
+				fixShowRIBStatus,
+			)
+		}
+		if !r.currentRefreshSession(req.peer, req.owner, req.session, true) {
+			var fix textbuf.Buffer
+			fix.Str("ze show bgp peer ").Str(req.peer.String()).Str(" detail")
+			return nil, opererr.New(
+				"the captured destination session has ended",
+				"The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch.",
+				fix.String(),
+			)
+		}
+		if err := r.refeedLocalRow(ctx, req, route, send); err != nil {
+			return nil, err
+		}
+		rebuilt++
+	}
+	return map[string]any{
+		rowKeyPeer:     req.peer.String(),
+		kwBoundOwner:   req.owner,
+		kwBoundSession: req.session,
+		rowKeyFamily:   req.family.String(),
+		"rebuilt":      rebuilt,
+	}, nil
+}
+
+// refeedLocalRow sends one bound Expected non-replay update-route write for a
+// single direct row and validates the returned UpdateRouteOutput.
+func (r *RIBManager) refeedLocalRow(ctx context.Context, req boundFamilyRequest, route *Route, send replaySendFunc) error {
+	if route.MsgID == 0 {
+		var problem textbuf.Buffer
+		problem.Str("direct row ").Str(route.Prefix).Str(" has no stored sent receipt")
+		return opererr.New(
+			problem.String(),
+			"A bound Expected rebuild requires the row's stored sent message receipt.",
+			fixShowRIBStatus,
+		)
+	}
+	work, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	deadline, _ := work.Deadline()
+	var receipt textbuf.Buffer
+	input := rpc.UpdateRouteInput{
+		PeerSelector:       req.peer.String(),
+		DestinationOwner:   req.owner,
+		DestinationSession: req.session,
+		DeadlineMS:         deadline.UnixMilli(),
+		Command:            formatRouteCommand(route),
+		Meta: map[string]any{
+			bgptypes.SentOwnerMessageMeta: receipt.Uint(route.MsgID).String(),
+		},
+	}
+	output, err := send(work, input)
+	if refusal := classifyRetiredSession(req.session, output, err); refusal != nil {
+		r.settleReplaySessionRetired(req.owner, req.session, refusal)
+		var fix textbuf.Buffer
+		fix.Str("ze show bgp peer ").Str(req.peer.String()).Str(" detail")
+		return opererr.Wrap(
+			refusal,
+			"the captured destination session has ended",
+			"The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch.",
+			fix.String(),
+		)
+	}
+	if err != nil {
+		var why textbuf.Buffer
+		why.Str("The bound rebuild request for ").Str(route.Prefix).Str(" failed on the engine or transport.")
+		return opererr.Wrap(err, "direct-row refeed request failed", why.String(), fixShowRIBStatus)
+	}
+	if output == nil {
+		var why textbuf.Buffer
+		why.Str("The bound rebuild for ").Str(route.Prefix).Str(" returned no writer output.")
+		return opererr.New("direct-row refeed received no bound update-route output", why.String(), fixShowRIBStatus)
+	}
+	if output.Failure != "" {
+		var problem textbuf.Buffer
+		problem.Str("direct-row refeed failed for ").Str(route.Prefix).Str(": ").Str(output.Failure)
+		return opererr.New(problem.String(), "The engine refused the bound rebuild for this direct row.", fixShowRIBStatus)
+	}
+	if len(output.Warnings) != 0 {
+		var problem textbuf.Buffer
+		problem.Str("direct row ").Str(route.Prefix).Str(" was not rebuilt: ").Str(strings.Join(output.Warnings, "; "))
+		return opererr.New(
+			problem.String(),
+			"The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current.",
+			fixShowRIBStatus,
+		)
+	}
+	return nil
 }

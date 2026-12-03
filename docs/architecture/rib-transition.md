@@ -76,10 +76,27 @@ Initial readiness follows those final receipts, including for an empty table.
 Explicit route-server and reflector destinations retain their role writer.
 Ordinary refresh reoffers the current selected snapshot and completes after
 final writer receipts, as described in the [plugin process protocol](./api/process-protocol.md).
+An RFC 2545 / RFC 4659 next-hop condition flip triggers the same ordinary
+family refresh through the hidden `request bgp rib refresh-selected` command
+(`ribevents.RefreshSelectedCommand`), answering only after `barrierDestinations`
+settles that destination. Inside the BoRR/EoRR bracket, the refresh's Configured
+phase (`replayConfiguredSent`) replays both config-static rows and direct rows
+(`LocalOrigin && !ConfigStatic && !Selected`, decided per path from the sent
+receipt's `Selected` scalar, including ADD-PATH direct paths beside selected
+paths). When a held row's receipt was overtaken before its replay, the
+transactional replay path (`executeReplayTransition`) sends `sendReplayAck` on
+`ReplayPhaseCancelled` and returns `errReplayReceiptOvertaken` (and the
+non-transactional fallback rejects the overtaken-receipt warning), so the
+Configured phase keeps the key pending and retries after `selectedDispatchRetry`
+instead of closing the EoRR over a skipped row.
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- publishBestChanges -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestRefresh, refreshMarker -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go -- configuredForSession, replayConfiguredSent -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- errReplayReceiptOvertaken, executeReplayTransition -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- refreshSelectedCommand, refreshSelected -->
 <!-- source: internal/component/bgp/plugins/rs/server_forward.go -- batchForwardUpdateSkipped -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_selected_test.go -- TestRIBRefreshSelectedCommand -->
 
 ### Owner ruling: a learned route needs the recipient's export policy
 

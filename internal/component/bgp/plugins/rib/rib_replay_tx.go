@@ -54,6 +54,7 @@ var (
 	errReplayResultMissing           = errors.New("replay control returned no replay-result")
 	errReplayResultInvalid           = errors.New("replay control returned a mismatched or invalid replay-result")
 	errReplayControlNotBound         = errors.New("replay transaction controls require a bound destination session")
+	errReplayReceiptOvertaken        = errors.New("replay transition receipt was overtaken by a newer advertisement or withdrawal")
 )
 
 // replaySendFunc sends one bound update-route request and returns the full
@@ -90,6 +91,8 @@ type replayInFlightStage struct {
 	nextHop            string
 	staleLevel         uint8
 	configStatic       bool
+	nextHopSelf        bool
+	selected           bool
 	localOrigin        bool
 
 	sourcePeer         string
@@ -192,6 +195,8 @@ func (s *replayInFlightStage) asRibOutEntry() ribOutEntry {
 		AttrHandle:         attrpool.InvalidHandle,
 		StaleLevel:         s.staleLevel,
 		ConfigStatic:       s.configStatic,
+		NextHopSelf:        s.nextHopSelf,
+		Selected:           s.selected,
 		AddPath:            s.addPath,
 		NativeNLRI:         s.nativeNLRI,
 		NextHop:            s.nextHop,
@@ -491,6 +496,8 @@ func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.Rep
 		stage.nativeNLRI = e.NativeNLRI
 		stage.nextHop = e.NextHop
 		stage.configStatic = e.ConfigStatic
+		stage.nextHopSelf = e.NextHopSelf
+		stage.selected = e.Selected
 		stage.localOrigin = e.LocalOrigin
 		stage.sourcePeer = e.SourcePeer
 		stage.sourceOwner = e.SourceOwner
@@ -531,6 +538,8 @@ func stageFromTransition(req *replayTransitionRequest, txID uint64, res *rpc.Rep
 		stage.nativeNLRI = p.nativeNLRI
 		stage.nextHop = p.nextHop
 		stage.configStatic = p.configStatic
+		stage.nextHopSelf = p.nextHopSelf
+		stage.selected = p.selected
 		stage.localOrigin = p.localOrigin
 		stage.sourcePeer = p.sourcePeer
 		stage.sourceOwner = p.sourceOwner
@@ -677,7 +686,13 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 				r.removePendingDesiredLocked(req.pending.pendingKey())
 				r.peerMu.Unlock()
 			}
-			return r.sendReplayAck(ctx, req.target, tracker, txID, send)
+			if ackErr := r.sendReplayAck(ctx, req.target, tracker, txID, send); ackErr != nil {
+				return ackErr
+			}
+			if req.held != nil {
+				return errReplayReceiptOvertaken
+			}
+			return nil
 
 		case rpc.ReplayPhaseCommitted:
 			// Continued denial on W (or renew that evaluated to denied): zero
@@ -1048,7 +1063,7 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 	// W -> S2 restoration: extract and intern post-policy attributes from the
 	// RIB-staged effective wire UPDATE BEFORE taking peerMu.
 	postAttrs, nextHop := parseCandidateAttrsAndNextHop(stage.candidate)
-	var attrHandle attrpool.Handle
+	attrHandle := attrpool.InvalidHandle
 	if len(postAttrs) > 0 {
 		attrHandle, _ = pool.RibOut.Intern(postAttrs)
 	}
@@ -1112,6 +1127,8 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 		AttrHandle:         attrHandle,
 		StaleLevel:         stage.staleLevel,
 		ConfigStatic:       stage.configStatic,
+		NextHopSelf:        stage.nextHopSelf,
+		Selected:           stage.selected,
 		AddPath:            stage.addPath,
 		NativeNLRI:         stage.nativeNLRI,
 		NextHop:            nextHop,
@@ -1201,6 +1218,8 @@ func (r *RIBManager) applyCommittedDenialLocked(stage *replayInFlightStage, res 
 		nextHop:            stage.nextHop,
 		staleLevel:         stage.staleLevel,
 		configStatic:       stage.configStatic,
+		nextHopSelf:        stage.nextHopSelf,
+		selected:           stage.selected,
 		localOrigin:        stage.localOrigin,
 		sourcePeer:         stage.sourcePeer,
 		sourceOwner:        stage.sourceOwner,

@@ -1220,7 +1220,7 @@ func (r *RIBManager) handleSent(event *Event) {
 	// the undrained egress attribute block U in undrained-attributes; ribOut
 	// interns U so replays always start from U while BMP/MRT keep the wire bytes.
 	rawHex := event.GetRawAttributesHex()
-	var attrHandle attrpool.Handle
+	attrHandle := attrpool.InvalidHandle
 	undrainedBytes, undrainedErr := event.GetUndrainedAttributesBytes()
 	if undrainedErr == nil && len(undrainedBytes) > 0 {
 		attrHandle, _ = pool.RibOut.Intern(undrainedBytes)
@@ -1254,7 +1254,9 @@ func (r *RIBManager) handleSent(event *Event) {
 		sourcePeer, _ = event.RouteMeta["source-peer"].(string)
 	}
 	sourceMessageID := parseLosslessSourceMessageID(event)
-	_, configStatic := event.RouteMeta["config-static"]
+	configStatic, _ := event.RouteMeta[bgptypes.ConfigStaticMeta].(bool)
+	nextHopSelf, _ := event.RouteMeta[bgptypes.NextHopSelfMeta].(bool)
+	selected, _ := event.RouteMeta[bgptypes.SelectedMeta].(bool)
 	_, replay := event.RouteMeta[metaKeyReplay]
 	_, recovery := event.RouteMeta[bgptypes.RecoveryWriteMeta]
 
@@ -1279,7 +1281,7 @@ func (r *RIBManager) handleSent(event *Event) {
 			warnSentRawUndecodable(address, fam, err)
 			continue
 		}
-		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: sourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, SourceMessageID: sourceMessageID,
 			SourcePolicyEpoch: event.SourcePolicyEpoch,
 			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
 			LocalOrigin: localOrigin}
@@ -1324,6 +1326,8 @@ func (r *RIBManager) handleSent(event *Event) {
 						DestinationSession: event.DestinationSession,
 						AttrHandle:         attrHandle,
 						ConfigStatic:       configStatic,
+						NextHopSelf:        nextHopSelf,
+						Selected:           selected,
 						AddPath:            event.AddPath[fam] || sentNLRIHasPathID(nlriVal),
 						NextHop:            op.NextHop,
 						SourcePeer:         sourcePeer,
@@ -2186,6 +2190,9 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: cmdDrainReplay, Hidden: true, Shape: shapeMap},
 		// Committed export-policy reconciliation of non-selected local Adj-RIB-Out entries.
 		{Name: ribevents.ReconcileExportLocalCommand, Hidden: true, Shape: shapeMap},
+		// Condition-flip local direct-row rebuild (unbracketed) and settled ordinary family refresh.
+		{Name: ribevents.RefeedLocalCommand, Hidden: true, Shape: shapeMap},
+		{Name: ribevents.RefreshSelectedCommand, Hidden: true, Shape: shapeMap},
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
 		{Name: flowSpecGateCommand, Hidden: true, Shape: shapeMap},
