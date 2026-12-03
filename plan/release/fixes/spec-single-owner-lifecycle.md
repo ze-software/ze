@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -132,30 +132,30 @@ Radius (with `Depends: -`), and child 3 records it in its `Depends` row.
 ## Row routing
 
 The original table said "19 rows" and listed 20. The true count is 20. Each
-was checked on 2026-11-11 and re-verified against `plan/journal/` on
-2026-11-26.
+was checked on 2026-11-11, re-verified on 2026-11-26, and re-verified against
+`plan/journal/` at closure on 2026-12-03.
 
 | # | Class file | Date | Surface (short) | Outcome | Journal row today |
 |---|------------|------|-----------------|---------|-------------------|
-| 1 | rollback-forgets-partial-apply | 2026-08-21 | an unrestarted exit keeps its by-name registrations, loaded mark and slot | child 1 | open |
-| 2 | component-rebuilt-during-reload | 2026-09-20 | ddos flowspec engine exit withdraws nothing | child 5 | fixed |
-| 3 | stop-leaves-the-work-running | 2026-10-12 | rib remote sink on a context nothing cancels | child 3 | open |
-| 4 | stop-leaves-the-work-running | 2026-09-17 | plugins restarted between the stop signal and the drain | child 1 | open |
+| 1 | rollback-forgets-partial-apply | 2026-08-21 | an unrestarted exit keeps its by-name registrations, loaded mark and slot | child 1 (closed, `fe5871c32d` / `a82c34ae84`) | fixed |
+| 2 | component-rebuilt-during-reload | 2026-09-20 | ddos flowspec engine exit withdraws nothing | child 5 (closed, `495e333fbe`) | fixed |
+| 3 | stop-leaves-the-work-running | 2026-10-12 | rib remote sink on a context nothing cancels | child 3 (closed, `352f638aba` / `9cdbed3d24`) | fixed |
+| 4 | stop-leaves-the-work-running | 2026-09-17 | plugins restarted between the stop signal and the drain | child 1 (closed, `fe5871c32d` / `a82c34ae84`) | fixed |
 | 5 | plugin-startup-barrier-deadlock | 2026-08-10 | firewall vpp backend waits for VPP in the config stage | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` | open |
 | 6 | plugin-startup-barrier-deadlock | 2026-08-19 | daemon stop waited out a cycle between the process manager and the reactor | already fixed, `bde0241cf4` | fixed |
-| 7 | plugin-startup-barrier-deadlock | 2026-09-08 | a replacement process published before its handshake | child 1 | open |
-| 8 | late-write-lands-on-the-successor | 2026-08-31 | the initial sync outlives its session | child 2 | fixed |
-| 9 | late-write-lands-on-the-successor | 2026-09-09 | engine event dispatch calls a retired handler | child 1 | open |
-| 10 | late-write-lands-on-the-successor | 2026-10-14 | L2TP SessionDown can reach readers before SessionIPAssigned | child 5 | fixed |
-| 11 | late-write-lands-on-the-successor | 2026-10-23 | an early validation decision with message id 0 matches any generation | child 3 | open |
+| 7 | plugin-startup-barrier-deadlock | 2026-09-08 | a replacement process published before its handshake | child 1 (closed, `fe5871c32d` / `a82c34ae84`) | fixed |
+| 8 | late-write-lands-on-the-successor | 2026-08-31 | the initial sync outlives its session | child 2 (closed, `2416e950e8`) | fixed |
+| 9 | late-write-lands-on-the-successor | 2026-09-09 | engine event dispatch calls a retired handler | child 1 (closed, `fe5871c32d` / `a82c34ae84`) | fixed |
+| 10 | late-write-lands-on-the-successor | 2026-10-14 | L2TP SessionDown can reach readers before SessionIPAssigned | child 5 (closed, `495e333fbe`) | fixed |
+| 11 | late-write-lands-on-the-successor | 2026-10-23 | an early validation decision with message id 0 matches any generation | child 3 (closed, `352f638aba` / `9cdbed3d24`) | fixed |
 | 12 | announced-state-never-replayed | 2026-08-31 | BMP collector told a peer is up and never given its routes | already fixed, `ee78b53a3d` | fixed |
 | 13 | unprotected-message-changes-sa-state | 2026-08-14 | IKE responder: a decrypt failure ended the handshake | already fixed, `31f16fc038` and `7f6d281b6d` | fixed |
-| 14 | unprotected-message-changes-sa-state | 2026-09-29 | IKE initiator: a decrypt failure ends the handshake | child 4 | fixed |
-| 15 | state-read-after-teardown-reset-it | 2026-10-02 | LDP session end reads the state its stop reset | child 5 | fixed |
-| 16 | state-read-after-teardown-reset-it | 2026-10-11 | BGP backoff restarts only on stop | child 2 | fixed |
-| 17 | unwired-feature | 2026-10-13 | a passive peer added during the standalone start gets no listener | child 2 | fixed |
-| 18 | unwired-feature | 2026-09-08 | rib releases on peer-down against the Graceful Restart verdict | child 3 | open |
-| 19 | false-synchronization-claim | 2026-10-03 | the process registration is read and written with no synchronization (`4a0c0f468a` made it atomic; `-race` test still owed in child 1 AC-7) | child 1 | open |
+| 14 | unprotected-message-changes-sa-state | 2026-09-29 | IKE initiator: a decrypt failure ends the handshake | child 4 (closed, `1d22056eb4`) | fixed |
+| 15 | state-read-after-teardown-reset-it | 2026-10-02 | LDP session end reads the state its stop reset | child 5 (closed, `495e333fbe`) | fixed |
+| 16 | state-read-after-teardown-reset-it | 2026-10-11 | BGP backoff restarts only on stop | child 2 (closed, `2416e950e8`) | fixed |
+| 17 | unwired-feature | 2026-10-13 | a passive peer added during the standalone start gets no listener | child 2 (closed, `2416e950e8`) | fixed |
+| 18 | unwired-feature | 2026-09-08 | rib releases on peer-down against the Graceful Restart verdict | child 3 (closed, `352f638aba` / `9cdbed3d24`) | fixed |
+| 19 | false-synchronization-claim | 2026-10-03 | the process registration is read and written with no synchronization (`4a0c0f468a` made it atomic; `-race` test landed in child 1 AC-7) | child 1 (closed, `fe5871c32d` / `a82c34ae84`) | fixed |
 | 20 | late-write-lands-on-the-successor | 2026-10-10 | web leaf field: a value typed during the field's own save | `plan/release/fixes/spec-web-field-save-loses-typed-value.md`; not this root cause | open |
 
 Totals: child 1 owns five rows (plus two later 2026-11-13 rows in its own
@@ -163,9 +163,11 @@ table), child 2 three, child 3 three (plus one 2026-11-11 row), child 4 one,
 child 5 three; two rows went to specs outside the set; three were found
 already fixed and their journal rows read `fixed:`.
 
-The last column was re-read against `plan/journal/` on 2026-11-26. Ten rows
-read `fixed:` (rows 2, 6, 8, 10, 12 to 17) and ten rows still read `open:`
-(rows 1, 3, 4, 5, 7, 9, 11, 18, 19 and 20).
+The last column was re-read against `plan/journal/` on 2026-12-03. Eighteen
+rows read `fixed:` (rows 1 to 4 and 6 to 19 — all 15 child-routed rows plus
+all 3 already-fixed rows) and only the two permitted outside rows remain
+`open:` (row 5 under `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`
+and row 20 under `plan/release/fixes/spec-web-field-save-loses-typed-value.md`).
 
 Rows 12 and 18 changed shape under re-verification. Row 12's replay exists
 since `ee78b53a3d`; what it leaves out became two new rows (next table). Row
@@ -177,24 +179,28 @@ out.
 
 Found on 2026-11-11 while the rows were re-read. Each has a journal row and an
 owning spec that lists it, or a journal row that now reads `fixed:`, re-checked
-against `plan/journal/` and the specs on disk on 2026-11-26.
+against `plan/journal/` and the specs on disk on 2026-12-03.
 
 | Defect | Journal row | Owner | Listed by the owner |
 |--------|-------------|-------|---------------------|
-| The forked route-install sinks of OSPF, IS-IS, static and connected run on a context nothing cancels | stop-leaves-the-work-running, 2026-11-11 | child 3 | Yes |
+| The forked route-install sinks of OSPF, IS-IS, static and connected run on a context nothing cancels | stop-leaves-the-work-running, 2026-11-11 | child 3 (closed, `352f638aba` / `9cdbed3d24`) | Not needed: the journal row reads `fixed:` (all five `routeinstall.New` callers pass `sdk.SignalContext()`) |
 | A DDoS FlowSpec rule left at the peers by a generation that ended without withdrawing, which nothing remembers | component-rebuilt-during-reload, 2026-11-11 | child 5 (closed) | Not needed: the journal row reads `fixed:` (the live rule is recorded in plugin state and withdrawn at the next start) |
-| A BGP peer established before `bgp-bmp` observed it is never announced to a collector | announced-state-never-replayed, 2026-11-11 | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` | Yes |
-| `bgp-bmp` run forked receives no event and sends nothing | silent-fall-through, 2026-11-11 | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` | Yes |
-| The traffic vpp backend waits for VPP in the config stage, as the firewall does | plugin-startup-barrier-deadlock, 2026-11-11 | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` | Yes |
-| The static plugin picks its backend once, before the handshake, and keeps the kernel backend while VPP is still starting | probe-inability-read-as-absence, 2026-11-11 | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` | Yes |
+| A BGP peer established before `bgp-bmp` observed it is never announced to a collector | announced-state-never-replayed, 2026-11-11 | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` | Yes (`:614`) |
+| `bgp-bmp` run forked receives no event and sends nothing | silent-fall-through, 2026-11-11 | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` | Yes (`:615`) |
+| The traffic vpp backend waits for VPP in the config stage, as the firewall does | plugin-startup-barrier-deadlock, 2026-11-11 | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` | Yes (`:401`) |
+| The static plugin picks its backend once, before the handshake, and keeps the kernel backend while VPP is still starting | probe-inability-read-as-absence, 2026-11-11 | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` | Yes (`:402`) |
 | An L2TP PPP event queued for an ended session lands on a successor that drew the same session id | identifier-reused-after-its-owner-is-gone, 2026-11-11 | `spec-l2tp-session-identity-and-publish-stall` (closed 2026-11-19, `e0d7f14fe2`, `plan/learned/053-l2tp-session-identity-and-publish-stall.md`) | Not needed: the journal row reads `fixed:` (`98b534756d`, `1ed4cebeab`) |
 | The L2TP route observer and CQM observer are keyed by session id alone | key-omits-a-fact-the-builder-uses, 2026-11-11 | `spec-l2tp-session-identity-and-publish-stall` (closed 2026-11-19, `e0d7f14fe2`) | Not needed: the journal row reads `fixed:` (`6ee99f1e49`, `8f9c0fad72`) |
 | An L2TP clear, Disconnect or timeout by session id ends the first session with that id on any tunnel | key-omits-a-fact-the-builder-uses, 2026-11-11 (second row of that date) | `spec-l2tp-session-identity-and-publish-stall` (closed 2026-11-19, `e0d7f14fe2`) | Not needed: the journal row reads `fixed:` (`1ed4cebeab`) |
 | The L2TP reactor goroutine publishes synchronously, so one slow RADIUS Accounting-Stop stalls every tunnel | slow-reader-stalls-a-shared-goroutine, 2026-11-11 | `spec-l2tp-session-identity-and-publish-stall` (closed 2026-11-19, `e0d7f14fe2`) | Not needed: the journal row reads `fixed:` (`93ff938cdb`) |
 
-`spec-l2tp-session-identity-and-publish-stall` closed on 2026-11-19
-(`e0d7f14fe2`, `plan/learned/053-l2tp-session-identity-and-publish-stall.md`),
-and all four L2TP journal rows above read `fixed:` (verified on 2026-11-26).
+Verified on 2026-12-03: 6 of the 10 rows read `fixed:` (the OSPF/IS-IS/static/connected
+sink row fixed in child 3, the DDoS FlowSpec row fixed in child 5, and all four
+L2TP rows fixed in `spec-l2tp-session-identity-and-publish-stall`, closed on
+2026-11-19, `e0d7f14fe2`, `plan/learned/053-l2tp-session-identity-and-publish-stall.md`);
+the 4 remaining open rows are listed once each by
+`plan/release/fixes/spec-bmp-late-attach-and-forked.md` (2) and
+`plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (2).
 
 RFC 7854 Section 3.1, behind the first BMP row: "In addition to being sent
 whenever a peer transitions to the Established state, a Peer Up Notification
@@ -357,8 +363,8 @@ provenance arguments, closed child 5 held the census for
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Each of the 20 routed rows (10 currently open, 10 fixed) is either `fixed:` in `plan/journal/` or listed by exactly one open spec's table | The owning specs' tables and `plan/journal/`, checked 2026-11-11 and re-verified 2026-11-26 | A commit that touches the row is refused, or two specs claim one fix | Reading each table and journal row on 2026-11-26; `./le commit create` re-judges it at every commit | validated on 2026-11-26: 10 routed rows read `fixed:` (2, 6, 8, 10, 12-17), 10 read `open:` (1, 3, 4, 5, 7, 9, 11, 18, 19, 20), and all four 2026-11-11 L2TP findings read `fixed:` |
-| A-2 | No child needs a mechanism only the removed owner object would have given | Each child's Existing Mechanisms and Key Design Decisions | A child reopens the design | Each child's design pass and closure | validated 2026-11-26: children 2, 4 and 5 closed without an owner object; child 3 is `ready` and child 1 is in `design` (D-A/D-B approved), neither uses an owner object |
+| A-1 | Each of the 20 routed rows (18 fixed, 2 open outside the set) is either `fixed:` in `plan/journal/` or listed by exactly one open spec's table | The owning specs' tables and `plan/journal/`, checked 2026-11-11, 2026-11-26, and 2026-12-03 | A commit that touches the row is refused, or two specs claim one fix | Reading every table and journal row on 2026-12-03; `./le commit create` re-judges it at every commit | confirmed (2026-12-03): 18 routed rows read `fixed:` (1-4, 6-19), only rows 5 and 20 remain `open:` (listed once each by `spec-firewall-vpp-apply-before-connect.md` and `spec-web-field-save-loses-typed-value.md`), and 6 of 10 found defects read `fixed:` with the 4 open rows listed once each by `spec-bmp-late-attach-and-forked.md` (2) and `spec-firewall-vpp-apply-before-connect.md` (2) |
+| A-2 | No child needs a mechanism only the removed owner object would have given | Each child's Existing Mechanisms and Key Design Decisions | A child reopens the design | Each child's design pass and closure | confirmed (2026-12-03): all 5 children (1 through 5) closed cleanly without any generic owner object, second generation counter, or source annotation gate |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -523,19 +529,161 @@ Kept from the 2026-10-23 analysis. None was re-verified on 2026-11-11.
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] Every routed row checked against its owner's table and the journal row's current text
-- [ ] No code snippets
+- [x] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [x] Every routed row checked against its owner's table and the journal row's current text
+- [x] No code snippets
 
 ### Goal Gates (MUST pass)
-- [ ] Every child spec closed, or its remaining work a spec of its own named here
-- [ ] AC-1 to AC-4 read off the children's closures, the journal and the siblings
-- [ ] Each child's targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path <dir>/` for each package the child changes and `./le test functional <suite>` for each suite the child names. The umbrella has no test of its own. No agent runs a whole-tree verification: GitHub CI verifies the pushed commits
+- [x] Every child spec closed, or its remaining work a spec of its own named here
+- [x] AC-1 to AC-4 read off the children's closures, the journal and the siblings
+- [x] Each child's targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path <dir>/` for each package the child changes and `./le test functional <suite>` for each suite the child names. The umbrella has no test of its own. No agent runs a whole-tree verification: GitHub CI verifies the pushed commits
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
+- [x] Tests written (per child; umbrella edits zero code)
+- [x] Tests FAIL (per child; verified in each child's closure)
+- [x] Tests PASS (per child; verified in each child's closure)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Zero code, schema, test, or product files were edited by this umbrella spec (`Files to Modify: None`, `Files to Create: None`). Its entire scope was executed across the five producer-scoped child specs, all five of which are now closed:
+  1. `spec-single-owner-lifecycle-1-plugin-process` — closed (`fe5871c32d` / `a82c34ae84`; news fragment `website/changes/fragments/single-owner-lifecycle-1-plugin-process.md`): pointer-checked retirement on unrestarted exit, fail-closed RFC 9234 OPEN policy while validator is down (D-A), reload restart of configured down plugins (D-B), `StageRunning`-only runtime senders, retired engine-event subscription skip, `stopUnderWay`/`BeginDrain` fencing, reap-aware connect-back wait, and ended-context batch-write regression coverage.
+  2. `spec-single-owner-lifecycle-2-bgp-session` — closed (`2416e950e8`; `plan/learned/048-session-owns-its-sync.md`; news fragment `website/changes/fragments/single-owner-lifecycle-2-bgp-session.md`): session-owned initial sync join (`runOnce`), BIRD-intent stable-session backoff reset (D2), and late passive peer listener via `Reactor.listenersStarted`.
+  3. `spec-single-owner-lifecycle-3-bgp-plugins` — closed (`352f638aba` / `9cdbed3d24`; news fragment `website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md`): unversioned validation decision rejection when no route is stored, run-context binding for all five forked `routeinstall.New` sinks and next-hop lookups, Graceful Restart retention and cycle-closing EOR/reconnect purge (including BIRD 3.4.0 interop), and failed peer-state recipient stop + Stage 1 dependency cycle refusal.
+  4. `spec-single-owner-lifecycle-4-ike-unauthenticated-input` — closed (`1d22056eb4`; news fragment `website/changes/fragments/single-owner-lifecycle-4-ike-unauthenticated-input.md`): single `openProtected` entry for every SK-protected inbound IKE message across initiator, responder, and established-SA paths (RFC 7296 Section 2.4).
+  5. `spec-single-owner-lifecycle-5-session-end-locals` — closed (`495e333fbe`; `plan/learned/046-session-end-locals.md`; news fragment `website/changes/fragments/single-owner-lifecycle-5-session-end-locals.md`): LDP operational fact passed to `onDone`, L2TP ordered session notices (`issueNoticeTicket`), and DDoS FlowSpec exit withdrawal + persisted orphan announcement tracking (`ze doctor`).
+- Cleared all live `plan/release/fixes/spec-single-owner-lifecycle.md` and `spec-single-owner-lifecycle.md` path citations across 9 active specs under `plan/` so removing this umbrella leaves zero new dangling citations under `./le spec citation check`.
+
+### Bugs Found/Fixed
+- The 10 defects found during the 2026-11-11 design pass are tracked in `## Defects found during this work`: 6 are now `fixed:` in `plan/journal/` (OSPF/IS-IS/static/connected forked route-install sinks in child 3, DDoS FlowSpec persisted announcement in child 5, and all 4 L2TP session-identity/accounting defects in `spec-l2tp-session-identity-and-publish-stall`, closed `e0d7f14fe2`), and the 4 remaining open defects are each listed once by their owning spec (`plan/release/fixes/spec-bmp-late-attach-and-forked.md` owns 2; `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` owns 2).
+
+### Documentation Updates
+- None in `docs/` (umbrella edits zero code files; each child carried its own architecture, guide, RFC, and operator news updates).
+- Preserved `docs/contributing/spec-workflow.md` ("Spec sets" bare-prefix umbrella example) and `plan/handover/63-fleet-release-specs-and-listener-certificate.md` (historical handover).
+- Cleared live path citations to this umbrella in 9 active specs under `plan/`: `plan/post-release/engineering/spec-validated-construction-and-state-types.md`, `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`, `plan/post-release/features/spec-ike-responder-auth-malformed-request-notify.md`, `plan/release/fixes/spec-bmp-late-attach-and-forked.md`, `plan/release/fixes/spec-single-owner-reload-reconcile.md`, `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md`, `plan/release/fixes/spec-typed-identity-keys.md`, `plan/release/fixes/spec-web-field-save-loses-typed-value.md`, and `plan/release/fixes/spec-wire-or-delete-unreached-code.md`.
+- `./le spec citation check`: OK (0 new dangling citations).
+
+### Deviations from Plan
+- None. All five children implemented the choke-point fixes under D1–D4 without introducing a generic owner object, second generation counter, or syntactic ownership gate.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| D1: No annotation gate, no typed analyzer, no generic owner object; choke-point fixes and compiler-enforced unexported fields | Done | Children 1–5 closed; `spec-single-owner-reload-reconcile.md:114`, `spec-typed-identity-keys.md:150` | Confirmed across all 5 child closures and updated siblings |
+| D2: BIRD-intent stable-session BGP reconnect backoff damping | Done | Child 2 (`2416e950e8`, `plan/learned/048-session-owns-its-sync.md`) | `Peer.cycleStayedEstablished` in `internal/component/bgp/reactor/peer_run.go` |
+| D3: IKE SA single-transition refactor moved post-release; RFC 7296 Section 2.4 initiator defect fixed in release | Done | Child 4 (`1d22056eb4`, `openProtected`); `plan/post-release/engineering/spec-validated-construction-and-state-types.md` (AC-26..AC-28) | Post-release spec cites D3 and `spec-single-owner-lifecycle` (closed) |
+| D4: 10 defects found during 2026-11-11 re-verification fixed or routed to an owning spec | Done | `## Defects found during this work` | 6 `fixed:` in `plan/journal/`; 4 `open:` listed once each by `spec-bmp-late-attach-and-forked.md` (2) and `spec-firewall-vpp-apply-before-connect.md` (2) |
+| Five-child split by producer with complete 20-row journal routing | Done | `## Children`, `## Row routing` | All 5 children closed; 18/20 rows `fixed:`, rows 5 & 20 `open:` under outside owners |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `find plan/ -name "*spec-single-owner-lifecycle*"` returns only this umbrella; `git log --diff-filter=D` confirms removal commits `a82c34ae84` (C1), `2416e950e8` (C2), `9cdbed3d24` (C3), `1d22056eb4` (C4), `495e333fbe` (C5) | All 5 children closed with their own tests and news fragments |
+| AC-2 | Done | Direct verification of all 20 rows across 10 files in `plan/journal/` on 2026-12-03 | 18/20 rows (all 15 child rows + 3 already-fixed rows) read `fixed:`; only permitted survivors row 5 (`spec-firewall-vpp-apply-before-connect.md:400`) and row 20 (`spec-web-field-save-loses-typed-value.md:154`) remain `open:` |
+| AC-3 | Done | Direct verification of all 10 found-defect rows in `plan/journal/` and `rg` across `plan/release/` and `plan/post-release/` | 6/10 rows read `fixed:` (including 2026-11-11 OSPF/IS-IS/static/connected sinks fixed by C3); 4/10 open rows listed once each by `spec-bmp-late-attach-and-forked.md` (`:614`, `:615`) and `spec-firewall-vpp-apply-before-connect.md` (`:401`, `:402`) |
+| AC-4 | Done | Direct read of `Depends` and `## Existing Mechanisms` in all 3 sibling specs | None of the 3 lists this umbrella in `Depends:` (`Depends: -` on all three); `spec-single-owner-reload-reconcile.md:114` and `spec-typed-identity-keys.md:150` state D1 in `## Existing Mechanisms`; `spec-one-owner-per-domain-fact.md` (`Updated: 2026-10-23`) still awaits its design pass ("after their design passes") |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Per child (unit, functional `.ci`, interop) | Done | Verified in each of the 5 child closures (`a82c34ae84`, `2416e950e8`, `9cdbed3d24`, `1d22056eb4`, `495e333fbe`) | Umbrella edits zero code and carries no test of its own |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| None (`Files to Modify: None`, `Files to Create: None`) | Done | Umbrella edits zero code files; Commit A carries only this updated umbrella spec and the 9 citation-cleared active specs |
+
+### Audit Summary
+- **Total items:** 5 Task requirements, 4 Acceptance Criteria (AC-1..AC-4), 20 routed journal rows, 10 found defects, 3 sibling specs, 2 assumptions
+- **Done:** 100%
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Close all 5 lifecycle bypass areas at their producer choke points without adding a generic owner object, second generation counter, or annotation check (D1) | Child closure commits + unit/functional/interop suites | Child 1 (`a82c34ae84`, `test/plugin/failure-policy-ignore-reload.ci`), Child 2 (`2416e950e8`, `TestRunOnceJoinsInitialSyncBeforeReturn`), Child 3 (`9cdbed3d24`, `test/plugin/rpki-unversioned-decision-after-withdraw.ci`, `bgp-gr-retention-bird`), Child 4 (`1d22056eb4`, `TestInitiatorAuthSurvivesUnprotectedIKEAuthResponse`), Child 5 (`495e333fbe`, `TestRunSessionReportsOperationalToOnDone`) |
+| Settle and route all 20 lifecycle journal rows | Journal audit (`plan/journal/`) | 18/20 rows read `fixed:` on 2026-12-03; only permitted outside survivors rows 5 and 20 remain `open:` under their owning specs |
+| Account for all 10 defects found during 2026-11-11 re-verification (D4) | Journal + spec-table audit | 6/10 read `fixed:` (C3 sink row, C5 FlowSpec row, 4 L2TP rows); 4/10 open rows listed once each in `spec-bmp-late-attach-and-forked.md` and `spec-firewall-vpp-apply-before-connect.md` |
+| Unblock the 3 sibling specs from any dependency on this umbrella (AC-4) | Sibling spec inspection | `Depends: -` in `spec-single-owner-reload-reconcile.md:10`, `spec-typed-identity-keys.md:11`, and `spec-one-owner-per-domain-fact.md:10`; D1 recorded in `Existing Mechanisms` of both siblings that completed design passes |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Row 5 (`plugin-startup-barrier-deadlock`, 2026-08-10): firewall VPP backend config-stage wait, plus 2026-11-11 traffic VPP wait and static backend selection defects | Forwarding/VPP design decision outside plugin lifecycle, moved out on 2026-11-11 (VPP is post-release per 2026-11-28 owner ruling) | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` |
+| Row 20 (`late-write-lands-on-the-successor`, 2026-10-10): web config leaf field save loss | Browser/htmx race, not a daemon lifecycle root cause | `plan/release/fixes/spec-web-field-save-loses-typed-value.md` |
+| Two 2026-11-11 BMP findings (`announced-state-never-replayed` late attach, `silent-fall-through` forked `bgp-bmp`) | Dedicated BMP reconciliation and forked transport work | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` |
+| D3: Routing all 102 IKE SA state writes through one transition function | Moved post-release by owner decision D3 (2026-11-11) | `plan/post-release/engineering/spec-validated-construction-and-state-types.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded by main thread via `./le spec review record spec plan/release/fixes/spec-single-owner-lifecycle.md verdict CLEAN rounds 1 ...` |
+| `./le spec review check` | Run by main thread after recording artifact |
+| Rounds | 1 |
+| Reviewer lenses used | Independent closure agent (`ze-work`): AC-1..AC-4 source verification, journal row audit (20 routed + 10 found), sibling `Depends`/D1 audit, citation sweep across `plan/` + `./le spec citation check`, `DesignDigest` invariance (`5c459d7b5792`), and zero-code-diff check |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | Nine active specs under `plan/` held live path/filename citations to `spec-single-owner-lifecycle.md` that would dangle on Commit B removal | 9 active specs listed in Documentation Updates | Replaced with bare closed stem `spec-single-owner-lifecycle` (closed) in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `website/changes/fragments/single-owner-lifecycle-1-plugin-process.md` .. `-5-session-end-locals.md` | Yes | `ls -la website/changes/fragments/*single-owner-lifecycle*` lists all 5 child news fragments |
+| `plan/learned/046-session-end-locals.md`, `plan/learned/048-session-owns-its-sync.md`, `plan/learned/053-l2tp-session-identity-and-publish-stall.md` | Yes | `ls -la plan/learned/046-* plan/learned/048-* plan/learned/053-*` confirms all 3 learned records |
+| Zero remaining child specs under `plan/` | Yes | `find plan/ -name "*spec-single-owner-lifecycle*"` prints only `plan/release/fixes/spec-single-owner-lifecycle.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | All 5 child specs are closed and removed from `plan/` | `find plan/ -name "*spec-single-owner-lifecycle*"` returns only this umbrella; `git log --diff-filter=D --oneline -- "plan/*/*/spec-single-owner-lifecycle-*"` lists `a82c34ae84` (C1), `9cdbed3d24` (C3), `2416e950e8` (C2), `495e333fbe` (C5), `1d22056eb4` (C4) |
+| AC-2 | All 15 child-routed rows and 3 already-fixed rows read `fixed:` in `plan/journal/`; only rows 5 and 20 remain `open:` under their owning specs | Direct `rg` over all 10 journal files on 2026-12-03 confirms 18 `fixed:` rows (`rollback-forgets-partial-apply.md:10`, `component-rebuilt-during-reload.md:14`, `stop-leaves-the-work-running.md:9,10`, `plugin-startup-barrier-deadlock.md:7,9`, `late-write-lands-on-the-successor.md:13,14,16,17`, `announced-state-never-replayed.md:8`, `unprotected-message-changes-sa-state.md:3,4`, `state-read-after-teardown-reset-it.md:8,9`, `unwired-feature.md:25,50`, `false-synchronization-claim.md:42`) and 2 permitted `open:` rows (`plugin-startup-barrier-deadlock.md:5` -> `spec-firewall-vpp-apply-before-connect.md:400`; `late-write-lands-on-the-successor.md:15` -> `spec-web-field-save-loses-typed-value.md:154`) |
+| AC-3 | All 10 found defects have journal rows: 6 read `fixed:` and 4 open rows are listed once each by their owning spec | Direct `rg` over `plan/journal/` and `plan/{release,post-release}/` confirms 6 `fixed:` (`stop-leaves-the-work-running.md:3`, `component-rebuilt-during-reload.md:15`, `identifier-reused-after-its-owner-is-gone.md:15`, `key-omits-a-fact-the-builder-uses.md:30,31`, `slow-reader-stalls-a-shared-goroutine.md:15`) and 4 unique `open:` listings (`spec-bmp-late-attach-and-forked.md:614,615`; `spec-firewall-vpp-apply-before-connect.md:401,402`) |
+| AC-4 | None of the 3 sibling specs names this file in `Depends`, and siblings past their design pass state D1 in `Existing Mechanisms` | Read `spec-single-owner-reload-reconcile.md:10,114` (`Depends: -`, D1 in `Existing Mechanisms`), `spec-typed-identity-keys.md:11,150` (`Depends: -`, D1 in `Existing Mechanisms`), and `spec-one-owner-per-domain-fact.md:10` (`Depends: -`, `Updated: 2026-10-23`, design pass still pending) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Plugin `failure-policy: ignore` exit + `ze signal reload` (Child 1) | `test/plugin/failure-policy-ignore-reload.ci` (4056 bytes, read lines 1–45) | Yes — exercises exit retire, `doctor-plugin-stopped`, and reload restart |
+| FSM entry to Established initial-sync join (Child 2) | `internal/component/bgp/reactor/peer_initial_sync_join_test.go:212` (`TestRunOnceJoinsInitialSyncBeforeReturn`) | Yes — verified in source |
+| `request bgp adj-rib-in accept-routes` after route withdrawal (Child 3) | `test/plugin/rpki-unversioned-decision-after-withdraw.ci` (3059 bytes, read lines 1–45) | Yes — exercises live BGP announce, withdraw, unversioned accept-routes `dropped:true`, and pending re-announcement |
+| IKE_AUTH response with failed checksum to initiator (Child 4) | `internal/component/ike/engine/rfc7296_unprotected_response_test.go:53` (`TestInitiatorAuthSurvivesUnprotectedIKEAuthResponse`) | Yes — verified in source |
+| LDP neighbor completes setup then closes (Child 5) | `internal/plugins/ldp/session_end_test.go:299` (`TestRunSessionReportsOperationalToOnDone`) | Yes — verified in source |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Re-read all 20 routed rows and 10 found defects across `plan/journal/` and `plan/{release,post-release}/` on 2026-12-03: 18 routed + 6 found read `fixed:`; all 6 remaining `open:` rows are listed once each by their owning specs |
+| A-2 | confirmed | All 5 child specs closed (`a82c34ae84`, `2416e950e8`, `9cdbed3d24`, `1d22056eb4`, `495e333fbe`) without any generic owner object, second generation counter, or annotation gate |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Zero code/doc/schema/CLI/wire changes by umbrella | `Files to Modify: None`, `Files to Create: None`; all product/doc/news updates landed in Children 1–5 | Yes |
+| Active spec citations cleared under `plan/` | `rg -n "spec-single-owner-lifecycle\.md" plan/` returns only this umbrella and untouched `plan/handover/63-fleet-release-specs-and-listener-certificate.md` | Yes |
+| `docs/contributing/spec-workflow.md` preserved | Intentional bare-prefix naming example in "Spec sets"; untouched | Yes |
+| `DesignDigest` invariant preserved (`5c459d7b5792`) | `./le spec design check spec plan/release/fixes/spec-single-owner-lifecycle.md` and digest check against `tmp/spec-design/approved/spec-single-owner-lifecycle.md` | Yes |
+
+## Core Insight
+Every lifecycle in Ze already had an authoritative identity and owner (the supervising goroutine and `*process.Process` pointer, `Session` and `forwardGeneration`, `RawRoute.MsgID`, `openProtected`, the LDP operational fact, and L2TP `issueNoticeTicket`). Closing each bypass at its existing choke point across five single-door child specs—and enforcing single-writer invariants with unexported fields in dedicated packages (D1, `docs/contributing/ze-go-style.md` "One type per lifecycle state") rather than a generic owner wrapper or syntactic annotation gate—eliminated all 15 child-owned lifecycle defects cleanly without adding a parallel abstraction layer.

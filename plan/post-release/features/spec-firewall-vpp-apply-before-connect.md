@@ -26,7 +26,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ## Task
 
 Source: split out of `spec-single-owner-lifecycle-1-plugin-process` (closed)
-(child 1 of `plan/release/fixes/spec-single-owner-lifecycle.md`) on 2026-11-11.
+(child 1 of `spec-single-owner-lifecycle` (closed)) on 2026-11-11.
 That child carried this item as its AC-9 and phase 6. It left because the fix
 decides when "config applied" is true for a data-plane backend, which is a
 forwarding design decision and not a plugin-process lifecycle defect.

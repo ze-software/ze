@@ -27,7 +27,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Two defects in `bgp-bmp`, found on 2026-11-11 during a design pass on `plan/release/fixes/spec-single-owner-lifecycle.md` and re-verified at HEAD on 2026-11-26 (neither D1 nor D2 is fixed at HEAD):
+Two defects in `bgp-bmp`, found on 2026-11-11 during a design pass on `spec-single-owner-lifecycle` (closed) and re-verified at HEAD on 2026-11-26 (neither D1 nor D2 is fixed at HEAD):
 
 | ID | Defect at HEAD | Goal |
 |----|----------------|------|

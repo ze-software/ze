@@ -16,7 +16,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Set: this file is the umbrella of `spec-single-owner-reload-reconcile-<N>-<name>.md`, children 1 to 5, all in `plan/release/fixes/`. The children carry every remaining acceptance criterion, test, and code edit, each scoped to its own subsystem door (`ai/META-DECISIONS.md`, "How agents work"). This umbrella carries the 2026-11-26 producer audit, the 2026-11-24 owner decision, and the routing of all 17 original journal rows.
 
-Family S3 of the journal backlog analysis (2026-10-23), part 2 of 3. Part 1 is `plan/release/fixes/spec-single-owner-lifecycle.md`.
+Family S3 of the journal backlog analysis (2026-10-23), part 2 of 3. Part 1 is `spec-single-owner-lifecycle` (closed).
 
 ## Owner decisions (2026-11-24)
 
@@ -77,7 +77,7 @@ All 17 original rows of `## Owned journal rows` re-verified against HEAD on 2026
 - [ ] `ai/doors/system.md` - platform contracts, process boundary, registration over enumeration
 - [ ] The subsystem door each child names in `## Children` (`ai/META-DECISIONS.md`, "How agents work")
 - [ ] `docs/architecture/core-design.md` - Section 18 and `## Design decisions` (2026-11-26 "Ze always starts")
-- [ ] `docs/contributing/ze-go-style.md` - "One type per lifecycle state" (D1 from `spec-single-owner-lifecycle.md`)
+- [ ] `docs/contributing/ze-go-style.md` - "One type per lifecycle state" (D1 from `spec-single-owner-lifecycle`, closed)
 - [ ] `plan/journal/README.md` - "Owned rows"
 
 ## Current Behavior (MANDATORY)
@@ -111,7 +111,7 @@ Verified at the producers on 2026-11-26. The umbrella edits no code itself; each
 | BMP receiver reload rail | `internal/component/bgp/plugins/bmp/bmp.go` `OnConfigVerify`, `OnConfigApply`, `OnConfigRollback`, `applyReceiverConfig` | Reconciles `environment` BMP receiver listeners with rollback (`test/reload/bmp-receiver-bind-conflict.ci`) | Retired (already fixed at HEAD): BMP half of original AC-11 and row `unwired-feature` 2026-08-31 are satisfied |
 | ExaBGP compat reload driver | `internal/le/interoplab/bgp/exabgp_case.go`, `exabgp_server.go`; `internal/test/cli/cmd_exabgp.go`, `cmd_exabgp_process.go` | Parses `signal:` directives, migrates all `option=file:` configs, writes next config and sends `SIGHUP` (`d064818a9b`, `ae49f963d0`) | Retired (already fixed at HEAD): rows `announced-state-never-replayed` 2026-09-06 and `unwired-feature` 2026-09-06 are satisfied |
 | Child 1-5 mechanisms | Each child's `## Existing Mechanisms` table | `VerifyPluginConfigMapTransition`, `registry.All()`, `applyIsOwed`, `linkEventQueue`, `counterSource`, `NFTA_TABLE_USERDATA` via `mdlayher/netlink`, `cli.Editor` write-through draft, `isis/lsdb.Originator` | Extended in Children 1 to 5 |
-| Compiler-enforced single writer (D1) | `plan/release/fixes/spec-single-owner-lifecycle.md` D1; `docs/contributing/ze-go-style.md` "One type per lifecycle state" | Unexported fields in a dedicated type/package enforce single writer at compile time; no annotation gate | Applies across all five children |
+| Compiler-enforced single writer (D1) | `spec-single-owner-lifecycle` (closed) D1; `docs/contributing/ze-go-style.md` "One type per lifecycle state" | Unexported fields in a dedicated type/package enforce single writer at compile time; no annotation gate | Applies across all five children |
 
 ## Data Flow (MANDATORY)
 
@@ -264,7 +264,7 @@ All remaining implementation work is carried by the five child specs:
 - **After:** The umbrella holds the owner decision, producer-verified retirements, and row routing; five narrow child specs each own one subsystem area with zero file overlap and exact producer-verified designs.
 
 ### Alternatives set aside
-- **Keeping all remaining fixes in one multi-door spec:** Rejected under `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs") and the precedent of sibling `plan/release/fixes/spec-single-owner-lifecycle.md`.
+- **Keeping all remaining fixes in one multi-door spec:** Rejected under `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs") and the precedent of sibling `spec-single-owner-lifecycle` (closed).
 - **Re-implementing already-landed fixes or keeping dropped AC-10:** Rejected after producer verification at HEAD and the 2026-11-24 owner decision (`RefuseChangedDeclarations`).
 
 ### Documents departed from

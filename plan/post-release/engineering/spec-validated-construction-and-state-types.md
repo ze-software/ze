@@ -56,7 +56,7 @@ The governing policy is `ai/rules/points/go-standards/directives/preserve-validi
 | `plan/post-release/features/spec-ike-missing-transforms.md` | Owns new algorithms and DH table design. Keep its supported set and algorithm implementation independent; adapt encapsulation to the table if that plan lands first |
 | `plan/post-release/features/spec-ike-post-quantum.md` | Owns future key exchange support. No post-quantum or hybrid design enters this migration |
 | `plan/post-release/features/spec-ipsec-opaque-selector-port-mask.md` | Owns acceptance and exact dataplane encoding of OPAQUE. Representation changes here preserve the refusal in the implementation tree unless that separate plan has already changed it |
-| `plan/release/fixes/spec-single-owner-lifecycle.md` | Origin of the IKE SA state item ("Later-phase item: IKE SA state, one transition" below). The item was that spec's AC-9 and its phase 4, and moved here by owner decision on 2026-11-11. That spec keeps the release fixes; this one owns the single-writer mechanism |
+| `spec-single-owner-lifecycle` (closed) | Origin of the IKE SA state item ("Later-phase item: IKE SA state, one transition" below). The item was that spec's AC-9 and its phase 4, and moved here by owner decision on 2026-11-11. That set closed its release fixes; this one owns the single-writer mechanism |
 | `plan/release/fixes/spec-single-owner-lifecycle-4-ike-unauthenticated-input.md` | Owns the release defect that motivated the item: an IKE message that fails its integrity check must not end an SA (RFC 7296 Section 2.4, journal `plan/journal/unprotected-message-changes-sa-state.md`). It lands first and independently. The item here decides who may write the SA state, never which input may change it, and that child names this spec as the home of the single-writer work |
 | `plan/journal/earlier-guard-hides-the-better-error.md` | The DH public-value record shows why a wrong-length input cannot prove the numeric range check. Boundary tests below isolate each guard |
 | `plan/journal/committed-tree-does-not-build.md` | The storage-constructor record shows missed callers on another platform. Census reconciliation includes tests and every supported build population |
@@ -549,11 +549,11 @@ Preserve existing requirement comments and tests on enforcing behavior. When mov
 
 ### Owner decision, 2026-11-11
 
-Relayed by the main session that supervised `plan/release/fixes/spec-single-owner-lifecycle.md`, in the owner's words:
+Relayed by the main session that supervised `spec-single-owner-lifecycle` (closed), in the owner's words:
 
 > D3 - Ok add it to the post-release spec
 
-"It" is one work item: every write of the IKE SA state goes through one transition function. Until that day it was AC-9 and phase 4 of `plan/release/fixes/spec-single-owner-lifecycle.md`. "The post-release spec" is this file.
+"It" is one work item: every write of the IKE SA state goes through one transition function. Until that day it was AC-9 and phase 4 of `spec-single-owner-lifecycle` (closed). "The post-release spec" is this file.
 
 On how the single writer is enforced, the owner answered the same day:
 

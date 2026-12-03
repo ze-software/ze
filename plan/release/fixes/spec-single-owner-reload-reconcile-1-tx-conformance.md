@@ -57,7 +57,7 @@ Verified at the producers on 2026-11-26.
 - `LoadConfigForStart` ("Ze always starts", 2026-11-26) is untouched: no new refusal is added to `ze start`.
 - `RefuseChangedDeclarations` stays the sole policy for external plugin declarations on reload (owner decision 2026-11-24; AC-10 dropped).
 - Existing `TxCoordinator` verify, apply, rollback and operation-graph ordering stay unchanged.
-- Compiler-enforced single-writer state follows `spec-single-owner-lifecycle.md` decision D1 (unexported fields in a dedicated type/package, no annotation gate).
+- Compiler-enforced single-writer state follows `spec-single-owner-lifecycle` (closed) decision D1 (unexported fields in a dedicated type/package, no annotation gate).
 
 **Behavior to change:**
 - `Server.reloadConfig` runs `config.VerifyPluginConfigMapTransition(running, newTree)` before `autoLoadForReload`, refusing any invalid candidate root (including newly added roots whose plugin is not running yet) before starting any plugin.
@@ -72,7 +72,7 @@ Verified at the producers on 2026-11-26.
 | Plugin registration | `internal/component/plugin/registry/registry.go` `Registration` (`ConfigRoots`, `ConfigReads`, `InProcessConfigVerifier`) | Declares every compiled-in config-owning plugin; iterated by tests in `internal/component/plugin/all/` | Extends: adds a `ReloadConformance` fixture registration seam so every config-owning participant is discovered by registration without a hand-kept list |
 | Config transaction coordinator and SDK tx gate | `internal/component/config/transaction/orchestrator.go` `TxCoordinator`; `pkg/plugin/sdk/config_tx_gate.go` `configTxGate` | Drives verify, apply, commit and rollback events over live participants | Does not replace: the conformance harness drives each participant through its existing config lifecycle (configure, verify, apply, rollback, restart) |
 | External declaration refusal on reload | `cmd/ze/hub/main_reload.go` `diskConfigLoaders`; `internal/component/plugin/server/reload_declarations.go` `RefuseChangedDeclarations` | Refuses reloads that change external plugin declarations (owner decision 2026-11-24) | Does not apply: AC-10 of the umbrella was dropped and superseded by this mechanism |
-| Compiler-enforced single writer | `plan/release/fixes/spec-single-owner-lifecycle.md` D1; `docs/contributing/ze-go-style.md` "One type per lifecycle state" | Unexported fields in a package/type of its own enforce a single writer at compile time | Extends: conformance fixtures assert round-trip parity without adding an annotation gate |
+| Compiler-enforced single writer | `spec-single-owner-lifecycle` (closed) D1; `docs/contributing/ze-go-style.md` "One type per lifecycle state" | Unexported fields in a package/type of its own enforce a single writer at compile time | Extends: conformance fixtures assert round-trip parity without adding an annotation gate |
 
 ## Data Flow (MANDATORY)
 

@@ -35,7 +35,7 @@ The goal: after any sequence of edits to one field, the value the operator
 sees is the value the server holds, and the last value typed is either saved
 or shown as not saved.
 
-This row was owned by `plan/release/fixes/spec-single-owner-lifecycle.md`. A
+This row was owned by `spec-single-owner-lifecycle` (closed). A
 design pass found no server-side lifecycle or owner in it, so it is not that
 spec's root cause.
 

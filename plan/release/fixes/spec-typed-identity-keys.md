@@ -26,7 +26,7 @@ other open defects into the existing one-off fix specs for BGP and for
 OSPF/IS-IS/BFD/VRRP, and the L2TP one into the L2TP identity spec that already
 asks for it."
 
-"As you ruled" is decision D1 of `plan/release/fixes/spec-single-owner-lifecycle.md`:
+"As you ruled" is decision D1 of `spec-single-owner-lifecycle` (closed):
 no annotation gate and no typed analyzer; where a single writer must be
 enforced by the compiler, the state lives in a type with unexported fields in a
 package of its own, so the constructor is the only writer.
@@ -72,7 +72,7 @@ extends the key if an input differs).
   → Constraint: `show bgp rpki status` keeps its `"peer"` and `"group"` JSON rendering; `rpki_status.go` switches from exported field reads to `PeerConfigKey` accessors with identical output.
 - [ ] `plan/learned/DESIGN-HISTORY.md`, NLRI identity forms: `Bytes()` is the identity form and `Pack()`/`WriteTo()` the wire form; `INET.String()` drops the path identifier and `Key()` is the bare CIDR
   → Constraint: no NLRI display string is a map key.
-- [ ] `plan/release/fixes/spec-single-owner-lifecycle.md`, D1
+- [ ] `spec-single-owner-lifecycle` (closed), D1
   → Decision: compiler enforcement through unexported fields in a package of its own; no source gate.
 
 ### RFC Summaries (Scope: protocol)
@@ -147,7 +147,7 @@ Verified against HEAD on 2026-11-26.
 | `peerConfigNameFor`, `recordCreatedPeerLocked` | `internal/component/bgp/reactor/reactor_api.go` | Derives and writes the running-tree peer NAME for runtime `create bgp peer` | Does not apply: moved to `plan/release/fixes/spec-bgp-one-off-defects.md` under Thomas's 2026-11-14 ruling |
 | Forward body cache (`fwdBodyCacheKey`, `fwdBodyCache`, `bodySlots`) | `internal/component/bgp/reactor/forward_body.go` `fwdBodyCacheKey`; `forward_rs.go` `bodySlots`; `reactor_api_forward.go` `fwdBodyCache` | Per-fan-out cache sharing `buildFwdBody` results across destinations with equal `(destCtxID, wire, extended, preserveOpaque)`, currently constructed by four struct literals in package `reactor` | Replaces key type: keeps the per-fan-out `fwdBodyCache` map and 4-slot `bodySlots` cache intact while moving the key type into `internal/component/bgp/reactor/fwdkey/` with unexported fields and a single value constructor |
 | Forward facts snapshot | `internal/component/bgp/reactor/peer_forward_facts.go` `peerForwardFacts` | Holds `sendCtxID`, `extendedMsg`, and derived `maxMsgSize` per destination | Extends: `reactor/fwdkey` constructor takes the destination facts that identify a body; `maxMsgSize` stays derived from `extendedMsg` |
-| One type per lifecycle state | `docs/contributing/ze-go-style.md`, "One type per lifecycle state"; D1 of `spec-single-owner-lifecycle.md` | A type with unexported fields in its own package enforces a single constructor via the compiler | Extends: applied directly to the three identity keys |
+| One type per lifecycle state | `docs/contributing/ze-go-style.md`, "One type per lifecycle state"; D1 of `spec-single-owner-lifecycle` (closed) | A type with unexported fields in its own package enforces a single constructor via the compiler | Extends: applied directly to the three identity keys |
 
 ## Design documents
 
@@ -410,7 +410,7 @@ expectations are unverified.
 
 ### What changes
 
-Three BGP identity keys move behind compiler-enforced constructors with unexported fields in their own packages (D1 of `spec-single-owner-lifecycle.md`): `rr/routekey.Key` for route-reflector withdrawal tracking, `reactor/fwdkey.Key` for the forward-body cache, and `configjson.PeerConfigKey` (with unexported parsed `netip.Addr` and template fields) for per-peer plugin configuration. In `bgp-rr`, the live wire, text, and stored-replay paths already use `nativeInventory` and `nlrisplit.GetPrefixKey`, so this work replaces the remaining untyped `route string` with `routekey.Key`, deletes the four superseded legacy `walk*`/`updateWithdrawalMapText` functions, and adds functional and FRR interop proof for equal-length EVPN and multicast ADD-PATH departures. In `configjson`, `PeerKey` and `LookupPeerConfig` canonicalize IP addresses once so non-canonical IPv6 spellings (such as `2001:0DB8::1`) resolve consistently across `rpki`, `role` (including Role capability 9 injection), `rib`, `cmd/announce`, and `filter_community`, letting us delete the duplicate per-consumer canonicalizations. In `reactor`, `fwdkey.Key` replaces the four `fwdBodyCacheKey` struct literals with a zero-allocation value constructor and AC-5 proves that the key determines every input `buildFwdBody` reads (or extends the key if an input differs).
+Three BGP identity keys move behind compiler-enforced constructors with unexported fields in their own packages (D1 of `spec-single-owner-lifecycle`, closed): `rr/routekey.Key` for route-reflector withdrawal tracking, `reactor/fwdkey.Key` for the forward-body cache, and `configjson.PeerConfigKey` (with unexported parsed `netip.Addr` and template fields) for per-peer plugin configuration. In `bgp-rr`, the live wire, text, and stored-replay paths already use `nativeInventory` and `nlrisplit.GetPrefixKey`, so this work replaces the remaining untyped `route string` with `routekey.Key`, deletes the four superseded legacy `walk*`/`updateWithdrawalMapText` functions, and adds functional and FRR interop proof for equal-length EVPN and multicast ADD-PATH departures. In `configjson`, `PeerKey` and `LookupPeerConfig` canonicalize IP addresses once so non-canonical IPv6 spellings (such as `2001:0DB8::1`) resolve consistently across `rpki`, `role` (including Role capability 9 injection), `rib`, `cmd/announce`, and `filter_community`, letting us delete the duplicate per-consumer canonicalizations. In `reactor`, `fwdkey.Key` replaces the four `fwdBodyCacheKey` struct literals with a zero-allocation value constructor and AC-5 proves that the key determines every input `buildFwdBody` reads (or extends the key if an input differs).
 
 ### Before and after
 
@@ -430,7 +430,7 @@ Three BGP identity keys move behind compiler-enforced constructors with unexport
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| Syntactic ownership gate refusing composite literals under `internal/le/arch` | Rejected by owner decision D1 (`spec-single-owner-lifecycle.md`): syntactic gates do not run the type checker and miss writes through values whose type the file does not declare, whereas unexported fields in a dedicated package are enforced by the Go compiler |
+| Syntactic ownership gate refusing composite literals under `internal/le/arch` | Rejected by owner decision D1 (`spec-single-owner-lifecycle`, closed): syntactic gates do not run the type checker and miss writes through values whose type the file does not declare, whereas unexported fields in a dedicated package are enforced by the Go compiler |
 | One shared route identity key type in `internal/core/bgp/nlri` for both `bgp-rr` and `bgp-rs` | `bgp-rs` is already keyed correctly and outside the three cases Thomas scoped on 2026-11-14; the shared identity logic already lives once in `nlrisplit.GetPrefixKey` |
 | Keeping `fwdBodyCacheKey` inside package `reactor` with a constructor function | Inside `reactor`, nothing stops a fifth composite literal from bypassing the constructor |
 | Creating a brand-new package for `PeerConfigKey` | `internal/component/bgp/configjson` is already its own package imported by every consumer; unexporting its fields enforces constructor-only construction with minimal churn |
