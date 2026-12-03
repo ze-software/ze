@@ -297,8 +297,10 @@ func TestNftRefusedPreparationDiscardsItsBatch(t *testing.T) {
 		}
 		return nil, io.EOF
 	}
-	newConn := func() (*nftables.Conn, error) { return nftables.New(nftables.WithTestDial(nltest.Func(dial))) }
-	conn, err := newConn()
+	newConn := func(*batchBufferSpec) (*nftables.Conn, error) {
+		return nftables.New(nftables.WithTestDial(nltest.Func(dial)))
+	}
+	conn, err := newConn(nil)
 	require.NoError(t, err)
 	b := &backend{conn: conn, newBatchConn: newConn, applied: make(map[string]struct{})}
 

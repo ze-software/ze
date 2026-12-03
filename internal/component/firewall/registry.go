@@ -7,13 +7,29 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var errFirewallBackendNotLoaded = errors.New("firewall backend not loaded")
+
+type backendVerifierError struct {
+	backend string
+	err     error
+}
+
+func (e *backendVerifierError) Error() string {
+	var b textbuf.Buffer
+	b.Str("firewall: backend ").Str(strconv.Quote(e.backend)).Str(" refused registered tables: ").Err(e.err)
+	return b.String()
+}
+
+func (e *backendVerifierError) Unwrap() error { return e.err }
 
 // flushOnShutdown gates whether an orderly ze process stop (SIGTERM) removes
 // ze-owned firewall tables from the kernel. Default true: stopping the daemon
@@ -258,7 +274,7 @@ func applyAll(flush bool) error {
 	// correct or withdraw its desired tables through the normal registry path.
 	if hasVerifier {
 		if verifyErr := verify(all); verifyErr != nil {
-			return fmt.Errorf("firewall: backend %q refused registered tables: %w", backendName, verifyErr)
+			return &backendVerifierError{backend: backendName, err: verifyErr}
 		}
 	}
 	// Time every reconcile, and report a wedged dataplane at the one place that

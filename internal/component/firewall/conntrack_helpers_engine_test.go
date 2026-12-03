@@ -5,11 +5,13 @@ package firewall
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -243,6 +245,81 @@ func TestHelperApplyTransportFailureOmitsModuleHint(t *testing.T) {
 				t.Fatalf("transport failure suggests changing conntrack helpers: %v", err)
 			}
 		})
+	}
+}
+
+// VALIDATES: permission, memory, and backend-verifier failures omit conntrack
+// module advice even when the config lists helpers.
+// PREVENTS: blaming conntrack modules when the process lacks CAP_NET_ADMIN,
+// runs out of memory, or the selected backend verifier refuses the tables.
+func TestHelperApplyNonHelperFailureOmitsModuleHint(t *testing.T) {
+	for _, cause := range []error{os.ErrPermission, syscall.EPERM, syscall.EACCES, syscall.ENOMEM} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			b, _ := helperBackend(t, "helper-non-helper-failure")
+			b.applyErr = fmt.Errorf("firewallnft: flush: %w", cause)
+			cfg, err := parseConfigSections([]sdk.ConfigSection{
+				conntrackSection(`{"system":{"conntrack":{"module":["ftp"]}}}`),
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = registerConfigTables(cfg)
+			if !errors.Is(err, cause) {
+				t.Fatalf("error %v does not wrap %v", err, cause)
+			}
+			if strings.Contains(err.Error(), "modprobe") || strings.Contains(err.Error(), "delete system conntrack") {
+				t.Fatalf("non-helper failure suggests changing conntrack helpers: %v", err)
+			}
+		})
+	}
+
+	t.Run("backend verifier refusal", func(t *testing.T) {
+		const backendName = "helper-verifier-refusal"
+		helperBackend(t, backendName)
+		refused := errors.New("backend does not support ct helpers")
+		if err := RegisterVerifier(backendName, func([]Table) error { return refused }); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := parseConfigSections([]sdk.ConfigSection{
+			conntrackSection(`{"system":{"conntrack":{"module":["ftp"]}}}`),
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = registerConfigTables(cfg)
+		if !errors.Is(err, refused) {
+			t.Fatalf("error %v does not wrap verifier refusal %v", err, refused)
+		}
+		if strings.Contains(err.Error(), "modprobe") || strings.Contains(err.Error(), "delete system conntrack") {
+			t.Fatalf("verifier refusal suggests modprobe: %v", err)
+		}
+	})
+}
+
+// VALIDATES: an operator error returned by Backend.Apply keeps its trailing
+// fix line untouched even when conntrack helpers are configured.
+// PREVENTS: conntrackHelperApplyError appending lines after opererr's fix line.
+func TestHelperApplyOperatorErrorPreservesFixLine(t *testing.T) {
+	b, _ := helperBackend(t, "helper-opererr")
+	b.applyErr = opererr.Wrap(errors.New("socket busy"),
+		"Ze could not apply the firewall update",
+		"The dataplane transport failed",
+		"nft list ruleset")
+	cfg, err := parseConfigSections([]sdk.ConfigSection{
+		conntrackSection(`{"system":{"conntrack":{"module":["ftp"]}}}`),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = registerConfigTables(cfg)
+	if !errors.Is(err, b.applyErr) {
+		t.Fatalf("error %v does not wrap %v", err, b.applyErr)
+	}
+	if strings.Contains(err.Error(), "modprobe") {
+		t.Fatalf("operator error gained conntrack hint: %v", err)
+	}
+	if !strings.HasSuffix(err.Error(), "\nfix: nft list ruleset") {
+		t.Fatalf("operator error lost trailing fix line: %q", err.Error())
 	}
 }
 

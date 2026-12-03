@@ -1,0 +1,30 @@
+# QUESTION: Does Ze live-reload a 600-term firewall ruleset to a 1,200-term
+# ruleset on SIGHUP so the kernel atomically replaces all 600 initial rules
+# with all 1,200 replacement rules in order?
+# A mocked netlink socket cannot reproduce Linux's batch socket pressure during
+# a live reload transaction.
+#
+# VALIDATES: issue #48 -- live SIGHUP reload of a 1,200-term ruleset converges
+# in the kernel with every rule in order and none of the prior rules left behind.
+option=needs-linux:caps=net-admin
+option=env:var=ze.log.firewall:value=info
+
+tmpfs=generate.sh:terminator=END_GENERATE
+set -eu
+awk -v terms="$1" -v base="$2" 'BEGIN {
+    print "firewall { table scale_reload { family inet; chain input {"
+    print "type filter; hook input; priority 0; policy accept;"
+    for (i = 1; i <= terms; i++) {
+        printf "term t%d { from { protocol tcp; destination-port %d; } then { accept; } }\n", i, base + i
+    }
+    print "} } }"
+}' > "$3"
+END_GENERATE
+
+cmd=foreground:seq=1:exec=sh generate.sh 600 1000 scale.conf:exit=0
+cmd=foreground:seq=2:exec=sh generate.sh 1200 2000 scale-1200.conf:exit=0
+cmd=background:seq=3:exec=ze start scale.conf:name=scale:ready=Ze running.
+expect=stderr:contains=firewall config reloaded
+cmd=foreground:seq=4:exec=le test fixture firewall/firewall-large-ruleset-reload:timeout=30s
+expect=exit:code=0
+expect=stdout:contains=large ruleset reload converged: 600 -> 1200 ordered rules

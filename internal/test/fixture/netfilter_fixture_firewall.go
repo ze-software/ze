@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func registerTableSnapshot(name, family, table string) {
@@ -438,6 +440,90 @@ func firewallReload(ctx context.Context, _ []string) error {
 		return fmt.Errorf("reload did not converge; got:\n%s", after)
 	}
 	fmt.Printf("reload converged: before=%d bytes, after=%d bytes\n", len(before), len(after))
+	return signalProcess(pid, syscall.SIGTERM)
+}
+
+func lineTCPDport(line string, fields []string) (int, bool) {
+	for i := 1; i+1 < len(fields); i++ {
+		if fields[i] != "dport" {
+			continue
+		}
+		isTCP := fields[i-1] == "tcp"
+		isGenericTCP := fields[i-1] == "th" && strings.Contains(line, "meta l4proto tcp")
+		if !isTCP && !isGenericTCP {
+			continue
+		}
+		port, err := strconv.Atoi(fields[i+1])
+		if err != nil {
+			return 0, false
+		}
+		return port, true
+	}
+	return 0, false
+}
+
+func orderedTCPDportCount(listing string, basePort, want int) (int, bool) {
+	count := 0
+	for line := range strings.SplitSeq(listing, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		if fields[len(fields)-1] != "accept" {
+			continue
+		}
+		port, ok := lineTCPDport(line, fields)
+		if !ok {
+			continue
+		}
+		count++
+		if port != basePort+count {
+			return count, false
+		}
+	}
+	return count, count == want
+}
+
+func firewallLargeRulesetReload(ctx context.Context, _ []string) error {
+	pid, err := waitDaemon(ctx, 200)
+	if err != nil {
+		return err
+	}
+	var before string
+	var beforeCount int
+	if !Poll(ctx, 100, 50*time.Millisecond, func() bool {
+		before, err = netfilterCommandOutput(ctx, "nft", "list", "chain", "inet", "ze_scale_reload", "input")
+		if err != nil {
+			return false
+		}
+		var ok bool
+		beforeCount, ok = orderedTCPDportCount(before, 1000, 600)
+		return ok
+	}) {
+		return fmt.Errorf("initial large ruleset did not reach 600 ordered rules (saw %d): %w", beforeCount, err)
+	}
+	if err := os.Rename("scale-1200.conf", "scale.conf"); err != nil {
+		return fmt.Errorf("stage reloaded large ruleset: %w", err)
+	}
+	if err := signalProcess(pid, syscall.SIGHUP); err != nil {
+		return err
+	}
+	var after string
+	var afterCount int
+	if !Poll(ctx, 200, 50*time.Millisecond, func() bool {
+		after, err = netfilterCommandOutput(ctx, "nft", "list", "chain", "inet", "ze_scale_reload", "input")
+		if err != nil {
+			return false
+		}
+		var ok bool
+		afterCount, ok = orderedTCPDportCount(after, 2000, 1200)
+		return ok
+	}) {
+		return fmt.Errorf("reloaded large ruleset did not reach 1200 ordered rules (saw %d): %w", afterCount, err)
+	}
+	var msg textbuf.Buffer
+	msg.Str("large ruleset reload converged: ").Int(int64(beforeCount)).Str(" -> ").Int(int64(afterCount)).Str(" ordered rules\n")
+	fmt.Print(msg.String())
 	return signalProcess(pid, syscall.SIGTERM)
 }
 

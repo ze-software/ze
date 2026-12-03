@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/ze-software/ze/internal/component/config/system"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -146,9 +148,26 @@ func conntrackHelperApplyError(modules []string, err error) error {
 	if len(modules) == 0 {
 		return err
 	}
-	// Buffer errors and a missing reply give no evidence about helper support.
+	// Never append lines after an operator error's trailing fix line.
+	if _, ok := errors.AsType[*opererr.Error](err); ok {
+		return err
+	}
+	// Backend verifier refusals run before the kernel sees the batch and
+	// already name what the selected backend rejected.
+	if _, ok := errors.AsType[*backendVerifierError](err); ok {
+		return err
+	}
+	// Buffer, memory, permission, backend-absence, and timeout failures give
+	// no evidence about kernel helper support.
 	switch {
-	case errors.Is(err, syscall.ENOBUFS), errors.Is(err, syscall.EMSGSIZE), errors.Is(err, ErrKernelTimeout):
+	case errors.Is(err, syscall.ENOBUFS),
+		errors.Is(err, syscall.EMSGSIZE),
+		errors.Is(err, syscall.ENOMEM),
+		errors.Is(err, syscall.EPERM),
+		errors.Is(err, syscall.EACCES),
+		errors.Is(err, os.ErrPermission),
+		errors.Is(err, ErrKernelTimeout),
+		errors.Is(err, errFirewallBackendNotLoaded):
 		return err
 	}
 	var b textbuf.Buffer

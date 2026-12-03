@@ -38,6 +38,7 @@ func init() {
 	registerTableSnapshot("firewall/firewall-match-in-set-port", "inet", "ze_fw10_008")
 	registerTableSnapshot("firewall/firewall-nat-exclude", "ip", "ze_fw8_014")
 	Register("firewall/firewall-reload", firewallReload)
+	Register("firewall/firewall-large-ruleset-reload", firewallLargeRulesetReload)
 	Register("firewall/firewall-set-element-timeout", firewallSetElementTimeout)
 	registerTableSnapshot("firewall/firewall-set-interval-cidr", "inet", "ze_fw_cidr")
 	registerTableSnapshot("firewall/firewall-setdscp-inet", "inet", "ze_fw10_007")

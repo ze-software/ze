@@ -148,9 +148,11 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 
 func buildNftRestoreBatch(deletes []*nftables.Table, desired []firewall.Table, id nftRestoreIdentity) (nftRestoreBatch, error) {
 	var deadline time.Time
+	// Account for deletes plus the receipt table and its metadata/claim chains.
+	spec := batchBufferSpecFor(len(deletes)+4+len(desired)+len(id.previous), desired)
 	conn, err := nftables.New(nftables.WithSockOptions(func(c *netlink.Conn) error {
 		return c.SetDeadline(deadline)
-	}, netlinkBatchBuffers))
+	}, netlinkBatchBuffers(&spec)))
 	if err != nil {
 		return nftRestoreBatch{}, err
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // zeTablePrefix is the ownership prefix for ze-managed tables in the kernel.
@@ -27,7 +28,7 @@ const zeTablePrefix = "ze_"
 // backend implements firewall.Backend using google/nftables.
 type backend struct {
 	conn         *nftables.Conn
-	newBatchConn func() (*nftables.Conn, error)
+	newBatchConn func(spec *batchBufferSpec) (*nftables.Conn, error)
 	applied      map[string]struct{}
 }
 
@@ -44,8 +45,8 @@ func newBackend() (firewall.Backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("firewallnft: open netlink socket: %w", err)
 	}
-	newBatchConn := func() (*nftables.Conn, error) {
-		return nftables.New(withNetlinkDeadline(netlinkTimeout()), nftables.WithSockOptions(netlinkBatchBuffers))
+	newBatchConn := func(spec *batchBufferSpec) (*nftables.Conn, error) {
+		return nftables.New(withNetlinkDeadline(netlinkTimeout()), nftables.WithSockOptions(netlinkBatchBuffers(spec)))
 	}
 	return &backend{conn: conn, newBatchConn: newBatchConn, applied: make(map[string]struct{})}, nil
 }
@@ -78,12 +79,6 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	if err != nil {
 		return fmt.Errorf("firewallnft: list tables: %w", asKernelTimeout(err))
 	}
-	conn, err := b.newBatchConn()
-	if err != nil {
-		return fmt.Errorf("firewallnft: prepare netlink batch: %w", err)
-	}
-	batch := nftBatch{conn: conn}
-
 	// Delete only tables this Apply owns: current desired names and tables
 	// applied by this backend instance earlier. Unknown ze_* tables may belong
 	// to another Ze producer or process and must not be swept by prefix alone.
@@ -96,6 +91,7 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	// leaves the owner's table out of desiredNames, and deleting it here is what
 	// takes the rules out of the kernel. RFC 8955 states no withdrawal rule of
 	// its own: it never uses the word.
+	deletes := make([]*nftables.Table, 0, len(currentTables))
 	for _, ct := range currentTables {
 		if sweepLegacy && b.isLegacyTable(ct) {
 			// An earlier ze build wrote this table without the ownership prefix,
@@ -103,12 +99,22 @@ func (b *backend) Apply(desired []firewall.Table) error {
 			// rules enforcing for the life of the box. Delete it once.
 			firewall.Logger().Info("firewallnft: deleting a table an earlier ze build left without the ownership prefix",
 				"table", ct.Name)
-			batch.conn.DelTable(ct)
+			deletes = append(deletes, ct)
 			continue
 		}
 		if b.shouldDeleteTable(ct, desiredNames) {
-			batch.conn.DelTable(ct)
+			deletes = append(deletes, ct)
 		}
+	}
+
+	spec := batchBufferSpecFor(len(deletes), desired)
+	conn, err := b.newBatchConn(&spec)
+	if err != nil {
+		return fmt.Errorf("firewallnft: prepare netlink batch: %w", err)
+	}
+	batch := nftBatch{conn: conn}
+	for _, ct := range deletes {
+		batch.conn.DelTable(ct)
 	}
 
 	// Create or replace desired tables.
@@ -120,22 +126,60 @@ func (b *backend) Apply(desired []firewall.Table) error {
 
 	// Commit all changes atomically.
 	if err := batch.conn.Flush(); err != nil {
-		return nftApplyBatchError(err)
+		if isNetlinkReceiveOverflow(err) {
+			// The kernel may have committed this batch before the receive buffer
+			// overflowed. Union desiredNames into b.applied so a subsequent
+			// reload or withdraw still sweeps any newly created table rather
+			// than leaving it orphaned in the kernel.
+			for name := range desiredNames {
+				b.applied[name] = struct{}{}
+			}
+		}
+		return nftApplyBatchError(err, &spec)
 	}
 	b.applied = desiredNames
 	return nil
 }
 
-func nftApplyBatchError(err error) error {
-	if errors.Is(err, unix.ENOBUFS) {
-		// A receive syscall failure has no sequence number. A kernel error
-		// reply can carry the same errno with the rejected request's sequence.
-		if op, ok := errors.AsType[*netlink.OpError](err); ok && op.Op == "receive" && op.Sequence == 0 {
-			return opererr.Wrap(err, "Ze could not confirm the firewall update.",
-				"The netlink receive buffer overflowed. The new rules may already be active. "+
-					"Check the active rules before you retry",
-				"sudo nft list ruleset")
+func isNetlinkReceiveOverflow(err error) bool {
+	if !errors.Is(err, unix.ENOBUFS) {
+		return false
+	}
+	// A receive syscall failure has no sequence number. A kernel error
+	// reply can carry the same errno with the rejected request's sequence.
+	op, ok := errors.AsType[*netlink.OpError](err)
+	return ok && op.Op == "receive" && op.Sequence == 0
+}
+
+func isNetlinkSendTooLarge(err error) bool {
+	if !errors.Is(err, unix.EMSGSIZE) {
+		return false
+	}
+	op, ok := errors.AsType[*netlink.OpError](err)
+	return ok && op.Op == "send-messages" && op.Sequence == 0
+}
+
+func nftApplyBatchError(err error, spec *batchBufferSpec) error {
+	if isNetlinkReceiveOverflow(err) {
+		why := "The netlink receive buffer overflowed. The new rules may already be active. " +
+			"Check the active rules before you retry"
+		if spec.recvClamped() {
+			why = "The kernel clamped the netlink receive buffer below the batch size (net.core.rmem_max) and it overflowed. " +
+				"The new rules may already be active. Raise net.core.rmem_max and check the active rules before you retry"
 		}
+		return opererr.Wrap(err, "Ze could not confirm the firewall update", why, "nft list ruleset")
+	}
+	if isNetlinkSendTooLarge(err) {
+		if spec.sendClamped() {
+			var fix textbuf.Buffer
+			fix.Str("sysctl -w net.core.wmem_max=").Int(int64(spec.requestedSend))
+			return opererr.Wrap(err, "The firewall update exceeded the netlink send buffer",
+				"The kernel clamped the netlink send buffer below the batch size (net.core.wmem_max), so no rules changed",
+				fix.String())
+		}
+		return opererr.Wrap(err, "The firewall update exceeded the netlink send buffer",
+			"The atomic nftables batch is larger than the socket send buffer, so no rules changed",
+			"nft list ruleset")
 	}
 	return fmt.Errorf("firewallnft: flush: %w", asKernelTimeout(err))
 }
