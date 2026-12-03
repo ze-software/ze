@@ -9,10 +9,10 @@
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/system, internal/plugins/update-cmd, internal/plugins/update-cmd/cmd/serve.go |
-| Real-path tests | test/ui/update-serve.ci |
+| Real-path tests | test/ui/update-serve.ci, test/ui/update-serve-daemon.ci, test/ui/update-serve-requires-statement.ci, test/ui/doctor-update-unverified.ci, test/plugin/self-update-signed-download.ci, test/plugin/self-update-unsigned-refused.ci, test/plugin/self-update-wrong-key-refused.ci, test/plugin/self-update-downgrade-refused.ci, test/appliance/build-writes-signed-statement.ci |
 | Docs | docs/guide/self-update.md |
-| Doc review | 2026-11-28: Compared backend selection in internal/component/config/system/backend_ze_distro.go and SHA-256, hard-link staging and rollback in selfupdate.go with the update guide. |
-| Defect review | 2026-10-07: open: plan/release/fixes/spec-selfupdate-manifest-authenticity.md (manifest not signed) |
+| Doc review | 2026-12-03: Verified signed manifest verification in internal/component/config/system/update_verify.go, trusted-key config, update serve sidecar enforcement, and gokrazy OTA verification against docs/guide/self-update.md and docs/architecture/appliance/self-update.md. |
+| Defect review | 2026-12-03: closed: spec-selfupdate-manifest-authenticity (OpenSSH ssh-ed25519 SSHSIG verification enforced across daemon self-update, update serve, and gokrazy appliance OTA push; official release statement publication moved to plan/release/delivery/spec-release-build.md) |
 | Extra criteria | supported: functional tests for check and download and apply and rollback = none yet; supported: gokrazy A/B update proof = none yet |
 
 ## Description

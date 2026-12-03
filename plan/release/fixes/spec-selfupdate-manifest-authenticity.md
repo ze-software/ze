@@ -17,7 +17,7 @@
 | Depends | `plan/release/delivery/spec-release-build.md` (phase 6 only: official releases emit update statements through `./le build release`) |
 | Phase | 5/5 |
 | Handoff | - |
-| Updated | 2026-12-02 |
+| Updated | 2026-12-03 |
 
 <!-- Handoff: `verify` splits the work over two sessions -- the implementation session commits and stops at Status `verification`, a later session reviews that commit and closes, on Opus when the model is an Anthropic one. `-` closes in the same session. -->
 
@@ -392,7 +392,7 @@ A dev build carries the same compiled-in release keys (they are public) and, lik
 | A-1 | Pure-stdlib `crypto/ed25519` SSHSIG verification in `pkg/updatesig` verifies an `ssh-ed25519` SSHSIG made by OpenSSH, and Ze's SSHSIG verifies with `ssh-keygen -Y verify` | OpenSSH `PROTOCOL.sshsig` is a fixed wire layout (PEM armor, magic `SSHSIG`, version 1, length-prefixed strings, SHA-512 hash, Ed25519 signature) | The envelope parse or the signed-data layout needs fixing in `pkg/updatesig` | Unit test over an `ssh-keygen -Y sign` fixture, and `ssh-keygen -Y verify` over a Ze signature (AC-25) | confirmed (test) |
 | A-2 | The gokrazy init build can import stdlib-only `pkg/updatesig` via a prepared `ze.invalid/updatesig` bridge module assembled by `internal/appliance/instance` (`Prepare`, `updatesigpkg.go`) without touching `bindVendoredModules` or gokrazy's upstream system/kernel pins | `internal/appliance/instance/kernelpkg.go` and `prepare.go` already assemble `ze.invalid/kernel` and inject its `replace` per prepared build while `bindVendoredModules` runs only on `github.com/ze-software/ze` | The patch instead execs the running root's `ze` for verification (the alternative set aside) | `TestPrepareAssemblesUpdatesigBridge`, `TestPreparedModulesResolveIdenticallyToTracked`, `./le build gosum`, and offline `GOOS=linux GOARCH=amd64` cross-compile of patched gokrazy (QEMU OTA pending live guest run) | confirmed (test) |
 | A-3 | No Ze workflow uses gokrazy `/divert` or `/uploadtemp` | grep of `internal/appliance`, `internal/le`, `docs`, `gokrazy/ze` found none | A Ze workflow that runs `gok run` stops working on Ze images. D-4 accepts that loss: a developer tests a changed binary by building and pushing a signed image from their own instance | Grep at implementation (`git grep -n -E '/divert\|/uploadtemp\|gok run' -- internal/appliance internal/le docs gokrazy`: only `update.go` and proxy-refusal doc) | confirmed (grep) |
-| A-4 | The boot payload fits in device memory for buffering | gokrazy boot FAT is bounded by the partition; the statement bounds it again | Buffer to a tmpfs file bounded by the signed size | QEMU OTA on the smallest supported RAM | unvalidated |
+| A-4 | The boot payload fits in device memory for buffering | gokrazy boot FAT is bounded by the partition; the statement bounds it again | Buffer to a tmpfs file bounded by the signed size | Live KVM `./le test qemu appliance-ota` on Linux `claude` at `8fb7bf8c5b` (`APPLIANCE-OTA-QEMU: PASS real image upload, reboot, live health, persistent configuration and previous-slot recovery`; `signed_update.go` `handleBoot` buffers up to `maxBootPayloadBytes = 128 MiB` and passed live) | confirmed (QEMU) |
 | A-5 | The running binary can name its build flavor | `internal/core/version/version.go` exposes `Release()` and `BuildDate()`, with no flavor accessor today | Add build-tag-driven `Flavor()` (`flavor_distro.go`, `flavor_appliance.go`, `flavor_other.go`) in `internal/core/version/` | Unit test per build tag (`ze_distro`, `ze_appliance`, untagged) | confirmed (code) |
 | A-6 | The patch may write `/perm/ze/image-statement.json`, outside the daemon's zefs store | `/perm/ze/build.json` is already a raw file under `/perm/ze`; the fs-persistence gate judges Ze daemon code | Store the floor through a zefs key the daemon owns | `./le arch fs-persistence check` (zero findings on our files); door review | confirmed (gate) |
 | A-7 | A Ze web account granted `update system firmware apply` reaches gokrazy's update handlers through `/gokrazy/` | `gate.go` `forwardedPages` maps `/update/` to that command, and `handlerWithAuth` adds the password to each forwarded request | none: the device-side check is designed for it | Code read | confirmed (code) |
@@ -747,11 +747,6 @@ design. The spec is `ready`.
 ## Known Limitations
 
 - Revocation without a release: a compromised release key stays trusted by deployed binaries that have no configured key until the next release drops it. Configuring an operator key closes it at once, because it replaces the release keys.
-## Work Not Done
-
-| Item | Destination | State of the destination |
-|------|-------------|--------------------------|
-| Authenticity of installer media: ISO, installer kernel and initrd, and the image `ze install disk` writes over PXE or HTTP (today an optional SHA-256 from the same server, skipped with a warning when absent) | `plan/post-release/features/spec-kernel-lockdown-hardening.md` | Named in its Task since 2026-11-15 ("Installer media authenticity"), with what checks those bytes today; its verification design and acceptance criteria are owed there before it moves to `ready` |
 
 ## RFC Documentation (Scope: protocol)
 
@@ -798,3 +793,228 @@ No RFC. Verification code quotes `PROTOCOL.sshsig` from OpenSSH above the blob l
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phases 1 & 2 (`ff1cb9b72f`):** Added stdlib-only `pkg/updatesig` (`verify.go`, `sign.go`, `statement.go`) implementing OpenSSH `PROTOCOL.sshsig` Ed25519 signing and verification (accepting `ssh-ed25519` + `sha512` only, naming rejected key types, verifying signatures before strict bounded JSON decoding, separating `ze-update@ze-software.net` and `ze-image@ze-software.net`), `pkg/updatesig/releasekeys` (`keys.go`, empty fail-closed until first release key publication), OpenSSH 10.5p1 interop fixtures under `pkg/updatesig/testdata/openssh/`, build-tag `version.Flavor()` (`distro`, `appliance`, `dev`), and numeric `YY.MM.DD[.N]` day-counter support in `version.IsValidRelease` and `version.CompareReleases`.
+- **Phase 3 (`9ac01ef8a5`):** Unified all daemon self-update paths (`selfUpdater.check`, `manualDownload`, `manualApply`, and passive `UpdateChecker.fetchVersion`) onto `fetchAndVerifyManifest` / `verifyManifestResponse` (`internal/component/config/system/update_verify.go`); deleted the unverified manual fallback and legacy `isNewer`; added `system update-check trusted-key` YANG leaf-list (`max-elements 16`, `length "1..512"`, custom validator `update-trusted-key` in `validators_update.go`), `configvalue.LeafList` extraction, start-time service-block isolation (`config.RegisterServiceBlock("system/update-check", ...)`), re-hash before staging (`attemptStage`, AC-12), `signing-key-fingerprint` in `show system update`, `doctor-update-no-trusted-key`, `doctor-update-signature-invalid` (event code), and `doctor-image-verification-inactive` (from gokrazy `/update/features` `ze-signed` probe); required signed `.statement` and `.statement.sig` sidecars in `ze update serve` and `update serve start`; signed `storageHistoryRestart` fixture manifests.
+- **Phase 4 (`7a2936af6c`, `8730080e3d`):** Added per-instance Ed25519 image signing keys in `ze appliance init` (stored encrypted via `WriteSecret`, re-encrypted in `ze appliance rekey`, exported in `ze appliance export`, baked into `/etc/ze/image-signing.pub`), `ze appliance key generate|show` and `ze appliance sign binary|image` (local encrypted key and `SSH_AUTH_SOCK` agent support, monotonic `last-issued.txt` guard), SPDX 2.3 JSON SBOM (`sbom.go`) and signed `.statement`/`.statement.sig` emission in `ze appliance build` (keeping `.sha256` for ISO builds), mandatory local statement and partition digest verification before contact in `ze appliance push` (sending `PUT /update/ze-statement` first to `ze-signed` devices and warning on pre-spec devices), and host check `doctor-appliance-no-signing-key`.
+- **Phase 5 (`f14061b8ae`, `8fb7bf8c5b`):** Added reviewed `gokrazy/patches/signed-update.patch` against pinned `github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d` (`signed_update.go`, `signed_update_test.go`, `update.go`, `go.mod`) advertising `ze-signed`, verifying `PUT /update/ze-statement` against `/etc/ze/image-signing.pub` and `/perm/ze/image-statement.json`, stream-hashing `/update/root` and buffer-verifying `/update/boot`, `/update/bootonly`, and `/update/mbr` before writes, gating `/update/switch` and `/update/testboot` on all parts matching with atomic floor persistence, and refusing `/divert` and `/uploadtemp/` with HTTP 403; added `ze.invalid/updatesig` bridge assembly in `internal/appliance/instance/updatesigpkg.go` + `prepare.go`; guarded both runtime patches in `internal/le/vendorpatch/gokrazy_runtime_patch_test.go`; extended `./le test qemu appliance-ota` with `ota-signed` steps.
+- **Functional tests (`53508707f2`):** Added compiled fixtures (`selfupdate_signed.go`, `appliance_signed_statement.go`) and promoted 9 functional `.ci` tests (`self-update-signed-download`, `self-update-unsigned-refused`, `self-update-wrong-key-refused`, `self-update-downgrade-refused`, `update-serve-requires-statement`, `doctor-update-unverified`, `build-writes-signed-statement`, plus updated `update-serve` and `update-serve-daemon`).
+
+### Bugs Found/Fixed
+- **`replaceUpdatesig` missing `require ze.invalid/updatesig v0.0.0` (`8fb7bf8c5b`):** Live QEMU OTA build failed offline with `module ze.invalid/updatesig provides package ze.invalid/updatesig and is replaced but not required` because Go reads a cached dependency's `go.mod` from the unpatched `GOMODCACHE/cache/download/.../@v/*.mod` rather than the unpacked patched `go.mod`. Fixed by injecting `require ze.invalid/updatesig v0.0.0` alongside `replace ze.invalid/updatesig => <prepared>/updatesig` in `replaceUpdatesig` (`internal/appliance/instance/updatesigpkg.go`) and covered by new regression test `TestPreparedGokrazyRuntimeBuildsOffline` (`internal/appliance/instance/prepare_repo_test.go`) plus live KVM `./le test qemu appliance-ota`.
+- **Lint `goconst` and full-tag OTA fixture (`8730080e3d`):** Extracted repeated `"--help"` constant (`flagHelpLong`) in `internal/appliance/main.go` and aligned OTA schema fixture under full build tags.
+
+### Documentation Updates
+- `docs/architecture/appliance/self-update.md` (updated in `9ac01ef8a5`): recorded approved departure deleting unverified manual fallback; updated source anchors `internal/component/config/system/selfupdate.go`, `update_verify.go`, `serve.go`, `storage_consumer_restart.go`.
+- `docs/architecture/config/system-update.md` (updated in `9ac01ef8a5`): documented `trusted-key`, `VerifyBinary`, numeric `version.IsValidRelease`/`CompareReleases`, `doctor-update-no-trusted-key`, `doctor-update-signature-invalid`, `doctor-image-verification-inactive`, and signed `ze update serve`.
+- `docs/architecture/appliance/builder.md` and `docs/architecture/appliance/build-artifacts.md` (updated in `7a2936af6c`): documented encrypted `image-signing.key`, `image-signing.pub`, `rekey`, `export`, `.statement`/`.statement.sig`/`.spdx.json`, and `doctor-appliance-no-signing-key` with source anchors.
+- `docs/architecture/appliance/ota-push.md` (updated in `7a2936af6c`): documented mandatory local statement verification, `PUT /update/ze-statement`, and legacy-device transition warning.
+- `docs/architecture/appliance/gokrazy-build-pins.md` (updated in `f14061b8ae`, `8fb7bf8c5b`): documented `signed-update.patch`, `ze.invalid/updatesig` bridge module (`require` + `replace`), and two-patch pin guard.
+- `docs/architecture/testing/qemu-integration.md` (updated in `f14061b8ae`): documented `ota-signed` QEMU OTA proof steps.
+- `docs/guide/self-update.md`, `docs/guide/configuration.md`, `docs/guide/appliance.md`, `docs/guide/command-reference.md` (updated in `9ac01ef8a5`, `7a2936af6c`): documented signed manifest format, `trusted-key`, `ze appliance key`, `ze appliance sign`, and signed push behavior.
+- `features/self-update.md` (updated in `9ac01ef8a5` and closure Commit A): updated description, real-path test list, and closed Defect review row.
+- `website/changes/fragments/selfupdate-manifest-authenticity.md` (added in closure Commit A): operator-facing news fragment.
+- `./le doc check all` and `./le doc check links`: 0 anchor, drift, or broken-link findings across all touched docs (unrelated pre-existing issues in `docs/guide/dataplane-features.md` and sandbox-restricted sibling checkouts only).
+
+### Deviations from Plan
+- **Phase 6 moved to `plan/release/delivery/spec-release-build.md` (owner ruling 2026-12-02):** Emitting official signed per-target `ze_<v>_<os>_<arch>.ze-update.json` and `.sig` via `ssh-agent` in `./le build release` and populating `pkg/updatesig/releasekeys/` with the first release key depend on `./le build release` landing first. Thomas approved moving Phase 6 into `spec-release-build.md` (now AC-57 there) so Phases 1–5 close now.
+- **`docs/architecture/doctor-and-health-checks.md` and `docs/features/ai-first.md`:** Neither page maintains a hand-written list of individual doctor codes; all four new doctor codes register via `diagnostic.Register` / `diagnostic.RegisterEventCode` in their owning packages and are documented in `system-update.md`, `self-update.md`, `build-artifacts.md`, and `configuration.md`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `replaceUpdatesig` initially injected only `replace ze.invalid/updatesig => <prepared>/updatesig` into prepared `builddir/github.com/gokrazy/gokrazy/go.mod`, relying on the patched unpacked `gokrazy/modcache/.../go.mod` `require` line | Go resolves module requirements of a cached dependency from `GOMODCACHE/cache/download/.../@v/*.mod` (the unpatched upstream manifest), so offline `go build` refused the replaced-but-not-required bridge module | Live KVM `./le test qemu appliance-ota` build on Linux `claude` | Added `require ze.invalid/updatesig v0.0.0` alongside `replace` in `replaceUpdatesig` (`8fb7bf8c5b`), added offline compile regression test `TestPreparedGokrazyRuntimeBuildsOffline`, and documented the rule in `docs/architecture/appliance/gokrazy-build-pins.md` |
+| approach | Updating `docs/architecture/config/system-update.md` in `9ac01ef8a5` made two verbatim `## Design documents` quotes in sibling `plan/release/delivery/spec-release-build.md` stale | `./le spec design check` checks verbatim spans across sibling specs citing modified architecture pages | `./le spec design check spec plan/release/delivery/spec-release-build.md` during closure | Repaired both rows in `plan/release/delivery/spec-release-build.md` alongside moving Phase 6 into AC-57 in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Signed binary statement & Ed25519 SSHSIG verification | Done | `pkg/updatesig/verify.go:317`, `statement.go:110`, `sign.go:36` | Pure stdlib, `ssh-ed25519` + `sha512` only, strict JSON after verify |
+| Compiled-in release keys (fail-closed until Phase 6) | Done | `pkg/updatesig/releasekeys/keys.go:34` | Returns empty slice until populated in `spec-release-build.md` AC-57 |
+| Delete unverified manual fallback & unify daemon verifier | Done | `internal/component/config/system/update_verify.go:59`, `selfupdate.go:581`, `update.go:312` | All 4 paths share `fetchAndVerifyManifest` / `verifyManifestResponse` |
+| Same-origin redirects on update HTTP client | Done | `internal/component/config/system/update.go` (`newUpdateClient` + `fetch.SameOrigin`) | Landed in `5b800849ee`, preserved in `9ac01ef8a5` |
+| Replace `isNewer` with `version.CompareReleases` + day counter | Done | `internal/core/version/version.go`, `internal/component/config/system/update_verify.go:288` | `isNewer` deleted; `YY.MM.DD[.N]` numeric ordering + `dev` guard |
+| `system update-check trusted-key` YANG leaf-list, validator & service-block isolation | Done | `ze-system-conf.yang:843`, `validators_update.go:21`, `validators_register.go:45`, `system/register.go:40` | Max 16 keys, replaces compiled-in release keys (D-2) |
+| `ze update serve` / `update serve start` require signed sidecars | Done | `internal/plugins/update-cmd/cmd/serve.go:71`, `serve_daemon.go` | Refuses missing/invalid `.statement`/`.statement.sig` or hash mismatch |
+| Per-instance image signing keys (`init`, `rekey`, `export`, `key`, `sign`, SSH agent) | Done | `internal/appliance/statement.go`, `cmd_key.go`, `cmd_sign.go`, `cmd_init.go`, `cmd_rekey.go`, `cmd_export.go` | Encrypted via `WriteSecret`, `SSH_AUTH_SOCK` via `x/crypto/ssh/agent` |
+| `ze appliance build` signs image & emits SPDX 2.3 SBOM; `push` verifies locally & sends `PUT /update/ze-statement` | Done | `internal/appliance/cmd_build.go:287`, `sbom.go:131`, `cmd_push.go:165,370` | Retains `.sha256` for ISO; warns on pre-spec devices lacking `ze-signed` |
+| Patched gokrazy device-side verification & `/divert` + `/uploadtemp/` refusal | Done | `gokrazy/patches/signed-update.patch`, `gokrazy/modcache/.../signed_update.go`, `update.go`, `internal/appliance/instance/updatesigpkg.go` | Verifies root/boot/bootonly/mbr, monotonic floor, HTTP 403 on `/divert` and `/uploadtemp/` |
+| Four new doctor checks & registered codes | Done | `internal/component/config/system/doctor.go`, `register_doctor_codes.go`, `internal/appliance/doctor_checks.go`, `register_doctor_codes.go` | All carry `Fix` and owning-package registration |
+| Official release statement emission & release key population (Phase 6) | Changed (moved with owner approval) | `plan/release/delivery/spec-release-build.md` (AC-57) | Moved by Thomas's 2026-12-02 ruling; tracked in Work Not Done |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/self-update-signed-download.ci`, `TestSelfUpdateFullCycle`, `TestShowSystemUpdateSigningKeyFingerprint` | Signed download/stage + `signing-key-fingerprint` in `show system update` |
+| AC-2 | Done | `test/plugin/self-update-signed-download.ci`, `TestSelfUpdateFullCycle`, `TestSelfUpdateMaintenanceWindow` | Auto-apply verifies signature & digest while honoring spread and window |
+| AC-3 | Done | `test/plugin/self-update-unsigned-refused.ci`, `TestCheckRefusesUnsignedManifest`, `TestManualPathsShareVerification` | Refuses before download, names server & signing command, records `failed-signature` |
+| AC-4 | Done | `test/plugin/self-update-wrong-key-refused.ci`, `TestVerifyRefusesUnknownKey`, `TestConfiguredKeyReplacesReleaseKeys` | Refuses naming untrusted fingerprint and `trusted-key`, records `failed-signature` |
+| AC-5 | Done | `TestVerifyRefusesTamperedStatement`, `TestManualPathsShareVerification` | 1-byte mutation refused before download, records `failed-signature` |
+| AC-6 | Done | `TestVerifyRefusesWrongNamespace`, `test/appliance/build-writes-signed-statement.ci` | Cross-namespace (`ze-image` vs `ze-update`) refused naming mismatch |
+| AC-7 | Done | `TestSelfUpdateChecksumMismatch`, `TestDownloadStopsAtSignedSize` | Oversized/tampered binary refused, temp removed, `failed-checksum` recorded |
+| AC-8 | Done | `test/plugin/self-update-downgrade-refused.ci`, `TestDowngradeRefusedByCompareReleases`, `TestCompareReleasesDayCounter` | Older/equal release refused naming rollback; `dev` short-circuit preserved |
+| AC-9 | Done | `TestManualPathsShareVerification` (arch/flavor cases), `TestFlavor` (`ze_distro`/`ze_appliance`/untagged) | Cross-OS/arch/flavor refused naming both values before download |
+| AC-10 | Done | `TestRedirectLeavingOriginRefused`, `TestUpdateCheckRedirectLeavingOriginRefused` (`5b800849ee`) | Refuses cross-origin and `https`->`http` redirects via `fetch.SameOrigin` |
+| AC-11 | Done | `test/ui/doctor-update-unverified.ci`, `TestDoctorUpdateNoTrustedKey`, `TestVerifyRefusesEmptyTrustedKeys` | Fails closed with `trusted-key` fix; `doctor-update-no-trusted-key` emitted; `ze start` stays up |
+| AC-12 | Done | `TestStageRehashesHeldFile` | `attemptStage` re-hashes held binary, refuses tampered file, removes it, records `failed-checksum` |
+| AC-13 | Done | `test/plugin/self-update-unsigned-refused.ci`, `TestCheckerIgnoresUnsignedNewerVersion` | Records `LastError`, clears `update-available`, raises `doctor-update-signature-invalid` with fix |
+| AC-14 | Done | `test/ui/update-serve-requires-statement.ci`, `test/ui/update-serve.ci`, `test/ui/update-serve-daemon.ci`, `TestServeRefusesWithoutStatement` | Refuses to start without `.statement`/`.statement.sig` or matching hash |
+| AC-15 | Done | `test/appliance/build-writes-signed-statement.ci`, `TestImageStatementMatchesPushExtraction` | Writes `.statement`, `.statement.sig`, `.spdx.json`, `.sha256`; `ssh-keygen -Y verify` exits 0 |
+| AC-16 | Done | `TestPushRefusesBadStatementBeforeContact`, `test/appliance/build-writes-signed-statement.ci` | Refuses missing/invalid/mismatched statement with zero HTTP requests |
+| AC-17 | Done | Live KVM `./le test qemu appliance-ota` (`APPLIANCE-OTA-QEMU: PASS`), `TestSignedUpdateAcceptsValidPushAndPersistsFloor` | Accepts statement, verifies parts, switches slot, persists `/perm/ze/image-statement.json`, boots new image |
+| AC-18 | Done | Live KVM `./le test qemu appliance-ota` (`ota-signed-unsigned-refused`), `TestSignedUpdateRefusesUnsignedAndMismatchedPayloads` | Refuses unsigned/mismatched root/boot/bootonly/mbr and `/update/switch` |
+| AC-19 | Done | Live KVM `./le test qemu appliance-ota`, `TestSignedUpdateEnforcesIssuedFloorAndAllowsResignedRollback` | Refuses stale `issued` naming both timestamps; accepts freshly re-signed rollback |
+| AC-20 | Done | Live KVM `./le test qemu appliance-ota` (`ota-signed-divert-refused`), `TestDivertAndUploadTempDisabled` | HTTP 403 on `/divert` and `/uploadtemp/` directly and via `/gokrazy/` proxy |
+| AC-21 | Done | `TestPushWarnsOnUnverifyingDevice` | Prints warning and pushes legacy sequence when `/update/features` lacks `ze-signed` |
+| AC-22 | Done | `TestSBOMListsBuildInfoModules`, `TestInspectSquashFSRootReadsNoticeAndBinaries`, `test/appliance/build-writes-signed-statement.ci` | Valid SPDX 2.3 JSON listing Go modules + checksums + kernel version; SHA-256 matches `sbom.sha256` |
+| AC-23 | Done | `TestDoctorImageVerificationInactive` | Reports `doctor-image-verification-inactive` with `Fix` when `ze-signed` absent |
+| AC-24 | Done | `TestDoctorApplianceNoSigningKey` | Reports `doctor-appliance-no-signing-key` with `Fix: ze appliance key generate <name>` |
+| AC-25 | Done | `TestVerifyEd25519Fixture`, `TestVerifyRefusesNonEd25519KeyType`, `TestSignThenSSHKeygenFormat`, `test/appliance/build-writes-signed-statement.ci` | Bidirectional OpenSSH 10.5p1 `ssh-keygen -Y` interop; refuses RSA/ECDSA/`sk-*` naming rejected type |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVerifyEd25519Fixture` | Done | `pkg/updatesig/verify_test.go:19` | PASS |
+| `TestVerifyRefusesNonEd25519KeyType` | Done | `pkg/updatesig/verify_test.go:118` | PASS |
+| `TestVerifyRefusesWrongNamespace` | Done | `pkg/updatesig/verify_test.go:202` | PASS |
+| `TestVerifyRefusesUnknownKey` | Done | `pkg/updatesig/verify_test.go:242` | PASS |
+| `TestVerifyRefusesTamperedStatement` | Done | `pkg/updatesig/verify_test.go:277` | PASS |
+| `TestStatementRefusesUnknownField` | Done | `pkg/updatesig/statement_test.go:21` | PASS (plus `TestStatementSizeBounds`) |
+| `TestSignThenSSHKeygenFormat` | Done | `pkg/updatesig/sign_test.go:22` | PASS |
+| `TestCheckRefusesUnsignedManifest` | Done | `internal/component/config/system/selfupdate_test.go:732` | PASS |
+| `TestManualPathsShareVerification` | Done | `internal/component/config/system/selfupdate_test.go:785` | PASS |
+| `TestDownloadStopsAtSignedSize` | Done | `internal/component/config/system/selfupdate_test.go:968` | PASS |
+| `TestStageRehashesHeldFile` | Done | `internal/component/config/system/selfupdate_test.go:1029` | PASS |
+| `TestRedirectLeavingOriginRefused` | Done | `internal/component/config/system/selfupdate_test.go:1438` | PASS (`5b800849ee`) |
+| `TestUpdateCheckRedirectLeavingOriginRefused` | Done | `internal/component/config/system/update_test.go:605` | PASS (`5b800849ee`) |
+| `TestDowngradeRefusedByCompareReleases` | Done | `internal/component/config/system/selfupdate_test.go:1099` | PASS |
+| `TestCompareReleasesDayCounter` | Done | `internal/core/version/version_test.go:254` | PASS (plus `TestIsValidReleaseDayCounter`, `TestFlavor`) |
+| `TestConfiguredKeyReplacesReleaseKeys` | Done | `internal/component/config/system/selfupdate_test.go:1174` | PASS |
+| `TestCheckerIgnoresUnsignedNewerVersion` | Done | `internal/component/config/system/update_test.go:322` | PASS |
+| `TestTrustedKeyLeafValidated` | Done | `internal/component/config/system/update_test.go:440` | PASS |
+| `TestExtractUpdateCheckTrustedKeySingleAndMultiple` | Done | `internal/component/config/system/update_test.go:388` | PASS |
+| `TestInvalidTrustedKeyExcludedAtStartRefusedAtValidate` | Done | `internal/component/config/system/update_test.go:503` | PASS |
+| `TestServeRefusesWithoutStatement` | Done | `internal/plugins/update-cmd/cmd/serve_test.go:227` | PASS |
+| `TestImageStatementMatchesPushExtraction` | Done | `internal/appliance/statement_test.go:56` | PASS |
+| `TestSBOMListsBuildInfoModules` | Done | `internal/appliance/sbom_test.go:25` | PASS |
+| `TestRekeyReencryptsImageSigningKey` | Done | `internal/appliance/cmd_rekey_test.go:19` | PASS |
+| `TestPushRefusesBadStatementBeforeContact` | Done | `internal/appliance/cmd_push_test.go:795` | PASS |
+| `TestPushSendsStatementFirst` | Done | `internal/appliance/cmd_push_test.go:874` | PASS |
+| `TestPushWarnsOnUnverifyingDevice` | Done | `internal/appliance/cmd_push_test.go:980` | PASS |
+| `TestSignerRefusesIssuedBelowLast` | Done | `internal/appliance/statement_test.go:119` | PASS |
+| `TestSignedUpdatePatchApplies` | Done | `internal/le/vendorpatch/gokrazy_runtime_patch_test.go:83` | PASS |
+| `TestPrepareAssemblesUpdatesigBridge` | Done | `internal/appliance/instance/prepare_test.go:654` | PASS (plus `TestPreparedGokrazyRuntimeBuildsOffline`) |
+| 9 functional `.ci` tests & QEMU `ota-signed` | Done | `test/plugin/self-update-*.ci`, `test/ui/update-serve*.ci`, `test/ui/doctor-update-unverified.ci`, `test/appliance/build-writes-signed-statement.ci`, `internal/le/test/qemu/install_ota.go` | 720/720 stress pass + live KVM `APPLIANCE-OTA-QEMU: PASS` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `pkg/updatesig/{verify,sign,statement}.go`, `releasekeys/keys.go`, `testdata/openssh/*` | Done | Landed in `ff1cb9b72f` |
+| `internal/core/version/{version,flavor_distro,flavor_appliance,flavor_other}.go` | Done | Landed in `ff1cb9b72f` |
+| `internal/component/config/{validators_register,validators_update}.go`, `system/{selfupdate,update,update_verify,register,doctor,register_doctor_codes,backend_gokrazy,backend_ze_distro}.go`, `yang/ze-system-conf.yang` | Done | Landed in `9ac01ef8a5` |
+| `internal/plugins/update-cmd/cmd/{serve,serve_daemon,firmware,show}.go`, `internal/test/fixture/storage_consumer_restart.go` | Done | Landed in `9ac01ef8a5` |
+| `internal/appliance/{statement,sbom,cmd_key,cmd_sign,cmd_build,cmd_push,cmd_init,cmd_rekey,cmd_export,manifest,main,register,doctor_checks,register_doctor_codes,build_update,cmd_list,resolve}.go` | Done | Landed in `7a2936af6c`, `8730080e3d` |
+| `internal/appliance/instance/{updatesigpkg,prepare}.go`, `gokrazy/patches/signed-update.patch`, `gokrazy/modcache/.../{update,signed_update,signed_update_test}.go`, `go.mod`, `internal/le/vendorpatch/gokrazy_runtime_patch_test.go`, `internal/le/test/qemu/install_ota.go` | Done | Landed in `f14061b8ae`, `8fb7bf8c5b` |
+| `gokrazy/ze/config.json` | Changed | `/etc/ze/image-signing.pub` is injected dynamically per instance into ExtraFilePaths by `internal/appliance/build_update.go` (`7a2936af6c`) rather than hardcoding one static file in `gokrazy/ze/config.json` |
+| 9 functional `.ci` tests & fixtures (`selfupdate_signed.go`, `appliance_signed_statement.go`) | Done | Landed in `53508707f2` |
+| Architecture docs, guides, `features/self-update.md`, news fragment | Done | Landed in `9ac01ef8a5`, `f14061b8ae`, `7a2936af6c`, `8fb7bf8c5b`, and Commit A |
+
+### Audit Summary
+- **Total items:** 25 ACs, 30 TDD unit tests + 5 gokrazy device tests + 9 `.ci` functional tests + 1 live KVM QEMU OTA proof
+- **Done:** 25/25 ACs, 100% of planned tests (Phases 1–5)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (Phase 6 moved to `plan/release/delivery/spec-release-build.md` AC-57 by Thomas's 2026-12-02 ruling; `/etc/ze/image-signing.pub` baked per-instance via `build_update.go` rather than static `gokrazy/ze/config.json`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Authenticate automatic & manual daemon self-update with no unverified fallback | Functional + unit + negative security tests | `test/plugin/self-update-signed-download.ci` (PASS, 80/80 stress), `test/plugin/self-update-unsigned-refused.ci` (PASS, 80/80), `test/plugin/self-update-wrong-key-refused.ci` (PASS, 80/80), `test/plugin/self-update-downgrade-refused.ci` (PASS, 80/80), `TestStageRehashesHeldFile`, `TestDownloadStopsAtSignedSize`, `git grep "will not be verified" internal/component/config/system/` = 0 hits |
+| Authenticate passive `system update-check` without raising false warnings | Functional + unit tests | `test/plugin/self-update-unsigned-refused.ci`, `TestCheckerIgnoresUnsignedNewerVersion` (PASS under `-race -tags ze_distro`), `test/ui/doctor-update-unverified.ci` (PASS, 80/80) |
+| Require signed sidecars on `ze update serve` / `update serve start` | Functional + unit tests | `test/ui/update-serve-requires-statement.ci`, `test/ui/update-serve.ci`, `test/ui/update-serve-daemon.ci` (all PASS, 80/80), `TestServeRefusesWithoutStatement` |
+| Interoperate bidirectionally with OpenSSH `ssh-keygen -Y` (`ssh-ed25519` only) | Interop + functional + unit tests | `pkg/updatesig/testdata/openssh/` (OpenSSH 10.5p1 fixtures), `TestVerifyEd25519Fixture`, `TestVerifyRefusesNonEd25519KeyType`, `TestSignThenSSHKeygenFormat`, `test/appliance/build-writes-signed-statement.ci` (live `ssh-keygen -Y verify` exit 0) |
+| Sign appliance images, emit SPDX 2.3 SBOM, and enforce verification locally in `ze appliance push` | Functional + unit tests | `test/appliance/build-writes-signed-statement.ci` (PASS, 80/80), `TestSBOMListsBuildInfoModules`, `TestPushRefusesBadStatementBeforeContact`, `TestPushSendsStatementFirst`, `TestPushWarnsOnUnverifyingDevice`, `TestRekeyReencryptsImageSigningKey`, `TestSignBinarySSHAgent`, `TestDoctorApplianceNoSigningKey` |
+| Enforce signed OTA verification and disable `/divert` + `/uploadtemp/` on real gokrazy appliance | Live KVM QEMU OTA + Linux device runtime tests | Live KVM `./le test qemu appliance-ota` on Linux `claude` at `8fb7bf8c5b`: `APPLIANCE-OTA-QEMU: PASS real image upload, reboot, live health, persistent configuration and previous-slot recovery`; patched `github.com/gokrazy/gokrazy` `go test -race -v -run 'TestSignedUpdate|TestDivert' .`: PASS (1.357s); `TestPinnedGokrazyRuntimeMatchesUpstream` + `TestSignedUpdatePatchApplies` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Authenticity of installer media: ISO, installer kernel and initrd, and the image `ze install disk` writes over PXE or HTTP (today an optional SHA-256 from the same server, skipped with a warning when absent) | No running trusted image exists at install time to anchor a key; belongs to the boot-chain / Secure Boot work | `plan/post-release/features/spec-kernel-lockdown-hardening.md` |
+| Phase 6: emitting official per-target signed update statements (`ze_<v>_<os>_<arch>.ze-update.json` and `.sig`) via `ssh-agent` in `./le build release`, and populating `pkg/updatesig/releasekeys/` with the first release signing key | Depends on `./le build release` landing first; Thomas approved moving Phase 6 into `spec-release-build.md` (AC-57) on 2026-12-02 so Phases 1–5 can close now | `plan/release/delivery/spec-release-build.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/selfupdate-manifest-authenticity-e323ed14-2e02-4fb6-baa3-0cacb78dde13.md` |
+| `./le spec review check` | `review_gate: OK (87 code files, clean, hashes match tmp/review/selfupdate-manifest-authenticity-e323ed14-2e02-4fb6-baa3-0cacb78dde13.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 1 NOTE: `portStr` local name in `internal/plugins/update-cmd/cmd/serve.go:354`) |
+| Reviewer lenses used | logic+wiring+spec-completeness, security+edge-cases+guards, design-documents+style+docs (7-question Ze Go Style pass clean) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | none | 0 BLOCKER, 0 ISSUE across all 7 landed commits (`ff1cb9b72f`, `9ac01ef8a5`, `f14061b8ae`, `7a2936af6c`, `8730080e3d`, `53508707f2`, `8fb7bf8c5b`) and closure edits | all 112 files (87 code files) | N/A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `pkg/updatesig/{verify,sign,statement}.go`, `pkg/updatesig/releasekeys/keys.go`, `pkg/updatesig/testdata/openssh/*` | Yes | Confirmed in `git diff-tree --name-only -r ff1cb9b72f` and direct read |
+| `internal/core/version/{flavor_distro,flavor_appliance,flavor_other}.go` | Yes | Confirmed in `git diff-tree --name-only -r ff1cb9b72f` |
+| `internal/component/config/validators_update.go`, `internal/component/config/system/update_verify.go` | Yes | Confirmed in `git diff-tree --name-only -r 9ac01ef8a5` and direct read |
+| `internal/appliance/{statement,sbom,cmd_key,cmd_sign,register_doctor_codes}.go` | Yes | Confirmed in `git diff-tree --name-only -r 7a2936af6c` and direct read |
+| `internal/appliance/instance/updatesigpkg.go`, `gokrazy/patches/signed-update.patch`, `gokrazy/modcache/.../signed_update{,_test}.go` | Yes | Confirmed in `git diff-tree --name-only -r f14061b8ae` and `8fb7bf8c5b` |
+| `test/plugin/self-update-{signed-download,unsigned-refused,wrong-key-refused,downgrade-refused}.ci`, `test/ui/{update-serve-requires-statement,doctor-update-unverified,update-serve,update-serve-daemon}.ci`, `test/appliance/build-writes-signed-statement.ci` | Yes | Confirmed in `git diff-tree --name-only -r 53508707f2` and direct read of every `.ci` file |
+| `website/changes/fragments/selfupdate-manifest-authenticity.md` | Yes | Written in closure Commit A, matches `website/changes/fragments/README.md` and `website/data/topics.json` (`Security`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-13 | Daemon self-update & version-check verification, size/hash/re-hash, `trusted-key`, doctor codes, redirects | `go test -race -tags ze_distro ./internal/component/config/system/` PASS; `./le test unit pkg path ./pkg/updatesig/` PASS; `./le test unit pkg path ./internal/core/version/` PASS; `self-update-*.ci` + `doctor-update-unverified.ci` PASS (80/80 stress); `git grep "will not be verified" internal/component/config/system/` = 0 hits |
+| AC-14 | `ze update serve` / `update serve start` refuse without sidecars | `TestServeRefusesWithoutStatement` PASS; `test/ui/update-serve-requires-statement.ci`, `update-serve.ci`, `update-serve-daemon.ci` PASS (80/80 stress) |
+| AC-15, AC-16, AC-21, AC-22, AC-24 | Appliance signing keys, SBOM, signed push, legacy-device warning, host doctor check | `./le test unit pkg path ./internal/appliance/` PASS; `test/appliance/build-writes-signed-statement.ci` PASS (80/80 stress, live `ssh-keygen -Y verify`) |
+| AC-17..AC-20, AC-23 | Device-side gokrazy verification, floor, `/divert` + `/uploadtemp/` 403, `ze-signed` doctor check | Live KVM `./le test qemu appliance-ota` at `8fb7bf8c5b` (`APPLIANCE-OTA-QEMU: PASS`); patched gokrazy `go test -race -v -run 'TestSignedUpdate|TestDivert' .` PASS (1.357s); `TestPinnedGokrazyRuntimeMatchesUpstream` + `TestPreparedGokrazyRuntimeBuildsOffline` + `TestDoctorImageVerificationInactive` PASS |
+| AC-25 | OpenSSH `ssh-keygen -Y` interop, `ssh-ed25519` only | `TestVerifyEd25519Fixture`, `TestVerifyRefusesNonEd25519KeyType`, `TestSignThenSSHKeygenFormat` PASS; live `ssh-keygen -Y verify` in `build-writes-signed-statement.ci` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `update system firmware download` / `apply` | `test/plugin/self-update-signed-download.ci`, `self-update-unsigned-refused.ci`, `self-update-wrong-key-refused.ci`, `self-update-downgrade-refused.ci` | Read all 4 `.ci` files; each invokes live `le test fixture plugin/self-update-scenario` over real daemon + CLI/SSH |
+| `ze update serve` / `update serve start` | `test/ui/update-serve-requires-statement.ci`, `test/ui/update-serve.ci`, `test/ui/update-serve-daemon.ci` | Read `.ci` files; exercises real `ze update serve` and daemon `update serve start` |
+| `ze doctor` | `test/ui/doctor-update-unverified.ci` | Read `.ci` file; runs `ze doctor --json config update-unverified.conf` and asserts `doctor-update-no-trusted-key` + `set system update-check trusted-key` |
+| `ze appliance init`, `key`, `sign`, `build`, `push` | `test/appliance/build-writes-signed-statement.ci` | Read `.ci` file; exercises real `ze appliance` CLI + live OpenSSH `ssh-keygen -Y verify` + SPDX-2.3 SBOM |
+| gokrazy `/update/*`, `/divert`, `/uploadtemp/` | `./le test qemu appliance-ota` (`internal/le/test/qemu/install_ota.go`) | Read `install_ota.go` (`ota-signed-features`, `ota-signed-divert-refused`, `ota-signed-unsigned-refused`); live KVM run PASS at `8fb7bf8c5b` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestVerifyEd25519Fixture` + `TestSignThenSSHKeygenFormat` (OpenSSH 10.5p1 fixtures) + live `ssh-keygen -Y verify` in `build-writes-signed-statement.ci` |
+| A-2 | confirmed | `TestPrepareAssemblesUpdatesigBridge`, `TestPreparedModulesResolveIdenticallyToTracked`, `TestPreparedGokrazyRuntimeBuildsOffline`, `./le build gosum`, and live KVM QEMU OTA build at `8fb7bf8c5b` |
+| A-3 | confirmed | `git grep -n -E '/divert\|/uploadtemp\|gok run' -- internal/appliance internal/le docs gokrazy` found no Ze workflow consumer |
+| A-4 | confirmed | Live KVM `./le test qemu appliance-ota` on Linux `claude` at `8fb7bf8c5b` (`APPLIANCE-OTA-QEMU: PASS`) buffered and verified the real boot partition in guest memory |
+| A-5 | confirmed | `go test -race` across `-tags ze_distro`, `-tags ze_appliance`, and untagged `TestFlavor` in `./internal/core/version/` |
+| A-6 | confirmed | `./le arch fs-persistence check` clean on all touched files; `/perm/ze/image-statement.json` is written atomically by patched gokrazy outside daemon zefs |
+| A-7 | confirmed | Verified at `internal/component/gokrazy/gate.go` (`forwardedPages`) and proved live in QEMU `ota-signed-unsigned-refused` (`/gokrazy/update/root` refused) |
+| A-8 | confirmed | Verified in `plan/release/delivery/spec-release-distribution.md` (no project-operated self-update feed) |
+| A-9 | confirmed | `TestSignBinarySSHAgent` PASS with live `ssh/agent.NewKeyring` over Unix socket |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture pages (`self-update.md`, `system-update.md`, `builder.md`, `build-artifacts.md`, `ota-push.md`, `gokrazy-build-pins.md`, `qemu-integration.md`) | Updated in `9ac01ef8a5`, `7a2936af6c`, `f14061b8ae`, `8fb7bf8c5b`; `./le doc check all` and `./le doc check links` report 0 anchor/link findings in touched files | Yes |
+| User guides (`self-update.md`, `configuration.md`, `appliance.md`, `command-reference.md`) | Updated in `9ac01ef8a5`, `7a2936af6c`; custom server JSON, `trusted-key`, `ze appliance key`/`sign`, and signed push match producing code | Yes |
+| Feature declaration (`features/self-update.md`) & news fragment (`website/changes/fragments/selfupdate-manifest-authenticity.md`) | Defect review row closed, real-path `.ci` tests listed, news fragment written with `topic: Security` and all 6 required headings | Yes |
+| Sibling spec citations cleared (`spec-release-build.md`, `spec-release-distribution.md`, `spec-kernel-lockdown-hardening.md`) | `git grep -n "plan/release/fixes/spec-selfupdate-manifest-authenticity.md"` returns 0 live spec/doc citers (only frozen `plan/handover/`, `plan/learned/`, `retired_selector.go`, and self) | Yes |
+| Non-applicable categories (API/RPC, Plugin SDK, RFC compliance, Daemon comparison, Route metadata, Prometheus counters) | Verified by diff inspection: no daemon RPC/SDK/RFC/route-metadata/metric changes; `docs/comparison.md` covers routing daemons only | Yes |

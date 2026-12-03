@@ -43,7 +43,7 @@ not, by itself, stop an attacker who can rewrite the boot media.
 This spec also owns the authenticity of installer media: the installer ISO,
 the installer kernel and initrd it boots, and the image `ze install disk`
 writes, over PXE or HTTP or from the ISO. It was homed here by
-`plan/release/fixes/spec-selfupdate-manifest-authenticity.md`, which
+`spec-selfupdate-manifest-authenticity` (`docs/architecture/appliance/self-update.md`), which
 authenticates what reaches a running Ze box and anchors that trust in the
 running image. At install time no running trusted image exists, so the anchor
 belongs to the boot-chain work this spec carries as its Secure Boot follow-on.
@@ -187,7 +187,7 @@ names as `updater.go` is the vendored gokrazy updater.
 | DPDK VFIO load | `internal/component/vpp/dpdk_linux.go` `loadModuleLinux` | Loads the VFIO modules when DPDK interfaces are configured | Replaces the runtime load: VFIO is built in, so nothing waits on a signed module (R-6) |
 | Image checksum sidecar | `internal/appliance/manifest.go` `writeImageChecksum`; `internal/appliance/cmd_iso.go` `readRequiredImageChecksum`; `internal/install/disk/iso.go` `localImageToDisk` | Writes a SHA-256 beside each image, requires it for an ISO, and checks an ISO install against it | Extends, for installer media: the integrity check their authenticity builds on; it authenticates nothing today |
 | Installer HTTP fetch | `internal/install/disk/run.go` `runHTTP`; `internal/core/fetch/fetch.go` `ToDisk`, `sameOrigin` | Takes an optional digest from the same server and follows only same-origin redirects | Extends, for installer media: the path the owed installer-media design must cover |
-| Device update statements | `plan/release/fixes/spec-selfupdate-manifest-authenticity.md`, Trust roots | Designed: SSHSIG statements for self-update binaries and pushed images, verified against the running image | Does not apply: its anchor is a running image, which install time lacks, and its keys are not the kernel image key of Key strategy |
+| Device update statements | `docs/architecture/appliance/self-update.md`, `docs/architecture/appliance/ota-push.md`, `pkg/updatesig/` | Implemented by `spec-selfupdate-manifest-authenticity`: OpenSSH `ssh-ed25519` SSHSIG statements for self-update binaries and pushed appliance images, verified against trusted keys and the running image | Does not apply: its anchor is a running image, which install time lacks, and its keys are not the kernel image key of Key strategy |
 
 ## Data Flow (MANDATORY)
 
