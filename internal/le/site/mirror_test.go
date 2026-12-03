@@ -173,6 +173,27 @@ func TestMirrorKeepsPreformattedLiteralText(t *testing.T) {
 	}
 }
 
+// VALIDATES: self-closing foreign or non-void elements inside skipped controls
+// (such as <path .../> inside <svg>) close their skip depth instead of
+// swallowing the remainder of the Markdown mirror.
+func TestMirrorDoesNotTruncateAfterSelfClosingSkippedElement(t *testing.T) {
+	fragment := `<div>` +
+		`<button type="button"><svg viewBox="0 0 24 24"><path d="M9 5v14"/><img src="x.png" alt="ignored"/></svg><span>Hide</span></button>` +
+		`<path d="M0 0"/>` +
+		`<p>After controls.</p>` +
+		`</div>`
+	mirror, err := htmlToMarkdown(fragment, "https://ze-software.net/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(mirror, "After controls.") {
+		t.Errorf("mirror truncated content after self-closing skipped tag: %q", mirror)
+	}
+	if strings.Contains(mirror, "Hide") || strings.Contains(mirror, "ignored") {
+		t.Errorf("mirror leaked skipped control content: %q", mirror)
+	}
+}
+
 // readTestdata answers one fixture file.
 func readTestdata(t *testing.T, name string) string {
 	t.Helper()

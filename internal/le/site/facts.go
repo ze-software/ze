@@ -233,9 +233,9 @@ type factsRFC struct {
 	Inspected           int                      `json:"inspected"`
 	InspectedDisplay    string                   `json:"inspected_display"`
 	Must                int                      `json:"must"`
-	MustDisplay         string                   `json:"must_display"`
 	MustBuilt           int                      `json:"must_built"`
 	MustBuiltDisplay    string                   `json:"must_built_display"`
+	MustDisplay         string                   `json:"must_display"`
 	MustKept            int                      `json:"must_kept"`
 	MustKeptDisplay     string                   `json:"must_kept_display"`
 	MustNotBuilt        int                      `json:"must_not_built"`

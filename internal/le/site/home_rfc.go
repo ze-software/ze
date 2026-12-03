@@ -27,9 +27,9 @@ import (
 
 // homeRFCBucket holds one count and its share of each homepage bar.
 type homeRFCBucket struct {
-	Display    string  `json:"display"`
 	AllWidth   float64 `json:"all_width"`
 	BuiltWidth float64 `json:"built_width"`
+	Display    string  `json:"display"`
 }
 
 // homeRFCBuckets reads the same sections and denominators as the headline

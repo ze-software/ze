@@ -149,7 +149,7 @@ func htmlToMarkdown(fragment, base string) (string, error) {
 func (converter *mirrorConverter) feed(fragment string) error {
 	tokenizer := xhtml.NewTokenizer(strings.NewReader(fragment))
 	for {
-		switch tokenizer.Next() {
+		switch token := tokenizer.Next(); token {
 		case xhtml.ErrorToken:
 			if errors.Is(tokenizer.Err(), io.EOF) {
 				return nil
@@ -167,6 +167,9 @@ func (converter *mirrorConverter) feed(fragment string) error {
 				attributes[string(key)] = string(value)
 			}
 			converter.start(tag, attributes)
+			if token == xhtml.SelfClosingTagToken && !mirrorVoidTags[tag] {
+				converter.end(tag)
+			}
 		case xhtml.EndTagToken:
 			name, _ := tokenizer.TagName()
 			converter.end(string(name))
