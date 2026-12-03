@@ -90,11 +90,11 @@ func TestVersionRootRefusesUnknownWord(t *testing.T) {
 		},
 	}
 
-	var stderr bytes.Buffer
-	if code := dispatchVersionRoot(rctx, nil, &stderr); code != 0 {
+	var stdout, stderr bytes.Buffer
+	if code := dispatchVersionRoot(rctx, nil, &stdout, &stderr); code != 0 {
 		t.Fatalf("ze version exit = %d, want 0 (stderr=%s)", code, stderr.String())
 	}
-	if code := dispatchVersionRoot(rctx, []string{"--extended"}, &stderr); code != 0 {
+	if code := dispatchVersionRoot(rctx, []string{"--extended"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("ze version --extended exit = %d, want 0 (stderr=%s)", code, stderr.String())
 	}
 	if len(calls) != 2 || calls[0] || !calls[1] {
@@ -102,9 +102,10 @@ func TestVersionRootRefusesUnknownWord(t *testing.T) {
 	}
 
 	for _, bad := range [][]string{{"list"}, {"uninstall", "26.11.28"}, {"--unknown"}} {
+		stdout.Reset()
 		stderr.Reset()
 		before := len(calls)
-		code := dispatchVersionRoot(rctx, bad, &stderr)
+		code := dispatchVersionRoot(rctx, bad, &stdout, &stderr)
 		if code != 1 {
 			t.Errorf("ze version %v exit = %d, want 1", bad, code)
 		}

@@ -498,7 +498,7 @@ func registerLocalCommands() {
 		Subs:      "--web <port>, --web-only, --insecure-web, --mcp <port>",
 	})
 	registry.MustRegisterRootHandler("version", func(rctx *registry.RuntimeContext, args []string) int {
-		return dispatchVersionRoot(rctx, args, os.Stderr)
+		return dispatchVersionRoot(rctx, args, os.Stdout, os.Stderr)
 	}, registry.Meta{
 		ShortHelp: "Show the running Ze version and build date",
 		Mode:      commandModeOffline,
@@ -541,14 +541,14 @@ func newZeRuntimeContext() *registry.RuntimeContext {
 // dispatchVersionRoot handles `ze version [--extended]`. Any unknown word
 // (such as `ze version list`) is refused with exit 1 and an operator error
 // naming `ze show version list` (spec-release-build AC-50).
-func dispatchVersionRoot(rctx *registry.RuntimeContext, args []string, stderr io.Writer) int {
+func dispatchVersionRoot(rctx *registry.RuntimeContext, args []string, stdout, stderr io.Writer) int {
 	extended := false
 	for _, arg := range args {
 		switch arg {
-		case flagExtendedVersion:
+		case "--extended", flagExtendedVersion:
 			extended = true
 		case "-h", "--help":
-			fmt.Fprintln(stderr, "usage: ze version [--extended]")
+			_, _ = fmt.Fprintln(stdout, "usage: ze version [--extended]")
 			return 0
 		default:
 			var problem textbuf.Buffer
@@ -558,7 +558,7 @@ func dispatchVersionRoot(rctx *registry.RuntimeContext, args []string, stderr io
 				"'ze version' prints the running release and only accepts --extended; installed releases are listed under 'show version list'",
 				"ze show version list",
 			)
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}
 	}
