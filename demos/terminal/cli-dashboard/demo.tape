@@ -28,7 +28,7 @@ Wait+Screen /ze>/
 Sleep 1500ms
 Type "monitor bgp"
 Enter
-Wait+Screen /established/
+Wait+Screen /Established/
 Sleep 4s
 
 Type "s"

@@ -8,6 +8,7 @@ One running router, eight live configuration topics
 1. Connect to the base lab over SSH. Exit configuration mode, open monitor bgp,
    press s to sort by ASN, then q to return to the operational prompt.
    The transit and FRR peers are established before any feature is committed.
+   The customer at 127.0.0.4 shows Idle and connect-refused before it starts.
 
 2. RPKI: add cache and validation binding live. Compare Valid, NotFound and
    Invalid routes; explain the ROA, stop the cache, diagnose and restore it.

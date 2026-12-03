@@ -111,7 +111,7 @@ func validateShowcaseDashboard() error {
 	if err != nil {
 		return err
 	}
-	return requireAll(answer, "established", "ASN ^", "operational]")
+	return requireAll(answer, "Established", "ASN ^", "operational]")
 }
 
 // dashboardReturnWait is the wait that follows the `q` that leaves
@@ -132,12 +132,18 @@ const operationalModeLine = `operational\]`
 const dashboardReturnWait = tapeWaitDirective + " dashboard stopped"
 
 // showcaseDashboardSession answers the recorder arguments of the showcase's
-// dashboard check: leave configuration mode, open the dashboard on an
-// established peer, sort by ASN, quit, and close the session.
+// dashboard check: open the dashboard on an established peer and a refused
+// connection, sort by ASN, quit, and close the session.
 func showcaseDashboardSession() []string {
+	const transitRow = `^[> ]*127\.0\.0\.2 +65001 +Established(?: |$)`
+	const customerRow = `^[> ]*127\.0\.0\.4 +65001 +Idle +connect-refused(?: |$)`
+	const betweenRows = `(?s:.*?)`
+	// One wait sees both paint orders. A second command-mode wait would start
+	// after the current screen history and could miss an unchanged peer row.
+	const opened = `(?m)(?:` + transitRow + betweenRows + customerRow + `|` + customerRow + betweenRows + transitRow + `)`
 	return []string{flagTimeout, "30", flagDelay, liveTopicKeyDelay,
 		flagCommand, cliExitCommand, flagCommand, ptyWait(operationalModeLine),
-		flagCommand, "monitor bgp", flagCommand, ptyWait("established"),
+		flagCommand, "monitor bgp", flagCommand, ptyWait(opened),
 		flagCommand, ptyType("s"), flagCommand, ptyWait(`ASN \^`),
 		flagCommand, ptyType("q"), flagCommand, dashboardReturnWait,
 		flagCommand, cliExitCommand, "--", "sshpass", "-e", "ssh", "ze-demo"}

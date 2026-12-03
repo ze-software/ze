@@ -139,10 +139,10 @@ The looking glass exposes birdwatcher-style read-only endpoints under `/api/look
 
 Additional endpoints exist for filtered, exported, and no-export routes, route counts, and BMP-derived tables.
 
-The BGP protocol entry is keyed by the configured peer name. It includes the
-lowercase BGP session FSM state, the last state transition, the last session
-error, and live route counts. In both the full and short protocol lists,
-`info` contains the session state and the reason code separated by one space.
+Both protocol lists put the lowercase BGP session state and reason code in
+`info`, separated by one space. The full list also reports the last state
+transition, the last session error and route counts. This excerpt from
+`protocols/bgp` shows an established lab session with no routes.
 
 ```json
 {
@@ -150,17 +150,18 @@ error, and live route counts. In both the full and short protocol lists,
     "rs1": {
       "state": "established",
       "info": "established none",
-      "state_changed": "2026-07-15T10:30:00Z",
+      "state_changed": "2026-12-03T14:55:04Z",
       "last_error": "",
-      "routes_received": 600,
-      "routes_imported": 600,
-      "routes_exported": 580,
+      "routes_received": 0,
+      "routes_imported": 0,
+      "routes_exported": 0,
       "routes_filtered": 0,
       "routes_counts_available": true
     }
   }
 }
 ```
+<!-- source: internal/component/lg/handler_api.go -- transformProtocols, transformProtocolsShort, bgpProtocolInfo -->
 
 `routes_received` and `routes_imported` both report the retained Adj-RIB-In
 size because Ze does not keep routes rejected by import policy.

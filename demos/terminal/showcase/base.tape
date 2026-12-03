@@ -10,7 +10,8 @@ Enter
 Wait+Screen /ze>/
 Type "monitor bgp"
 Enter
-Wait+Screen /established/
+Wait+Screen /Established/
+Wait+Screen /127\.0\.0\.4 +65001 +Idle +connect-refused(?: |$)/
 Sleep 1500ms
 Type "s"
 Wait+Screen /ASN \^/
