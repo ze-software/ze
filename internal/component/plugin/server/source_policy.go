@@ -26,7 +26,8 @@ type SourcePolicyOwner struct {
 	conn   *ipc.PluginConn
 }
 
-// CaptureSourcePolicyOwners preflights the selected processes' Stage 1 roles.
+// CaptureSourcePolicyOwners preflights the selected running processes' Stage 1
+// roles. A process still in its handshake is unavailable until StageRunning.
 // Observers are excluded. A declared owner without a handler refuses the whole
 // capture before any callback runs, with an operator remedy that needs no
 // lifecycle support: take the peer down around the change. Callers MUST capture before policy publication.
@@ -42,7 +43,7 @@ func (s *Server) CaptureSourcePolicyOwners(names []string) ([]*SourcePolicyOwner
 			continue
 		}
 		seen[name] = true
-		proc := pm.GetProcess(name)
+		proc := pm.GetRunningProcess(name)
 		if proc == nil {
 			return nil, fmt.Errorf("source-policy owner %s: selected process is unavailable", name)
 		}

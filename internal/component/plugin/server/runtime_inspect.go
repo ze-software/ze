@@ -53,9 +53,11 @@ type PluginHostInspectResult struct {
 }
 
 // InspectPlugin sends a bounded read-only runtime-inspect callback to the
-// running plugin endpoint named name. When an external plugin's RPC fails or
-// times out, it never signals the child and instead returns a non-destructive
-// host-side process snapshot with Fallback set to true.
+// running (StageRunning) plugin endpoint named name. A replacement still in
+// its handshake is reported as not running rather than sent an RPC mid-handshake.
+// When an external plugin's RPC fails or times out, it never signals the child
+// and instead returns a non-destructive host-side process snapshot with Fallback
+// set to true.
 func (s *Server) InspectPlugin(ctx context.Context, name string, input rpc.RuntimeInspectInput) (*PluginInspectResult, *opererr.Error) {
 	if s == nil {
 		return nil, opererr.New(
@@ -72,7 +74,7 @@ func (s *Server) InspectPlugin(ctx context.Context, name string, input rpc.Runti
 	if pm == nil {
 		return nil, unknownPluginInspectError(name)
 	}
-	proc := pm.GetProcess(name)
+	proc := pm.GetRunningProcess(name)
 	if proc == nil {
 		return nil, unknownPluginInspectError(name)
 	}
@@ -144,8 +146,9 @@ func (s *Server) InspectPlugin(ctx context.Context, name string, input rpc.Runti
 	)
 }
 
-// InspectPluginHost returns a non-destructive host-side snapshot of the running
-// plugin process named name without issuing an RPC or signaling the process.
+// InspectPluginHost returns a non-destructive host-side snapshot of the plugin
+// process named name (at any stage) without issuing an RPC or signaling the
+// process.
 func (s *Server) InspectPluginHost(name string) (*PluginHostInspectResult, *opererr.Error) {
 	if s == nil {
 		return nil, opererr.New(

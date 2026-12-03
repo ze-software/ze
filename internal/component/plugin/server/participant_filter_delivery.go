@@ -313,11 +313,8 @@ func (s *Server) enqueueParticipantFilterPush() {
 	if s.stopping.Load() {
 		return
 	}
-	for _, proc := range pm.AllProcesses() {
+	for _, proc := range pm.RunningProcesses() {
 		if !proc.Running() {
-			continue
-		}
-		if proc.Stage() != plugin.StageRunning {
 			continue
 		}
 		conn := proc.Conn()

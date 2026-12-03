@@ -885,3 +885,69 @@ func TestStartExternalWaitsForLiveChild(t *testing.T) {
 	assert.NotErrorIs(t, startErr, errChildReapedBeforeConnectBack)
 	assert.Contains(t, startErr.Error(), "did not connect back within 200ms")
 }
+
+// TestRegistrationConcurrentReadWrite exercises concurrent calls to
+// Process.Registration and Process.SetRegistration (alongside Stage/SetStage)
+// under the race detector.
+//
+// VALIDATES: spec-single-owner-lifecycle-1-plugin-process AC-7 -- concurrent
+// readers and writers of Process.Registration and Process.Stage are data-race
+// free and every non-nil registration observed is complete.
+// PREVENTS: regression to unsynchronized bare-field access on Process.registration
+// (plan/journal/false-synchronization-claim.md 2026-10-03).
+func TestRegistrationConcurrentReadWrite(t *testing.T) {
+	t.Parallel()
+
+	proc := NewProcess(plugin.PluginConfig{Name: "race-reg", Internal: true})
+	const (
+		writers    = 2
+		readers    = 4
+		iterations = 2000
+	)
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+
+	for w := range writers {
+		wg.Go(func() {
+			<-start
+			for i := range iterations {
+				if (i+w)%5 == 0 {
+					proc.SetRegistration(nil)
+					proc.SetStage(plugin.StageInit)
+					continue
+				}
+				proc.SetRegistration(&plugin.PluginRegistration{
+					Name:              "race-reg",
+					WantsValidateOpen: i%2 == 0,
+					ResolverCaches:    []string{rpc.ResolverCacheIRR},
+					Done:              true,
+				})
+				proc.SetStage(plugin.StageRunning)
+			}
+		})
+	}
+
+	for range readers {
+		wg.Go(func() {
+			<-start
+			for range iterations {
+				_ = proc.Stage()
+				reg := proc.Registration()
+				if reg == nil {
+					continue
+				}
+				if reg.Name == "" {
+					// Initial empty record from NewProcess before first write.
+					continue
+				}
+				assert.Equal(t, "race-reg", reg.Name)
+				assert.True(t, reg.Done)
+				assert.Equal(t, []string{rpc.ResolverCacheIRR}, reg.ResolverCaches)
+			}
+		})
+	}
+
+	close(start)
+	wg.Wait()
+}

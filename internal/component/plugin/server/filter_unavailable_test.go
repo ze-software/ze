@@ -32,6 +32,7 @@ func slotProcess(t *testing.T, name string, action rpc.FilterAction, calls *atom
 	bridge.SetReady()
 	conn.SetBridge(bridge)
 	proc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
+	proc.SetStage(plugin.StageRunning)
 	proc.SetConn(conn)
 	return proc, bridge
 }

@@ -525,3 +525,69 @@ func TestUnconfigureProcess(t *testing.T) {
 	pm.UnconfigureProcess("test-unconfigure-absent")
 	require.Equal(t, []string{alphaName, gammaName}, pm.ConfiguredNames())
 }
+
+// TestRunningProcessesOmitsHandshakingReplacement verifies that the running-only
+// accessors omit a replacement process until its handshake reaches StageRunning,
+// while AllProcesses, GetProcess, and ProcessServing still see it.
+//
+// VALIDATES: spec-single-owner-lifecycle-1-plugin-process AC-7 --
+// RunningProcesses, GetRunningProcess, and RunningProcessServing return only
+// StageRunning processes across every pre-running stage, then include the
+// process once StageRunning is set.
+// PREVENTS: runtime senders reaching a replacement published by Respawn before
+// Stage 5 completes.
+func TestRunningProcessesOmitsHandshakingReplacement(t *testing.T) {
+	t.Parallel()
+
+	pm := NewProcessManager(nil)
+
+	steady := NewProcess(plugin.PluginConfig{Name: "steady", Internal: true, CompiledPlugin: "reg-steady"})
+	steady.SetStage(plugin.StageRunning)
+	require.NoError(t, pm.AddProcess("steady", steady))
+
+	replacing := NewProcess(plugin.PluginConfig{Name: "replacing", Internal: true, CompiledPlugin: "reg-replacing"})
+	require.NoError(t, pm.AddProcess("replacing", replacing))
+
+	nonRunningStages := []plugin.PluginStage{
+		plugin.StageInit,
+		plugin.StageRegistration,
+		plugin.StageConfig,
+		plugin.StageCapability,
+		plugin.StageRegistry,
+		plugin.StageReady,
+	}
+
+	for _, stage := range nonRunningStages {
+		replacing.SetStage(stage)
+
+		assert.Len(t, pm.AllProcesses(), 2, "AllProcesses must include process at stage %s", stage)
+		assert.Same(t, replacing, pm.GetProcess("replacing"), "GetProcess must return process at stage %s", stage)
+		servingAll, err := pm.ProcessServing("reg-replacing")
+		require.NoError(t, err)
+		assert.Same(t, replacing, servingAll, "ProcessServing must return process at stage %s", stage)
+
+		running := pm.RunningProcesses()
+		require.Len(t, running, 1, "RunningProcesses must omit process at stage %s", stage)
+		assert.Same(t, steady, running[0])
+		assert.Nil(t, pm.GetRunningProcess("replacing"), "GetRunningProcess must return nil at stage %s", stage)
+		assert.Same(t, steady, pm.GetRunningProcess("steady"))
+
+		servingRunning, err := pm.RunningProcessServing("reg-replacing")
+		require.NoError(t, err)
+		assert.Nil(t, servingRunning, "RunningProcessServing must return nil at stage %s", stage)
+	}
+
+	replacing.SetStage(plugin.StageRunning)
+
+	running := pm.RunningProcesses()
+	assert.Len(t, running, 2)
+	assert.Same(t, replacing, pm.GetRunningProcess("replacing"))
+	servingRunning, err := pm.RunningProcessServing("reg-replacing")
+	require.NoError(t, err)
+	assert.Same(t, replacing, servingRunning)
+
+	assert.Nil(t, pm.GetRunningProcess("missing"))
+	emptyServing, err := pm.RunningProcessServing("")
+	require.NoError(t, err)
+	assert.Nil(t, emptyServing)
+}

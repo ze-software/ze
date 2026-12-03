@@ -174,9 +174,11 @@ type driftTarget struct {
 	proc       *process.Process
 }
 
-// snapshotDriftTargets collects live running plugin processes matching
-// subsystem (or all when subsystem == "") while pruning retired process keys.
-// Releases driftMu before returning so callers never hold locks across RPCs.
+// snapshotDriftTargets collects running (StageRunning) plugin processes matching
+// subsystem (or all when subsystem == "") while pruning retired process keys
+// against all live slots (so a handshaking plugin's Stage 1 declaration is kept
+// without receiving drift probes before StageRunning). Releases driftMu before
+// returning so callers never hold locks across RPCs.
 func (s *Server) snapshotDriftTargets(subsystem string) []driftTarget {
 	if s == nil {
 		return nil
@@ -185,9 +187,10 @@ func (s *Server) snapshotDriftTargets(subsystem string) []driftTarget {
 	if pm == nil {
 		return nil
 	}
-	procs := pm.AllProcesses()
-	liveSet := make(map[*process.Process]struct{}, len(procs))
-	for _, proc := range procs {
+	allProcs := pm.AllProcesses()
+	runningProcs := pm.RunningProcesses()
+	liveSet := make(map[*process.Process]struct{}, len(allProcs))
+	for _, proc := range allProcs {
 		liveSet[proc] = struct{}{}
 	}
 
@@ -198,7 +201,7 @@ func (s *Server) snapshotDriftTargets(subsystem string) []driftTarget {
 		}
 	}
 	var targets []driftTarget
-	for _, proc := range procs {
+	for _, proc := range runningProcs {
 		if !proc.Running() {
 			continue
 		}

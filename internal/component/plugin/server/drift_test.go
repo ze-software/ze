@@ -266,10 +266,12 @@ func TestDriftCheckOverDirectBridgeAndClosedConn(t *testing.T) {
 
 	intProc := process.NewProcess(plugin.PluginConfig{Name: "int-fw", Internal: true})
 	markProcessRunning(t, intProc)
+	intProc.SetStage(plugin.StageRunning)
 	intProc.SetConn(conn)
 
 	deadProc := process.NewProcess(plugin.PluginConfig{Name: "disconnected-dp", Internal: true})
 	markProcessRunning(t, deadProc)
+	deadProc.SetStage(plugin.StageRunning)
 
 	pm := process.NewProcessManager(nil)
 	require.NoError(t, pm.AddProcess(intProc.Name(), intProc))
@@ -300,8 +302,10 @@ func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {
 
 	procA := process.NewProcess(plugin.PluginConfig{Name: "dp-owner-a", Internal: true})
 	markProcessRunning(t, procA)
+	procA.SetStage(plugin.StageRunning)
 	procB := process.NewProcess(plugin.PluginConfig{Name: "dp-owner-b", Internal: true})
 	markProcessRunning(t, procB)
+	procB.SetStage(plugin.StageRunning)
 
 	pm := process.NewProcessManager(nil)
 	require.NoError(t, pm.AddProcess(procA.Name(), procA))

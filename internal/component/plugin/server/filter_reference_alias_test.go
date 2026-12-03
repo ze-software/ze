@@ -107,6 +107,7 @@ func aliasedSlotProcess(t *testing.T, block, registration string, action rpc.Fil
 	bridge.SetReady()
 	conn.SetBridge(bridge)
 	proc := process.NewProcess(plugin.PluginConfig{Name: block, Internal: true, Run: registration})
+	proc.SetStage(plugin.StageRunning)
 	proc.SetConn(conn)
 	ingress := registry.DeclaredFilter{Name: "ingress", Direction: rpc.FilterImport}
 	proc.SetRegistration(&plugin.PluginRegistration{

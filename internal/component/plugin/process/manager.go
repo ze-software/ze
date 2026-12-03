@@ -197,10 +197,10 @@ type ProcessManager struct {
 	respawnRefused atomic.Bool
 }
 
-// RefuseRespawns makes every later Respawn fail with ErrDaemonStopping. The
-// daemon calls it when its stop drain begins, so a plugin that exits during
-// the drain stays down until teardown. It MUST be called only on the stop
-// path: nothing clears it. Safe for concurrent use.
+// RefuseRespawns makes every later Respawn fail with ErrDaemonStopping. It is
+// the manager's stop-drain guard, called by BeginDrain so a plugin that exits
+// during the drain stays down until teardown. It MUST be called only on the
+// stop path: nothing clears it. Safe for concurrent use.
 func (pm *ProcessManager) RefuseRespawns() {
 	pm.respawnRefused.Store(true)
 }
@@ -616,16 +616,35 @@ func (pm *ProcessManager) Wait(ctx context.Context) error {
 	}
 }
 
-// GetProcess returns a process by name, or nil if not found.
+// GetProcess returns a process by name at any stage (including a handshaking
+// replacement), or nil if not found. Runtime senders MUST use GetRunningProcess
+// so a replacement is not sent runtime RPCs before StageRunning. Safe for
+// concurrent use.
 func (pm *ProcessManager) GetProcess(name string) *Process {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
 	return pm.processes[name]
 }
 
+// GetRunningProcess returns the process registered under name only when it has
+// reached plugin.StageRunning, or nil if absent or still in its handshake.
+// Runtime senders use this instead of GetProcess so a handshaking replacement
+// is never sent runtime calls before Stage 5 completes. Safe for concurrent use.
+func (pm *ProcessManager) GetRunningProcess(name string) *Process {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	if proc := pm.processes[name]; proc != nil {
+		if proc.Stage() == plugin.StageRunning {
+			return proc
+		}
+	}
+	return nil
+}
+
 // ProcessServing answers the process that runs the registration a
 // `<plugin>:<filter>` chain reference or a filter insertion names
-// (Process.RegistrationName). It answers nil when no process runs it.
+// (Process.RegistrationName), at any stage. It answers nil when no process runs
+// it. Runtime senders MUST use RunningProcessServing instead.
 //
 // The process filed under the registration's own name answers in one map
 // lookup, which is the common `bus { endpoint bgp-gr { internal bgp-gr; } }` and every
@@ -641,6 +660,25 @@ func (pm *ProcessManager) ProcessServing(registration string) (*Process, error) 
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
+	return pm.processServingLocked(registration)
+}
+
+// RunningProcessServing answers the process running registration only when it
+// has reached plugin.StageRunning, or nil when absent or still in its
+// handshake. Ambiguity across multiple blocks serving registration still
+// returns AmbiguousRegistration. Safe for concurrent use.
+func (pm *ProcessManager) RunningProcessServing(registration string) (*Process, error) {
+	proc, err := pm.ProcessServing(registration)
+	if err != nil {
+		return nil, err
+	}
+	if proc != nil && proc.Stage() != plugin.StageRunning {
+		proc = nil
+	}
+	return proc, nil
+}
+
+func (pm *ProcessManager) processServingLocked(registration string) (*Process, error) {
 	if proc := pm.processes[registration]; proc != nil && proc.registryName == registration {
 		return proc, nil
 	}
@@ -776,8 +814,10 @@ func (pm *ProcessManager) AddProcess(name string, proc *Process) error {
 	return nil
 }
 
-// AllProcesses returns a snapshot of all processes.
+// AllProcesses returns a snapshot of all processes at every stage (including
+// handshaking replacements). Runtime senders MUST use RunningProcesses instead.
 // Caller may iterate and filter the returned slice without holding the lock.
+// Safe for concurrent use.
 func (pm *ProcessManager) AllProcesses() []*Process {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
@@ -785,6 +825,23 @@ func (pm *ProcessManager) AllProcesses() []*Process {
 	result := make([]*Process, 0, len(pm.processes))
 	for _, proc := range pm.processes {
 		result = append(result, proc)
+	}
+	return result
+}
+
+// RunningProcesses returns a snapshot of every process currently at
+// plugin.StageRunning. Processes still in their startup or restart handshake
+// are omitted so runtime senders never reach a replacement before Stage 5
+// completes. Safe for concurrent use.
+func (pm *ProcessManager) RunningProcesses() []*Process {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	result := make([]*Process, 0, len(pm.processes))
+	for _, proc := range pm.processes {
+		if proc.Stage() == plugin.StageRunning {
+			result = append(result, proc)
+		}
 	}
 	return result
 }
@@ -906,28 +963,30 @@ func (pm *ProcessManager) ReportCrash(name string, exit ProcessExit, policy stri
 // Respawns are serialized per plugin name (respawning) rather than across the
 // whole manager, and pm.mu is released before stopping/joining the outgoing
 // generation or starting the replacement (including TLS connect-back). Readers
-// (GetProcess, AllProcesses, ConfiguredNames, ConfiguredConfigs) and respawns
-// of unrelated plugin names never wait on another plugin's join or
-// connect-back. The outgoing generation is withdrawn from pm.processes under
-// pm.mu before Stop wakes its supervisor, so applyFailurePolicy sees
-// GetProcess(name) != old without blocking.
+// (GetProcess, GetRunningProcess, AllProcesses, RunningProcesses,
+// ConfiguredNames, ConfiguredConfigs) and respawns of unrelated plugin names
+// never wait on another plugin's join or connect-back. The outgoing generation
+// is withdrawn from pm.processes under pm.mu before Stop wakes its supervisor,
+// so applyFailurePolicy sees GetProcess(name) != old without blocking.
 //
-// The new process is RETURNED because a restart is only half done when this
-// returns. The process is spawned, and it has run no startup handshake, so it
-// carries no registration, no delivered config, no subscriptions and no
-// exclusive-role claim set. The engine owns that handshake
+// The new process is published in pm.processes by startAdmitted and RETURNED
+// before its startup handshake has run, so it starts at StageInit with no
+// registration, no delivered config, no subscriptions, and no exclusive-role
+// claim set. Runtime senders MUST read processes through RunningProcesses,
+// GetRunningProcess, or RunningProcessServing, which omit the replacement
+// until its handshake reaches StageRunning. The engine owns that handshake
 // (Server.restartPlugin, internal/component/plugin/server/reload_tx.go), and it
 // cannot run one on a process this method keeps to itself.
 //
-// It asks NO question about whether this plugin may be restarted. The plugin's
-// own declaration answers that, and the caller has already read it
-// (rpc.FailurePolicy). The config-reload rollback path calls this for a plugin
-// it has been told is broken, which is an order rather than a policy decision.
+// It asks NO question about whether this plugin may be restarted. Callers decide
+// admission: failure-policy restarts read rpc.FailurePolicy, config-reload
+// rollback restarts a CodeBroken plugin, config reloads restart configured down
+// plugins, and operator restarts use RespawnReenabled.
 //
 // Returns ErrRespawnLimitExceeded if limit exceeded within window.
 // Returns ErrProcessDisabled if process was previously disabled.
 // Returns ErrProcessNotFound if process name not in configuration.
-// Returns ErrDaemonStopping once RefuseRespawns has been called.
+// Returns ErrDaemonStopping once RefuseRespawns or terminal stop has begun.
 // Returns ErrManagerNotStarted if ProcessManager was not started (ctx is nil).
 func (pm *ProcessManager) Respawn(name string) (*Process, error) {
 	return pm.respawn(name, false)

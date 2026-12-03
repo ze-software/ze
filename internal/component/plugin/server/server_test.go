@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -642,4 +643,228 @@ func TestHasConfiguredPluginRunCommand(t *testing.T) {
 	// No match
 	assert.False(t, s.hasConfiguredPlugin("bgp-nonexistent"), "non-existent plugin should not match")
 	assert.False(t, s.hasConfiguredPlugin(""), "empty name should not match")
+}
+
+// TestByNameSendersRefuseHandshakingProcess verifies that every runtime by-name
+// sender refuses a process still in its handshake without touching its bridge
+// or wire connection, and that all-slot runtime walks omit it until StageRunning.
+//
+// VALIDATES: spec-single-owner-lifecycle-1-plugin-process AC-7 --
+// CallFilterUpdate (compiled and foreign), CallResolverCacheClear,
+// CaptureSourcePolicyOwners, EncodeNLRI, DecodeNLRI, and InspectPlugin refuse a
+// handshaking process, while DoctorCheckPlugins, ResolverCacheOwners, and drift
+// target collection omit it until StageRunning.
+// PREVENTS: runtime callbacks interrupting a replacement's five-stage handshake.
+func TestByNameSendersRefuseHandshakingProcess(t *testing.T) {
+	s, err := NewServer(&ServerConfig{}, nil)
+	require.NoError(t, err)
+	require.NoError(t, s.StartWithContext(t.Context()))
+	t.Cleanup(s.Stop)
+
+	pm := process.NewProcessManager(nil)
+	s.procManager.Store(pm)
+
+	const (
+		handshakingName = "handshaking-sender-target"
+		handshakingReg  = "handshaking-sender-reg"
+		foreignName     = "handshaking-foreign-filter"
+		readyName       = "ready-sender-target"
+		testFamily      = "ipv4/handshaking-test"
+	)
+
+	engineEnd, pluginEnd := net.Pipe()
+	var wireBytes atomic.Int64
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		buf := make([]byte, 256)
+		for {
+			n, readErr := pluginEnd.Read(buf)
+			if n > 0 {
+				wireBytes.Add(int64(n))
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		_ = engineEnd.Close()
+		_ = pluginEnd.Close()
+		<-readDone
+	})
+
+	var filterCalls, inspectCalls atomic.Int32
+	conn := plugipc.NewPluginConn(engineEnd, engineEnd)
+	bridge := rpc.NewDirectBridge()
+	bridge.SetFilterSlot(func(*rpc.FilterRoute) (*rpc.FilterUpdateOutput, error) {
+		filterCalls.Add(1)
+		return &rpc.FilterUpdateOutput{Action: rpc.FilterAccept}, nil
+	})
+	bridge.SetRuntimeInspect(func(_ context.Context, input rpc.RuntimeInspectInput) (*rpc.RuntimeInspectOutput, error) {
+		inspectCalls.Add(1)
+		return &rpc.RuntimeInspectOutput{Kind: input.Kind, PID: os.Getpid()}, nil
+	})
+	bridge.SetReady()
+	conn.SetBridge(bridge)
+
+	handshaking := process.NewProcess(plugin.PluginConfig{
+		Name:           handshakingName,
+		Internal:       true,
+		CompiledPlugin: handshakingReg,
+	})
+	markProcessRunning(t, handshaking)
+	handshaking.SetStage(plugin.StageConfig)
+	handshaking.SetConn(conn)
+	handshakingRegData := &plugin.PluginRegistration{
+		Name:              handshakingName,
+		Done:              true,
+		DecodeFamilies:    []string{testFamily},
+		ResolverCaches:    []string{rpc.ResolverCacheIRR},
+		SourcePolicyOwner: true,
+		SourcePolicy:      true,
+		DoctorChecks:      []plugin.DoctorCheckRegistration{{Name: "check-handshaking"}},
+	}
+	handshaking.SetRegistration(handshakingRegData)
+	require.NoError(t, s.registry.Register(handshakingRegData))
+	require.NoError(t, pm.AddProcess(handshakingName, handshaking))
+	require.NoError(t, s.registerPluginDriftSubsystems(handshaking, []string{"drift-handshaking"}))
+
+	// Foreign external filter endpoint (RegistrationName == "") also mid-handshake.
+	foreignEngine, foreignPlugin := net.Pipe()
+	t.Cleanup(func() {
+		_ = foreignEngine.Close()
+		_ = foreignPlugin.Close()
+	})
+	foreignConn := plugipc.NewPluginConn(foreignEngine, foreignEngine)
+	foreignBridge := rpc.NewDirectBridge()
+	foreignBridge.SetFilterSlot(func(*rpc.FilterRoute) (*rpc.FilterUpdateOutput, error) {
+		filterCalls.Add(1)
+		return &rpc.FilterUpdateOutput{Action: rpc.FilterAccept}, nil
+	})
+	foreignBridge.SetReady()
+	foreignConn.SetBridge(foreignBridge)
+	foreignProc := process.NewProcess(plugin.PluginConfig{Name: foreignName, Run: "/usr/bin/false"})
+	foreignProc.SetStage(plugin.StageReady)
+	foreignProc.SetConn(foreignConn)
+	require.NoError(t, pm.AddProcess(foreignName, foreignProc))
+
+	// Second truly running process to prove all-slot walks keep StageRunning plugins.
+	readyProc := process.NewProcess(plugin.PluginConfig{Name: readyName, Internal: true})
+	markProcessRunning(t, readyProc)
+	readyProc.SetStage(plugin.StageRunning)
+	readyProc.SetRegistration(&plugin.PluginRegistration{
+		Name:           readyName,
+		Done:           true,
+		ResolverCaches: []string{rpc.ResolverCacheIRR},
+		DoctorChecks:   []plugin.DoctorCheckRegistration{{Name: "check-ready"}},
+	})
+	require.NoError(t, pm.AddProcess(readyName, readyProc))
+	require.NoError(t, s.registerPluginDriftSubsystems(readyProc, []string{"drift-ready"}))
+
+	filterInput := rpc.FilterUpdateInput{Filter: "ingress"}
+	filterRoute := rpc.InputFilterRoute(&filterInput)
+
+	byNameCases := []struct {
+		name    string
+		call    func() error
+		wantSub string
+	}{
+		{
+			name: "CallFilterUpdate_compiled",
+			call: func() error {
+				_, callErr := s.CallFilterUpdate(t.Context(), handshakingReg, &filterRoute)
+				return callErr
+			},
+			wantSub: "unknown plugin",
+		},
+		{
+			name: "CallFilterUpdate_foreign",
+			call: func() error {
+				_, callErr := s.CallFilterUpdate(t.Context(), foreignName, &filterRoute)
+				return callErr
+			},
+			wantSub: "unknown plugin",
+		},
+		{
+			name: "CallResolverCacheClear",
+			call: func() error {
+				_, callErr := s.CallResolverCacheClear(t.Context(), handshakingName, &rpc.ResolverCacheClearInput{Cache: rpc.ResolverCacheIRR})
+				return callErr
+			},
+			wantSub: "not running",
+		},
+		{
+			name: "CaptureSourcePolicyOwners",
+			call: func() error {
+				_, callErr := s.CaptureSourcePolicyOwners([]string{handshakingName})
+				return callErr
+			},
+			wantSub: "unavailable",
+		},
+		{
+			name: "EncodeNLRI",
+			call: func() error {
+				_, callErr := s.EncodeNLRI(testFamily, []string{"10.0.0.0/24"})
+				return callErr
+			},
+			wantSub: "not running",
+		},
+		{
+			name: "DecodeNLRI",
+			call: func() error {
+				_, callErr := s.DecodeNLRI(testFamily, "180a0000", false, false)
+				return callErr
+			},
+			wantSub: "not running",
+		},
+		{
+			name: "InspectPlugin",
+			call: func() error {
+				_, opErr := s.InspectPlugin(t.Context(), handshakingName, rpc.RuntimeInspectInput{Kind: rpc.RuntimeInspectRuntimeStats})
+				if opErr == nil {
+					return nil
+				}
+				return opErr
+			},
+			wantSub: "not running",
+		},
+	}
+
+	for _, tc := range byNameCases {
+		t.Run(tc.name, func(t *testing.T) {
+			callErr := tc.call()
+			require.Error(t, callErr)
+			assert.Contains(t, callErr.Error(), tc.wantSub)
+		})
+	}
+
+	assert.Zero(t, filterCalls.Load(), "handshaking process must not receive filter-update")
+	assert.Zero(t, inspectCalls.Load(), "handshaking process must not receive runtime-inspect")
+	assert.Zero(t, wireBytes.Load(), "handshaking process must receive zero RPC bytes before StageRunning")
+
+	// All-slot runtime walks omit the handshaking process and keep the running one.
+	doctorPlugins := s.DoctorCheckPlugins()
+	assert.NotContains(t, doctorPlugins, handshakingName)
+	assert.Contains(t, doctorPlugins, readyName)
+	assert.Equal(t, []string{readyName}, s.ResolverCacheOwners(rpc.ResolverCacheIRR))
+	assert.Equal(t, []string{"drift-ready"}, s.listPluginDriftSubsystems())
+	assert.Empty(t, s.snapshotDriftTargets("drift-handshaking"))
+
+	// Once the replacement reaches StageRunning, every sender and walk sees it.
+	handshaking.SetStage(plugin.StageRunning)
+
+	out, err := s.CallFilterUpdate(t.Context(), handshakingReg, &filterRoute)
+	require.NoError(t, err)
+	assert.Equal(t, rpc.FilterAccept, out.Action)
+	assert.Equal(t, int32(1), filterCalls.Load())
+
+	inspectRes, inspectErr := s.InspectPlugin(t.Context(), handshakingName, rpc.RuntimeInspectInput{Kind: rpc.RuntimeInspectRuntimeStats})
+	require.Nil(t, inspectErr)
+	require.NotNil(t, inspectRes)
+	assert.Equal(t, int32(1), inspectCalls.Load())
+
+	assert.Contains(t, s.DoctorCheckPlugins(), handshakingName)
+	assert.Equal(t, []string{handshakingName, readyName}, s.ResolverCacheOwners(rpc.ResolverCacheIRR))
+	assert.Equal(t, []string{"drift-handshaking", "drift-ready"}, s.listPluginDriftSubsystems())
 }

@@ -718,7 +718,8 @@ func (s *Server) SetMetricsRegistry(reg metrics.Registry) {
 // pluginName: a compiled-in plugin running registration pluginName (under any
 // endpoint alias or transport), or a foreign external program whose endpoint
 // name is pluginName. An aliased compiled-in plugin is never matched by its
-// endpoint alias.
+// endpoint alias. Used for Stage 1 declaration reads; runtime senders use
+// runningFilterProcessIn instead.
 func filterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Process, error) {
 	proc, err := pm.ProcessServing(pluginName)
 	if err != nil {
@@ -733,6 +734,23 @@ func filterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Pr
 	return nil, nil
 }
 
+// runningFilterProcessIn is filterProcessIn restricted to processes at
+// plugin.StageRunning so CallFilterUpdate never sends filter-update to a
+// replacement still in its handshake.
+func runningFilterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Process, error) {
+	proc, err := pm.RunningProcessServing(pluginName)
+	if err != nil {
+		return nil, err
+	}
+	if proc != nil {
+		return proc, nil
+	}
+	if proc = pm.GetRunningProcess(pluginName); proc != nil && proc.RegistrationName() == "" {
+		return proc, nil
+	}
+	return nil, nil
+}
+
 // CallFilterUpdate judges route by a named plugin's filter, through the plugin's
 // typed filter slot. pluginName is the reference's prefix, the registration
 // name for a compiled-in plugin or the endpoint name for a foreign external
@@ -741,14 +759,14 @@ func filterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Pr
 // PluginConn.CallFilter, D-12). A plugin whose slot is closed
 // (stopped, crashed or respawning) answers an error naming it unavailable
 // and wrapping rpc.ErrBridgeClosed, and the caller applies the filter's
-// on-error (FR-11). Returns an error if the plugin is not found or not
-// connected.
+// on-error (FR-11). Returns an error if the plugin is not found, still in its
+// handshake, or not connected.
 func (s *Server) CallFilterUpdate(ctx context.Context, pluginName string, route *rpc.FilterRoute) (*rpc.FilterUpdateOutput, error) {
 	pm := s.procManager.Load()
 	if pm == nil {
 		return nil, errFilterUpdateNoProcessManager
 	}
-	proc, err := filterProcessIn(pm, pluginName)
+	proc, err := runningFilterProcessIn(pm, pluginName)
 	if err != nil {
 		return nil, fmt.Errorf("filter-update: %w", err)
 	}
@@ -767,14 +785,15 @@ func (s *Server) CallFilterUpdate(ctx context.Context, pluginName string, route 
 	return out, err
 }
 
-// DoctorCheckPlugins returns plugin names and their doctor check registrations.
+// DoctorCheckPlugins returns the names and doctor check registrations of
+// plugins currently at plugin.StageRunning.
 func (s *Server) DoctorCheckPlugins() map[string][]plugin.DoctorCheckRegistration {
 	pm := s.procManager.Load()
 	if pm == nil {
 		return nil
 	}
 	result := make(map[string][]plugin.DoctorCheckRegistration)
-	for _, proc := range pm.AllProcesses() {
+	for _, proc := range pm.RunningProcesses() {
 		reg := proc.Registration()
 		if reg == nil || len(reg.DoctorChecks) == 0 {
 			continue

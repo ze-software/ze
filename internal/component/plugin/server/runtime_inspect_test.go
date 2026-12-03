@@ -157,6 +157,7 @@ func TestInspectPluginInternalDirectBridgeSuccessAndFailure(t *testing.T) {
 	t.Run("internal-error-returns-opererr-not-fallback", func(t *testing.T) {
 		proc := process.NewProcess(plugin.PluginConfig{Name: "int-broken", Internal: true})
 		markProcessRunning(t, proc)
+		proc.SetStage(plugin.StageRunning)
 		s := newServerWithProcess(t, "int-broken", proc)
 
 		res, opErr := s.InspectPlugin(t.Context(), "int-broken", rpc.RuntimeInspectInput{

@@ -15,8 +15,9 @@ import (
 
 var errServerNotConfiguredForPlugins = errors.New("server not configured for plugins")
 
-// EncodeNLRI encodes NLRI by routing to the appropriate family plugin via RPC.
-// Returns error if no plugin registered or plugin not running.
+// EncodeNLRI encodes NLRI by routing to the appropriate running family plugin
+// via RPC. Returns an error if no plugin is registered or the plugin has not
+// reached StageRunning.
 func (s *Server) EncodeNLRI(family string, args []string) ([]byte, error) {
 	pm := s.procManager.Load()
 	if s.registry == nil || pm == nil {
@@ -28,7 +29,7 @@ func (s *Server) EncodeNLRI(family string, args []string) ([]byte, error) {
 		return nil, fmt.Errorf("no plugin registered for family %s", family)
 	}
 
-	proc := pm.GetProcess(pluginName)
+	proc := pm.GetRunningProcess(pluginName)
 	if proc == nil {
 		return nil, fmt.Errorf("plugin %s not running", pluginName)
 	}
@@ -53,9 +54,10 @@ func (s *Server) EncodeNLRI(family string, args []string) ([]byte, error) {
 	return data, nil
 }
 
-// DecodeNLRI decodes NLRI by routing to the appropriate family plugin via RPC.
-// Returns the JSON representation of the decoded NLRI.
-// Returns error if no plugin registered or plugin not running.
+// DecodeNLRI decodes NLRI by routing to the appropriate running family plugin
+// via RPC. Returns the JSON representation of the decoded NLRI.
+// Returns an error if no plugin is registered or the plugin has not reached
+// StageRunning.
 // addPath states whether each NLRI in hexData carries a 4-octet Path Identifier
 // ahead of it (RFC 7911 Section 3).
 // withdraw selects MP_UNREACH withdrawal semantics; false means announcement.
@@ -70,7 +72,7 @@ func (s *Server) DecodeNLRI(family, hexData string, addPath, withdraw bool) (str
 		return "", fmt.Errorf("no plugin registered for family %s", family)
 	}
 
-	proc := pm.GetProcess(pluginName)
+	proc := pm.GetRunningProcess(pluginName)
 	if proc == nil {
 		return "", fmt.Errorf("plugin %s not running", pluginName)
 	}

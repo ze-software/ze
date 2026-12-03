@@ -239,11 +239,13 @@ func TestSourcePolicyOwnerPreflight(t *testing.T) {
 	})
 	pm := s.procManager.Load()
 	observer := process.NewProcess(plugin.PluginConfig{Name: "observer"})
+	observer.SetStage(plugin.StageRunning)
 	observer.SetRegistration(&plugin.PluginRegistration{})
 	if err := pm.AddProcess("observer", observer); err != nil {
 		t.Fatal(err)
 	}
 	unsupported := process.NewProcess(plugin.PluginConfig{Name: "unsupported"})
+	unsupported.SetStage(plugin.StageRunning)
 	unsupported.SetRegistration(&plugin.PluginRegistration{SourcePolicyOwner: true})
 	if err := pm.AddProcess("unsupported", unsupported); err != nil {
 		t.Fatal(err)

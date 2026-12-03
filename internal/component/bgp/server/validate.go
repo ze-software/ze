@@ -256,7 +256,7 @@ func broadcastStampedValidateOpen(s *pluginserver.Server, peerAddr, group string
 			Remote:      remoteMsg,
 		}
 
-		if err := askOpenValidators(s.Context(), pm.AllProcesses(), input, pending); err != nil {
+		if err := askOpenValidators(s.Context(), pm.RunningProcesses(), input, pending); err != nil {
 			return err
 		}
 	}
@@ -264,9 +264,11 @@ func broadcastStampedValidateOpen(s *pluginserver.Server, peerAddr, group string
 	return unansweredOpenValidation(peerAddr, pending)
 }
 
-// askOpenValidators sends the validate-open RPC to every process that registered the
-// callback, and strikes the plugin off pending when it answers. It returns the first
-// rejection, and nil when no plugin refused the OPEN.
+// askOpenValidators sends the validate-open RPC to every running process that
+// registered the callback, and strikes the plugin off pending when it answers.
+// Callers supply pm.RunningProcesses() so a replacement still in its handshake
+// is skipped and remains in pending. It returns the first rejection, and nil
+// when no plugin refused the OPEN.
 //
 // A plugin that could not be asked stays in pending. Skipping it here is correct: the
 // engine cannot make a plugin answer, and the caller owns what an unanswered policy

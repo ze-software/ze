@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -432,4 +433,144 @@ func TestOpenRefusedWhileValidatorDown(t *testing.T) {
 	plainPolicy := srv.PluginsWithPerPeerOpenPolicy(plainPeerAddr)
 	assert.Empty(t, plainPolicy)
 	assert.NoError(t, broadcastValidateOpen(srv, plainPeerAddr, "", plainPolicy, roleOpen(0), roleOpen(3)))
+}
+
+// TestAskOpenValidatorsSkipsHandshakingProcess proves that while a replacement
+// OPEN-policy validator is still in its handshake, PluginsWithPerPeerOpenPolicy
+// still names it while broadcastValidateOpen skips it (sending nothing on its
+// connection) and fails closed with Role Mismatch (code 2, subcode 11).
+//
+// VALIDATES: spec-single-owner-lifecycle-1-plugin-process AC-7 --
+// askOpenValidators receives only StageRunning processes so a handshaking
+// validator's handshake is undisturbed and OPEN fails closed until StageRunning.
+// PREVENTS: validate-open RPCs arriving mid-handshake or a handshaking validator
+// being omitted from PluginsWithPerPeerOpenPolicy (fail-open).
+func TestAskOpenValidatorsSkipsHandshakingProcess(t *testing.T) {
+	snapshot := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+
+	const (
+		validatorName = "handshaking-open-validator"
+		rolePeerAddr  = "10.0.0.10"
+	)
+
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        validatorName,
+		Description: "handshaking OPEN validator test plugin",
+		CLIHandler:  func([]string) int { return 0 },
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(validatorName, conn)
+			defer p.Close() //nolint:errcheck // Test connection teardown.
+			p.DeclareCapabilitiesFrom(func([]sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+				return sdk.CapabilityDeclaration{
+					Capabilities: []sdk.CapabilityDecl{{
+						Code:     9,
+						Encoding: sdk.CapEncodingHex,
+						Payload:  "00",
+						Peers:    []string{rolePeerAddr},
+					}},
+				}, nil
+			})
+			p.OnValidateOpen(func(*sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
+				return &sdk.ValidateOpenOutput{Accept: true}
+			})
+			if err := p.Run(context.Background(), &sdk.Registration{FailurePolicy: sdk.FailureIgnore}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{
+		Plugins: []plugin.PluginConfig{{
+			Name:     validatorName,
+			Internal: true,
+			Run:      "ze." + validatorName,
+			Encoder:  plugin.EncodingJSON,
+		}},
+		ConfigNeedHolds: config.ConfigNeedHolds(map[string]any{}),
+	}, nil)
+	require.NoError(t, err)
+	srv.SetProcessSpawner(&openObserverSpawner{ctx: ctx})
+	require.NoError(t, srv.StartWithContext(ctx))
+	t.Cleanup(srv.Stop)
+	require.NoError(t, srv.WaitForStartupComplete(ctx))
+
+	pm := srv.ProcessManager()
+	require.NotNil(t, pm)
+	origProc := pm.GetProcess(validatorName)
+	require.NotNil(t, origProc)
+
+	// Swap in a handshaking replacement carrying WantsValidateOpen on a live pipe
+	// and verify nothing is written to its connection while below StageRunning.
+	engineSide, pluginSide := net.Pipe()
+	var wireBytes atomic.Int64
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		buf := make([]byte, 256)
+		for {
+			n, readErr := pluginSide.Read(buf)
+			if n > 0 {
+				wireBytes.Add(int64(n))
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}()
+
+	handshaking := process.NewProcess(plugin.PluginConfig{Name: validatorName, Internal: true})
+	handshaking.SetRegistration(&plugin.PluginRegistration{
+		Name:              validatorName,
+		WantsValidateOpen: true,
+		Done:              true,
+	})
+	handshaking.SetConn(plugipc.NewPluginConn(engineSide, engineSide))
+	t.Cleanup(func() {
+		_ = pm.AddProcess(validatorName, origProc)
+		handshaking.Stop()
+		_ = engineSide.Close()
+		_ = pluginSide.Close()
+		<-readDone
+	})
+
+	require.NoError(t, pm.AddProcess(validatorName, handshaking))
+
+	nonRunningStages := []plugin.PluginStage{
+		plugin.StageInit,
+		plugin.StageRegistration,
+		plugin.StageConfig,
+		plugin.StageCapability,
+		plugin.StageRegistry,
+		plugin.StageReady,
+	}
+	for _, stage := range nonRunningStages {
+		handshaking.SetStage(stage)
+
+		// PluginsWithPerPeerOpenPolicy MUST still name the handshaking validator.
+		policy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
+		require.Equal(t, []string{validatorName}, policy, "policy must name validator at stage %s", stage)
+
+		err = broadcastValidateOpen(srv, rolePeerAddr, "", policy, roleOpen(0), roleOpen(3))
+		require.Error(t, err, "OPEN must fail closed at stage %s", stage)
+		var unavailable *OpenValidationUnavailableError
+		require.ErrorAs(t, err, &unavailable)
+		assert.Equal(t, rolePeerAddr, unavailable.Peer)
+		assert.Equal(t, []string{validatorName}, unavailable.Plugins)
+		code, sub := unavailable.NotifyCodes()
+		assert.Equal(t, uint8(message.NotifyOpenMessage), code)
+		assert.Equal(t, message.NotifyOpenRoleMismatch, sub)
+	}
+
+	assert.Zero(t, wireBytes.Load(), "handshaking validator must receive zero validate-open bytes before StageRunning")
+
+	// Restoring the running validator lets the same OPEN validate and succeed.
+	require.NoError(t, pm.AddProcess(validatorName, origProc))
+	runningPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
+	require.Equal(t, []string{validatorName}, runningPolicy)
+	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, "", runningPolicy, roleOpen(0), roleOpen(3)))
 }
