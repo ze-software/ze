@@ -1,5 +1,9 @@
 # Handover: fleet-6 (freeze, disable, reconnect hold) and fleet-7 (divergence resolution)
 
+**Status (2026-12-03): Closed, retained by the commit gate.** Both `spec-fleet-6-config-freeze` (closed 2026-11-19) and `spec-fleet-7-config-reconnect-resolution` (closed `55ad153e4b`) are finished. No work remains in this handover; the commit gate keeps the file until the remaining post-release `spec-fleet-*` children close.
+
+---
+
 Written 2026-11-18, at main `022a7bc193`. Nothing in fleet-6 or fleet-7 is
 started. This handover exists because the managed (fleet) config code under
 both specs changed a lot on 2026-11-18, and both specs were last updated

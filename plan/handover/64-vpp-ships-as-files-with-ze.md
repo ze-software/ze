@@ -1,5 +1,7 @@
 # Handover: VPP ships as files with Ze (design reopened 2026-11-28)
 
+**Update (2026-12-03):** The first-release split is done: `plan/release/delivery/spec-release-build.md` is approved and `ready` (`c0774410b8`) with release build wiring landed (`efda30d83d`), and `plan/post-release/features/spec-vpp-embedded-runtime.md` now owns the VPP artifact pieces (`493add97bf`, `e4c469b81c`). Only the post-release design judgment and approval of `spec-vpp-embedded-runtime.md` remain.
+
 ## VPP is post-release (owner ruling, 2026-11-28)
 
 Later the same day Thomas ruled (voice-transcribed): "VPP is for post-release", then "yes we do not have the time to complete VPP before the release" (`ai/META-DECISIONS.md`, Goal and scope). No first-release artifact (tarball, DEB, RPM, appliance image) requires or carries Ze's VPP. The decisions below split as follows.

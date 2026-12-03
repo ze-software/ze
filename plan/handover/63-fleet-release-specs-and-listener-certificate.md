@@ -1,5 +1,9 @@
 # Handover 63: fleet first-release specs and the listener certificate fix
 
+**Status (2026-12-03): Closed, retained by the commit gate.** The listener certificate fix (`2984d3eaa5`) and every release fleet spec (`fleet-1`, `fleet-6`, `fleet-7`, `fleet-10`, `fleet-ui-5`, `fleet-ui-8`) are closed. The `TestConfiguredPluginConformance*` reds noted in item 9 were fixed in `1ddca03a66`. No fleet work remains in this handover; the commit gate keeps the file until the remaining post-release `spec-fleet-*` children close.
+
+---
+
 Session of 2026-11-23. Thomas's words below are voice-transcribed.
 
 ## Landed (committed)
