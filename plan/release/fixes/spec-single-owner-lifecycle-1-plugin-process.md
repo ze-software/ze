@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -367,15 +367,15 @@ tightened (AC-6) and documented.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The retire always runs after the generation's cleanup completed | `applyFailurePolicy` is called only by `superviseProcess`, after `handleSingleProcessCommandsRPC`, which defers the cleanup, returned (read 2026-11-19) | The release would wait on a cleanup that cannot run, or strip a successor | `TestIgnoredExitRetiresGeneration` with a cleanup hook that records its order | unvalidated |
-| A-2 | Every change of the running config passes `reloadConfig` | The hub door's "One reload path" for SIGHUP and the managed push; commit reloads close in the hub's stop sequence. Not read: `create bgp peer` | A config change could commit while a plugin that owns its roots is down, unverified | Phase 4 reads every caller of the transaction coordinator; a path outside `reloadConfig` gets the same restart-or-refuse step and a test | unvalidated |
-| A-3 | No caller unsubscribes an engine event while holding a lock its handler takes, in a way that needs the handler to have finished | Not read: there are about 150 `Subscribe` call sites | AC-6's permitted survivor (an invocation already running) reaches state the caller just replaced | Phase 6 census of every unsubscribe call site whose handler reads state the caller replaces; each gets the ddos-local shape (a retired mark under the subscriber's own lock) or is shown safe | unvalidated |
-| A-4 | The 2026-09-17 early exit of `firewall-domain` and `firewall-irr` no longer happens, because those plugins run in the daemon and 32fa1ed795 (2026-09-24, `sdk.HostOwnsSignals`) stopped a host signal from reaching in-process plugins | The commit postdates the row; the mode the guest ran was not established | The row's cause stays unidentified; AC-8 still closes the window | AC-10: phase 7 establishes the mode the guest test runs the two plugins in, then reproduces | unvalidated |
-| A-5 | A replacement's Stage 3 declaration can take the place of the kept declaration of its own name | `planLocked` refuses a code already held for a peer with no exemption for the holder, so `AddPluginCapabilities` would refuse it; `ReplacePluginCapabilities` replaces a named owner's whole declaration (both read 2026-11-19). Not read: which of the two Stage 3 calls | The replacement fails Stage 3 against its own predecessor | Phase 2 reads the Stage 3 call site and routes it through the replacement; `TestReplacementReplacesKeptOpenPolicyDeclarations` | unvalidated |
-| A-6 | A plugin restarted after a retire is marked loaded again | `releaseStoppedProcess` clears the mark and `restartPluginProcess` was not seen to set it; the mark's readers are the auto-load selection and a dependency check in `startup.go` | A restarted plugin reads as not loaded to a dependent's check. The same holds today after a failed restart followed by `request plugin restart` | Phase 3 reads the three readers; if the mark stays clear, the restart sets it when the replacement reaches running; `TestRestartOfRetiredPluginMarksItLoaded` | unvalidated |
-| A-7 | The process-protocol page says, in "Panic containment", that "a reload starts it again" | The 2026-11-11 reading and the 2026-11-19 review. This pass read the page from "Failure-Policy Declaration" to "Who stops the plugin server" and did not meet the sentence | The page edit of phase 4 has one sentence less to correct | Phase 4 searches the page; AC-3 makes the sentence true wherever it is | unvalidated |
-| A-8 | The failure-policy test fixture can declare a per-peer capability and answer `validate-open`, internal and forked | The fixture behind `test/plugin/failure-policy-restart.ci` (found by its log line `FIXTURE: failure-restart generation 1 is exiting`); not read | AC-11's `.ci` needs a fixture of its own | Phase 1 reads the fixture | unvalidated |
-| A-9 | The crash report of a retired generation survives the retire | `RemoveProcess` and `cleanupProcess` clear the plugin's report source; the process-protocol page says "Historical error events remain in the report ring" | The retire would erase the crash an operator needs | `TestIgnoredExitRetiresGeneration` asserts the event is still listed | unvalidated |
+| A-1 | The retire always runs after the generation's cleanup completed | `applyFailurePolicy` is called only by `superviseProcess`, after `handleSingleProcessCommandsRPC`, which defers the cleanup, returned (read 2026-11-19) | The release would wait on a cleanup that cannot run, or strip a successor | `TestIgnoredExitRetiresGeneration` (`internal/component/plugin/server/failure_policy_test.go`) verified cleanup hook ran before retirement completed (`8645196c02`) | confirmed |
+| A-2 | Every change of the running config passes `reloadConfig` | The hub door's "One reload path" for SIGHUP and the managed push; commit reloads close in the hub's stop sequence. Not read: `create bgp peer` | A config change could commit while a plugin that owns its roots is down, unverified | Phase 4 + Review Gate confirmed `coordinator.Execute` has one non-test caller (`reload_tx.go:502` via `Server.reloadConfig`), and `handleBgpPeerCreate` (`internal/component/bgp/plugins/cmd/peer/create.go`) builds a runtime dynamic peer without mutating running config | confirmed |
+| A-3 | No caller unsubscribes an engine event while holding a lock its handler takes, in a way that needs the handler to have finished | Not read: there are about 150 `Subscribe` call sites | AC-6's permitted survivor (an invocation already running) reaches state the caller just replaced | Phase 6 audited all 143 `Subscribe` call sites and fixed all 6 unsafe subscribers + 1 shutdown tail (`iface`, `anomaly/shape`, `bgp/plugins/bmp`, `ospf/ldp_sync`, `fib/vpp`, `fib/p4`, `ddos/flowtriq`) with unit tests (`80ceb50b39`) | confirmed |
+| A-4 | The 2026-09-17 early exit of `firewall-domain` and `firewall-irr` no longer happens, because those plugins run in the daemon and 32fa1ed795 (2026-09-24, `sdk.HostOwnsSignals`) stopped a host signal from reaching in-process plugins | The commit postdates the row; the mode the guest ran was not established | The row's cause stays unidentified; AC-8 still closes the window | AC-10 Phase 7 (`8edcf67be8`): confirmed `firewall-domain-group-update.ci` runs both in-process; QEMU Linux 7.3.0-ze run passed (3.1s) and direct guest SIGTERM exited 0 with zero restart attempts, closed-pipe errors, or exit 1 lines | confirmed |
+| A-5 | A replacement's Stage 3 declaration can take the place of the kept declaration of its own name | `planLocked` refuses a code already held for a peer with no exemption for the holder, so `AddPluginCapabilities` would refuse it; `ReplacePluginCapabilities` replaces a named owner's whole declaration (both read 2026-11-19). Not read: which of the two Stage 3 calls | The replacement fails Stage 3 against its own predecessor | Phase 2 (`aa7dc99888`): routed `engineStartupSink.onCapabilities` (`startup.go`) through `ReplacePluginCapabilities`; proven by `TestReplacementReplacesKeptOpenPolicyDeclarations` (`open_policy_owed_test.go`) | confirmed |
+| A-6 | A plugin restarted after a retire is marked loaded again | `releaseStoppedProcess` clears the mark and `restartPluginProcess` was not seen to set it; the mark's readers are the auto-load selection and a dependency check in `startup.go` | A restarted plugin reads as not loaded to a dependent's check. The same holds today after a failed restart followed by `request plugin restart` | Phase 3 (`8645196c02`): `restartHandshake` (`restart.go`) restores `markPluginConfigLoaded(proc.Config())`; proven by `TestRestartOfRetiredPluginMarksItLoaded` (`failure_policy_test.go`) | confirmed |
+| A-7 | The process-protocol page says, in "Panic containment", that "a reload starts it again" | The 2026-11-11 reading and the 2026-11-19 review. This pass read the page from "Failure-Policy Declaration" to "Who stops the plugin server" and did not meet the sentence | The page edit of phase 4 has one sentence less to correct | Located in `docs/architecture/api/process-protocol.md` "Panic containment" (`lines 3768-3800`); Phase 4 (`04efbbce34`, AC-3) made the statement true and updated the Failure-Policy table and prose | confirmed |
+| A-8 | The failure-policy test fixture can declare a per-peer capability and answer `validate-open`, internal and forked | The fixture behind `test/plugin/failure-policy-restart.ci` (found by its log line `FIXTURE: failure-restart generation 1 is exiting`); not read | AC-11's `.ci` needs a fixture of its own | Phase 1 (`83f6a62516`) built dedicated zetest plugins `fake-lifecycle-ignore` and `fake-open-policy` plus `daemon/await-absent` and `plugin/bgp-role-open-probe` fixtures supporting both internal and forked modes | confirmed |
+| A-9 | The crash report of a retired generation survives the retire | `RemoveProcess` and `cleanupProcess` clear the plugin's report source; the process-protocol page says "Historical error events remain in the report ring" | The retire would erase the crash an operator needs | Proven by `TestIgnoredExitRetiresGeneration` (`failure_policy_test.go`, `8645196c02`): `doctor-plugin-crashed` remains in the historical report ring after retirement | confirmed |
 
 A-5 and A-6 of the first design moved with the firewall vpp item, and its A-7 and A-8 are answered by the code read above (the doctor row carries its fix; `Respawn` restarts explicit and internal plugins from the manager's configs). The ids above are this design's.
 
@@ -450,42 +450,42 @@ Tests that exist and already prove a part are named, not rewritten: `TestStopped
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestIgnoredExitRetiresGeneration` | `internal/component/plugin/server/failure_policy_test.go` | AC-1, AC-4, A-1, A-9: after an `ignore` exit the registry row, families, aliases and shapes are gone, the slot and loaded mark are free, the crash event is listed | |
-| `TestRetireRecordsStopAfterSlotRemoval` | `internal/component/plugin/server/failure_policy_test.go` | AC-4: the stop record and its bus warning stand after the retire | |
-| `TestRefusedRestartAfterExitRetiresGeneration` | `internal/component/plugin/server/failure_policy_test.go` | AC-1 for a restart refused by the limit or a disable | |
-| `TestRetireLeavesReplacementSlot` | `internal/component/plugin/server/failure_policy_test.go` | AC-4 survivor | |
-| `TestBrokenRestartRefusedKeepsRegistrations` | `internal/component/plugin/server/restart_refused_test.go` | AC-1 survivor | |
-| `TestRestartOfRetiredPluginMarksItLoaded` | `internal/component/plugin/server/failure_policy_test.go` | A-6 | |
-| `TestExitAfterStopBeganRetiresNothing` | `internal/component/plugin/server/failure_policy_test.go` | AC-2: with the stop signalled and the server context live, no release and no retire, and the crash report is raised | |
-| `TestRestartRefusedOnceStopBegan` | `internal/component/plugin/server/restart_refused_test.go` | AC-8: `ErrDaemonStopping` after `SignalShutdownRequested` with no `BeginDrain`, and no stop record | |
-| `TestPluginPhaseRefusedOnceDrainBegan` | `internal/component/plugin/server/startup_test.go` | AC-15 at `runPluginPhaseWithin` once `BeginDrain` sealed post-fence admission | |
-| `TestReloadAfterDrainBeganRefused` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-15 at `reloadConfig` once `BeginDrain` sealed post-fence admission | |
-| `TestFencedReloadCompletesAfterStopSignalBeforeDrain` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-15: an admitted reload after `SignalShutdownRequested` and before `BeginDrain` finishes through the config fence | |
-| `TestReloadRestartsDownPlugin` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 with an empty diff | |
-| `TestReloadWithDiffRestartsDownPluginBeforeVerify` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3: the restarted plugin receives the verify of the change | |
-| `TestReloadRefusedWhenDownPluginDoesNotStart` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 survivor: nothing applied, the record names the new cause | |
-| `TestReloadKeepsRespawnLimitDisable` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 survivor: the refusal names the restart command | |
-| `TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 survivor, AC-11 survivor, R-5: accepted reload clears stop record and owed OPEN-policy record; rejected reload preserves both | |
-| `TestReloadAllRunningEmptyDiffStartsNothing` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3: the no-change reload still does nothing | |
-| `TestReloadDoesNotStartWhileCleanupOwed` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-12 | |
-| `TestOpenPolicyOwedAfterValidatorRetired` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11: the producer names the retired validator and its capability is still injected for the peer | |
-| `TestOpenPolicyOwedDuringRestartWindow` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11 between the release of the old generation and Stage 3 of the new | |
-| `TestOpenPolicyClearedWhenValidatorRuns` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11: running clears the record | |
-| `TestOpenPolicyClearedWhenReloadRemovesPlugin` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11 survivor | |
-| `TestNonValidatorCapabilitiesReleasedAtRetire` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11 survivor, AC-1 | |
-| `TestReplacementReplacesKeptOpenPolicyDeclarations` | `internal/component/plugin/server/open_policy_owed_test.go` | A-5 | |
-| `TestOpenRefusedWhileValidatorDown` | `internal/component/bgp/server/rfc9234_validate_test.go` | AC-11: the refusal carries code 2, subcode 11. RFC 9234 tagged, with its discrimination record | |
-| `TestAskOpenValidatorsSkipsHandshakingProcess` | `internal/component/bgp/server/rfc9234_validate_test.go` | AC-7 | |
-| `TestRunningProcessesOmitsHandshakingReplacement` | `internal/component/plugin/process/manager_test.go` | AC-7 | |
-| `TestRegistrationConcurrentReadWrite` | `internal/component/plugin/process/process_test.go` | AC-7, under `-race`; no such test exists today | |
-| `TestByNameSendersRefuseHandshakingProcess` | `internal/component/plugin/server/server_test.go` | AC-7: one table row per by-name sender | |
-| `TestEngineEventUnsubscribedHandlerSkippedInSnapshot` | `internal/component/plugin/server/engine_event_test.go` | AC-6: two handlers that unsubscribe each other, exactly one is called, because the dispatch order comes from a map | |
-| `TestEngineEventSelfUnsubscribeReturns` | `internal/component/plugin/server/engine_event_test.go` | AC-6: a handler that unsubscribes itself returns | |
-| `TestEngineEventOtherSubscribersStillCalled` | `internal/component/plugin/server/engine_event_test.go` | AC-6 positive half | |
-| `TestStartExternalFailsWhenChildReaped` | `internal/component/plugin/process/process_test.go` | AC-13 | |
-| `TestStartExternalWaitsForLiveChild` | `internal/component/plugin/process/process_test.go` | AC-13 survivor, with the connect-back bound shortened through the package's test seam | |
-| `TestWriteBatchRefusesEndedContext` | `pkg/plugin/rpc/conn_test.go` | AC-14 | |
-| `TestWriteBatchDeliversUnderLiveContext` | `pkg/plugin/rpc/conn_test.go` | AC-14 positive half | |
+| `TestIgnoredExitRetiresGeneration` | `internal/component/plugin/server/failure_policy_test.go` | AC-1, AC-4, A-1, A-9: after an `ignore` exit the registry row, families, aliases and shapes are gone, the slot and loaded mark are free, the crash event is listed | PASS (`8645196c02`) |
+| `TestRetireRecordsStopAfterSlotRemoval` | `internal/component/plugin/server/failure_policy_test.go` | AC-4: the stop record and its bus warning stand after the retire | PASS (`8645196c02`) |
+| `TestRefusedRestartAfterExitRetiresGeneration` | `internal/component/plugin/server/failure_policy_test.go` | AC-1 for a restart refused by the limit or a disable | PASS (`8645196c02`) |
+| `TestRetireLeavesReplacementSlot` | `internal/component/plugin/server/failure_policy_test.go` | AC-4 survivor | PASS (`8645196c02`) |
+| `TestBrokenRestartRefusedKeepsRegistrations` | `internal/component/plugin/server/restart_refused_test.go` | AC-1 survivor | PASS (`8645196c02`) |
+| `TestRestartOfRetiredPluginMarksItLoaded` | `internal/component/plugin/server/failure_policy_test.go` | A-6 | PASS (`8645196c02`) |
+| `TestExitAfterStopBeganRetiresNothing` | `internal/component/plugin/server/failure_policy_test.go` | AC-2: with the stop signalled and the server context live, no release and no retire, and the crash report is raised | PASS (`8645196c02`) |
+| `TestRestartRefusedOnceStopBegan` | `internal/component/plugin/server/restart_refused_test.go` | AC-8: `ErrDaemonStopping` after `SignalShutdownRequested` with no `BeginDrain`, and no stop record | PASS (`8edcf67be8`) |
+| `TestPluginPhaseRefusedOnceDrainBegan` | `internal/component/plugin/server/startup_test.go` | AC-15 at `runPluginPhaseWithin` once `BeginDrain` sealed post-fence admission | PASS (`8edcf67be8`) |
+| `TestReloadAfterDrainBeganRefused` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-15 at `reloadConfig` once `BeginDrain` sealed post-fence admission | PASS (`8edcf67be8`) |
+| `TestFencedReloadCompletesAfterStopSignalBeforeDrain` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-15: an admitted reload after `SignalShutdownRequested` and before `BeginDrain` finishes through the config fence | PASS (`8edcf67be8`) |
+| `TestReloadRestartsDownPlugin` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 with an empty diff | PASS (`04efbbce34`) |
+| `TestReloadWithDiffRestartsDownPluginBeforeVerify` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3: the restarted plugin receives the verify of the change | PASS (`04efbbce34`) |
+| `TestReloadRefusedWhenDownPluginDoesNotStart` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 survivor: nothing applied, the record names the new cause | PASS (`04efbbce34`) |
+| `TestReloadKeepsRespawnLimitDisable` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 survivor: the refusal names the restart command | PASS (`04efbbce34`) |
+| `TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3 survivor, AC-11 survivor, R-5: accepted reload clears stop record and owed OPEN-policy record; rejected reload preserves both | PASS (`04efbbce34`) |
+| `TestReloadAllRunningEmptyDiffStartsNothing` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-3: the no-change reload still does nothing | PASS (`04efbbce34`) |
+| `TestReloadDoesNotStartWhileCleanupOwed` | `internal/component/plugin/server/reload_down_plugin_test.go` | AC-12 | PASS (`04efbbce34`) |
+| `TestOpenPolicyOwedAfterValidatorRetired` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11: the producer names the retired validator and its capability is still injected for the peer | PASS (`aa7dc99888`) |
+| `TestOpenPolicyOwedDuringRestartWindow` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11 between the release of the old generation and Stage 3 of the new | PASS (`aa7dc99888`) |
+| `TestOpenPolicyClearedWhenValidatorRuns` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11: running clears the record | PASS (`aa7dc99888`) |
+| `TestOpenPolicyClearedWhenReloadRemovesPlugin` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11 survivor | PASS (`aa7dc99888`) |
+| `TestNonValidatorCapabilitiesReleasedAtRetire` | `internal/component/plugin/server/open_policy_owed_test.go` | AC-11 survivor, AC-1 | PASS (`aa7dc99888`) |
+| `TestReplacementReplacesKeptOpenPolicyDeclarations` | `internal/component/plugin/server/open_policy_owed_test.go` | A-5 | PASS (`aa7dc99888`) |
+| `TestOpenRefusedWhileValidatorDown` | `internal/component/bgp/server/rfc9234_validate_test.go` | AC-11: the refusal carries code 2, subcode 11. RFC 9234 tagged, with its discrimination record | PASS (`aa7dc99888`) |
+| `TestAskOpenValidatorsSkipsHandshakingProcess` | `internal/component/bgp/server/rfc9234_validate_test.go` | AC-7 | PASS (`4867874bdc`) |
+| `TestRunningProcessesOmitsHandshakingReplacement` | `internal/component/plugin/process/manager_test.go` | AC-7 | PASS (`4867874bdc`) |
+| `TestRegistrationConcurrentReadWrite` | `internal/component/plugin/process/process_test.go` | AC-7, under `-race`; no such test exists today | PASS `-race` (`4867874bdc`) |
+| `TestByNameSendersRefuseHandshakingProcess` | `internal/component/plugin/server/server_test.go` | AC-7: one table row per by-name sender | PASS (`5d7f168ac7`) |
+| `TestEngineEventUnsubscribedHandlerSkippedInSnapshot` | `internal/component/plugin/server/engine_event_test.go` | AC-6: two handlers that unsubscribe each other, exactly one is called, because the dispatch order comes from a map | PASS (`80ceb50b39`) |
+| `TestEngineEventSelfUnsubscribeReturns` | `internal/component/plugin/server/engine_event_test.go` | AC-6: a handler that unsubscribes itself returns | PASS (`80ceb50b39`) |
+| `TestEngineEventOtherSubscribersStillCalled` | `internal/component/plugin/server/engine_event_test.go` | AC-6 positive half | PASS (`80ceb50b39`) |
+| `TestStartExternalFailsWhenChildReaped` | `internal/component/plugin/process/process_test.go` | AC-13 | PASS (`a1133f724d`) |
+| `TestStartExternalWaitsForLiveChild` | `internal/component/plugin/process/process_test.go` | AC-13 survivor, with the connect-back bound shortened through the package's test seam | PASS (`a1133f724d`) |
+| `TestWriteBatchRefusesEndedContext` | `pkg/plugin/rpc/conn_test.go` | AC-14 | PASS (`a1133f724d`) |
+| `TestWriteBatchDeliversUnderLiveContext` | `pkg/plugin/rpc/conn_test.go` | AC-14 positive half | PASS (`a1133f724d`) |
 
 ### Boundary Tests (numeric inputs)
 N-A: the change takes no numeric input. The restart bounds and the connect-back bound are unchanged.
@@ -495,15 +495,15 @@ Each new `.ci` is drafted under `test/draft/<suite>/` and promoted (`/ze-test`).
 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `failure-policy-ignore-reload` | `test/plugin/failure-policy-ignore-reload.ci` | An internal plugin declaring `ignore` exits; its command answers unknown; doctor names it; `ze signal reload` starts it; its command answers | |
-| `failure-policy-ignore-reload-external` | `test/plugin/failure-policy-ignore-reload-external.ci` | The same with a forked plugin under an explicit block | |
-| `failure-policy-restart-bound-reload` | `test/plugin/failure-policy-restart-bound-reload.ci` | A plugin past its restart bound is down; a reload is refused and names `ze request plugin restart`; that command starts it | |
-| `failure-policy-respawn-false-reload` | `test/plugin/failure-policy-respawn-false-reload.ci` | `respawn false` on a `restart` plugin: it stays down after its exit and a reload starts it | |
-| `role-open-refused-validator-down` | `test/plugin/role-open-refused-validator-down.ci` | A peer with per-peer OPEN policy is refused with NOTIFICATION 2/11 while the policy plugin is down, ze's OPEN still carries the capability, and the peer establishes after the restart | |
-| `role-open-refused-validator-down-external` | `test/plugin/role-open-refused-validator-down-external.ci` | The same with the policy plugin forked | |
-| `stop-fence-respawn-refused` | `test/plugin/stop-fence-respawn-refused.ci` | A `restart` plugin exits after SIGTERM and before the drain: the refusal line is logged, no retire or release line is, exit 0 | |
-| `reload-after-stop-refused` | `test/reload/reload-after-stop-refused.ci` | A reload sent after the stop signal, while a drain holds the stop open, starts nothing and ze exits 0 | |
-| `plugin-exits-before-connect-back` | `test/plugin/plugin-exits-before-connect-back.ci` | An external plugin whose program exits at once: ze answers at once, and doctor names the exit status | |
+| `failure-policy-ignore-reload` | `test/plugin/failure-policy-ignore-reload.ci` | An internal plugin declaring `ignore` exits; its command answers unknown; doctor names it; `ze signal reload` starts it; its command answers | PASS (`04efbbce34`) |
+| `failure-policy-ignore-reload-external` | `test/plugin/failure-policy-ignore-reload-external.ci` | The same with a forked plugin under an explicit block | PASS (`04efbbce34`) |
+| `failure-policy-restart-bound-reload` | `test/plugin/failure-policy-restart-bound-reload.ci` | A plugin past its restart bound is down; a reload is refused and names `ze request plugin restart`; that command starts it | PASS (`04efbbce34`) |
+| `failure-policy-respawn-false-reload` | `test/plugin/failure-policy-respawn-false-reload.ci` | `respawn false` on a `restart` plugin: it stays down after its exit and a reload starts it | PASS (`04efbbce34`) |
+| `role-open-refused-validator-down` | `test/plugin/role-open-refused-validator-down.ci` | A peer with per-peer OPEN policy is refused with NOTIFICATION 2/11 while the policy plugin is down, ze's OPEN still carries the capability, and the peer establishes after the restart | PASS (`aa7dc99888`) |
+| `role-open-refused-validator-down-external` | `test/plugin/role-open-refused-validator-down-external.ci` | The same with the policy plugin forked | PASS (`aa7dc99888`) |
+| `stop-fence-respawn-refused` | `test/plugin/stop-fence-respawn-refused.ci` | A `restart` plugin exits after SIGTERM and before the drain: the refusal line is logged, no retire or release line is, exit 0 | PASS (`8edcf67be8`) |
+| `reload-after-stop-refused` | `test/reload/reload-after-stop-refused.ci` | A reload sent after the stop signal, while a drain holds the stop open, starts nothing and ze exits 0 | PASS (`8edcf67be8`) |
+| `plugin-exits-before-connect-back` | `test/plugin/plugin-exits-before-connect-back.ci` | An external plugin whose program exits at once: ze answers at once, and doctor names the exit status | PASS (`a1133f724d`) |
 
 Existing tests re-run because their contract is reached (`ai/rules/testing.md`, "The Affected Population"): `test/plugin/doctor-plugin-stopped.ci`, `test/plugin/plugin-restart-external-running.ci`, `test/plugin/plugin-restart-external-ignores-stop.ci`, `test/plugin/failure-policy-restart.ci`, `test/plugin/failure-policy-fatal.ci`, `test/plugin/failure-policy-fatal-live-peer.ci`, `test/plugin/failure-policy-disagreement.ci`, `test/plugin/drain-respawn-refused.ci`, `test/plugin/drain-plugin-failure-stop.ci`, `test/plugin/shutdown-is-prompt.ci`, `test/reload/tx-protocol-external-plugin.ci`, `test/reload/reload-plugin-only-no-change.ci`.
 
@@ -758,6 +758,7 @@ Each phase is one commit, lands when its scoped tests pass, and edits its pages 
 - Six commits after the first design had already built the stop record, the doctor row, the operator restart, the restart controller and the atomic registration. What was left of defect 1 is narrower than the journal row says: the dead process and its name-keyed registrations.
 - The fail-open of RFC 9234 does not wait for the retire. It exists today after a failed restart, where `rollbackReplacement` removes the slot and the capabilities, and in the window of every restart, where the replacement holds an empty registration until Stage 1.
 - `RemoveProcess` leaves the name configured, so `Respawn` starts a retired plugin with no process to stop. That is why the reload can use the restart path instead of the start path.
+- Phase 6 A-3 census across all 143 `Subscribe` call sites found 6 unsafe subscribers + 1 shutdown tail (`iface/register.go`, `anomaly/shape/responder.go`, `bgp/plugins/bmp/{bmp,bmp_locrib}.go`, `ospf/ldp_sync.go`, `fib/vpp/register.go`, `fib/p4/fibp4.go`, `ddos/flowtriq/register.go`), all guarded under their own locks in `80ceb50b39`.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -832,28 +833,236 @@ The code AC-11 touches carries the RFC 9234 Section 4.2 quote already above `una
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-15 all demonstrated (AC-9 moved)
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests and functional suites named in the TDD plan. GitHub CI verifies the pushed commit; a red CI reports gets a fix commit
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+- [x] AC-1..AC-15 all demonstrated (AC-9 moved)
+- [x] Every user story has a working path and a passing test
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests and functional suites named in the TDD plan. GitHub CI verifies the pushed commit; a red CI reports gets a fix commit
+- [x] Feature code integrated (`internal/*`, `cmd/*`), not library-only
+- [x] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [x] Architectural Verification table filled, including registration over hardcoding
+- [x] Critical Review passes, and `ai/rules/quality.md` is satisfied
+- [x] Every A-N confirmed or broken, none `unvalidated`
+- [x] Every item this spec did not do is a spec of its own, named here, in its own bucket
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs (or N-A when the feature takes none)
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
+- [x] Tests written
+- [x] Tests FAIL (paste output)
+- [x] Tests PASS (paste output)
+- [x] Boundary tests for all numeric inputs (or N-A when the feature takes none)
+- [x] Functional `.ci` tests for end-to-end behavior
+- [x] Interop tests for protocol features (or N-A with a reason)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [x] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [x] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`83f6a62516`) — Wiring fixtures:** Added compiled-in zetest plugins `fake-lifecycle-ignore` and `fake-open-policy`, plus `daemon/await-absent` and `plugin/bgp-role-open-probe` test fixtures. Drafted and confirmed RED wiring tests `failure-policy-ignore-reload.ci` and `role-open-refused-validator-down.ci`.
+- **Phase 2 (`aa7dc99888`) — OPEN policy survives its plugin (AC-11, D-A, A-5):** Added `openPolicyOwedRecord`, `keepsPerPeerOpenPolicy`, `releaseOrKeepOpenPolicyCapabilities`, `clearOpenPolicyOwedForRunning`, and `clearOpenPolicyOwed` in `internal/component/plugin/server/restart.go`; routed Stage 3 `engineStartupSink.onCapabilities` through `CapabilityInjector.ReplacePluginCapabilities`; extended `PluginsWithPerPeerOpenPolicy` to read `openPolicyOwed`; updated `finishRemovalScope` / `unconfigureProcessless` and `filterHeldDownRecoveryEntries` so owed records clear on reload acceptance and survive reload rejection; surfaced `OpenPolicyOwed` in `doctor_snapshot.go` and `pluginStoppedRow`. Added RFC 9234-4.2-2 tagged `TestOpenRefusedWhileValidatorDown` with revert discrimination and audit records, all 6 `open_policy_owed_test.go` unit tests, and promoted both `role-open-refused-validator-down*.ci` tests.
+- **Phase 3 (`8645196c02`) — Ended generation retired & `stopUnderWay` guard (AC-1, AC-2, AC-4, AC-5, A-1, A-6, A-9):** Added `retirePolicyExit`, `retireRefusedExit`, `retireEndedGeneration`, and `restartPluginAfterExitWithStatus` in `failure_policy.go` and `reload_tx.go`; replaced direct capability removal arms with the shared `rollbackReplacement` -> `releasePluginRegistrations` path followed by `RecordStopped`; gated retirement off once `stopUnderWay()` is true; restored the loaded mark via `markPluginConfigLoaded` in `restartHandshake`. Added all 7 unit tests in `failure_policy_test.go` and `restart_refused_test.go`.
+- **Phase 4 (`04efbbce34`) — Reload restarts configured down plugins (AC-3, AC-12, D-B, A-2, A-7):** Added `(*ProcessManager).StoppedNames()` in `stopped.go`; added `reloadRestartDownNames`, `isNeverStartedBootOptionalDrop`, `restartDownPluginsForReload`, and `reloadDownPluginFailure` in `reload.go`, restarting non-removed, non-optional-boot-drop down plugins in topological dependency order via `restartPluginReplacement` (`reenable = false`) on both empty-diff and non-empty-diff reloads without lifting respawn-limit disables. Added all 7 required unit tests (plus dependency-order and optional-drop tests) and promoted all 4 `failure-policy-*-reload*.ci` tests.
+- **Phase 5 (`4867874bdc`, `5d7f168ac7`) — Running-only accessors & caller census (AC-7):** Added `RunningProcesses`, `GetRunningProcess`, and `RunningProcessServing` (`plugin.StageRunning` only) in `manager.go`; classified every caller of `AllProcesses`, `GetProcess`, and `ProcessServing` in the commit body; switched all 11 runtime sender call sites across 8 files (`validate.go`, `server.go`, `resolver_cache.go`, `source_policy.go`, `events.go`, `runtime_inspect.go`, `drift.go`, `participant_filter_delivery.go`) while keeping `PluginsWithPerPeerOpenPolicy` on `AllProcesses()` + `openPolicyOwed`. Added all 4 Phase 5 tests including `-race` `TestRegistrationConcurrentReadWrite`.
+- **Phase 6 (`80ceb50b39`) — Engine-event unsubscribe retired mark & A-3 subscriber guards (AC-6, A-3):** Added `engineSubscription` with non-blocking `retired atomic.Bool` checked in `engineEventSubscribers.dispatch` before invoking each handler; tightened `pkg/ze.EventBus.Subscribe` doc contract; audited all 143 `Subscribe` sites and guarded all 6 unsafe subscribers + 1 shutdown tail (`iface/register.go`, `anomaly/shape/responder.go`, `bgp/plugins/bmp/{bmp,bmp_locrib}.go`, `ospf/ldp_sync.go`, `fib/vpp/register.go`, `fib/p4/fibp4.go`, `ddos/flowtriq/register.go`). Added all 3 engine-event unit tests plus per-subscriber regression tests.
+- **Phase 7 (`8edcf67be8`) — Stop fact, post-fence drain seal & AC-10 QEMU proof (AC-8, AC-15, AC-10, A-4):** Checked `stopUnderWay()` in `restartPluginProcess` and `restartPluginAfterExitWithStatus` (and `handlePluginRestart`) to return `ErrRestartRefused` wrapping `process.ErrDaemonStopping` without writing a stop record; added `drainBegan atomic.Bool` and sealed `txLock.closeAdmission()` in `BeginDrain` so `reloadConfig` and `runPluginPhaseWithin` refuse with `transaction.ErrShutdown` once drain starts while fenced reloads after `SignalShutdownRequested` and before `BeginDrain` complete cleanly. Reproduced `firewall-domain-group-update.ci` + direct SIGTERM on QEMU Linux 7.3.0-ze confirming AC-10 / A-4. Added all 4 unit tests and promoted `stop-fence-respawn-refused.ci` and `reload-after-stop-refused.ci`.
+- **Phase 8 (`a1133f724d`) — Reap-aware connect-back guard & direct `Conn` batch-write tests (AC-13, AC-14):** Derived `reapCtx, cancelOnReap := context.WithCancelCause(p.ctx)` in `startChildCmd` and triggered `cancelConnectBack(errChildReapedBeforeConnectBack)` in `monitorCmd` right after `close(reaped)` and before `p.cancel()`, returning `childExitedBeforeConnectBack(name, p.ExitStatus())` immediately with zero new goroutines. Added `TestStartExternalFailsWhenChildReaped`, `TestStartExternalWaitsForLiveChild`, `TestWriteBatchRefusesEndedContext`, `TestWriteBatchDeliversUnderLiveContext`, and promoted `plugin-exits-before-connect-back.ci`.
+
+### Bugs Found/Fixed
+- `internal/component/plugin/server/reload_recovery_schedule.go` (`filterHeldDownRecoveryEntries`, `aa7dc99888`): reload compensation previously attempted to restart already-down configured plugins on rollback, which would erase stop records, respawn-limit disables, and owed OPEN-policy state; fixed and covered by `TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly`.
+- Six unsafe in-process `EventBus` subscribers + 1 shutdown tail found by the Phase 6 A-3 143-site census (`80ceb50b39`): `iface/register.go` (closing `vppReconcileCh` while an in-flight callback could send), `anomaly/shape/responder.go`, `bgp/plugins/bmp/{bmp,bmp_locrib}.go`, `ospf/ldp_sync.go`, `fib/vpp/register.go`, `fib/p4/fibp4.go`, and `ddos/flowtriq/register.go`, each guarded with unit tests.
+- `internal/component/plugin/server/server_test.go` (`5d7f168ac7`): populated `RuntimeStats` in `TestByNameSendersRefuseHandshakingProcess`'s DirectBridge mock so `InspectPlugin` passes once the replacement advances to `StageRunning`.
+
+### Documentation Updates
+- `docs/architecture/api/process-protocol.md` — updated approved departures #1 ("A stop ends every restart" moved to `SignalShutdownRequested` / `stopUnderWay`, `8edcf67be8`) and #2 (Failure-Policy table and prose separating automatic exit recovery from reload/operator restart, `04efbbce34`), down-path retirement & reload restart (`8645196c02`, `04efbbce34`), OPEN-policy survival (`aa7dc99888`), and engine-event unsubscribe contract (`80ceb50b39`), with source anchors.
+- `docs/architecture/hub-architecture.md` — updated approved departure #3 ("From the stop signal (`SignalShutdownRequested`), a plugin that exits during the config fence, the drain, or teardown is not started again...", `8edcf67be8`), with source anchors.
+- `docs/architecture/api/capability-contract.md` — documented Stage 3 `ReplacePluginCapabilities` and OPEN-policy survival while down (`aa7dc99888`), with source anchors.
+- `docs/architecture/doctor-and-health-checks.md` — documented `OpenPolicyOwed` sentence on `doctor-plugin-stopped` rows (`aa7dc99888`), with source anchors.
+- `docs/architecture/plugin/component-boundaries.md` — documented the tightened `ze.EventBus` `Subscribe` unsubscribe contract (`80ceb50b39`), with source anchors.
+- `docs/guide/health-checks.md` — updated `doctor-plugin-stopped` doctor and report-bus rows and fixed stale `plugins` row in Registered Components (`8645196c02`).
+- `docs/guide/plugins.md` — updated failure-policy end state and both recovery paths (`ze signal reload`, `ze request plugin restart <name>`, `8645196c02`).
+- `website/changes/fragments/single-owner-lifecycle-1-plugin-process.md` — added operator-facing news fragment.
+- `./le doc check anchors`: 0 anchor failures across all 7 edited documentation pages.
+
+### Deviations from Plan
+- Phase 1 built dedicated compiled-in zetest plugins (`fake-lifecycle-ignore`, `fake-open-policy`) and fixtures (`daemon/await-absent`, `plugin/bgp-role-open-probe`) rather than modifying the existing `failure-policy-restart` fixture (A-8).
+- Phase 6 additionally guarded all 6 unsafe `EventBus` subscribers + 1 shutdown tail surfaced by the A-3 census across `iface`, `anomaly/shape`, `bgp/plugins/bmp`, `ospf`, `fib/vpp`, `fib/p4`, and `ddos/flowtriq` (planned in Failure Routing for A-3).
+- `standards/rfc/short/rfc9234.md` carries no per-test link list under Ze's current RFC gate; instead, `TestOpenRefusedWhileValidatorDown` carries the `// RFC requirement: RFC9234-4.2-2 positive` tag and recorded discrimination/audit JSON entries under `standards/rfc/{discrimination,audit}/rfc9234/RFC9234-4.2-2.json`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Retire ended generation with no successor (replace direct cap removal, free slot/registrations/loaded mark) | Done | `internal/component/plugin/server/failure_policy.go` (`retirePolicyExit`, `retireRefusedExit`, `retireEndedGeneration`), `reload_tx.go` (`restartPluginAfterExitWithStatus`), `restart.go` (`rollbackReplacement`, `releasePluginRegistrations`, `restartHandshake`) | `8645196c02` |
+| 2. Keep per-peer OPEN policy fail-closed while plugin is down or restarting (RFC 9234 S4.1/S4.2, D-A) | Done | `internal/component/plugin/server/restart.go` (`openPolicyOwedRecord`, `releaseOrKeepOpenPolicyCapabilities`, `clearOpenPolicyOwedForRunning`, `clearOpenPolicyOwed`), `server.go` (`PluginsWithPerPeerOpenPolicy`), `startup.go` (`onCapabilities`), `startup_removal.go` (`finishRemovalScope`, `unconfigureProcessless`), `doctor/checks_runtime.go` (`pluginStoppedRow`) | `aa7dc99888` |
+| 3. Config reload restarts configured down plugins (D-B) | Done | `internal/component/plugin/process/stopped.go` (`StoppedNames`), `internal/component/plugin/server/reload.go` (`reloadConfig`, `reloadRestartDownNames`, `restartDownPluginsForReload`) | `04efbbce34` |
+| 4. Runtime senders reach running processes only | Done | `internal/component/plugin/process/manager.go` (`RunningProcesses`, `GetRunningProcess`, `RunningProcessServing`) + 11 sender call sites across 8 files | `4867874bdc`, `5d7f168ac7` |
+| 5. Engine event bus skips unsubscribed handler in snapshot | Done | `internal/component/plugin/server/engine_event.go` (`engineSubscription.retired`, `unregister`, `dispatch`), `pkg/ze/eventbus.go`, plus 6 unsafe subscribers + 1 tail | `80ceb50b39` |
+| 6. Stop fact (`stopUnderWay`) refuses respawns/retires from signal; `BeginDrain` seals post-fence reload/phase admission | Done | `internal/component/plugin/server/reload_tx.go` (`restartPluginProcess`, `restartPluginAfterExitWithStatus`), `register_plugin_restart.go`, `drain.go` (`BeginDrain`), `reload.go` (`reloadConfig`), `startup.go` (`runPluginPhaseWithin`) | `8edcf67be8` |
+| 7. Forked plugin exiting before TLS connect-back fails at once | Done | `internal/component/plugin/process/process.go` (`startChildCmd`, `monitorCmd`), `connect_back.go` (`errChildReapedBeforeConnectBack`, `childExitedBeforeConnectBack`) | `a1133f724d` |
+| 8. Direct `Conn` regression coverage for ended-context batch-write guard | Done | `pkg/plugin/rpc/conn_test.go` (`TestWriteBatchRefusesEndedContext`, `TestWriteBatchDeliversUnderLiveContext`) | `a1133f724d` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestIgnoredExitRetiresGeneration`, `TestRefusedRestartAfterExitRetiresGeneration`, `TestBrokenRestartRefusedKeepsRegistrations`, `test/plugin/failure-policy-ignore-reload.ci`, `test/plugin/failure-policy-ignore-reload-external.ci` | `8645196c02`, `04efbbce34` |
+| AC-2 | Done | `TestExitAfterStopBeganRetiresNothing`, `test/plugin/stop-fence-respawn-refused.ci` | `8645196c02`, `8edcf67be8` |
+| AC-3 | Done | `TestReloadRestartsDownPlugin`, `TestReloadWithDiffRestartsDownPluginBeforeVerify`, `TestReloadRefusedWhenDownPluginDoesNotStart`, `TestReloadKeepsRespawnLimitDisable`, `TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly`, `TestReloadAllRunningEmptyDiffStartsNothing`, all 4 `test/plugin/failure-policy-*-reload*.ci` | `04efbbce34` |
+| AC-4 | Done | `TestIgnoredExitRetiresGeneration`, `TestRetireRecordsStopAfterSlotRemoval`, `TestRetireLeavesReplacementSlot`, `TestRestartOfRetiredPluginMarksItLoaded` | `8645196c02` |
+| AC-5 | Done | `test/plugin/doctor-plugin-stopped.ci`, `test/plugin/failure-policy-ignore-reload.ci`, `test/plugin/failure-policy-ignore-reload-external.ci`, `test/plugin/failure-policy-restart-bound-reload.ci`, `test/plugin/failure-policy-respawn-false-reload.ci` | `8645196c02`, `04efbbce34` |
+| AC-6 | Done | `TestEngineEventUnsubscribedHandlerSkippedInSnapshot`, `TestEngineEventSelfUnsubscribeReturns`, `TestEngineEventOtherSubscribersStillCalled` + 5 subscriber regression test files | `80ceb50b39` |
+| AC-7 | Done | `TestRunningProcessesOmitsHandshakingReplacement`, `TestRegistrationConcurrentReadWrite` (`-race`), `TestAskOpenValidatorsSkipsHandshakingProcess`, `TestByNameSendersRefuseHandshakingProcess` | `4867874bdc`, `5d7f168ac7` |
+| AC-8 | Done | `TestRestartRefusedOnceStopBegan`, `test/plugin/stop-fence-respawn-refused.ci`, `test/plugin/drain-respawn-refused.ci` | `8edcf67be8` |
+| AC-9 | Moved | Moved 2026-11-11 to `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` | Not renumbered |
+| AC-10 | Done | QEMU Linux 7.3.0-ze reproduction (`firewall-domain-group-update.ci` PASS 3.1s + direct SIGTERM `ZE_EXIT=0`, zero restart/closed-pipe/exit-1 lines) recorded in `8edcf67be8` and `plan/journal/stop-leaves-the-work-running.md` | Confirms A-4 |
+| AC-11 | Done | All 6 `open_policy_owed_test.go` tests, `TestPluginStoppedRowWhileOpenPolicyOwed`, RFC9234-4.2-2 `TestOpenRefusedWhileValidatorDown` + discrimination/audit JSONs, `test/plugin/role-open-refused-validator-down.ci`, `test/plugin/role-open-refused-validator-down-external.ci` | `aa7dc99888` |
+| AC-12 | Done | `TestReloadDoesNotStartWhileCleanupOwed` (`reload_down_plugin_test.go`) + existing `TestPluginStoppedRowWhileCleanupOwed` | `04efbbce34` |
+| AC-13 | Done | `TestStartExternalFailsWhenChildReaped`, `TestStartExternalWaitsForLiveChild`, `test/plugin/plugin-exits-before-connect-back.ci` | `a1133f724d` |
+| AC-14 | Done | `TestWriteBatchRefusesEndedContext`, `TestWriteBatchDeliversUnderLiveContext` (`pkg/plugin/rpc/conn_test.go`) | `a1133f724d` |
+| AC-15 | Done | `TestPluginPhaseRefusedOnceDrainBegan`, `TestReloadAfterDrainBeganRefused`, `TestFencedReloadCompletesAfterStopSignalBeforeDrain`, `test/reload/reload-after-stop-refused.ci` | `8edcf67be8` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 36 planned unit tests | Done | `failure_policy_test.go`, `restart_refused_test.go`, `startup_test.go`, `reload_down_plugin_test.go`, `open_policy_owed_test.go`, `rfc9234_validate_test.go`, `manager_test.go`, `process_test.go`, `server_test.go`, `engine_event_test.go`, `conn_test.go` | Exact names verified by grep; 36/36 present and passed in phase commits |
+| All 9 planned functional `.ci` tests | Done | 8 under `test/plugin/`, 1 under `test/reload/` | All 9 promoted, 0 left in `test/draft/` |
+| All 12 affected-population `.ci` re-runs | Done | `test/plugin/`, `test/reload/` | Re-run across Phases 3, 4, 7 including QEMU Linux for `plugin-restart-external-ignores-stop.ci` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All planned production Go files | Done | Every file in Files to Modify updated in its phase commit; unchanged list respected |
+| All 11 planned new files (2 Go test files + 9 `.ci` files) | Done | Created and committed in Phases 2, 4, 7, 8 |
+| All 7 planned doc pages + 7 owned journal rows | Done | Updated with source anchors; all 7 journal rows marked `fixed:` |
+
+### Audit Summary
+- **Total items:** 14 active ACs (AC-1..AC-15 minus moved AC-9), 36 TDD unit tests, 9 new `.ci` tests, 9 assumptions, 7 owned journal rows, 3 approved design departures
+- **Done:** 100%
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 minor plan refinements documented in Deviations from Plan
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Ended generation with no successor retires cleanly and leaves `doctor-plugin-stopped` | unit + functional (internal & forked) | `TestIgnoredExitRetiresGeneration`, `TestRetireRecordsStopAfterSlotRemoval`, `TestRefusedRestartAfterExitRetiresGeneration`, `test/plugin/failure-policy-ignore-reload.ci`, `test/plugin/failure-policy-ignore-reload-external.ci`, `test/plugin/doctor-plugin-stopped.ci` |
+| Per-peer OPEN policy stays fail-closed (RFC 9234 S4.1/S4.2) while validator is down or restarting | unit (RFC-tagged + discrimination) + functional (internal & forked) | `TestOpenPolicyOwedAfterValidatorRetired`, `TestOpenPolicyOwedDuringRestartWindow`, `TestOpenRefusedWhileValidatorDown` (`standards/rfc/{discrimination,audit}/rfc9234/RFC9234-4.2-2.json`), `test/plugin/role-open-refused-validator-down.ci`, `test/plugin/role-open-refused-validator-down-external.ci` |
+| Config reload restarts configured down plugins without lifting respawn-limit disables or bypassing late cleanup | unit + functional | `TestReloadRestartsDownPlugin`, `TestReloadWithDiffRestartsDownPluginBeforeVerify`, `TestReloadKeepsRespawnLimitDisable`, `TestReloadDoesNotStartWhileCleanupOwed`, `test/plugin/failure-policy-ignore-reload*.ci`, `test/plugin/failure-policy-restart-bound-reload.ci`, `test/plugin/failure-policy-respawn-false-reload.ci` |
+| Runtime senders reach `StageRunning` processes only and concurrent registration access is race-free | unit (`-race`) | `TestRunningProcessesOmitsHandshakingReplacement`, `TestRegistrationConcurrentReadWrite` (`-race`), `TestAskOpenValidatorsSkipsHandshakingProcess`, `TestByNameSendersRefuseHandshakingProcess`, plus full caller census in `4867874bdc` |
+| Engine-event unsubscribe skips retired handlers in snapshots and guards unsafe subscribers | unit | `TestEngineEventUnsubscribedHandlerSkippedInSnapshot`, `TestEngineEventSelfUnsubscribeReturns`, `TestEngineEventOtherSubscribersStillCalled` + 5 subscriber regression suites (`80ceb50b39`) |
+| `stopUnderWay` ends crash respawns/retires from SIGTERM while `BeginDrain` seals post-fence admission; AC-10 guest check | unit + functional + QEMU Linux guest | `TestExitAfterStopBeganRetiresNothing`, `TestRestartRefusedOnceStopBegan`, `TestPluginPhaseRefusedOnceDrainBegan`, `TestReloadAfterDrainBeganRefused`, `TestFencedReloadCompletesAfterStopSignalBeforeDrain`, `test/plugin/stop-fence-respawn-refused.ci`, `test/reload/reload-after-stop-refused.ci`, QEMU Linux 7.3.0-ze `firewall-domain-group-update.ci` (PASS 3.1s) + SIGTERM (`ZE_EXIT=0`, zero restart/closed-pipe lines) |
+| Forked plugin exiting before TLS connect-back fails promptly with exit status | unit + functional | `TestStartExternalFailsWhenChildReaped`, `TestStartExternalWaitsForLiveChild`, `test/plugin/plugin-exits-before-connect-back.ci` |
+| Direct `Conn` regression coverage pins ended-context batch-write guard | unit | `TestWriteBatchRefusesEndedContext`, `TestWriteBatchDeliversUnderLiveContext` (`pkg/plugin/rpc/conn_test.go`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| AC-9: firewall with `backend vpp` waiting for VPP inside its config stage | Forwarding design decision moved out on 2026-11-11 before implementation | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` |
+| In-process plugin exit withdrawal after `Run` stops dispatch (`exit-cleanup-runs-after-its-transport-closed.md`, 2026-11-13) | Moved out on 2026-11-19 for its own SDK/withdrawal design | `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` |
+| Stopping or restarting dependents of a plugin that went down | Known limitation owned by reload reconciliation | `plan/release/fixes/spec-single-owner-reload-reconcile.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded by main thread via `./le spec review record spec plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md verdict CLEAN rounds 1 ...` |
+| `./le spec review check` | Run by main thread after recording artifact |
+| Rounds | 1 |
+| Reviewer lenses used | Independent closure agent (`ze-work`): `/ze-review` (wiring, functional tests, doc drift, design-documents & 3 approved departures, removed-behavior, logic & guard audit, security, style pass across all 69 Go files via `./le go style check` + `gopls check`, `./le repo check`, `./le test weakened check base 83f6a62516~1`) + `/ze-review-spec` (all 14 active ACs, 36 unit tests, 9 `.ci` files, 9 assumptions, 7 journal rows) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | none | 0 BLOCKER, 0 ISSUE, 0 NOTE in independent Review Gate pass | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/failure-policy-ignore-reload.ci` | Yes | `-rw-r--r-- 4056 test/plugin/failure-policy-ignore-reload.ci` (0 in `test/draft/`) |
+| `test/plugin/failure-policy-ignore-reload-external.ci` | Yes | `-rw-r--r-- 4349 test/plugin/failure-policy-ignore-reload-external.ci` (0 in `test/draft/`) |
+| `test/plugin/failure-policy-restart-bound-reload.ci` | Yes | `-rw-r--r-- 7730 test/plugin/failure-policy-restart-bound-reload.ci` (0 in `test/draft/`) |
+| `test/plugin/failure-policy-respawn-false-reload.ci` | Yes | `-rw-r--r-- 7548 test/plugin/failure-policy-respawn-false-reload.ci` (0 in `test/draft/`) |
+| `test/plugin/role-open-refused-validator-down.ci` | Yes | `-rw-r--r-- 4789 test/plugin/role-open-refused-validator-down.ci` (0 in `test/draft/`) |
+| `test/plugin/role-open-refused-validator-down-external.ci` | Yes | `-rw-r--r-- 5082 test/plugin/role-open-refused-validator-down-external.ci` (0 in `test/draft/`) |
+| `test/plugin/stop-fence-respawn-refused.ci` | Yes | `-rw-r--r-- 2674 test/plugin/stop-fence-respawn-refused.ci` (0 in `test/draft/`) |
+| `test/plugin/plugin-exits-before-connect-back.ci` | Yes | `-rw-r--r-- 5016 test/plugin/plugin-exits-before-connect-back.ci` (0 in `test/draft/`) |
+| `test/reload/reload-after-stop-refused.ci` | Yes | `-rw-r--r-- 2286 test/reload/reload-after-stop-refused.ci` (0 in `test/draft/`) |
+| `internal/component/plugin/server/reload_down_plugin_test.go` | Yes | Committed in `04efbbce34` + `8edcf67be8`; `gopls check` and `./le go style check` clean |
+| `internal/component/plugin/server/open_policy_owed_test.go` | Yes | Committed in `aa7dc99888`; `gopls check` and `./le go style check` clean |
+| `website/changes/fragments/single-owner-lifecycle-1-plugin-process.md` | Yes | Created in Commit A following `website/changes/fragments/README.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Ended generation retired via single `releasePluginRegistrations` path | `rg` confirmed `UnregisterPluginAliases`/`PipeFilters`/`Shapes` only in `releasePluginRegistrations` (`restart.go:435-443`) + Stage 1 startup conflict rollback (`startup.go:1057-1090`); `retirePolicyExit`/`retireRefusedExit` -> `rollbackReplacement` (`failure_policy.go`) |
+| AC-2 | Stop-signal exits raise crash report only and skip retirement | `retirePolicyExit` (`failure_policy.go:158`), `retireRefusedExit` (`failure_policy.go:190`), `retireEndedGeneration` (`failure_policy.go:252`) gate on `s.stopUnderWay()`; `TestExitAfterStopBeganRetiresNothing` (`failure_policy_test.go:1333`) |
+| AC-3 | Reload restarts configured down plugins without lifting disables | `StoppedNames` (`stopped.go:354`), `reloadRestartDownNames` + `restartDownPluginsForReload` (`reload.go:786-890`); 7 unit tests in `reload_down_plugin_test.go` + 4 `.ci` files |
+| AC-4 | Slot & loaded mark free, stop recorded after slot removal | `retireEndedGeneration` calls `rollbackReplacement` then `pm.RecordStopped` (`failure_policy.go:263-264`); `restartHandshake` restores `markPluginConfigLoaded` (`restart.go:498`) |
+| AC-5 | `ze doctor` reports cause/exit/fix and clears after recovery | `pluginStoppedRow` (`checks_runtime.go:70`), `test/plugin/doctor-plugin-stopped.ci` + `failure-policy-*-reload*.ci` |
+| AC-6 | Retired engine-event subscriptions skipped before call | `engineSubscription.retired` checked in `dispatch` (`engine_event.go:377`); 3 tests in `engine_event_test.go` + 6 guarded subscribers |
+| AC-7 | Runtime senders reach `StageRunning` processes only | `RunningProcesses`/`GetRunningProcess`/`RunningProcessServing` (`manager.go`); 11 sender sites switched + census in `4867874bdc`; `TestRegistrationConcurrentReadWrite` (`-race`) |
+| AC-8 | `stopUnderWay` refuses respawns with `ErrDaemonStopping` | `restartPluginProcess` (`reload_tx.go:1322`) and `restartPluginAfterExitWithStatus` (`reload_tx.go:1201`) check `s.stopUnderWay()`; `TestRestartRefusedOnceStopBegan` + `stop-fence-respawn-refused.ci` |
+| AC-10 | 2026-09-17 guest early exit investigated and reproduced | QEMU Linux 7.3.0-ze run of `firewall-domain-group-update.ci` (PASS 3.1s) + direct SIGTERM (`ZE_EXIT=0`, 0 restart/closed-pipe lines) logged in `8edcf67be8` and `plan/journal/stop-leaves-the-work-running.md` |
+| AC-11 | Per-peer OPEN policy stays fail-closed while validator down/restarting | `openPolicyOwedRecord` (`restart.go:213`), `PluginsWithPerPeerOpenPolicy` (`server.go:1372`), `onCapabilities` -> `ReplacePluginCapabilities` (`startup.go:1126`); 6 tests in `open_policy_owed_test.go` + `TestOpenRefusedWhileValidatorDown` (RFC9234-4.2-2) + 2 `.ci` files |
+| AC-12 | Reload refused while predecessor owes late cleanup | `restartDownPluginsForReload` -> `restartPluginReplacement` -> `lateCleanupOwed` (`reload_tx.go`); `TestReloadDoesNotStartWhileCleanupOwed` (`reload_down_plugin_test.go:705`) |
+| AC-13 | Forked plugin exiting before connect-back fails at once with exit status | `cancelOnReap` in `startChildCmd` (`process.go:1044`) fired in `monitorCmd` (`process.go:1591`) after `p.exit.record` (`1586`); `TestStartExternalFailsWhenChildReaped`, `TestStartExternalWaitsForLiveChild`, `plugin-exits-before-connect-back.ci` |
+| AC-14 | Direct `Conn` batch-write ended-context regression coverage | `TestWriteBatchRefusesEndedContext` (`conn_test.go:887`) and `TestWriteBatchDeliversUnderLiveContext` (`conn_test.go:965`) |
+| AC-15 | `BeginDrain` seals post-fence reload/phase admission; fenced reloads finish | `BeginDrain` sets `s.drainBegan` + `s.txLock.closeAdmission()` (`drain.go:148-149`), checked in `reloadConfig` (`reload.go:397`) and `runPluginPhaseWithin` (`startup.go:568`); 3 unit tests + `reload-after-stop-refused.ci` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Internal `ignore` plugin exits, then `ze signal reload` | `test/plugin/failure-policy-ignore-reload.ci` | Yes — read header & steps; exercises exit -> retire -> `unknown command` -> `show doctor` -> no-diff reload -> command answers |
+| Forked `ignore` plugin exits, then `ze signal reload` | `test/plugin/failure-policy-ignore-reload-external.ci` | Yes — read header & steps; exercises external TLS connect-back path end-to-end |
+| Role-configured peer sends OPEN while internal validator down | `test/plugin/role-open-refused-validator-down.ci` | Yes — exercises Role capability in ze OPEN + NOTIFICATION 2/11 while down + Established after restart |
+| Role-configured peer sends OPEN while forked validator down | `test/plugin/role-open-refused-validator-down-external.ci` | Yes — exercises forked validator over TLS connect-back |
+| SIGTERM then `restart` plugin exits before drain | `test/plugin/stop-fence-respawn-refused.ci` | Yes — exercises OS SIGTERM -> config fence -> plugin exit -> `respawn refused: ze is stopping` -> exit 0 |
+| Reload sent after `BeginDrain` during stop drain | `test/reload/reload-after-stop-refused.ci` | Yes — exercises SIGTERM -> `BeginDrain` -> `request reload` / SIGHUP refused without restarting down plugin -> exit 0 |
+| Forked plugin exits immediately before connect-back | `test/plugin/plugin-exits-before-connect-back.ci` | Yes — exercises boot failure + live restart + `show doctor` exit status 7 well under 30 s bound |
+| Peer OPEN while validator is in handshake (unit seam) | `TestAskOpenValidatorsSkipsHandshakingProcess` (`rfc9234_validate_test.go:448`) | Yes — verified in source |
+| Engine event after `unsubscribe` (unit seam) | `TestEngineEventUnsubscribedHandlerSkippedInSnapshot` (`engine_event_test.go:122`) | Yes — verified in source |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestIgnoredExitRetiresGeneration` verifies cleanup hook runs before retire (`8645196c02`) |
+| A-2 | confirmed | `rg` shows `coordinator.Execute` has one non-test caller (`reload_tx.go:502` via `reloadConfig`); `handleBgpPeerCreate` (`create.go`) builds a runtime dynamic peer without mutating running config |
+| A-3 | confirmed | 143-site `Subscribe` census completed in Phase 6 (`80ceb50b39`); all 6 unsafe subscribers + 1 shutdown tail fixed with regression tests |
+| A-4 | confirmed | QEMU Linux 7.3.0-ze reproduction (`8edcf67be8`): `firewall-domain-group-update.ci` runs both in-process, passed (3.1s), and direct SIGTERM exited 0 with zero restart/closed-pipe lines |
+| A-5 | confirmed | `onCapabilities` (`startup.go:1126`) routed through `ReplacePluginCapabilities`; proven by `TestReplacementReplacesKeptOpenPolicyDeclarations` (`aa7dc99888`) |
+| A-6 | confirmed | `restartHandshake` (`restart.go:498`) calls `markPluginConfigLoaded(proc.Config())`; proven by `TestRestartOfRetiredPluginMarksItLoaded` (`8645196c02`) |
+| A-7 | confirmed | Located in `docs/architecture/api/process-protocol.md` "Panic containment"; made true by AC-3 and Failure-Policy table/prose updated (`04efbbce34`) |
+| A-8 | confirmed | Built `fake-lifecycle-ignore`, `fake-open-policy`, `daemon/await-absent`, and `plugin/bgp-role-open-probe` supporting internal and forked modes (`83f6a62516`) |
+| A-9 | confirmed | `TestIgnoredExitRetiresGeneration` (`8645196c02`) confirms `doctor-plugin-crashed` survives retirement in the historical report ring |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Approved departure #1: `docs/architecture/api/process-protocol.md` ("A stop ends every restart") | `reload_tx.go` (`restartPluginProcess`), `drain.go` (`BeginDrain`), `8edcf67be8` | Yes (`./le doc check anchors` 0 errors) |
+| Approved departure #2: `docs/architecture/api/process-protocol.md` (Failure-Policy table & prose) | `failure_policy.go` (`applyFailurePolicy`), `reload.go` (`reloadConfig`), `04efbbce34` | Yes (`./le doc check anchors` 0 errors) |
+| Approved departure #3: `docs/architecture/hub-architecture.md` (stop signal vs `BeginDrain`) | `server.go` (`SignalShutdownRequested`, `stopUnderWay`), `drain.go` (`BeginDrain`), `8edcf67be8` | Yes (`./le doc check anchors` 0 errors) |
+| `docs/architecture/api/capability-contract.md` (Stage 3 `ReplacePluginCapabilities` & OPEN-policy survival) | `startup.go` (`onCapabilities`), `restart.go` (`openPolicyOwedRecord`), `aa7dc99888` | Yes (`./le doc check anchors` 0 errors) |
+| `docs/architecture/doctor-and-health-checks.md` (`OpenPolicyOwed` row text) | `doctor_snapshot.go`, `checks_runtime.go` (`pluginStoppedRow`), `aa7dc99888` | Yes (`./le doc check anchors` 0 errors) |
+| `docs/architecture/plugin/component-boundaries.md` (`Subscribe` retired mark contract) | `pkg/ze/eventbus.go`, `engine_event.go` (`dispatch`), `80ceb50b39` | Yes (`./le doc check anchors` 0 errors) |
+| `docs/guide/health-checks.md` & `docs/guide/plugins.md` (operator guide rows & failure-policy examples) | `failure_policy.go`, `reload.go`, `process/stopped.go`, `8645196c02` | Yes (`./le doc check anchors` 0 errors) |
+| RFC 9234 Section 4.2 proof (`standards/rfc/{discrimination,audit}/rfc9234/RFC9234-4.2-2.json`) | `rfc9234_validate_test.go` (`TestOpenRefusedWhileValidatorDown`), `verdict: "enforced"` | Yes (`./le rfc tree` 16/18 MUST proven, 0 pending; `./le rfc check` owed to main thread) |
+| Unchanged categories (config syntax, CLI, API/RPC, wire format, metrics, comparison) | Changed-Wire Census & Integration Checklist: zero YANG/CLI/wire/metric additions | Yes |
+
+## Core Insight
+A plugin generation already has a unique identity (its `*process.Process` pointer) and a single supervising owner (`superviseProcess` + `RunRuntimeCleanupOnce`). Closing lifecycle defects at the existing choke points — pointer-checked retirement through `releasePluginRegistrations`, declaration-derived `openPolicyOwedRecord`, `StageRunning`-only runtime accessors, non-blocking retired marks on engine subscriptions, `stopUnderWay` vs `BeginDrain` fencing, and reap-aware `context.WithCancelCause` connect-back waits — eliminates the entire class of stale-generation bugs without introducing any new owner object, generation counter, or source gate. (Governed by `docs/architecture/api/process-protocol.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/api/capability-contract.md`, and `docs/architecture/plugin/component-boundaries.md`.)

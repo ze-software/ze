@@ -23,7 +23,7 @@ does not satisfy that spec's startup, route, traffic or graceful-stop proof.
 
 This skeleton captures the problem. It approves no transport, attachment RPC,
 lease or new lifecycle state. Design must respect
-`plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md`: the process
+`spec-single-owner-lifecycle-1-plugin-process` (closed): the process
 pointer identifies the generation and the existing supervisor and run-once
 cleanup own its end. No new owner object, generation counter or source gate.
 Coordinate restart ordering with

@@ -329,7 +329,7 @@ Stage 4 is the defect: the branch knows mitigation is exempt and is the only pla
 | `exit-cleanup-runs-after-its-transport-closed.md` | 2026-11-13 | an in-process plugin's exit withdrawal is refused after `Run` stops dispatch, so ddos-flowspec ending while the daemon runs leaves its rule at the peers until its next start |
 
 Scope added 2026-11-19, with the second row, moved from
-`plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md`, whose
+`spec-single-owner-lifecycle-1-plugin-process` (closed), whose
 design pass found it needs a design of its own. It is one more path on which
 this responder cannot let go of a route. Read at the producers on 2026-11-19:
 `sdk.Plugin.Run` (`pkg/plugin/sdk/sdk.go`) defers `CloseCallbacks` when the
