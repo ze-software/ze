@@ -1,11 +1,11 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). The body asserts runtime is a number, >= 0 everywhere, >= 0.01 on recSlow (15 ms dispatch) and >= 0.015 on recTimeout (runtime=0.02 query); these are lower bounds only. An implementation that echoes the requested runtime limit (the query default 30, or 0.02 on the timeout case), reports milliseconds instead of seconds (15 for 15 ms), or writes any constant >= 0.015 passes every assertion, so the test cannot fail on a runtime that is not the wallclock seconds the command used. The tag's claim 'data.runtime measures actual wallclock seconds used to execute the command' and the annotation's 'positive verifies real elapsed wallclock duration' are wider than the body. Owed to raise it: an upper bound, runtime <= the measured request duration plus the 1 ms rounding, on recSlow and recTimeout; the claim change then needs ze-test-judge and ./le rfc record.",
+  "note": "TestRFC8522JSendEnvelopeAndTiming asserts numeric runtime >= 0 via assertRequiredDataFields and pins both lower and upper wallclock-second bounds: [0.01, measured+1ms] on the 15ms recSlow dispatch and [0.015, measured+1ms] on the 20ms recTimeout dispatch, catching missing values, zero, echoed 30s defaults, and millisecond-scale bugs. {single-polarity} holds at source: rfc8522BaseData unconditionally computes now.Sub(start).Seconds() rounded to milliseconds.",
   "requirement_sha": "a0d2a8cea1d16fab",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

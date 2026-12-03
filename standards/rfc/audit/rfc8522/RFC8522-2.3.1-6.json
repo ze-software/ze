@@ -1,13 +1,13 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). Positive: recOK, recRouteOK, recSlow, recFail and recMiss assert exactly HTTP 200, so a success writer using another 2xx goes red. Negative: recClient (400), recRouter (502) and recTimeout (504) assert their exact non-200 code, so an implementation answering 200 to everything goes red.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on recOK, recRouteOK, recSlow, recBoundary, recFail, and recMiss. Negative: error responses assert exact non-200 codes (400 client error, 401 unauthorized, 500 marshal failure, 502 router error, 504 timeout).",
   "requirement_sha": "2e6f455c6152ae4a",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
   },
   "verdict": "enforced"
 }

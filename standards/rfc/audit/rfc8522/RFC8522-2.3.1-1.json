@@ -1,13 +1,13 @@
 {
-  "note": "Re-read after the unit change (b243c9221b changed only the ListenAddrs literal type; requests and assertions unchanged). Positive: recOK (ping 192.0.2.1, 5/5 replies) and recRouteOK (show route found) assert HTTP 200 and the exact status success through assertJSendKeys, so a misspelled or missing success status goes red. Negative, the case just outside the clause: recFail (0 of 5 replies) and recMiss (route absent) are commands that ran and did not succeed and must not claim success; they assert the exact status fail, so a handler that reports every executed command as success goes red. The error cases assert status error. Isolated: each request passes TLS, no Upgrade, the 60 per minute default limiter, GET and query parsing before reaching the handler under test.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts HTTP 200 and exact status success via assertJSendKeys on reachable ping (recOK), found show route (recRouteOK), routers, routers/0, recSlow, and recBoundary. Negative: operational failures (0% ping recFail, missing route recMiss) assert exact status fail and error responses (400, 401, 500, 502, 504) assert exact status error rather than success.",
   "requirement_sha": "51a432792cd45d53",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
   },
   "verdict": "enforced"
 }

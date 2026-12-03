@@ -1,11 +1,11 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). assertJSendKeys requires data to be a JSON object on recOK, recRouteOK, recRouters and recDetails, so a nil map (data null) or a dropped data key goes red; recOK also asserts performed_at, runtime, router, format and a non-empty output line array inside data. {single-polarity} holds at source: every writeRFC8522Success caller in handler_rfc8522.go passes a map built by rfc8522BaseData, so no input reaches a success without a data object.",
+  "note": "TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and verifies performed_at, runtime, router, format, and a non-empty output line array inside data on recOK. {single-polarity} holds at source: every writeRFC8522Success caller in handler_rfc8522.go populates data via rfc8522BaseData.",
   "requirement_sha": "89b9c95dc2120d03",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
   },
   "verdict": "enforced"
 }

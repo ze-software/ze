@@ -385,18 +385,20 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 //
 // VALIDATES: every RFC 8522 response uses JSend with valid status ("success",
 // "fail", or "error"), HTTP 200 on success/fail, UTC ISO 8601 performed_at
-// matching execution time, real elapsed wallclock runtime, extra fields strictly
-// inside data, and error status codes 400/401/500/502/504 with meaningful messages.
-// PREVENTS: non-JSend responses leaking onto RFC 8522 routes, hardcoded timestamps
-// or zero runtime, extra keys placed outside "data", or wrong HTTP status codes.
+// stamped at command completion even under non-UTC time.Local, bounded elapsed
+// runtime, extra fields strictly inside data, and error status codes
+// 400/401/500/502/504 with meaningful messages.
+// PREVENTS: non-JSend responses leaking onto RFC 8522 routes, start-time or
+// local-timezone performed_at stamps, unbounded or hardcoded runtime values,
+// extra keys placed outside "data", or wrong HTTP status codes.
 //
 // RFC requirement: RFC8522-2.3-1 positive -- success, fail, client-error, router-error, timeout, and 401-unauthorized responses all emit strict JSend JSON with Content-Type application/json.
 // RFC requirement: RFC8522-2.3-2 positive -- every RFC 8522 response carries a status field of success, fail, or error.
 // RFC requirement: RFC8522-2.3.1-1 positive -- successful ping and show route responses set status to "success".
 // RFC requirement: RFC8522-2.3.1-1 negative -- operational failure (0% ping, missing route) and error responses do not set status to "success".
 // RFC requirement: RFC8522-2.3.1-2 positive -- successful responses carry a non-null data object with performed_at, runtime, router, format, and output.
-// RFC requirement: RFC8522-2.3.1-3 positive -- data.performed_at is a UTC ISO 8601 timestamp falling within the operation's execution window.
-// RFC requirement: RFC8522-2.3.1-4 positive -- data.runtime measures actual wallclock seconds used to execute the command (verified >= 0.01s on a 15ms command).
+// RFC requirement: RFC8522-2.3.1-3 positive -- data.performed_at is a UTC ISO 8601 timestamp (ending in Z under a non-UTC time.Local) within the execution window and not before a second boundary crossed before command completion.
+// RFC requirement: RFC8522-2.3.1-4 positive -- data.runtime is present, non-negative, and bounded between 0.01s (15ms command) or 0.015s (20ms timeout command) and the test's measured request duration plus 1ms.
 // RFC requirement: RFC8522-2.3.1-5 positive -- extra command fields (min, avg, max, rate, routers, id, name) are placed inside data and never at the top level.
 // RFC requirement: RFC8522-2.3.1-6 positive -- successful and operational-fail responses return HTTP 200.
 // RFC requirement: RFC8522-2.3.1-6 negative -- error responses (400 client error, 502 router error, 504 timeout) do not return HTTP 200.
@@ -405,11 +407,17 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 // RFC requirement: RFC8522-2.3.3-1 positive -- client errors, router failures, timeouts, and unauthorized calls return status "error" with meaningful cause-specific message text.
 // RFC requirement: RFC8522-2.3.3-1 negative -- successful and operational-fail responses do not return status "error".
 // RFC requirement: RFC8522-2.3.3-2 positive -- router failure and timeout error responses include optional data with valid performed_at and elapsed runtime.
-// RFC requirement: RFC8522-2.3.3-3 positive -- client errors return HTTP 400, server JSON marshal failure returns HTTP 500, and target router dispatch failures return HTTP 502.
+// RFC requirement: RFC8522-2.3.3-3 positive -- an invalid ping host client error returns HTTP 400, server JSON marshal failure returns HTTP 500, and target router dispatch failure returns HTTP 502.
 // RFC requirement: RFC8522-2.3.3-3 negative -- successful commands return HTTP 200 rather than 400, 500, or 502.
 // RFC requirement: RFC8522-2.3.3-4 positive -- command execution timeout returns HTTP 504 with JSend error and timeout message.
 // RFC requirement: RFC8522-2.3.3-4 negative -- non-timeout router dispatch failure returns HTTP 502 rather than HTTP 504.
 func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
+	// Pin a non-UTC local timezone so omitting .UTC() on performed_at produces
+	// "+02:00" instead of "Z" and fails assertRequiredDataFields.
+	origLocal := time.Local
+	time.Local = time.FixedZone("TEST+02", 2*3600)
+	t.Cleanup(func() { time.Local = origLocal })
+
 	srv := newRFC8522TestServer(t, rfc8522MockDispatch(nil), 0)
 
 	// 1. Success responses: ping (100% reachable), show route (found), routers, routers/0.
@@ -470,7 +478,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 		t.Fatalf("routers/0 missing data.name")
 	}
 
-	// 2. Real elapsed wallclock runtime check (>= 10ms on a 15ms dispatch).
+	// 2. Bounded elapsed runtime check (in [0.01s, measured + 1ms] on a 15ms dispatch).
 	baseMock := rfc8522MockDispatch(nil)
 	slowSrv := newRFC8522TestServer(t, func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
 		time.Sleep(15 * time.Millisecond)
@@ -484,8 +492,35 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	slowData := decodeJSend(t, recSlow)["data"].(map[string]any)
 	assertRequiredDataFields(t, slowData, beforeSlow, afterSlow)
-	if rt := slowData["runtime"].(float64); rt < 0.01 {
-		t.Fatalf("slow ping data.runtime = %v, want >= 0.01s (elapsed wallclock)", rt)
+	maxSlowRuntime := afterSlow.Sub(beforeSlow).Seconds() + 0.001
+	if rt := slowData["runtime"].(float64); rt < 0.01 || rt > maxSlowRuntime {
+		t.Fatalf("slow ping data.runtime = %v, want in [0.01, %.6f]", rt, maxSlowRuntime)
+	}
+
+	// 2b. Finish-time check: dispatch returns only after a UTC second boundary
+	// has passed, so a performed_at stamped at request start fails.
+	var finishBoundary time.Time
+	boundarySrv := newRFC8522TestServer(t, func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+		finishBoundary = time.Now().UTC().Truncate(time.Second).Add(time.Second)
+		for now := time.Now().UTC(); now.Before(finishBoundary); now = time.Now().UTC() {
+			time.Sleep(finishBoundary.Sub(now) + time.Millisecond)
+		}
+		return baseMock(ctx, caller, cmd)
+	}, 0)
+	beforeBoundary := time.Now()
+	recBoundary := rfc8522Request(t, boundarySrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	afterBoundary := time.Now()
+	if recBoundary.Code != http.StatusOK {
+		t.Fatalf("boundary ping status = %d, want 200", recBoundary.Code)
+	}
+	boundaryData := decodeJSend(t, recBoundary)["data"].(map[string]any)
+	assertRequiredDataFields(t, boundaryData, beforeBoundary, afterBoundary)
+	performedTS, parseErr := time.Parse(time.RFC3339, boundaryData["performed_at"].(string))
+	if parseErr != nil {
+		t.Fatalf("parse boundary performed_at: %v", parseErr)
+	}
+	if performedTS.Before(finishBoundary) {
+		t.Fatalf("boundary data.performed_at = %s before finish boundary %s", performedTS.Format(time.RFC3339), finishBoundary.Format(time.RFC3339))
 	}
 
 	// 3. Fail responses: 0% ping reachability AND missing route (HTTP 200, status "fail").
@@ -606,8 +641,9 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	timeoutData := bodyTimeout["data"].(map[string]any)
 	assertRequiredDataFields(t, timeoutData, beforeTimeout, afterTimeout)
-	if rt := timeoutData["runtime"].(float64); rt < 0.015 {
-		t.Fatalf("timeout data.runtime = %v, want >= 0.015s", rt)
+	maxTimeoutRuntime := afterTimeout.Sub(beforeTimeout).Seconds() + 0.001
+	if rt := timeoutData["runtime"].(float64); rt < 0.015 || rt > maxTimeoutRuntime {
+		t.Fatalf("timeout data.runtime = %v, want in [0.015, %.6f]", rt, maxTimeoutRuntime)
 	}
 }
 
@@ -913,13 +949,14 @@ func TestRFC8522RequiresHTTPS(t *testing.T) {
 // TestRFC8522RateLimiting proves per-client-IP abuse mitigation on the RFC 8522 API.
 //
 // VALIDATES: requests within the per-minute limit succeed, the next request from
-// the same client IP receives HTTP 429 with a JSend error envelope, and a distinct
+// the same client IP receives HTTP 400 with a JSend error envelope, and a distinct
 // client IP remains unaffected by the first IP's throttle.
 // PREVENTS: unbounded scripted flooding of looking-glass diagnostic endpoints or
 // one abusive client starving other clients.
 //
 // RFC requirement: RFC8522-6.1-1 positive -- requests within a client IP's rate limit succeed with HTTP 200, and a distinct client IP succeeds even while another IP is throttled.
-// RFC requirement: RFC8522-6.1-1 negative -- requests exceeding a client IP's per-minute rate limit are rejected with HTTP 429 and JSend error.
+// RFC requirement: RFC8522-6.1-1 negative -- requests exceeding a client IP's per-minute rate limit are rejected with HTTP 400 and JSend error.
+// RFC requirement: RFC8522-2.3.3-3 positive -- exceeding a client IP's per-minute request-rate limit returns HTTP 400 with a JSend error envelope.
 func TestRFC8522RateLimiting(t *testing.T) {
 	srv := newRFC8522TestServer(t, rfc8522MockDispatch(nil), 2)
 
@@ -930,10 +967,14 @@ func TestRFC8522RateLimiting(t *testing.T) {
 		}
 	}
 	rec3 := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.10:54322", true)
-	if rec3.Code != http.StatusTooManyRequests {
-		t.Fatalf("client A 3rd request status = %d, want 429", rec3.Code)
+	if rec3.Code != http.StatusBadRequest {
+		t.Fatalf("client A 3rd request status = %d, want 400", rec3.Code)
 	}
-	assertJSendKeys(t, decodeJSend(t, rec3), jsendError)
+	rateBody := decodeJSend(t, rec3)
+	assertJSendKeys(t, rateBody, jsendError)
+	if !strings.Contains(strings.ToLower(rateBody["message"].(string)), "rate limit") {
+		t.Fatalf("rate-limit message = %q, want message naming rate limit", rateBody["message"])
+	}
 
 	// Per-IP isolation: a second client IP is not throttled by client A.
 	recOther := rfc8522RequestFrom(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", "198.51.100.11:54321", true)
@@ -941,6 +982,76 @@ func TestRFC8522RateLimiting(t *testing.T) {
 		t.Fatalf("client B 1st request status = %d, want 200 (per-IP isolation)", recOther.Code)
 	}
 	assertJSendKeys(t, decodeJSend(t, recOther), jsendSuccess)
+}
+
+// TestRFC8522NonCanonicalPathAnswersJSend proves that non-canonical raw paths
+// under /.well-known/looking-glass/ are intercepted ahead of http.ServeMux and
+// answered with HTTP 400 JSend JSON rather than a 307 text/html redirect.
+//
+// VALIDATES: repeated slashes, dot segments, and trailing slashes under
+// /.well-known/looking-glass/ return HTTP 400, Content-Type application/json,
+// JSend status "error", no Location header, no HTML body, and zero dispatches,
+// while canonical RFC 8522 paths return 200 and non-canonical paths outside the
+// well-known prefix retain ServeMux behavior.
+// PREVENTS: http.ServeMux answering non-canonical RFC 8522 URLs with an HTML
+// 307 redirect that violates RFC 8522 Section 2.3's JSend response invariant.
+//
+// RFC requirement: RFC8522-2.3-1 negative -- non-canonical raw paths under /.well-known/looking-glass/ (repeated slashes, dot segments, trailing slash) are answered with HTTP 400 JSend JSON and Content-Type application/json rather than an HTTP 307 text/html ServeMux redirect.
+// RFC requirement: RFC8522-2.3-2 negative -- non-canonical raw paths under /.well-known/looking-glass/ return a JSend JSON response carrying status "error" rather than a redirect body lacking a status field.
+func TestRFC8522NonCanonicalPathAnswersJSend(t *testing.T) {
+	var calls []string
+	srv := newRFC8522TestServer(t, rfc8522MockDispatch(&calls), 0)
+
+	nonCanonical := []struct {
+		name string
+		path string
+	}{
+		{"repeated slash after prefix", "/.well-known/looking-glass//v1/routers"},
+		{"parent dot segment", "/.well-known/looking-glass/v1/../v1/routers"},
+		{"current dot segment", "/.well-known/looking-glass/./v1/routers"},
+		{"trailing slash", "/.well-known/looking-glass/v1/routers/"},
+		{"traversal out of prefix", "/.well-known/looking-glass/../lg/peers"},
+	}
+
+	for _, tc := range nonCanonical {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := rfc8522Request(t, srv, http.MethodGet, tc.path, true)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("GET %s status = %d, want 400; location=%q body=%s",
+					tc.path, rec.Code, rec.Header().Get("Location"), rec.Body.String())
+			}
+			if loc := rec.Header().Get("Location"); loc != "" {
+				t.Fatalf("GET %s set unexpected Location redirect %q", tc.path, loc)
+			}
+			if ct := strings.ToLower(rec.Header().Get("Content-Type")); strings.Contains(ct, "text/html") {
+				t.Fatalf("GET %s Content-Type = %q, must not be text/html", tc.path, ct)
+			}
+			if strings.Contains(strings.ToLower(rec.Body.String()), "<a href") {
+				t.Fatalf("GET %s returned HTML body: %s", tc.path, rec.Body.String())
+			}
+			body := decodeJSend(t, rec)
+			assertJSendKeys(t, body, jsendError)
+		})
+	}
+	if len(calls) != 0 {
+		t.Fatalf("non-canonical paths invoked dispatcher: %v", calls)
+	}
+
+	// Control: canonical RFC 8522 path still returns 200 JSend success.
+	recCanon := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", true)
+	if recCanon.Code != http.StatusOK {
+		t.Fatalf("canonical routers status = %d, want 200", recCanon.Code)
+	}
+	assertJSendKeys(t, decodeJSend(t, recCanon), jsendSuccess)
+
+	// Control: non-canonical path outside /.well-known/looking-glass/ retains ServeMux redirect.
+	recOutside := rfc8522Request(t, srv, http.MethodGet, "/lg//peers", true)
+	if recOutside.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("outside non-canonical path status = %d, want 307", recOutside.Code)
+	}
+	if loc := recOutside.Header().Get("Location"); loc != "/lg/peers" {
+		t.Fatalf("outside non-canonical path Location = %q, want /lg/peers", loc)
+	}
 }
 
 // TestRFC8522CommandsAreDeclared proves every daemon command prefix

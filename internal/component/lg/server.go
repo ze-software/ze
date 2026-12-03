@@ -298,16 +298,6 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 		server: &http.Server{
 			// Addr is informational; multi-listener serving uses Serve(ln).
 			Addr: configured[0].Addr,
-			// bearerAuth sits between the headers and the mux, so it gates
-			// every route the mux serves -- including any registered later.
-			// With no token it returns the mux unchanged (public looking glass).
-			//
-			// errorfragment.Middleware wraps both, so the 17 http.Error sites in
-			// this package answer an htmx request with markup it can swap into
-			// the target rather than a bare status line. It is written ONCE
-			// here: handler_golden_test.go captures through this same chain, so
-			// the daemon and the capture cannot disagree about it.
-			Handler: securityHeaders(errorfragment.Middleware(bearerAuth(cfg.Token, mux))),
 			// Timeouts prevent slow clients from holding connections indefinitely.
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       30 * time.Second,
@@ -317,6 +307,21 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 			ErrorLog: stdlog.New(io.Discard, "", 0),
 		},
 	}
+
+	// routeRFC8522 intercepts every raw path under /.well-known/looking-glass
+	// ahead of the mux so non-canonical paths answer JSend 400 instead of
+	// ServeMux's 307 text/html redirect (RFC 8522 Section 2.3).
+	//
+	// bearerAuth sits between the headers and the routed mux, so it gates every
+	// route -- including any registered later. With no token it returns its next
+	// handler unchanged (public looking glass).
+	//
+	// errorfragment.Middleware wraps both, so the 17 http.Error sites in this
+	// package answer an htmx request with markup it can swap into the target
+	// rather than a bare status line. It is written ONCE here:
+	// handler_golden_test.go captures through this same chain, so the daemon and
+	// the capture cannot disagree about it.
+	s.server.Handler = securityHeaders(errorfragment.Middleware(bearerAuth(cfg.Token, s.routeRFC8522(mux))))
 
 	s.nextHopRanges.Store(ranges)
 

@@ -480,7 +480,7 @@ The looking glass also implements the [RFC 8522](https://www.rfc-editor.org/info
 | `GET /.well-known/looking-glass/v1/routers/{number}` | Mandatory | Returns router details (`id`, `name`, supported `format`, `vendor`, `autonomous_system`). |
 | `GET /.well-known/looking-glass/v1/cmd` | Mandatory | Lists all supported commands and their URI templates. |
 
-HTTPS is required for `/.well-known/looking-glass/` per RFC 8522 Section 6: plaintext HTTP requests are refused with HTTP `400` and a JSend error envelope, on every endpoint whose entry says `tls false`, while `/api/looking-glass/` and `/lg/` answer there. Requests are rate-limited per client IP (default 60 requests per minute, HTTP `429` when exceeded). Supported query parameters are `protocol`, `router`, `routerindex`, `random` (ignored), `vrf`, `runtime` (seconds, default 30, 0 disables), and `format` (`text/plain` or `application/json`).
+HTTPS is required for `/.well-known/looking-glass/` per RFC 8522 Section 6: plaintext HTTP requests are refused with HTTP `400` and a JSend error envelope, on every endpoint whose entry says `tls false`, while `/api/looking-glass/` and `/lg/` answer there. Requests are rate-limited per client IP (default 60 requests per minute, HTTP `400` when exceeded). Supported query parameters are `protocol`, `router`, `routerindex`, `random` (ignored), `vrf`, `runtime` (seconds, default 30, 0 disables), and `format` (`text/plain` or `application/json`).
 
 <!-- source: internal/component/lg/handler_rfc8522.go -- handleRFC8522, rfc8522RateLimiter -->
 

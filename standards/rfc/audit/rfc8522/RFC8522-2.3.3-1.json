@@ -1,13 +1,13 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). Positive: recClient (message names host), recAuth (unauthorized), recRouter (engine error, raw backend error redacted), recTimeout (timed out) and the writeRFC8522JSON 500 assert the exact status error and, through assertJSendKeys, a non-empty string message with no top-level key outside status, message, code and data; the cause-specific substrings make a constant or empty message go red. Negative: success and fail responses assert status success or fail, never error. The claim's 'client errors' is one sampled bad ping host, and the claim holds for the other client refusals (all go through writeRFC8522Error, the 429 included), so it is not false for this row.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact status error and non-empty cause-specific message text (host on 400, unauthorized on 401, non-empty on 500, redacted engine error on 502, timed out on 504) with strict JSend error keys. Negative: success and operational-fail responses assert status success or fail, never error.",
   "requirement_sha": "d5b52909230dd933",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
   },
   "verdict": "enforced"
 }

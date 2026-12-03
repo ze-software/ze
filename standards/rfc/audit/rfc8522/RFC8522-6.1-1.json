@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522RateLimiting proves both polarities and per-client-IP isolation: positive rfc8522RequestFrom confirms requests within the per-IP limit and from a distinct client IP (recOther) return StatusOK and jsendSuccess; negative rec3 confirms the 3rd request from the throttled IP returns StatusTooManyRequests (429) with jsendError.",
+  "note": "TestRFC8522RateLimiting proves per-IP abuse mitigation in both polarities: positive requests within the per-minute limit from client A and a request from a distinct client IP (client B) while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (from a different ephemeral port) returns HTTP 400 JSend error naming rate limit.",
   "requirement_sha": "cef09e2b8a37d204",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "236fe030bbd5608a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "0dc511df42bd45dd",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "0dc511df42bd45dd"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "b4dd468fdbc1712d",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "b4dd468fdbc1712d"
   },
   "verdict": "enforced"
 }

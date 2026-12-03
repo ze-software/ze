@@ -1,11 +1,13 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). assertJSendKeys pins the exact status string (success, fail or error) on every response the test drives, so a writer that dropped or misspelled status goes red. The {single-polarity} argument that no code path omits status is false for the same reachable branch as RFC8522-2.3-1: net/http ServeMux.findHandler answers a non-canonical path under /.well-known/looking-glass/ (repeated slash, . or .. segment) with RedirectHandler's HTTP 307 text/html body, which carries no status field, before handleRFC8522 runs. No tagged test sends such a path, so the test cannot fail on this non-compliance. Owed: the same handler fix and negative case as RFC8522-2.3-1.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts the exact string status (success, fail, or error) via assertJSendKeys on every success, fail, 400, 401, 500, 502, and 504 response. Negative: routeRFC8522 intercepts non-canonical paths under /.well-known/looking-glass ahead of http.ServeMux, and TestRFC8522NonCanonicalPathAnswersJSend asserts all five non-canonical paths answer JSend JSON carrying status error rather than a ServeMux 307 HTML redirect lacking a status field.",
   "requirement_sha": "7cebeb5bc4c45180",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "09b8d260ce851336"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

@@ -1,11 +1,13 @@
 {
-  "note": "Re-read after the unit change (b243c9221b changed only the ListenAddrs literal type of the authSrv LGConfig; every request and assertion is unchanged). For every branch it drives the positive holds: decodeJSend pins Content-Type application/json and a JSON body, and assertJSendKeys the strict JSend key set, on ping and show route success, routers, routers/0, ping and route fail, the 400 bad ping host, the auth.go 401, the writeRFC8522JSON marshal-failure 500, the 502 and the 504, all through srv.server.Handler (securityHeaders, errorfragment.Middleware, which rewrites only text/plain 4xx and 5xx, bearerAuth, mux). The {single-polarity} argument that no non-JSend branch exists is false, and the requirement binds every response: net/http ServeMux.findHandler (Go 1.27.4 src/net/http/server.go) cleans the escaped path of every non-CONNECT request and, when the cleaned path differs (a repeated slash or a . or .. segment, e.g. GET /.well-known/looking-glass//v1/routers), answers through RedirectHandler with HTTP 307, Content-Type text/html and an HTML body before handleRFC8522 runs; with no token bearerAuth passes it through. No tagged test sends such a path, so the test cannot fail on this reachable non-compliance on the default path. Owed: route a path under the well-known prefix to handleRFC8522 before mux canonicalization so it answers in JSend, a negative case for a non-canonical path, and a corrected annotation.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming drives success (ping, show route, routers, routers/0, slow and boundary ping), fail (0% ping, missing route), 400 invalid ping host, 401 bearerAuth, 500 writeRFC8522JSON marshal fallback, 502 router error, and 504 timeout, asserting Content-Type application/json via decodeJSend and exact JSend Appendix A top-level key sets via assertJSendKeys. Negative: routeRFC8522 now intercepts every raw path under /.well-known/looking-glass ahead of http.ServeMux (with errorfragment.Middleware ignoring application/json and bearerAuth using isRFC8522Path), and TestRFC8522NonCanonicalPathAnswersJSend verifies repeated slashes, dot segments, trailing slash, and prefix traversal return HTTP 400 JSend JSON with no Location header or HTML body.",
   "requirement_sha": "3f75884c1455bda9",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "09b8d260ce851336"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

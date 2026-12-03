@@ -1,11 +1,11 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). recOK asserts min, avg, max and rate inside data and absent from the top level, recRouters asserts data.routers, recDetails data.id and data.name, and assertJSendKeys fails any success or fail body whose top level holds more than status and data, so an extra field written beside data goes red. {single-polarity} holds at source: writeRFC8522Success and writeRFC8522Fail build a fixed two-key top-level map from a data map.",
+  "note": "TestRFC8522JSendEnvelopeAndTiming asserts ping extras (min, avg, max, rate) appear inside data and not at top level, routers/routers/0 extras (routers, id, name) appear inside data, and assertJSendKeys fails any success or fail response with top-level keys other than status and data. {single-polarity} holds at source: writeRFC8522Success and writeRFC8522Fail emit a fixed two-key top-level map.",
   "requirement_sha": "2ede2194d0cbc386",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
   },
   "verdict": "enforced"
 }

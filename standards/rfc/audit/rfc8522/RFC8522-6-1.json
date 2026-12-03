@@ -2,8 +2,8 @@
   "note": "TestRFC8522RequiresHTTPS exercises real TCP listeners in both polarities on the identical path /.well-known/looking-glass/v1/routers: positive startTLSTestServer over HTTPS asserts StatusOK and jsendSuccess; negative startTestServer over plaintext HTTP asserts StatusBadRequest, jsendError, and an error message naming HTTPS.",
   "requirement_sha": "ebaa99c41bdfd370",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS": "236fe030bbd5608a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS#2": "0334fa05fd374b74"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS": "02b8c5e1dc1fa585",

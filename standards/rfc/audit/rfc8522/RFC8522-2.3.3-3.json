@@ -1,16 +1,15 @@
 {
-  "code": {
-    "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522": "12ff6f79f2f3e30e"
-  },
-  "note": "Re-judged against the rewritten requirement Reason, which now cites rfc/short/rfc7235.md RFC7235-2.1-2 and C-3; the unit change (only the ListenAddrs literal type of authSrv) moves no assertion. Tested \"500 in case of a server-side error, or 502 for errors occurring on the target router\": TestRFC8522JSendEnvelopeAndTiming asserts exactly 500 from writeRFC8522JSON's marshal-failure fallback (called directly; it is the only 500 in handler_rfc8522.go and no request reaches a marshal failure) and exactly 502 from a non-context dispatch error through handleRFC8522 and writeRFC8522EngineFailure, kept apart from the 504 timeout branch; the negative asserts 200 on success. Gap \"400 in case of a client-side error\": Producer internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 answers a client over the per-IP rate (rfc8522RateLimiter.allow, built in every mode by NewLGServer, default 60 per minute) with writeRFC8522Error(StatusTooManyRequests), 429 in the JSend envelope with no Retry-After, on the default no-token path; every other client error the handler and its sub-handlers refuse answers 400. A configured token adds 401 with a Bearer challenge from auth.go bearerAuth. Re-read at source, the Reason holds: RFC7235-2.1-2 is a SHOULD naming 401 for omitted or refused credentials; plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md owns the default-path 429 (AC-25 makes it 400, spec status design) and C-3 covers only the token and user mode statuses. The positive tag's claim 'client errors return HTTP 400' is wider than its body, which asserts 400 for one invalid ping host, and false for the rate-limit refusal; the claim sits outside the Tested scope and the spec plans its correction (TestRFC8522JSendEnvelopeAndTiming, claim corrected, under AC-25). Verdict stays partial.",
-  "requirement_sha": "2587b4d446a497d3",
+  "note": "On the assessed default unauthenticated path, every client-side refusal in handleRFC8522 (including per-IP rate limit and non-canonical paths) now returns HTTP 400, with explicitly enabled auth departures documented in standards/rfc/short/rfc8522.md. Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact 400 on invalid ping host, 500 on writeRFC8522JSON marshal failure, and 502 on non-timeout router dispatch error; TestRFC8522RateLimiting asserts exact 400 with JSend error on per-IP rate-limit exceeded. Negative: TestRFC8522JSendEnvelopeAndTiming asserts HTTP 200 on successful commands.",
+  "requirement_sha": "65d42c67413f0b9d",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "b4dd468fdbc1712d"
   },
-  "verdict": "partial"
+  "verdict": "enforced"
 }

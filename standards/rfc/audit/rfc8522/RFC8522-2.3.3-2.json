@@ -1,11 +1,11 @@
 {
-  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). The permission is exercised and its content checked: recRouter (502) and recTimeout (504) carry a data object on which assertRequiredDataFields asserts present, UTC RFC 3339 and in-window performed_at and a numeric runtime, plus runtime >= 0.015 on the timeout. {single-polarity} fits a may. The value of runtime is bounded below only, a limit judged under RFC8522-2.3.1-4.",
+  "note": "TestRFC8522JSendEnvelopeAndTiming exercises the MAY permission on recRouter (502) and recTimeout (504), asserting data contains valid UTC RFC3339 performed_at within the execution window and numeric runtime (bounded in [0.015, measured+1ms] on timeout). {single-polarity} fits an optional MAY permission.",
   "requirement_sha": "d3f6aa4e20c32a07",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
   },
   "verdict": "enforced"
 }

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,13 +152,43 @@ type rfc8522CommandInfo struct {
 	Command     string `json:"command"`
 }
 
-// isRFC8522Path reports whether path sits under the RFC 8522 well-known prefix.
+// isRFC8522Path reports whether p sits under the RFC 8522 well-known prefix.
 // RFC 8522 Section 2: "The path component of the resource URI must use the prefix of \".well- known/looking-glass\" (see Section 5.1) to stay namespace neutral."
-func isRFC8522Path(path string) bool {
-	if path == rfc8522Prefix {
+func isRFC8522Path(p string) bool {
+	if p == rfc8522Prefix {
 		return true
 	}
-	return strings.HasPrefix(path, rfc8522Prefix+"/")
+	return strings.HasPrefix(p, rfc8522Prefix+"/")
+}
+
+// isCanonicalRFC8522Path reports whether r's URL path is already in canonical
+// form (no repeated slashes, dot segments, or trailing slash).
+func isCanonicalRFC8522Path(r *http.Request) bool {
+	raw := r.URL.Path
+	if raw == "" {
+		return false
+	}
+	if path.Clean(raw) != raw {
+		return false
+	}
+	escaped := r.URL.EscapedPath()
+	return path.Clean(escaped) == escaped
+}
+
+// routeRFC8522 dispatches every raw path under the RFC 8522 well-known prefix
+// directly to handleRFC8522 ahead of http.ServeMux so ServeMux never answers a
+// non-canonical path with an HTTP 307 text/html redirect.
+//
+// RFC 8522 Section 2.3: "The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A."
+// RFC 8522 Section 2.3: "Consequently, every response must contain a \"status\" field of either \"success\", \"fail\", or \"error\" as explained in the following sections."
+func (s *LGServer) routeRFC8522(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isRFC8522Path(r.URL.Path) {
+			s.handleRFC8522(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // handleRFC8522 serves the RFC 8522 Looking Glass Command Set under
@@ -184,14 +215,21 @@ func (s *LGServer) handleRFC8522(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// RFC 8522 Section 6.1: "It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse."
+	// RFC 8522 Section 2.3.3: "The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router."
 	if !s.rfc8522Limiter.allow(rfc8522ClientIP(r), time.Now()) {
-		writeRFC8522Error(w, http.StatusTooManyRequests, "rate limit exceeded; retry later", nil)
+		writeRFC8522Error(w, http.StatusBadRequest, "rate limit exceeded; retry later", nil)
 		return
 	}
 
 	// RFC 8522 Section 3: all Looking Glass functions are read-only HTTP GET calls.
 	if r.Method != http.MethodGet {
 		writeRFC8522Error(w, http.StatusBadRequest, "only HTTP GET is supported by the Looking Glass API", nil)
+		return
+	}
+
+	// RFC 8522 Section 2.3: refuse non-canonical paths in JSend rather than letting ServeMux emit a 307 text/html redirect.
+	if !isCanonicalRFC8522Path(r) {
+		writeRFC8522Error(w, http.StatusBadRequest, "non-canonical Looking Glass API path; use a clean path under /.well-known/looking-glass/v1/", nil)
 		return
 	}
 
@@ -515,9 +553,12 @@ func writeRFC8522Fail(w http.ResponseWriter, data map[string]any) {
 	})
 }
 
-// writeRFC8522Error writes a JSend "error" response with an appropriate HTTP
-// status code (400 client, 500 server, 502 router, 504 timeout) and optional
-// "data" object carrying required Section 2.3.1 timing metadata.
+// writeRFC8522Error writes a JSend "error" response with the given HTTP status
+// code and optional "data" object carrying required Section 2.3.1 timing
+// metadata. Callers pass 400 (client error, including request-rate limit
+// exceeded and non-canonical path), 401 (missing or refused authentication
+// credential from auth.go), 502 (router/engine error), or 504 (command
+// timeout); writeRFC8522JSON writes 500 on internal JSON encoding failure.
 //
 // RFC 8522 Section 2.3.3: "The response message must set the \"status\" field to \"error\" and must contain the \"message\" key, which keeps a meaningful message, explaining what went wrong."
 // RFC 8522 Section 2.3.3: "The response may contain the \"data\" key with required values listed in Section 2.3.1."
