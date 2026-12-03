@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -14,6 +15,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -252,19 +254,38 @@ func verifyFIBConfig(sections []sdk.ConfigSection) error {
 	return err
 }
 
+// newFIBBackend constructs the platform routeBackend for runFIBKernelPlugin.
+// Tests override this seam to verify Stage 1 inertness without opening a
+// kernel netlink handle.
+var newFIBBackend = newBackend
+
 func runFIBKernelPlugin(conn net.Conn) int {
 	logger().Debug("fib-kernel plugin starting (RPC)")
 
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	backend := newBackend()
+	var (
+		backendMu   sync.Mutex
+		initialized atomic.Bool
+		backend     routeBackend
+		fibPtr      atomic.Pointer[fibKernel]
+	)
 	defer func() {
-		if err := backend.close(); err != nil {
-			logger().Warn("fib-kernel: backend close failed", "error", err)
+		if !initialized.Load() {
+			return
+		}
+		backendMu.Lock()
+		b := backend
+		backend = nil
+		backendMu.Unlock()
+		if b != nil {
+			if err := b.close(); err != nil {
+				logger().Warn("fib-kernel: backend close failed", "error", err)
+			}
 		}
 	}()
-	f := newFIBKernel(backend)
+
 	ctx, cancel := sdk.SignalContext()
 	var workers sync.WaitGroup
 	// Cancel and join both workers before the deferred backend close.
@@ -310,6 +331,16 @@ func runFIBKernelPlugin(conn net.Conn) int {
 	p.OnStarted(func(ctx context.Context) error {
 		cfg := pendingCfg
 
+		backendMu.Lock()
+		if backend == nil {
+			backend = newFIBBackend()
+			fibPtr.Store(newFIBKernel(backend))
+			initialized.Store(true)
+		}
+		backendMu.Unlock()
+
+		f := fibPtr.Load()
+
 		emitForwardingDefaults()
 
 		stale := f.startupSweep()
@@ -336,13 +367,28 @@ func runFIBKernelPlugin(conn net.Conn) int {
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		if command == "show fib kernel" {
+			f := fibPtr.Load()
+			if f == nil {
+				return "done", []any{}, nil
+			}
 			data := f.showInstalled()
 			return "done", data, nil
 		}
 		return "error", "", fmt.Errorf("unknown command: %s", command)
 	})
 
-	p.OnDriftCheck(f.handleDriftCheck)
+	p.OnDriftCheck(func(subsystem string) (rpc.DriftCheckOutput, error) {
+		f := fibPtr.Load()
+		if f == nil {
+			return rpc.DriftCheckOutput{
+				Subsystem: pluginName,
+				Status:    string(drift.StatusUnavailable),
+				Checked:   0,
+				Findings:  []rpc.DriftFinding{},
+			}, nil
+		}
+		return f.handleDriftCheck(subsystem)
+	})
 
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:     []string{configRoot},

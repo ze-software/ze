@@ -352,7 +352,7 @@ func (o *routeObserver) reemitAll(replayID uint64) error {
 func runConnectedPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	return runConnectedPluginWithContext(ctx, conn, locrib.Default())
+	return runConnectedPluginWithRIB(ctx, conn, locrib.Default)
 }
 
 // runConnectedPluginWithContext runs the connected plugin bound to ctx and loc.
@@ -360,22 +360,24 @@ func runConnectedPlugin(conn net.Conn) int {
 // over a routeinstall.Sink bound to ctx so stopping the plugin unblocks pending
 // RPCs.
 func runConnectedPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.RIB) int {
+	return runConnectedPluginWithRIB(ctx, conn, func() *locrib.RIB { return loc })
+}
+
+// runConnectedPluginWithRIB runs the connected plugin bound to ctx, resolving
+// the target Loc-RIB once on first Stage 2 OnConfigure so Stage 1 aborts never
+// allocate locrib.Default() or touch local paths.
+func runConnectedPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	registerConnectedSources()
-
 	obs := newRouteObserver(nil)
-	// Connected prefixes are published into the shared Loc-RIB. In-process that
-	// is locrib.Default(); forked, it answers nil and the operations travel to
-	// the engine over the route-install RPC, which rebuilds the Path in the
-	// engine's own Loc-RIB.
-	var remote routeSink
-	if loc == nil {
-		remote = routeinstall.New(ctx, p)
-	}
-	obs.setLocRIB(loc, remote)
-	defer obs.withdrawLocalPaths()
+	initialized := false
+	defer func() {
+		if !initialized {
+			return
+		}
+		obs.withdrawLocalPaths()
+	}()
 
 	followInterfaceAddresses(ctx, p, obs)
 
@@ -383,6 +385,26 @@ func runConnectedPluginWithContext(ctx context.Context, conn net.Conn, loc *locr
 	// root autoloads it and counts it as a consumer, and a reload has nothing
 	// for it to apply.
 	p.DeclareAppliesNothing("its config container holds no leaf")
+	p.OnConfigure(func(_ []sdk.ConfigSection) error {
+		if initialized {
+			return nil
+		}
+		// Connected prefixes are published into the shared Loc-RIB. In-process
+		// that is locrib.Default(); forked, it answers nil and the operations
+		// travel to the engine over the route-install RPC, which rebuilds the
+		// Path in the engine's own Loc-RIB.
+		var loc *locrib.RIB
+		if resolveLocRIB != nil {
+			loc = resolveLocRIB()
+		}
+		var remote routeSink
+		if loc == nil {
+			remote = routeinstall.New(ctx, p)
+		}
+		obs.setLocRIB(loc, remote)
+		initialized = true
+		return nil
+	})
 
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig: []string{pluginName},

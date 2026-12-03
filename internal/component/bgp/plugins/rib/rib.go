@@ -875,57 +875,144 @@ func runRIBPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-rib", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
 	// Populate the command table before creating the manager. init() has
 	// already built it, through commandDecls(), and sync.Once makes this the
 	// cheap restatement of the requirement rather than a second build.
 	registerBuiltinCommands()
 
 	r := newRIBManager(p)
-	r.issues = issues
 	ctx, cancel := sdk.SignalContext()
-	defer cancel()
-	selected, err := newSelectedDispatch(ctx, p.SelectRoutes, r.signalSelectedReady, r.reportSelectedDestinations)
-	if err != nil {
-		logger().Error("BGP selected output could not start", "error", err,
-			"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
-		return 1
-	}
-	// Both final refresh writers must be bound before the first UP.
-	if err := selected.setRefreshWriters(p.SelectRefresh, r.replayConfiguredRefresh); err != nil {
-		logger().Error("BGP selected refresh could not start", "error", err,
-			"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
-		return 1
-	}
-	r.selectedDispatch = selected
-	p.OnCurrentSelection(selected.currentSelection)
-	p.OnOriginIntake(selected.originIntake)
-	activeManager.Store(r)
-	defer activeManager.Store(nil)
-	ribevents.RegisterFlowSpecLookup(r.flowSpecEligible, r.flowSpecPresent, r.flowSpecPath, r.flowSpecRoutes, r.sourceProgress)
-	defer ribevents.RegisterFlowSpecLookup(nil, nil, nil, nil)
-	ribevents.RegisterFlowSpecRedirectLookup(r.flowSpecRedirectRefusedFor)
-	defer ribevents.RegisterFlowSpecRedirectLookup(nil)
-	recovery := ribevents.PublishRecovery(r.recoveryRoutes)
-	defer recovery.Close() // SDK Run MUST drain event delivery before unpublishing.
-	// A forked bgp-rib reads the receive store's verdicts through the command
-	// its validation-gate announcement names (ribevents.RouteEligible asks it
-	// through this dispatch), rather than refusing every path.
-	releaseGateDispatch := ribevents.RegisterGateDispatch(func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-		return p.DispatchCommandArgs(ctx, command, args, "")
-	})
-	defer releaseGateDispatch()
 
-	// In-process consumers use the shared Loc-RIB; a subprocess mirrors selected
-	// routes and resolves next-hop distances over the registered engine RPC.
-	r.SetLocRIB(locrib.Default())
-	defer r.SetLocRIB(nil) // SDK Run MUST drain event delivery before this detach.
-	if r.locRIB.Load() == nil {
-		r.setupRemoteRIB(ctx)
+	var (
+		initialized         bool
+		issues              *issuequeue.Queue
+		publishedManager    bool
+		registeredFlowSpec  bool
+		registeredRedirect  bool
+		recovery            *ribevents.RecoveryOwner
+		releaseGateDispatch func()
+		registeredInjector  bool
+		sdkEBSlot           *ze.EventBus
+		prevEBSlot          *ze.EventBus
+	)
+	defer func() {
+		if !initialized {
+			return
+		}
+		r.shutdownReceivedSources()
+		if registeredInjector {
+			rpc.RegisterRouteInjector(nil)
+		}
+		if sdkEBSlot != nil {
+			eventBusPtr.CompareAndSwap(sdkEBSlot, prevEBSlot)
+		}
+		r.SetLocRIB(nil) // SDK Run MUST drain event delivery before this detach.
+		if releaseGateDispatch != nil {
+			releaseGateDispatch()
+		}
+		if recovery != nil {
+			recovery.Close() // SDK Run MUST drain event delivery before unpublishing.
+		}
+		if registeredRedirect {
+			ribevents.RegisterFlowSpecRedirectLookup(nil)
+		}
+		if registeredFlowSpec {
+			ribevents.RegisterFlowSpecLookup(nil, nil, nil, nil)
+		}
+		if publishedManager {
+			activeManager.CompareAndSwap(r, nil)
+		}
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
+	defer cancel()
+
+	initRuntime := func() error {
+		if initialized {
+			return nil
+		}
+		initialized = true
+		issues = issuequeue.Start(p)
+		r.issues = issues
+
+		selected, err := newSelectedDispatch(ctx, p.SelectRoutes, r.signalSelectedReady, r.reportSelectedDestinations)
+		if err != nil {
+			logger().Error("BGP selected output could not start", "error", err,
+				"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
+			return err
+		}
+		r.peerMu.Lock()
+		r.selectedDispatch = selected
+		r.peerMu.Unlock()
+		// Both final refresh writers must be bound before the first UP.
+		if err := selected.setRefreshWriters(p.SelectRefresh, r.replayConfiguredRefresh); err != nil {
+			logger().Error("BGP selected refresh could not start", "error", err,
+				"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
+			return err
+		}
+
+		activeManager.Store(r)
+		publishedManager = true
+		ribevents.RegisterFlowSpecLookup(r.flowSpecEligible, r.flowSpecPresent, r.flowSpecPath, r.flowSpecRoutes, r.sourceProgress)
+		registeredFlowSpec = true
+		ribevents.RegisterFlowSpecRedirectLookup(r.flowSpecRedirectRefusedFor)
+		registeredRedirect = true
+		recovery = ribevents.PublishRecovery(r.recoveryRoutes)
+		// A forked bgp-rib reads the receive store's verdicts through the command
+		// its validation-gate announcement names (ribevents.RouteEligible asks it
+		// through this dispatch), rather than refusing every path.
+		releaseGateDispatch = ribevents.RegisterGateDispatch(func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
+			return p.DispatchCommandArgs(ctx, command, args, "")
+		})
+
+		// In-process consumers use the shared Loc-RIB; a subprocess mirrors selected
+		// routes and resolves next-hop distances over the registered engine RPC.
+		r.SetLocRIB(locrib.Default())
+		if r.locRIB.Load() == nil {
+			r.setupRemoteRIB(ctx)
+		}
+		rpc.RegisterRouteInjector(r.handleInjectWireRoute)
+		registeredInjector = true
+
+		// A forked RIB has no daemon bus: its best-change, FlowSpec change and
+		// validation-change emissions reach the engine through the SDK instead,
+		// and so the same subscribers.
+		if !p.IsInternal() {
+			eb := ze.EventBus(&sdkEventBus{plugin: p})
+			sdkEBSlot = &eb
+			prevEBSlot = eventBusPtr.Swap(sdkEBSlot)
+		}
+
+		r.sourceLeases = newRIBSourceLeases(r)
+		r.sourceLeases.start(ctx)
+		selected.setOnSettled(r.sourceLeases.notify)
+		// Started before events flow; stopped after Run has drained delivery.
+		r.startRecoveryRemovals(ctx, r.sendRecoveryRemoval)
+		return nil
 	}
-	rpc.RegisterRouteInjector(r.handleInjectWireRoute)
+
+	// Register Stage 1 callback declarations before Run so declare-registration
+	// derives CurrentSelection and OriginIntake; each delegates to the lazily
+	// initialized selectedDispatch created in Stage 2 OnConfigure.
+	p.OnCurrentSelection(func(callCtx context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
+		r.peerMu.Lock()
+		d := r.selectedDispatch
+		r.peerMu.Unlock()
+		if d == nil {
+			return nil, errors.New("bgp-rib: selected dispatcher is not initialized")
+		}
+		return d.currentSelection(callCtx, input)
+	})
+	p.OnOriginIntake(func(callCtx context.Context, input rpc.OriginIntakeInput) (*rpc.UpdateRouteOutput, error) {
+		r.peerMu.Lock()
+		d := r.selectedDispatch
+		r.peerMu.Unlock()
+		if d == nil {
+			return nil, errors.New("bgp-rib: selected dispatcher is not initialized")
+		}
+		return d.originIntake(callCtx, input)
+	})
 
 	// Structured event handler for DirectBridge delivery.
 	// Eliminates JSON round-trip: reads peer metadata from StructuredEvent fields,
@@ -964,7 +1051,14 @@ func runRIBPlugin(conn net.Conn) int {
 	// (config_tx.go). RFC 4271 Section 9.1.2 extension: maximum-paths > 1 enables
 	// ECMP/multipath best-path selection with up to N equal-cost paths per prefix.
 	// The notation is recorded here only when this rib runs outside the daemon.
-	r.newConfigTx(!p.IsInternal()).Register(p)
+	configTx := r.newConfigTx(!p.IsInternal())
+	configTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if err := initRuntime(); err != nil {
+			return err
+		}
+		return configTx.Configure(sections)
+	})
 
 	// Event subscriptions come from Stage 1 Receives (ribBusReceives in
 	// register.go), activated atomically at Stage 5 before SignalAPIReady so
@@ -973,12 +1067,6 @@ func runRIBPlugin(conn net.Conn) int {
 	// bytes and enveloped delivery so dispatchText tells non-BGP events apart.
 	p.SetEventFormat("full")
 	p.SetEnvelope(true)
-	// A forked RIB has no daemon bus: its best-change, FlowSpec change and
-	// validation-change emissions reach the engine through the SDK instead,
-	// and so the same subscribers.
-	if !p.IsInternal() {
-		SetEventBus(&sdkEventBus{plugin: p})
-	}
 
 	// Start compaction scheduler after 5-stage startup completes.
 	// The scheduler runs as a goroutine tied to the plugin context,
@@ -1007,14 +1095,8 @@ func runRIBPlugin(conn net.Conn) int {
 		return r.startRIBWorkers(ctx)
 	})
 
-	r.sourceLeases = newRIBSourceLeases(r)
-	r.sourceLeases.start(ctx)
-	selected.setOnSettled(r.sourceLeases.notify)
 	p.OnEventSettlement(r.settleEvents)
-	// Started before events flow; stopped after Run has drained delivery.
-	r.startRecoveryRemovals(ctx, r.sendRecoveryRemoval)
-	defer r.shutdownReceivedSources()
-	err = p.Run(ctx, &sdk.Registration{
+	err := p.Run(ctx, &sdk.Registration{
 		// Receive BGP policy and system distances at Stage 2 and on reload.
 		WantsConfig:         []string{configRootBGP, "rib"},
 		Commands:            commandDecls(),

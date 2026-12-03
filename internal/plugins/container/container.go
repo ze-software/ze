@@ -15,6 +15,8 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"strconv"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -80,9 +82,15 @@ func setLogger(configured *slog.Logger) {
 	}
 }
 
+// buildRuntimeLibrary constructs the platform runtime library for
+// runContainerEngine. Tests override this seam to observe sweep and lifecycle
+// ordering without touching host control groups or mounts.
+var buildRuntimeLibrary = newRuntimeLibrary
+
 // runContainerEngine is the plugin's entry point, internal and forked alike.
-// Every side effect of the plugin starts here or later: a declaration query
-// never calls it.
+// Every side effect of the plugin starts after Stage 1 succeeds (during first
+// Stage 2 OnConfigure): a declaration query never calls it, and a Stage 1
+// abort sweeps no host containers, hands no engine client, and kills nothing.
 func runContainerEngine(conn net.Conn) int {
 	log := logger()
 	p := sdk.NewWithConn(pluginName, conn)
@@ -96,55 +104,126 @@ func runContainerEngine(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 
-	// The runtime library is nil off Linux, where the supervisor refuses
-	// every start with the reason.
-	sup := newSupervisor(log, newRuntimeLibrary(log), engineStoreFactory(), participants)
-	sup.tunables = newSysctlClaim(p)
-	sup.siblings = &registeredSiblings
-	defer sup.close()
-	// Deferred after close, so it runs first: once the engine connection
-	// closed, whatever still runs is killed. After a drain nothing does; when
-	// the daemon's stop skipped the drain, this is the stop.
-	defer sup.killRunning()
+	var (
+		initMu      sync.Mutex
+		initialized atomic.Bool
+		sup         *supervisor
+		installer   *configInstaller
+		engine      *startedEngine
+	)
+	currentSupervisor := func() *supervisor {
+		initMu.Lock()
+		defer initMu.Unlock()
+		return sup
+	}
+	ensureInitialized := func() (*supervisor, *configInstaller, *startedEngine) {
+		initMu.Lock()
+		defer initMu.Unlock()
+		if sup != nil {
+			return sup, installer, engine
+		}
+		// The runtime library is nil off Linux, where the supervisor refuses
+		// every start with the reason.
+		s := newSupervisor(log, buildRuntimeLibrary(log), engineStoreFactory(), participants)
+		s.tunables = newSysctlClaim(p)
+		s.siblings = &registeredSiblings
 
-	// The siblings hold the engine client before the sweep makes their ended
-	// calls. It refuses every request until the engine started the plugin.
-	engine := &startedEngine{engine: p}
-	registeredSiblings.handEngine(engine)
+		// The siblings hold the engine client before the sweep makes their ended
+		// calls. It refuses every request until the engine started the plugin.
+		eng := &startedEngine{engine: p}
+		registeredSiblings.handEngine(eng)
 
-	// What a previous run left, a killed daemon's containers among them, is
-	// removed before the engine is even asked to start this run: containers
-	// are started again, never adopted.
-	sup.sweep()
+		// What a previous run left, a killed daemon's containers among them, is
+		// removed on first Stage 2 configure (before any container starts in
+		// OnStarted): containers are started again, never adopted.
+		s.sweep()
+
+		inst := newConfigInstaller(ctx, s, registeredSiblings.configs)
+		sup = s
+		installer = inst
+		engine = eng
+		initialized.Store(true)
+		return sup, installer, engine
+	}
+
+	// Teardown runs only when this run initialized a supervisor. Once the
+	// engine connection closed, whatever still runs is killed before close
+	// ends the workers. After a drain nothing runs; when the daemon's stop
+	// skipped the drain, this is the stop.
+	defer func() {
+		if !initialized.Load() {
+			return
+		}
+		s := currentSupervisor()
+		if s == nil {
+			return
+		}
+		s.killRunning()
+		s.close()
+	}()
 
 	// One parser serves the boot configure, the reload's verify and the
 	// static verifier of the registration, so the three give one verdict.
 	// The install applies the siblings' part, then installs the desired set
 	// and wakes each container's worker; it never waits for a start.
-	installer := newConfigInstaller(ctx, sup, registeredSiblings.configs)
-	tx := sdk.NewConfigTx(containerConfig{}, parseContainerSections, installer.install)
+	tx := sdk.NewConfigTx(containerConfig{}, parseContainerSections, func(cfg containerConfig) error {
+		_, inst, _ := ensureInitialized()
+		return inst.install(cfg)
+	})
 	tx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		ensureInitialized()
+		return tx.Configure(sections)
+	})
 
 	// A worker's tunable claim and a sibling's apply are calls to the engine,
 	// which the engine answers only once the startup handshake ended, so the
 	// siblings' part of the boot configure is applied, and its containers
 	// start, from here.
 	p.OnStarted(func(context.Context) error {
-		engine.open()
-		return installer.begin()
+		_, inst, eng := ensureInitialized()
+		eng.open()
+		return inst.begin()
 	})
 
 	// A whole-daemon stop closes the connection with no notice, so the drain
 	// is the one call that waits for the containers to stop.
-	p.OnDrain(sup.drain)
+	p.OnDrain(func(drainCtx context.Context, input rpc.DrainInput) error {
+		s := currentSupervisor()
+		if s == nil {
+			return nil
+		}
+		return s.drain(drainCtx, input)
+	})
 
 	p.OnExecuteCommand(func(_ string, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(ctx, sup, command, args)
+		s := currentSupervisor()
+		if s == nil {
+			return rpc.StatusError, nil, opererr.New(
+				"the container plugin has not finished starting yet",
+				"the container supervisor initializes during Stage 2 configuration and cannot answer commands before then",
+				exampleShowDoctor,
+			)
+		}
+		return handleCommand(ctx, s, command, args)
 	})
 
 	// The supervisor's records live in this process, internal and forked
 	// alike, so show doctor asks it for the runtime checks declared below.
-	p.OnDoctorCheck(sup.answerDoctorCheck)
+	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+		s := currentSupervisor()
+		if s != nil {
+			return s.answerDoctorCheck(name)
+		}
+		if _, ok := registeredSiblings.doctorCheck(name); ok {
+			return nil, nil
+		}
+		if isRuntimeOrStoreCheck(name) {
+			return nil, nil
+		}
+		return nil, errors.New("container: the plugin declares no doctor check named " + strconv.Quote(name) +
+			", so it cannot answer it; this is a Ze defect")
+	})
 
 	if err := p.Run(ctx, engineRegistration()); err != nil {
 		// The engine reports a plugin that is not running under this code,

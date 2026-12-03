@@ -661,8 +661,22 @@ func runEngine(conn net.Conn) int {
 	// already withdrew leaves this call nothing to do, and why in process this
 	// call never reaches the engine.
 	defer func() {
-		activeResponder.Store(nil)
-		stopResponder(resp, end)
+		if resp != nil {
+			activeResponder.CompareAndSwap(resp, nil)
+			stopResponder(resp, end)
+		}
+	}()
+
+	// The cap worker starts in OnStarted (after Stage 1 succeeds) and stops when
+	// the signal context is canceled, which is the plugin's own shutdown. The
+	// wait after the cancel lets a tick in flight finish before stopResponder
+	// runs (startMaxDurationWorker).
+	var workerExited <-chan struct{}
+	defer func() {
+		cancel()
+		if workerExited != nil {
+			<-workerExited
+		}
 	}()
 
 	// parseSections validates only a section the config holds. An absent one (a
@@ -791,6 +805,9 @@ func runEngine(conn net.Conn) int {
 		}
 		withdrawRecordedAnnouncement(dispatcher.WithContext(startCtx))
 		subscribe(bus, resp)
+		if workerExited == nil {
+			workerExited = startMaxDurationWorker(ctx, maxDurationCheckInterval)
+		}
 		started = true
 		return nil
 	})
@@ -857,15 +874,6 @@ func runEngine(conn net.Conn) int {
 		live, isLive := liveMatch()
 		return answerOrphanRuntimeCheck(name, dispatcher, live, isLive)
 	})
-
-	// The cap worker stops when the signal context is canceled, which is the
-	// plugin's own shutdown, and the wait after the cancel lets a tick in flight
-	// finish before stopResponder runs (startMaxDurationWorker).
-	workerExited := startMaxDurationWorker(ctx, maxDurationCheckInterval)
-	defer func() {
-		cancel()
-		<-workerExited
-	}()
 
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},

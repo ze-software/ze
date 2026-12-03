@@ -321,57 +321,40 @@ func toConfigSections(sections []sdk.ConfigSection) []configSection {
 
 // runISISEngine is the SDK lifecycle entry point (registry.RunEngine). It wires
 // the verify/configure/apply/start/command callbacks and runs the plugin until
-// shutdown, then tears the engine down cleanly.
+// shutdown, then tears the engine down cleanly. All side-effecting runtime
+// state (route-install client, issuequeue worker, engine/Loc-RIB wiring) is
+// deferred into one-time Stage 2 initialization so a Stage 1 abort is inert.
 func runISISEngine(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 
 	p := sdk.NewWithConn(componentName, conn)
-
-	// Ship SPF routes to the engine over RPC when IS-IS runs FORKED (locrib.Default()
-	// is nil in a subprocess). No-op in-process. Set before newEngine builds the SPF
-	// installers via initSPF. (spec-forked-route-install)
-	clearRouteInstall := setRouteInstallClient(ctx, p)
-	defer clearRouteInstall()
-
-	eng := newEngine(transport.New(transport.NewBackend()))
-	return runISISPlugin(ctx, p, eng)
+	return runISISPluginWithFactory(ctx, p, func() *engine {
+		return newEngine(transport.New(transport.NewBackend()))
+	})
 }
 
-// runISISPlugin binds the SDK lifecycle to the engine whose transport its owner
-// selected. The production entry creates the native transport; lifecycle tests
-// supply a fake raw backend while exercising the same callbacks and SDK gate.
+// runISISPlugin binds the SDK lifecycle to a caller-supplied engine. Lifecycle
+// tests supply a fake raw backend while exercising the same callbacks and SDK
+// gate.
 func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
+	return runISISPluginWithFactory(ctx, p, func() *engine { return eng })
+}
+
+// runISISPluginWithFactory binds the SDK lifecycle to an engine built lazily on
+// first Stage 2 configure (or OnStarted if configure delivered no root).
+func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine func() *engine) int {
 	log := logger()
 	log.Debug("isis engine starting")
 	defer func() { _ = p.Close() }()
-	// Raise and clear IS-IS's operating problems on the daemon's report bus
-	// through p, which reaches the daemon whether IS-IS runs in it or forked,
-	// behind the plugin report queue (issues.go). Started before the engine
-	// starts, so the first problem already reaches the daemon; deferred after
-	// p.Close, so it stops after eng.shutdown and before p closes: the clears
-	// the circuits' teardown queued are still sent.
-	issues := issuequeue.Start(p)
-	issueQueue.Store(issues)
-	defer issues.Stop()
-
-	// Forward the metrics registry to the transport, which OWNS and registers the
-	// ze_isis_frames_* / ze_isis_sockets_open series (umbrella Metrics table,
-	// owner isis-3). isis-4 only wires the registry through; the other ze_isis_*
-	// series are registered per-owner by the runtime siblings. The adjacency
-	// series ze_isis_adjacencies_up / ze_isis_adjacencies_total are owned and
-	// registered HERE (isis-5) via eng.setMetrics.
-	if reg := getMetricsRegistry(); reg != nil {
-		eng.transport.SetMetrics(reg)
-		eng.setMetrics(reg)
-	}
-	// Wire the session up/down event sink so circuits emit on the IS-IS events
-	// namespace (isis-5). nil bus leaves a no-op sink.
-	if eb := getEventBus(); eb != nil {
-		eng.setEventSink(newEventSink(eb))
-	}
 
 	var (
+		initMu            sync.Mutex
+		initialized       bool
+		eng               *engine
+		issues            *issuequeue.Queue
+		clearRouteInstall func()
+
 		cfgMu     sync.Mutex
 		activeCfg runtimeConfig
 		started   bool
@@ -384,6 +367,55 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 		// SDK reconnect with a fresh Source, which replaces the old one.
 		redistReplayUnsub func()
 	)
+
+	// ensureInitialized performs one-time runtime setup after Stage 1 succeeds
+	// (guarded against Stage 2 configure redelivery).
+	ensureInitialized := func() *engine {
+		initMu.Lock()
+		defer initMu.Unlock()
+		if initialized {
+			return eng
+		}
+		initialized = true
+		// Ship SPF routes to the engine over RPC when IS-IS runs FORKED
+		// (locrib.Default() is nil in a subprocess). No-op in-process. Set
+		// before buildEngine constructs the SPF installers via initSPF.
+		clearRouteInstall = setRouteInstallClient(ctx, p)
+		// Raise and clear IS-IS's operating problems on the daemon's report bus
+		// through p, which reaches the daemon whether IS-IS runs in it or
+		// forked, behind the plugin report queue (issues.go).
+		issues = issuequeue.Start(p)
+		issueQueue.Store(issues)
+
+		eng = buildEngine()
+		// Forward the metrics registry to the transport, which OWNS and
+		// registers the ze_isis_frames_* / ze_isis_sockets_open series
+		// (umbrella Metrics table, owner isis-3). isis-4 only wires the
+		// registry through; the other ze_isis_* series are registered per-owner
+		// by the runtime siblings. The adjacency series ze_isis_adjacencies_up
+		// / ze_isis_adjacencies_total are owned and registered HERE (isis-5)
+		// via eng.setMetrics.
+		if reg := getMetricsRegistry(); reg != nil {
+			eng.transport.SetMetrics(reg)
+			eng.setMetrics(reg)
+		}
+		// Wire the session up/down event sink so circuits emit on the IS-IS
+		// events namespace (isis-5). nil bus leaves a no-op sink.
+		if eb := getEventBus(); eb != nil {
+			eng.setEventSink(newEventSink(eb))
+		}
+		return eng
+	}
+
+	currentEngine := func() *engine {
+		initMu.Lock()
+		e := eng
+		initMu.Unlock()
+		return e
+	}
+
+	// Deferred after p.Close so engine teardown and issuequeue drain finish
+	// before p closes; clears queued by circuits' teardown are still sent.
 	defer func() {
 		cfgMu.Lock()
 		unsub := redistReplayUnsub
@@ -392,12 +424,33 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 		if unsub != nil {
 			unsub()
 		}
+		initMu.Lock()
+		if !initialized {
+			initMu.Unlock()
+			return
+		}
+		e := eng
+		q := issues
+		clearRoute := clearRouteInstall
+		initMu.Unlock()
+
+		if e != nil {
+			e.shutdown()
+		}
+		if q != nil {
+			issueQueue.CompareAndSwap(q, nil)
+			q.Stop()
+		}
+		if clearRoute != nil {
+			clearRoute()
+		}
 	}()
 
 	// One ConfigTx owns both protocol state and the compiled export chain. Its
 	// installer MUST undo a failed runtime install before refusing it; if that
 	// repair fails too, ErrRunningConfigLost keeps SDK compensation reachable.
 	tx := sdk.NewConfigTx(runtimeConfig{}, parseRuntimeConfig, func(next runtimeConfig) error {
+		e := ensureInitialized()
 		cfgMu.Lock()
 		previous := activeCfg
 		live := started
@@ -405,10 +458,10 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 		cfgMu.Unlock()
 		next.export.install()
 		if live {
-			result := eng.reconcile(next.cfg)
+			result := e.reconcile(next.cfg)
 			if result.err != nil {
 				previous.export.install()
-				undo := eng.reconcile(previous.cfg)
+				undo := e.reconcile(previous.cfg)
 				if consumer != nil {
 					consumer.Rejudge(context.Background())
 				}
@@ -419,7 +472,7 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 			}
 		} else {
 			// Configure stages the accepted value without opening a raw socket.
-			eng.setConfig(next.cfg)
+			e.setConfig(next.cfg)
 		}
 		cfgMu.Lock()
 		activeCfg = next
@@ -432,33 +485,55 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 		return nil
 	})
 	tx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if err := tx.Configure(sections); err != nil {
+			return err
+		}
+		ensureInitialized()
+		return nil
+	})
 
 	p.SetEnvelope(true)
 	p.OnEvent(func(jsonStr string) error {
-		eng.handleLocatorOriginEvent(jsonStr)
+		e := currentEngine()
+		if e == nil {
+			return nil
+		}
+		e.handleLocatorOriginEvent(jsonStr)
 		return nil
 	})
 	p.OnBye(func(_ string) error {
-		eng.stopLocatorOrigin()
+		e := currentEngine()
+		if e == nil {
+			return nil
+		}
+		e.stopLocatorOrigin()
 		return nil
 	})
-	p.OnDrain(eng.drain)
+	p.OnDrain(func(drainCtx context.Context, input rpc.DrainInput) error {
+		e := currentEngine()
+		if e == nil {
+			return nil
+		}
+		return e.drain(drainCtx, input)
+	})
 
 	// OnStarted: open a circuit per enabled interface via the spec-isis-3
 	// transport and launch the per-circuit workers (AC-1). A config with
 	// no NET leaves the engine idle (like LDP with no lsr-id).
 	p.OnStarted(func(_ context.Context) error {
-		eng.startBGPLS()
-		eng.startLocatorOrigin(p)
+		e := ensureInitialized()
+		e.startBGPLS()
+		e.startLocatorOrigin(p)
 		// Redistribution consumer + producer wiring (isis-11), done BEFORE the idle
 		// check so the `redistribute { destination isis { import ... } }` config has
 		// a consumer to dispatch to even when the engine is idle. The SINGLE config
 		// source "isis" is registered at init (registerISIS) so it validates without
 		// the engine running; the redistevents PRODUCER is registered by importing
 		// the events package (source.go does). The consumer writes imported routes
-		// into the engine's LSPs (eng implements LSPInjector). The producer Source
+		// into the engine's LSPs (e implements LSPInjector). The producer Source
 		// emits SPF route changes via the SPF Computer OnChange hook (IS-IS -> BGP).
-		consumer := isisredistribute.NewConsumer(eng)
+		consumer := isisredistribute.NewConsumer(e)
 		if reg := getMetricsRegistry(); reg != nil {
 			consumer.SetMetrics(reg)
 		}
@@ -471,7 +546,7 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 			log.Info("isis: rewired redistribution consumer for new engine instance")
 		}
 		source := isisredistribute.NewSource(getEventBus())
-		eng.wireRedistProducer(source)
+		e.wireRedistProducer(source)
 		// The Source answers the orchestrator's ReplayRequest with its current
 		// route set, so a reload, a rollback or a late-joining peer gets the
 		// SPF routes without waiting for the next SPF delta.
@@ -489,18 +564,18 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 		cfgMu.Unlock()
 		if !cfg.Present() {
 			log.Warn("isis: no net configured, engine idle")
-			eng.publishLocatorOrigin()
+			e.publishLocatorOrigin()
 			return nil
 		}
-		eng.setConfig(cfg)
-		if err := eng.openCircuits(); err != nil {
+		e.setConfig(cfg)
+		if err := e.openCircuits(); err != nil {
 			return fmt.Errorf("isis: opening circuits: %w", err)
 		}
-		eng.publishLocatorOrigin()
+		e.publishLocatorOrigin()
 		log.Info("isis: engine started",
 			"system-id", cfg.SystemID.String(),
 			"level", cfg.Level.String(),
-			"circuits", eng.transport.OpenCircuitCount())
+			"circuits", e.transport.OpenCircuitCount())
 		return nil
 	})
 
@@ -511,30 +586,35 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 	// command string here, so the switch is exhaustive over the registered set.
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		const statusDone = "done"
+		e := currentEngine()
+		if e == nil {
+			return "error", "", opererr.New("IS-IS engine not started",
+				"The IS-IS plugin has not completed startup configuration yet.", "ze show status")
+		}
 		switch command {
 		case cmdShowNeighbor:
-			return statusDone, eng.neighborSnapshot(), nil
+			return statusDone, e.neighborSnapshot(), nil
 		case cmdShowDatabase:
-			return statusDone, eng.databaseSnapshot(), nil
+			return statusDone, e.databaseSnapshot(), nil
 		case cmdShowDatabaseDetail:
-			return statusDone, eng.databaseDetailSnapshot(), nil
+			return statusDone, e.databaseDetailSnapshot(), nil
 		case cmdShowRoute:
-			return statusDone, eng.routeSnapshot(), nil
+			return statusDone, e.routeSnapshot(), nil
 		case cmdShowRouteIPv6:
 			// IPv6 route table (isis-12); isis-13 refines the grammar/rendering.
-			return statusDone, eng.routeSnapshotV6(), nil
+			return statusDone, e.routeSnapshotV6(), nil
 		case cmdShowInterface:
-			return statusDone, eng.interfaceSnapshot(), nil
+			return statusDone, e.interfaceSnapshot(), nil
 		case cmdShowHostname:
 			// System ID -> dynamic hostname mapping (TLV 137, RFC 5301).
-			return statusDone, eng.hostnameSnapshot(), nil
+			return statusDone, e.hostnameSnapshot(), nil
 		case cmdShowSPFLog:
-			return statusDone, eng.spfLogView(), nil
+			return statusDone, e.spfLogView(), nil
 		case cmdClearAdjacency:
-			n := eng.clearAdjacencies()
+			n := e.clearAdjacencies()
 			return statusDone, clearResult{Action: cmdClearAdjacency, Cleared: n}, nil
 		case cmdClearCounters:
-			eng.clearCounters()
+			e.clearCounters()
 			return statusDone, clearResult{Action: cmdClearCounters, Cleared: 0}, nil
 		default:
 			return "error", "", opererr.New("unknown command: "+command,
@@ -553,11 +633,9 @@ func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 	})
 	if err != nil {
 		log.Error("isis engine failed", "error", err)
-		eng.shutdown()
 		return 1
 	}
 
-	eng.shutdown()
 	return 0
 }
 

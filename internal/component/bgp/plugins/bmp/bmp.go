@@ -211,6 +211,7 @@ type peerUpState struct {
 type BMPPlugin struct {
 	plugin            *sdk.Plugin
 	issues            *issuequeue.Queue
+	runtimeIssues     atomic.Pointer[issuequeue.Queue]
 	awaitingHandshake atomic.Bool
 	mu                sync.RWMutex
 	state             *bmpState
@@ -432,11 +433,8 @@ func runBMPPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(bmpPluginName, conn)
 	defer closeLog(p, "plugin")
 
-	issues := issuequeue.Start(p)
-
 	bp := &BMPPlugin{
 		plugin:      p,
-		issues:      issues,
 		state:       newBMPState(),
 		openCache:   make(map[string]*openPair),
 		notifyCache: make(map[string]*notifyPDU),
@@ -454,15 +452,22 @@ func runBMPPlugin(conn net.Conn) int {
 		bp.stopSenders()
 		bp.stopListeners()
 		bp.sessions.Wait()
-		issues.Stop()
+		if q := bp.runtimeIssues.Swap(nil); q != nil {
+			q.Stop()
+		}
 	}()
 
 	bp.registerCallbacks()
 	// Hold report-issue RPCs until Stage 5 Ready completes: OnConfigure starts
 	// sender loops and Loc-RIB feeds during Stage 2, and the engine refuses
 	// any non-stage RPC on the plugin wire before Ready (pkg/plugin/sdk/report.go).
+	// Starting the queue inside OnStarted also keeps Stage 1 aborts inert.
+	var issuesOnce sync.Once
 	bp.awaitingHandshake.Store(true)
 	p.OnStarted(func(_ context.Context) error {
+		issuesOnce.Do(func() {
+			bp.runtimeIssues.Store(issuequeue.Start(p))
+		})
 		bp.awaitingHandshake.Store(false)
 		return nil
 	})

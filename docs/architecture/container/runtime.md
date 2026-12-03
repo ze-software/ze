@@ -182,7 +182,7 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 | `show container list` | The command node `ze-container:show-list` of the same module, proxied the same way and answered from the supervisor's records (`list_cmd.go`): rows under `containers`, below |
 | The image commands | Ten more command nodes of the same module, proxied the same way. `handleCommand` looks each up in the image store's table (`image_cmd.go`) before the restart ([image-store.md](image-store.md)), then a sibling's command in the siblings' table |
 | Daemon stop | The plugin declares a drain budget of 37 seconds and stops every running container together in its drain handler, the one call of a daemon stop that waits for a plugin (below, "The stop") |
-| Plugin start and exit | Before the engine is asked to start the plugin, the sweep removes what a previous run left. Once the engine connection closed, whatever still runs is killed at once |
+| Plugin start and exit | On first Stage 2 `OnConfigure` (after Stage 1 succeeds and before any container starts in `OnStarted`), the sweep removes what a previous run left. Once an initialized plugin's engine connection closes, whatever still runs is killed at once; a Stage 1 abort neither sweeps nor kills host containers |
 | Failure policy | `restart` |
 
 A disabled container is accepted and held in the `disabled` state; an enabled
@@ -349,15 +349,17 @@ skipped the drain, the plugin's exit kills them at once (`killRunning`).
 
 A daemon that was killed or crashed leaves its containers running, because a
 container takes a session of its own and the patched library refuses a
-parent death signal. Containers are never adopted (the owner's ruling): before
-the engine is asked to start the plugin, the sweep reads the plugin's own
-directories, the control groups under `/sys/fs/cgroup/ze-container`, the root
-mounts under `/run/ze-container/root` and the library's state directories
-under `/run/ze-container/state`, and for each container it finds there it
-kills the processes of its control group, waits up to 5 seconds for the group
-to empty, removes it, unmounts the root, removes the mount point and removes
-the state directory, which would otherwise refuse a new container of the same
-name. Each participant gets the ended call for each leftover. Each is logged
+parent death signal. Containers are never adopted (the owner's ruling): on first Stage 2
+`OnConfigure`, after Stage 1 succeeds and before any container starts in
+`OnStarted`, the sweep reads the plugin's own directories, the control groups
+under `/sys/fs/cgroup/ze-container`, the root mounts under
+`/run/ze-container/root` and the library's state directories under
+`/run/ze-container/state`, and for each container it finds there it kills the
+processes of its control group, waits up to 5 seconds for the group to empty,
+removes it, unmounts the root, removes the mount point and removes the state
+directory, which would otherwise refuse a new container of the same name. A
+Stage 1 abort never sweeps or kills host containers. Each participant gets the
+ended call for each leftover. Each is logged
 at `Warn` by name under `doctor-container-cleanup-incomplete`. One the kernel
 refused to remove whole is kept for the `container-cleanup-incomplete` check,
 configured or not, with `ze signal reboot` as its fix, until that container

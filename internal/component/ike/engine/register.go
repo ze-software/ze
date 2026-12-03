@@ -498,119 +498,154 @@ func runEngine(conn net.Conn) int {
 	log := getLogger()
 	log.Debug("ike engine starting")
 
-	if err := dataplane.Load(ikeDataplaneName()); err != nil {
-		log.Warn("ike: dataplane load failed, SA installation disabled", "error", err)
-	}
+	p := sdk.NewWithConn("ike", conn)
+	defer closeSDK(p)
+
 	// No SPD entry is installed here. Ze's SPD, the operator's entries and the
 	// catch-all, appears on the first configuration apply (applyConfig, apply.go). It
 	// holds no entry for IKE: each IKE socket carries its own bypass from the moment it
 	// opens (dataplane.BypassIKESocket). The SPD is released
-	// on EVERY exit of runEngine by the deferred releaseSPD below, catch-all last, so
-	// before the first apply and after exit Ze holds no SPD entry and no SA. The one
-	// exception is a removal that failed: the catch-all then stays beneath the entries
-	// left, and releaseSPD names them at Warn.
+	// on EVERY exit of runEngine once initialized by the deferred shutdown below,
+	// catch-all last, so before the first apply and after exit Ze holds no SPD entry
+	// and no SA. The one exception is a removal that failed: the catch-all then stays
+	// beneath the entries left, and releaseSPD names them at Warn.
 	//
 	// The backend closes in the same defer, and AFTER the release: CloseBackend clears
 	// the active backend, so a release ordered after it would have no dataplane to talk
 	// to and would silently release nothing.
-	// The running state this engine owns across every configuration it is given
-	// (ikeEngineState, apply.go). It is built before the deferred release below,
-	// because that release reads the SPD entries the apply path installed.
 	table := NewSATable()
-	activeTablePtr.Store(table)
 	state := &ikeEngineState{
+		issueRaiser:  p,
 		table:        table,
 		peers:        make(map[string]*PeerSession),
 		log:          log,
 		installedSPD: map[string]ipsec.SPDPolicy{},
 	}
-	setActivePeers(state.peers)
 
-	// metricsStop ends the metrics worker started below; the deferred shutdown closes it.
-	metricsStop := make(chan struct{})
-
-	p := sdk.NewWithConn("ike", conn)
-	defer closeSDK(p)
-	state.issueRaiser = p
-
-	// Start the plugin-owned non-blocking report queue before the engine runs
-	// and stop it AFTER engine shutdown and dataplane close (before p.Close),
-	// so transient events from runtime and shutdown paths drain over p in both
-	// internal and forked plugin modes without blocking hot goroutines.
-	issues := issuequeue.Start(p)
-	ikeIssueQueue.Store(issues)
-	defer func() {
-		ikeIssueQueue.CompareAndSwap(issues, nil)
-		issues.Stop()
-	}()
-
-	// Wire non-blocking dataplane and transport report sinks onto issues before
-	// engine shutdown is deferred, so unregistering them runs after peers stop
-	// and before issues.Stop() drains the queue.
-	dataplane.RegisterXFRMRollbackFailed(xfrmRollbackFailedSink(issues, log))
-	defer dataplane.RegisterXFRMRollbackFailed(nil)
-	transport.RegisterNATKeepaliveSink(newNATKeepaliveSink(issues, log))
-	defer transport.RegisterNATKeepaliveSink(nil)
+	var (
+		initMu          sync.Mutex
+		initialized     atomic.Bool
+		dataplaneLoaded bool
+		issues          *issuequeue.Queue
+		metricsStop     chan struct{}
+		metricsWG       sync.WaitGroup
+		reEstablishPtr  *func()
+	)
 
 	// Keep the SDK available through policy cleanup where the connection survives.
 	// A daemon disconnect already closed it; coded logs retain failed report attempts.
-	// The whole shutdown, for a clean return and an error return of p.Run alike
-	// (ikeEngineState.shutdown, apply.go, states the order).
+	// Teardown runs only when Stage 2 initialization ran, so a Stage 1 abort leaves
+	// pre-existing process globals, dataplane backends, and sinks untouched.
 	defer func() {
-		close(metricsStop)
+		if !initialized.Load() {
+			return
+		}
+		dataplane.RegisterESPFormReaderStopped(nil)
+		if metricsStop != nil {
+			close(metricsStop)
+			metricsWG.Wait()
+		}
+		if reEstablishPtr != nil {
+			reEstablishFn.CompareAndSwap(reEstablishPtr, nil)
+		}
 		state.shutdown(log)
-		if err := dataplane.CloseBackend(); err != nil {
-			log.Warn("ike: dataplane close error", "error", err)
+		activeTablePtr.CompareAndSwap(table, nil)
+		if dataplaneLoaded {
+			if err := dataplane.CloseBackend(); err != nil {
+				log.Warn("ike: dataplane close error", "error", err)
+			}
+		}
+		transport.RegisterNATKeepaliveSink(nil)
+		dataplane.RegisterXFRMRollbackFailed(nil)
+		if issues != nil {
+			ikeIssueQueue.CompareAndSwap(issues, nil)
+			issues.Stop()
 		}
 	}()
 
-	// The dual-form receiver's reader stops reach the daemon's report bus through this
-	// plugin's own report-issue request, which crosses the process boundary in-process and
-	// forked alike (espFormReaderStoppedSink). Removed before the SDK closes: the deferred
-	// calls run in reverse.
-	dataplane.RegisterESPFormReaderStopped(espFormReaderStoppedSink(p, log))
-	defer dataplane.RegisterESPFormReaderStopped(nil)
-
-	if reg := registry.GetMetricsRegistry(); reg != nil {
-		state.metrics = RegisterMetrics(reg)
-	}
-
-	// The address worker: interface address events re-plan the peers onto the address the
-	// interface has now (followAddress, dynamic_wan.go), and the `respond` peers' names
-	// are refreshed. Started before the first apply, which kicks it; stopped first by
-	// shutdown, before any peer stops.
-	state.worker = startAddressWorker(state, getEventBus())
-
-	// Operator `clear` re-initiates against the configuration and the sockets the LAST
-	// apply published, which is why it reads reCtx rather than closing over a socket
-	// variable. It passes no previous configuration: every session it bounced is
-	// already out of the peers map, so the reconcile sees each name as absent and
-	// starts it fresh (TestTerminateAllSAsReinitiates).
-	reEstablish := func() {
-		rc := state.reCtx.Load()
-		if rc == nil || rc.cfg == nil {
+	ensureInitialized := func() {
+		if initialized.Load() {
 			return
 		}
-		reconcilePeersWith(rc.cfg, state.peers, state.table, rc.sockets, getEventBus(), log)
-	}
-	reEstablishFn.Store(&reEstablish)
+		initMu.Lock()
+		defer initMu.Unlock()
+		if initialized.Load() {
+			return
+		}
 
-	if state.metrics != nil {
-		go func() {
-			ticker := time.NewTicker(5 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-metricsStop:
-					return
-				case <-ticker.C:
-					state.metrics.Update()
-				}
+		if err := dataplane.Load(ikeDataplaneName()); err != nil {
+			log.Warn("ike: dataplane load failed, SA installation disabled", "error", err)
+		} else {
+			dataplaneLoaded = true
+		}
+
+		activeTablePtr.Store(table)
+		setActivePeers(state.peers)
+
+		// Start the plugin-owned non-blocking report queue before the engine runs
+		// and stop it AFTER engine shutdown and dataplane close (before p.Close),
+		// so transient events from runtime and shutdown paths drain over p in both
+		// internal and forked plugin modes without blocking hot goroutines.
+		issues = issuequeue.Start(p)
+		ikeIssueQueue.Store(issues)
+
+		// Wire non-blocking dataplane and transport report sinks onto issues;
+		// deferred teardown unregisters them after peers stop and before issues.Stop().
+		dataplane.RegisterXFRMRollbackFailed(xfrmRollbackFailedSink(issues, log))
+		transport.RegisterNATKeepaliveSink(newNATKeepaliveSink(issues, log))
+
+		// The dual-form receiver's reader stops reach the daemon's report bus through this
+		// plugin's own report-issue request, which crosses the process boundary in-process and
+		// forked alike (espFormReaderStoppedSink).
+		dataplane.RegisterESPFormReaderStopped(espFormReaderStoppedSink(p, log))
+
+		if reg := registry.GetMetricsRegistry(); reg != nil {
+			state.metrics = RegisterMetrics(reg)
+		}
+
+		// The address worker: interface address events re-plan the peers onto the address the
+		// interface has now (followAddress, dynamic_wan.go), and the `respond` peers' names
+		// are refreshed. Started before the first apply, which kicks it; stopped first by
+		// shutdown, before any peer stops.
+		state.worker = startAddressWorker(state, getEventBus())
+
+		// Operator `clear` re-initiates against the configuration and the sockets the LAST
+		// apply published, which is why it reads reCtx rather than closing over a socket
+		// variable. It passes no previous configuration: every session it bounced is
+		// already out of the peers map, so the reconcile sees each name as absent and
+		// starts it fresh (TestTerminateAllSAsReinitiates).
+		reEstablish := func() {
+			rc := state.reCtx.Load()
+			if rc == nil || rc.cfg == nil {
+				return
 			}
-		}()
+			reconcilePeersWith(rc.cfg, state.peers, state.table, rc.sockets, getEventBus(), log)
+		}
+		reEstablishPtr = &reEstablish
+		reEstablishFn.Store(reEstablishPtr)
+
+		if state.metrics != nil {
+			stopCh := make(chan struct{})
+			metricsStop = stopCh
+			metricsWG.Go(func() {
+				ticker := time.NewTicker(5 * time.Second)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-stopCh:
+						return
+					case <-ticker.C:
+						state.metrics.Update()
+					}
+				}
+			})
+		}
+
+		initialized.Store(true)
 	}
 
 	staging := &ikeConfigStaging{apply: func(cfg *ipsec.IPsecConfig) error {
+		ensureInitialized()
 		return state.applyConfig(cfg, applyReload)
 	}}
 
@@ -640,6 +675,7 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		ensureInitialized()
 		cfg, err := parseIPsecSections(sections)
 		if err != nil {
 			return fmt.Errorf("ike config: %w", err)

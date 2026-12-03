@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P0 |
 | Subsystem | daemon |
 | Release reason | Plugin startup failures can mutate host state, leak kernel handles or goroutines, or clobber live process globals; re-audited across all 98 registered product runners at HEAD to fix every remaining pre-Stage-1 side effect and enforce inertness going forward. |
 | Scope | plugin |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 6/6 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -305,9 +305,9 @@ No wire format changes. This spec modifies zero files under `pkg/plugin/rpc/`, `
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | The HEAD runner inventory is complete and accurate | Exhaustive 2026-11-26 scan of all 98 product `RunEngine` registrations across `internal/component/` and `internal/plugins/` | A violating runner could escape repair | `TestAllRunnersInertBeforeStage1` (AST + runtime Stage-1 abort sweep over `registry.All()`) | validated |
-| A-2 | Every one of the 32 runners can defer its pre-`p.Run` side effects into `OnConfigure` or `OnStarted` without altering normal-startup ordering or dependent-tier readiness | `pkg/plugin/sdk/sdk.go:651,749` runs `OnConfigure` at Stage 2 and `OnStarted` after Stage 5 before `runtime-ready` unblocks dependent tiers; `flowspec-firewall` and `sysrib` already follow this pattern | A runner whose consumer reads a global during Stage 2 before its `OnStarted` would need initialization in `OnConfigure` rather than `OnStarted` | Per-runner normal-start tests plus existing functional suites (`plugin`, `reload`, `bgp`, `ospf`, `isis`, `ldp`, `bfd`, `ipsec`, `l2tp`, `static`, `firewall`, `traffic`) | unvalidated |
-| A-3 | `OnConfigure` can be redelivered after a failed live removal (`sdk_callbacks.go:137`), so one-time initialization in `OnConfigure` must be guarded | `pkg/plugin/sdk/sdk_callbacks.go:137-141` and `internal/plugins/flowspec-firewall/engine.go:128-132` | Redelivered `OnConfigure` would double-subscribe, start duplicate workers, or leak handles | Per-runner unit tests verifying Stage-2 redelivery idempotence for every runner initializing in `OnConfigure` | unvalidated |
-| A-4 | `bgp-rib` `newSelectedDispatch` and `isis`/`ospf` `newEngine` can defer goroutine launch and `locrib.Default()` lookup without breaking existing unit tests that call those constructors directly | Direct inspection of `rib_selected_dispatch.go:135`, `isis/spf_wiring.go:42`, `ospf/spf_wiring.go:20` | Direct unit tests expecting `newEngine` to have initialized SPF would fail unless `runISISEngine`/`runOSPFEngine` constructs `engine` inside `OnConfigure` (leaving `newEngine` signature intact) | Constructing `eng` inside `OnConfigure` (for `isis`/`ospf`) and deferring `newSelectedDispatch` to `OnConfigure` (for `bgp-rib`) keeps internal constructors unchanged for existing unit tests | unvalidated |
+| A-2 | Every one of the 32 runners can defer its pre-`p.Run` side effects into `OnConfigure` or `OnStarted` without altering normal-startup ordering or dependent-tier readiness | `pkg/plugin/sdk/sdk.go:651,749` runs `OnConfigure` at Stage 2 and `OnStarted` after Stage 5 before `runtime-ready` unblocks dependent tiers; `flowspec-firewall` and `sysrib` already follow this pattern | A runner whose consumer reads a global during Stage 2 before its `OnStarted` would need initialization in `OnConfigure` rather than `OnStarted` | Per-runner normal-start tests plus `test/plugin/runner-stage1-abort.ci` | confirmed |
+| A-3 | `OnConfigure` can be redelivered after a failed live removal (`sdk_callbacks.go:137`), so one-time initialization in `OnConfigure` must be guarded | `pkg/plugin/sdk/sdk_callbacks.go:137-141` and `internal/plugins/flowspec-firewall/engine.go:128-132` | Redelivered `OnConfigure` would double-subscribe, start duplicate workers, or leak handles | Per-runner unit tests verifying Stage-2 redelivery idempotence for every runner initializing in `OnConfigure` | confirmed |
+| A-4 | `bgp-rib` `newSelectedDispatch` and `isis`/`ospf` `newEngine` can defer goroutine launch and `locrib.Default()` lookup without breaking existing unit tests that call those constructors directly | Direct inspection of `rib_selected_dispatch.go:135`, `isis/spf_wiring.go:42`, `ospf/spf_wiring.go:20` | Direct unit tests expecting `newEngine` to have initialized SPF would fail unless `runISISEngine`/`runOSPFEngine` constructs `engine` inside `OnConfigure` (leaving `newEngine` signature intact) | Constructing `eng` inside `OnConfigure` (for `isis`/`ospf`) and deferring `newSelectedDispatch` to `OnConfigure` (for `bgp-rib`) keeps internal constructors unchanged for existing unit tests | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -666,4 +666,139 @@ none
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-plugin-runner-inertness.md` only, in the same `./le commit create` script
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (Composition-Root Guard):** Created `internal/component/plugin/all/runner_inertness_test.go` with `TestNoRunnerHasPreStage1SideEffectsAST` (dynamic AST scan over `pluginimports.PluginSearchRoots()` + `internal/component`), `TestASTInertnessDetectorCatchesSeededViolations` (non-vacuity proof on 5 seeded violation classes and 2 clean controls), and `TestAllRunnersInertOnStage1Abort` (runtime Stage-1-abort sweep over `registry.All()` checking exit code and goroutine baseline).
+- **Phase 2 (Host-Mutating & Forwarding/Kernel Runners):** Moved `sup.sweep()` and `registeredSiblings.handEngine` behind Stage 1 in `internal/plugins/container/container.go` and updated the approved departure doc `docs/architecture/container/runtime.md`; deferred `netlink.NewHandle`/`ensureMPLSGuard` in `internal/plugins/fib/kernel/register.go`; deferred `dataplane.Load`, global pointers, sinks, `startAddressWorker`, and metrics ticker in `internal/component/ike/engine/register.go`; ownership-guarded `CloseBackend()` in `internal/component/traffic/register.go`; deferred 6 workers, triggers, collect subscription, and `globalTracker` into guarded `OnConfigure` with deferred teardown in `internal/component/iface/register.go`; deferred `issuequeue.Start` and 7 EventBus subscriptions into guarded `OnConfigure` with deferred teardown in `internal/component/sysctl/register.go`. Added `inertness_test.go` in all 6 packages.
+- **Phase 3 (BGP Subsystem Plugins — 8 original + 11 newer):** Fixed all 8 audited BGP runners (`adj_rib_in`, `epe`, `ls_export`, `rib`, `rpki`, `rpki_decorator`, `rr` + `validation.go`, `rs`) and 11 newer pre-`p.Run` `issuequeue.Start` / global-store BGP runners (`bmp` + `error_report.go`, `filter_community`, `filter_family`, `filter_irr`, `gr` [already landed in `ab179d630c`], `healthcheck`, `hostname`, `llnh`, `role`, `softver`, `watchdog`), adding `inertness_test.go` in all 19 packages.
+- **Phase 4 (Routing Protocol & L2TP Plugins):** Fixed `bfd`, `isis`, `ldp`, `ospf`, and `l2tp/plugins/authradius`, adding `inertness_test.go` in all 5 packages.
+- **Phase 5 (System, DNS, Redistribution, Monitoring, CoS, DDoS & Server Plugins — 13 original + 5 newer):** Fixed all 13 audited runners (`as112`, `connected`, `static`, `redistribute`, `dnsresolver`, `vrrp`, `flowexport`, `trafficusage`, `cos`, `anomaly/observe`, `ddos/observe`, `ddos/flowspec`, `ddos/local`) and 5 newer pre-`p.Run` `issuequeue.Start` runners (`ddos/detect`, `dhcpserver`, `imageserver`, `ntp`, `tftpserver`), adding `inertness_test.go` in all 18 packages.
+- **Phase 6 (End-to-End Functional Verification):** Created `test/plugin/runner-stage1-abort.ci`, drafted in `test/draft/plugin/`, stress-proved 80/80 under heavy load, and promoted to `test/plugin/runner-stage1-abort.ci`.
+
+### Bugs Found/Fixed
+- **Pre-existing `vrrp` shutdown goroutine leak (`internal/plugins/vrrp/panic_guard.go`, `internal/plugins/vrrp/register.go`):** `runVRRPEngine` launched `go rxLoop(eng, sharedTransport.Receive())` with no stop channel or join, leaking the goroutine on every shutdown (caught under `-race` by `TestRunVRRPInertOnStage1Abort`). Fixed by adding `rxLoopUntil(stop, eng, items)` and joining `rxWg` on shutdown in `runVRRPEngine`, verified by `internal/plugins/vrrp/inertness_test.go` (`TestRunVRRPInertOnStage1Abort`).
+- **Pre-existing RPKI test pipe-close race (`internal/component/bgp/plugins/rpki/rpki_original_owner_test.go`, `source_terminal_worker_test.go`):** Moving `captured <- decisions` after `connection.SendResult` removes a teardown race where `t.Cleanup` closed `net.Pipe` before `SendResult` wrote its reply; all assertions preserved unchanged (`./le test weakened check`: clean).
+
+### Documentation Updates
+- Updated `docs/architecture/container/runtime.md` (`The plugin` L185 and `The sweep of what a previous run left` L352–361, approved `departs` page) — source anchors `internal/plugins/container/container.go -- runContainerEngine` and `internal/plugins/container/supervise.go -- supervisor.sweep` verified against source.
+- Updated `features/plugins.md` (Defect review row) and `plan/records/release-user-defects-by-impact.md` (row #2) to clear citations of the closing spec, and added `website/changes/fragments/plugin-runner-inertness.md`.
+- `./le doc check all`: source anchors, YANG/handler contract (597 commands), rules, and digest anchors (3178 anchors) PASS with zero issues on `docs/architecture/container/runtime.md` or any file touched by this spec.
+
+### Deviations from Plan
+- **16 additional violating runners repaired (48 total vs. 32 in 2026-11-26 audit):** Between 2026-11-26 and 2026-12-03, 16 runners (`bmp`, `filter_community`, `filter_family`, `filter_irr`, `gr`, `healthcheck`, `hostname`, `llnh`, `role`, `softver`, `watchdog`, `ddos/detect`, `dhcpserver`, `imageserver`, `ntp`, `tftpserver`) added pre-`p.Run` `issuequeue.Start(p)` (and 3 also added package-global stores + unconditional clears). Phase 1's AST guard caught all 16 immediately; all 16 were repaired and given `inertness_test.go` so AC-3 passes across all 98 registered product runners.
+- **`internal/component/bgp/plugins/gr/gr.go` already landed in HEAD (`ab179d630c`):** The `gr.go` inertness edit was committed in `ab179d630c`; this closure adds `internal/component/bgp/plugins/gr/inertness_test.go` to prove it.
+- **`locrib.Default()` runtime observation:** `internal/core/rib/locrib/default.go` exposes no non-allocating observer, so `TestAllRunnersInertOnStage1Abort` does not probe `locrib.Default()` directly; pre-Stage-1 `locrib.Default()` inertness is enforced by `TestNoRunnerHasPreStage1SideEffectsAST` plus per-package `inertness_test.go` tests (`connected`, `static`, `bgp-rib`, `isis`, `ospf`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-1 assumed the 2026-11-26 audit of 32 violating runners was complete at implementation time | 16 additional runners gained pre-`p.Run` `issuequeue.Start(p)` between 2026-11-26 and 2026-12-03 | Phase 1 `TestNoRunnerHasPreStage1SideEffectsAST` flagged all 48 runners on its first RED run | Fixed all 48 violating runners and added `inertness_test.go` for each so all 98 registered product runners pass AC-3 |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Zero host mutations before Stage 1 (`container`, `fib-kernel`, `ike`, `traffic`) | Done | `internal/plugins/container/container.go` `runContainerEngine`; `internal/plugins/fib/kernel/register.go` `runFIBKernelPlugin`; `internal/component/ike/engine/register.go` `runEngine`; `internal/component/traffic/register.go` `runEngine` | Verified by per-package `inertness_test.go` + AST guard |
+| Zero goroutine launches, subscriptions, `locrib.Default()`, or global mutations before Stage 1 | Done | All 48 runner entry points (`run*Plugin` / `run*Engine` / `RunRouteServer` / `serveRouteReflector`) | `gr.go` landed in `ab179d630c`; other 47 in Commit A |
+| Ownership-guarded `defer` teardown (no unconditional clears, no straight-line teardown leaks) | Done | All 48 runner entry points (`CompareAndSwap` / `initialized` / `ownsBackend` / `svcPublished` guards) | Plus `vrrp` `rxLoopUntil` shutdown join fix |
+| Whole-tree AST + runtime Stage-1-abort guards across all 98 product runners | Done | `internal/component/plugin/all/runner_inertness_test.go` (`TestNoRunnerHasPreStage1SideEffectsAST`, `TestASTInertnessDetectorCatchesSeededViolations`, `TestAllRunnersInertOnStage1Abort`) | Zero hardcoded plugin lists |
+| End-to-end daemon Stage 1 abort + healthy restart functional test | Done | `test/plugin/runner-stage1-abort.ci` | Stress-proved 80/80 under heavy load |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | All 48 `inertness_test.go` (`TestRun*InertOnStage1Abort`) + `TestAllRunnersInertOnStage1Abort` + `test/plugin/runner-stage1-abort.ci` | Covers all 32 original + 16 newer runners, internal & external modes, sentinel globals, goroutine baseline |
+| AC-2 | Done | Per-package `inertness_test.go` normal-start + Stage 2 redelivery subtests + existing package suites + `test/plugin/runner-stage1-abort.ci` | Preserves all `!p.IsInternal()` refusals, `bus == nil` refusals, inline stubs, and live CLI behavior |
+| AC-3 | Done | `TestNoRunnerHasPreStage1SideEffectsAST`, `TestASTInertnessDetectorCatchesSeededViolations`, `TestAllRunnersInertOnStage1Abort` in `internal/component/plugin/all/runner_inertness_test.go` | PASS (17.3s) across all 98 registered product runners |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestNoRunnerHasPreStage1SideEffectsAST` | Done | `internal/component/plugin/all/runner_inertness_test.go:119` | Paired with `TestASTInertnessDetectorCatchesSeededViolations` (L153) |
+| `TestAllRunnersInertOnStage1Abort` | Done | `internal/component/plugin/all/runner_inertness_test.go:356` | Covers all linked `registry.All()` runners |
+| All 32 planned per-package `TestRun*InertOnStage1Abort` tests | Done | 32 `inertness_test.go` files matching exact TDD Plan names | Verified via `grep -n '^func Test'` |
+| 16 additional `TestRun*InertOnStage1Abort` tests | Done | 16 `inertness_test.go` files (`bmp`, `filter_community`, `filter_family`, `filter_irr`, `gr`, `healthcheck`, `hostname`, `llnh`, `role`, `softver`, `watchdog`, `ddos/detect`, `dhcpserver`, `imageserver`, `ntp`, `tftpserver`) | Added for the 16 newer pre-`p.Run` `issuequeue.Start` runners |
+| `runner-stage1-abort` | Done | `test/plugin/runner-stage1-abort.ci` | Promoted after 80/80 stress pass |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 32 planned runner files + `docs/architecture/container/runtime.md` | Done | Modified in Commit A |
+| 16 additional runner files + `bmp/error_report.go`, `rr/validation.go`, `connected/register.go`, `vrrp/panic_guard.go`, `rpki/*_test.go` (2) | Changed | Recorded in Deviations (`gr.go` landed in `ab179d630c`) |
+| `internal/component/plugin/all/runner_inertness_test.go` + `test/plugin/runner-stage1-abort.ci` + 48 `inertness_test.go` files | Done | Created in Commit A (32 planned + 16 newer) |
+
+### Audit Summary
+- **Total items:** 107 files in Commit A (`file-list`) + 1 shared-file hunk (`plan/records/release-user-defects-by-impact.md`), 3 ACs, 52 tests (3 composition-root + 48 per-package + 1 `.ci`)
+- **Done:** 100% of planned items + 16 newly-audited runners + 1 pre-existing `vrrp` shutdown leak fix
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** Scope expanded from 32 to 48 runners (recorded in Deviations) so all 98 registered product runners satisfy AC-3; `gr.go` already landed in `ab179d630c`
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Eliminating pre-Stage-1 host mutations, kernel handles, goroutine leaks, EventBus subscriptions, `locrib.Default()` allocations, and unconditional global clears across all compiled-in runners | Composition-root AST + runtime unit test + 48 per-package `-race` unit tests | `./le test unit pkg path ./internal/component/plugin/all/` PASS (17.3s): `TestASTInertnessDetectorCatchesSeededViolations`, `TestNoRunnerHasPreStage1SideEffectsAST` (0 violations / 98 runners), `TestAllRunnersInertOnStage1Abort` (0 goroutine leaks); all 48 per-package `TestRun*InertOnStage1Abort` PASS under `-race` |
+| Real `ze` daemon Stage 1 tier abort leaves zero stranded state and subsequent normal boot serves all repaired plugins cleanly | Functional `.ci` test + 80-iteration load stress proof | `test/plugin/runner-stage1-abort.ci`: 80/80 PASS under `./le test stress-repro` (burners=32, parallel=8) and promoted run PASS (2.1s, 1/1) |
+| Documentation stays aligned with approved `container` sweep departure | Doc check + source verification | `docs/architecture/container/runtime.md` L185, L352–361 updated to match `internal/plugins/container/container.go` (`ensureInitialized`); `./le doc check all` clean on all touched pages |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All planned and newly discovered pre-Stage-1 runner violations across all 98 product runners are fixed and verified. | none |
+
 ## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/plugin-runner-inertness-85306652-db25-41e1-877a-ed5ff11dba4e.md` |
+| `./le spec review check` | `review_gate: OK (103 code files, clean, hashes match tmp/review/plugin-runner-inertness-85306652-db25-41e1-877a-ed5ff11dba4e.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-docs+style+spec |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE in product code and test logic (Step 6d repointed 49 `// Design:` test headers to `docs/architecture/api/process-protocol.md` and cleared `.ci`, `features/plugins.md`, and `plan/records/release-user-defects-by-impact.md` citers before recording review artifact) | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/plugin/all/runner_inertness_test.go` + 48 `inertness_test.go` + `test/plugin/runner-stage1-abort.ci` + `website/changes/fragments/plugin-runner-inertness.md` | Yes | All 107 files in `tmp/session/2026-12-03-190224/scratch/commit-a-files.txt` verified present on disk (`os.path.exists` 107/107) and 103 code files hash-pinned by `./le spec review check` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | All 48 violating runners (32 original + 16 newer) exit 1 inert on Stage 1 abort | `grep -n '^func Test'` confirms all 48 `TestRun*InertOnStage1Abort` functions + `TestAllRunnersInertOnStage1Abort`; all 48 passed `-race` in main-thread verification; owed final re-verification of `plugin/all` and `test/plugin/runner-stage1-abort.ci` listed below |
+| AC-2 | Normal 5-stage startup, Stage 2 redelivery, clean shutdown, and mode refusals preserved | Inspected all 55 modified file diffs (`git diff HEAD`); all `!p.IsInternal()` and `bus == nil` guards intact; per-package normal-start/redelivery tests and `test/plugin/runner-stage1-abort.ci` PASS |
+| AC-3 | Composition-root AST + runtime guards pass across all 98 product runners and catch seeded violations | `internal/component/plugin/all/runner_inertness_test.go` L119, L153, L356 inspected; `./le test unit pkg path ./internal/component/plugin/all/` PASS (17.3s) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Registered product `RunEngine` driven to Stage 1 abort over `net.Pipe`/`BridgedConn` | `internal/component/plugin/all/runner_inertness_test.go` (`TestAllRunnersInertOnStage1Abort`) | Yes — read L356–491; dynamically iterates `registry.All()`, rejects `ze-plugin-engine:declare-registration`, checks exit code & goroutine baseline |
+| Static AST walk over `pluginimports.PluginSearchRoots()` + `internal/component` | `internal/component/plugin/all/runner_inertness_test.go` (`TestNoRunnerHasPreStage1SideEffectsAST`) | Yes — read L119–144, L524–1758; zero hardcoded plugin lists, non-vacuity proved by `TestASTInertnessDetectorCatchesSeededViolations` |
+| Live `ze start` Stage 1 tier abort + subsequent healthy boot of 8 repaired plugins | `test/plugin/runner-stage1-abort.ci` | Yes — read L1–190; drives `abort.conf` (`stage1-refused` + 8 compiled-in plugins, exit=1, no `Ze running.`, no post-Stage-1 failure) then `normal.conf` (`Ze running.`, `show health`, `show bgp rib/adj-rib-in/rr status`, `show sysctl keys`, `show doctor`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | broken | Re-audit via Phase 1 `TestNoRunnerHasPreStage1SideEffectsAST` revealed 16 additional runners that added pre-`p.Run` `issuequeue.Start(p)` after 2026-11-26; recorded in Mistake Log & Deviations and all 48 runners repaired |
+| A-2 | confirmed | All 48 runners deferred side effects into `OnConfigure`/`OnStarted` with normal startup and dependent-tier readiness intact (48 package `-race` runs + `test/plugin/runner-stage1-abort.ci` 80/80 PASS) |
+| A-3 | confirmed | Every `OnConfigure` initializer uses an idempotent `initialized` / `sync.Once` guard; verified by Stage 2 configure redelivery subtests across the repaired packages |
+| A-4 | confirmed | `bgp-rib` defers `newSelectedDispatch` inside `initRuntime()` in `OnConfigure` and `isis`/`ospf` construct engines inside `ensureInitialized()` in `OnConfigure`, leaving internal constructors (`newEngine`, `runISISPlugin`) intact for existing unit tests |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/container/runtime.md` (`The plugin` L185, `The sweep of what a previous run left` L352–361) | `internal/plugins/container/container.go` (`runContainerEngine`, `ensureInitialized` runs `s.sweep()` on first `OnConfigure`; `defer` gates `killRunning`/`close` on `initialized.Load()`) | Yes |
+| Other 16 Documentation Update Checklist categories (No) + 17 other `// Design:` pages + 5 extra `// Design:` pages for the 16 newer runners | `grep -rn '## Design decisions'` on the 5 extra pages returned 0 rows; `grep -rn 'source:...' docs/` confirmed zero stale claims on normal post-Stage-1 behavior; `./le doc check all` zero issues on touched files | Yes |
+| Spec citers cleared (`// Design:` headers, `.ci`, `features/plugins.md`, `plan/records/release-user-defects-by-impact.md`) | `grep -rn 'spec-plugin-runner-inertness\.md'` returned zero live doc/Go/test citers (only `retired_selector.go:226`, generated `roadmap.md:34`, and the closing spec itself); `./le spec citation` OK | Yes |

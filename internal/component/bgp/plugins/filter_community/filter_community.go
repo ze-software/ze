@@ -336,14 +336,24 @@ func runFilterCommunity(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-filter-community", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
-	issues := issuequeue.Start(p)
-	communityIssues.Store(issues)
+	var issues *issuequeue.Queue
+	var issuesOnce sync.Once
 	defer func() {
-		communityIssues.Store(nil)
-		issues.Stop()
+		if issues != nil {
+			communityIssues.CompareAndSwap(issues, nil)
+			issues.Stop()
+		}
 	}()
 
-	newCommunityConfigTx(p).Register(p)
+	cfgTx := newCommunityConfigTx(p)
+	cfgTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			communityIssues.Store(issues)
+		})
+		return cfgTx.Configure(sections)
+	})
 	p.OnFilter(evaluateCommunityFilter)
 
 	ctx, cancel := sdk.SignalContext()

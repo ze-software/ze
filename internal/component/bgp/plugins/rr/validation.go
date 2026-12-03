@@ -43,10 +43,10 @@ func (q *validationQueue) signal() {
 }
 
 // startValidation MUST be paired with the returned stop function before closing
-// the SDK connection, and MUST be called before the source-policy worker runs
-// and before Run: it publishes the queue settleValidation and
-// validationChanged read. Notifications coalesce by received path while the
-// worker performs RPC.
+// the SDK connection, and MUST be called before events or source-policy phases
+// run (in Stage 2 OnConfigure after Stage 1 succeeds): it publishes the queue
+// settleValidation and validationChanged read. Notifications coalesce by
+// received path while the worker performs RPC.
 func (rr *routeReflector) startValidation(parent context.Context) func() {
 	ctx, cancel := context.WithCancel(parent)
 	q := &validationQueue{

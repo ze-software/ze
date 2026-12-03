@@ -130,6 +130,7 @@ func runEngine(conn net.Conn) int {
 		unsubscribe func()
 		stopSweep   func()
 		pendingCfg  *Config
+		ownedStore  *store
 	)
 
 	// teardown detaches the bus and stops the worker, in that order: a handler that
@@ -143,7 +144,10 @@ func runEngine(conn net.Conn) int {
 			stopSweep()
 			stopSweep = nil
 		}
-		activeStore.Store(nil)
+		if ownedStore != nil {
+			activeStore.CompareAndSwap(ownedStore, nil)
+			ownedStore = nil
+		}
 	}
 	defer teardown()
 
@@ -154,6 +158,7 @@ func runEngine(conn net.Conn) int {
 		}
 		teardown()
 		incidents := newStore(cfg.IncidentRingSize, time.Duration(cfg.StaleIncidentTimeout)*time.Second)
+		ownedStore = incidents
 		activeStore.Store(incidents)
 		unsubscribe = subscribeStore(bus, incidents)
 		stopSweep = startStaleSweep(incidents, sweepInterval)

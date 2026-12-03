@@ -131,14 +131,29 @@ func runResolverPlugin(conn net.Conn) int {
 	defer func() { _ = p.Close() }()
 
 	res := newResolver(time.Now)
-	res.start()
-	defer res.stop()
-	activeResolver.Store(res)
-	defer activeResolver.Store(nil)
-
 	srv := newResolverServer(log, res)
 	inst := &resolverInstaller{srv: srv, res: res, log: log}
-	registerResolverConfigTx(p, sdk.NewConfigTx(defaultConfig(), parseResolverSections, inst.install), inst)
+	tx := sdk.NewConfigTx(defaultConfig(), parseResolverSections, inst.install)
+
+	initialized := false
+	defer func() {
+		if !initialized {
+			return
+		}
+		srv.stop()
+		activeResolver.CompareAndSwap(res, nil)
+		res.stop()
+	}()
+
+	registerResolverConfigTx(p, tx, inst)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if !initialized {
+			initialized = true
+			res.start()
+			activeResolver.Store(res)
+		}
+		return inst.configureAtBoot(tx, sections)
+	})
 	followLearnedResolvers(p, res, log)
 
 	ctx, cancel := sdk.SignalContext()
@@ -151,11 +166,9 @@ func runResolverPlugin(conn net.Conn) int {
 		ApplyBudget:  5,
 	}); err != nil {
 		log.Error("dnsresolver plugin failed", "error", err)
-		srv.stop()
 		return 1
 	}
 
-	srv.stop()
 	log.Info("dnsresolver plugin stopped")
 	return 0
 }

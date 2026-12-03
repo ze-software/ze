@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -163,142 +164,60 @@ func runSysctlPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("sysctl", conn)
 	defer func() { _ = p.Close() }()
 
-	// sysctl is forkable (CLIHandler + sdk.NewWithConn), so problems reach the
-	// daemon's report bus through SDK RaiseIssue via issuequeue rather than
-	// daemon-local internal/core/report. Stop MUST run after event handlers
-	// unsubscribe and plugin work finishes, and before p.Close().
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
 	be := newSysctlBackend()
 	s := newStore(be, log)
-	s.issues = issues
-
 	eb := getEventBusRef()
 
-	// Subscribe to EventBus events.
-	var unsubscribers []func()
-	unsubscribeAll := func() {
-		for _, unsub := range unsubscribers {
+	var (
+		initMu        sync.Mutex
+		initialized   atomic.Bool
+		issuesPtr     atomic.Pointer[issuequeue.Queue]
+		unsubscribers []func()
+	)
+
+	// Teardown runs only when Stage 2 initialization ran, so a Stage 1 abort
+	// leaks zero goroutines or EventBus subscriptions and restores nothing.
+	defer func() {
+		if !initialized.Load() {
+			return
+		}
+		// Unsubscribe event handlers before restoring originals and stopping the
+		// report queue so no late callback queues onto a stopped queue.
+		initMu.Lock()
+		unsubs := unsubscribers
+		unsubscribers = nil
+		initMu.Unlock()
+		for _, unsub := range unsubs {
 			unsub()
 		}
-		unsubscribers = nil
-	}
-	defer unsubscribeAll()
-	if eb != nil {
-		unsubscribers = append(unsubscribers,
-			// Default events from other plugins.
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventDefault, events.AsString(func(payload string) {
-				var ev struct {
-					Key    string `json:"key"`
-					Value  string `json:"value"`
-					Source string `json:"source"`
-				}
-				if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-					log.Warn("sysctl: bad default event", "err", err)
-					return
-				}
-				applied, err := s.setDefault(ev.Key, ev.Value, ev.Source)
-				if err != nil {
-					log.Warn("sysctl: default write failed", "key", ev.Key, "err", err)
-					return
-				}
-				if applied != "" {
-					if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, applied); emitErr != nil {
-						reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, ev.Key, emitErr)
-					}
-				}
-			})),
-			// Transient set events (from CLI).
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventSet, events.AsString(func(payload string) {
-				var ev struct {
-					Key   string `json:"key"`
-					Value string `json:"value"`
-				}
-				if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-					log.Warn("sysctl: bad set event", "err", err)
-					return
-				}
-				applied, err := s.setTransient(ev.Key, ev.Value)
-				if err != nil {
-					log.Warn("sysctl: set failed", "key", ev.Key, "err", err)
-					return
-				}
-				if applied != "" {
-					if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, applied); emitErr != nil {
-						reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, ev.Key, emitErr)
-					}
-				}
-			})),
-			// Query: show active keys.
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventShowRequest, events.AsString(func(payload string) {
-				var req struct {
-					RequestID string `json:"request-id"`
-				}
-				_ = json.Unmarshal([]byte(payload), &req)
-				entriesJSON, _ := json.Marshal(s.showEntries())
-				resp, _ := json.Marshal(struct {
-					RequestID string `json:"request-id"`
-					Entries   string `json:"entries"`
-				}{RequestID: req.RequestID, Entries: string(entriesJSON)})
-				if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventShowResult, string(resp)); err != nil {
-					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventShowResult, req.RequestID, err)
-				}
-			})),
-			// Query: list known keys.
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventListRequest, events.AsString(func(payload string) {
-				var req struct {
-					RequestID string `json:"request-id"`
-				}
-				_ = json.Unmarshal([]byte(payload), &req)
-				keysJSON, _ := json.Marshal(listKnownKeys())
-				resp, _ := json.Marshal(struct {
-					RequestID string `json:"request-id"`
-					Entries   string `json:"entries"`
-				}{RequestID: req.RequestID, Entries: string(keysJSON)})
-				if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventListResult, string(resp)); err != nil {
-					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventListResult, req.RequestID, err)
-				}
-			})),
-			// Clear profile defaults for an interface (before re-emission on reload).
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventClearProfileDefaults, events.AsString(func(payload string) {
-				var ev struct {
-					Interface string `json:"interface"`
-				}
-				if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-					log.Warn("sysctl: bad clear-profile-defaults event", "err", err)
-					return
-				}
-				s.clearProfileDefaults(ev.Interface)
-			})),
-			// Clear all defaults from a named source (before re-emission on reload).
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventClearSourceDefaults, events.AsString(func(payload string) {
-				var ev struct {
-					Source string `json:"source"`
-				}
-				if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-					log.Warn("sysctl: bad clear-source-defaults event", "err", err)
-					return
-				}
-				s.clearSourceDefaults(ev.Source)
-			})),
-			// Query: describe one key.
-			eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventDescribeRequest, events.AsString(func(payload string) {
-				var req struct {
-					RequestID string `json:"request-id"`
-					Key       string `json:"key"`
-				}
-				_ = json.Unmarshal([]byte(payload), &req)
-				detailJSON, _ := json.Marshal(s.describeKey(req.Key))
-				resp, _ := json.Marshal(struct {
-					RequestID string `json:"request-id"`
-					Detail    string `json:"detail"`
-				}{RequestID: req.RequestID, Detail: string(detailJSON)})
-				if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventDescribeResult, string(resp)); err != nil {
-					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventDescribeResult, req.Key, err)
-				}
-			})),
-		)
+		s.restoreAll()
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
+	}()
+
+	ensureInitialized := func() {
+		if initialized.Load() {
+			return
+		}
+		initMu.Lock()
+		defer initMu.Unlock()
+		if initialized.Load() {
+			return
+		}
+		// sysctl is forkable (CLIHandler + sdk.NewWithConn), so problems reach the
+		// daemon's report bus through SDK RaiseIssue via issuequeue rather than
+		// daemon-local internal/core/report. Stop MUST run after event handlers
+		// unsubscribe and plugin work finishes, and before p.Close().
+		q := issuequeue.Start(p)
+		issuesPtr.Store(q)
+		s.mu.Lock()
+		s.issues = q
+		s.mu.Unlock()
+		if eb != nil {
+			unsubscribers = subscribeSysctlEvents(eb, s, q, log)
+		}
+		initialized.Store(true)
 	}
 
 	// applyFromJSON parses sysctl config JSON and applies settings.
@@ -314,7 +233,7 @@ func runSysctlPlugin(conn net.Conn) int {
 		if eb != nil {
 			for _, payload := range applied {
 				if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, payload); emitErr != nil {
-					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
+					reportSysctlEventEmitFailed(log, issuesPtr.Load(), sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
 				}
 			}
 		}
@@ -323,6 +242,7 @@ func runSysctlPlugin(conn net.Conn) int {
 	}
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		ensureInitialized()
 		for _, sec := range sections {
 			if sec.Root != configRoot {
 				continue
@@ -342,6 +262,7 @@ func runSysctlPlugin(conn net.Conn) int {
 	var activeJournal *sdk.Journal
 
 	p.OnConfigApply(func(sections []sdk.ConfigDiffSection) error {
+		ensureInitialized()
 		for _, sec := range sections {
 			if sec.Root != configRoot {
 				continue
@@ -379,7 +300,7 @@ func runSysctlPlugin(conn net.Conn) int {
 					if eb != nil {
 						for _, payload := range applied {
 							if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, payload); emitErr != nil {
-								reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
+								reportSysctlEventEmitFailed(log, issuesPtr.Load(), sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
 							}
 						}
 					}
@@ -415,6 +336,7 @@ func runSysctlPlugin(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(_ context.Context) error {
+		ensureInitialized()
 		log.Info("sysctl plugin started")
 		return nil
 	})
@@ -449,7 +371,7 @@ func runSysctlPlugin(conn net.Conn) int {
 			}
 			if eb != nil {
 				if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, string(applied)); emitErr != nil {
-					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, args[0], emitErr)
+					reportSysctlEventEmitFailed(log, issuesPtr.Load(), sysctlevents.EventApplied, args[0], emitErr)
 				}
 			}
 			return statusDone, applied, nil
@@ -471,14 +393,125 @@ func runSysctlPlugin(conn net.Conn) int {
 		return 1
 	}
 
-	// Unsubscribe event handlers before restoring originals and stopping the
-	// report queue so no late callback queues onto a stopped queue.
-	unsubscribeAll()
-
-	// Restore original values on clean stop.
-	s.restoreAll()
-
 	return 0
+}
+
+// subscribeSysctlEvents attaches all 7 EventBus subscriptions owned by one
+// initialized sysctl plugin run and returns their unsubscribe handles.
+func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, log *slog.Logger) []func() {
+	return []func(){
+		// Default events from other plugins.
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventDefault, events.AsString(func(payload string) {
+			var ev struct {
+				Key    string `json:"key"`
+				Value  string `json:"value"`
+				Source string `json:"source"`
+			}
+			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+				log.Warn("sysctl: bad default event", "err", err)
+				return
+			}
+			applied, err := s.setDefault(ev.Key, ev.Value, ev.Source)
+			if err != nil {
+				log.Warn("sysctl: default write failed", "key", ev.Key, "err", err)
+				return
+			}
+			if applied != "" {
+				if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, applied); emitErr != nil {
+					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, ev.Key, emitErr)
+				}
+			}
+		})),
+		// Transient set events (from CLI).
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventSet, events.AsString(func(payload string) {
+			var ev struct {
+				Key   string `json:"key"`
+				Value string `json:"value"`
+			}
+			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+				log.Warn("sysctl: bad set event", "err", err)
+				return
+			}
+			applied, err := s.setTransient(ev.Key, ev.Value)
+			if err != nil {
+				log.Warn("sysctl: set failed", "key", ev.Key, "err", err)
+				return
+			}
+			if applied != "" {
+				if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, applied); emitErr != nil {
+					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, ev.Key, emitErr)
+				}
+			}
+		})),
+		// Query: show active keys.
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventShowRequest, events.AsString(func(payload string) {
+			var req struct {
+				RequestID string `json:"request-id"`
+			}
+			_ = json.Unmarshal([]byte(payload), &req)
+			entriesJSON, _ := json.Marshal(s.showEntries())
+			resp, _ := json.Marshal(struct {
+				RequestID string `json:"request-id"`
+				Entries   string `json:"entries"`
+			}{RequestID: req.RequestID, Entries: string(entriesJSON)})
+			if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventShowResult, string(resp)); err != nil {
+				reportSysctlEventEmitFailed(log, issues, sysctlevents.EventShowResult, req.RequestID, err)
+			}
+		})),
+		// Query: list known keys.
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventListRequest, events.AsString(func(payload string) {
+			var req struct {
+				RequestID string `json:"request-id"`
+			}
+			_ = json.Unmarshal([]byte(payload), &req)
+			keysJSON, _ := json.Marshal(listKnownKeys())
+			resp, _ := json.Marshal(struct {
+				RequestID string `json:"request-id"`
+				Entries   string `json:"entries"`
+			}{RequestID: req.RequestID, Entries: string(keysJSON)})
+			if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventListResult, string(resp)); err != nil {
+				reportSysctlEventEmitFailed(log, issues, sysctlevents.EventListResult, req.RequestID, err)
+			}
+		})),
+		// Clear profile defaults for an interface (before re-emission on reload).
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventClearProfileDefaults, events.AsString(func(payload string) {
+			var ev struct {
+				Interface string `json:"interface"`
+			}
+			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+				log.Warn("sysctl: bad clear-profile-defaults event", "err", err)
+				return
+			}
+			s.clearProfileDefaults(ev.Interface)
+		})),
+		// Clear all defaults from a named source (before re-emission on reload).
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventClearSourceDefaults, events.AsString(func(payload string) {
+			var ev struct {
+				Source string `json:"source"`
+			}
+			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+				log.Warn("sysctl: bad clear-source-defaults event", "err", err)
+				return
+			}
+			s.clearSourceDefaults(ev.Source)
+		})),
+		// Query: describe one key.
+		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventDescribeRequest, events.AsString(func(payload string) {
+			var req struct {
+				RequestID string `json:"request-id"`
+				Key       string `json:"key"`
+			}
+			_ = json.Unmarshal([]byte(payload), &req)
+			detailJSON, _ := json.Marshal(s.describeKey(req.Key))
+			resp, _ := json.Marshal(struct {
+				RequestID string `json:"request-id"`
+				Detail    string `json:"detail"`
+			}{RequestID: req.RequestID, Detail: string(detailJSON)})
+			if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventDescribeResult, string(resp)); err != nil {
+				reportSysctlEventEmitFailed(log, issues, sysctlevents.EventDescribeResult, req.Key, err)
+			}
+		})),
+	}
 }
 
 const fixSysctlEmitFailed = "ze show sysctl"

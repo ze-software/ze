@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -69,15 +70,33 @@ func runImageServerPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("imageserver", conn)
 	defer closeLogged(p, log, "plugin conn")
 
+	var (
+		issuesOnce sync.Once
+		issuesPtr  atomic.Pointer[issuequeue.Queue]
+	)
+	ensureIssues := func() *issuequeue.Queue {
+		issuesOnce.Do(func() {
+			issuesPtr.Store(issuequeue.Start(p))
+		})
+		return issuesPtr.Load()
+	}
 	// Report-bus queue over the SDK connection; Stop runs after srv.stop()
 	// removes temporary zefs directories and before closeLogged(p, ...).
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	defer func() {
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
+	}()
 
-	srv := &imageServer{log: log, issues: issues}
+	srv := &imageServer{log: log}
 	tx := sdk.NewConfigTx(imageConfig{}, parseImageSections, srv.install)
 	tx.Register(p)
-	p.OnConfigure(func(sections []sdk.ConfigSection) error { return srv.configureAtBoot(tx, sections) })
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if srv.issues == nil {
+			srv.issues = ensureIssues()
+		}
+		return srv.configureAtBoot(tx, sections)
+	})
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()

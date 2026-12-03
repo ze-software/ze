@@ -82,16 +82,38 @@ func runEngine(conn net.Conn) int {
 	}
 
 	mon := newMonitor(att, resolveBinding)
-	activeMonitor.Store(mon)
 
-	// The iface rate tracker delivers a ~1 Hz interface snapshot; the monitor
-	// uses it to (re)attach on interface up and detach on down/removal. The
-	// tracker runs because of the "interface" dependency declared above.
-	collectSubID := iface.SubscribeCollectNotify(mon.onSnapshot)
+	var (
+		initialized  bool
+		collectSubID int
+	)
+	defer func() {
+		if !initialized {
+			return
+		}
+		if collectSubID != 0 {
+			iface.UnsubscribeCollectNotify(collectSubID)
+		}
+		activeMonitor.CompareAndSwap(mon, nil)
+		mon.Stop()
+	}()
 
-	// Start the metrics poller; it reads the maps and publishes ze_traffic_usage_*
-	// every cfg.Interval (idle until interfaces are configured and attached).
-	mon.Start()
+	ensureInit := func() {
+		if initialized {
+			return
+		}
+		initialized = true
+		activeMonitor.Store(mon)
+
+		// The iface rate tracker delivers a ~1 Hz interface snapshot; the monitor
+		// uses it to (re)attach on interface up and detach on down/removal. The
+		// tracker runs because of the "interface" dependency declared above.
+		collectSubID = iface.SubscribeCollectNotify(mon.onSnapshot)
+
+		// Start the metrics poller; it reads the maps and publishes ze_traffic_usage_*
+		// every cfg.Interval (idle until interfaces are configured and attached).
+		mon.Start()
+	}
 
 	// configure (re)builds the attached set and poller from a parsed config.
 	// Shared by OnConfigure (boot) and OnConfigApply (reload). A nil/empty cfg
@@ -127,6 +149,7 @@ func runEngine(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		ensureInit()
 		return configure(cfg)
 	})
 
@@ -145,6 +168,7 @@ func runEngine(conn net.Conn) int {
 		if cfg == nil {
 			return nil
 		}
+		ensureInit()
 		return configure(cfg)
 	})
 
@@ -171,15 +195,9 @@ func runEngine(conn net.Conn) int {
 		DoctorChecks: []rpc.DoctorCheckDecl{attachCheckDecl()},
 	}); err != nil {
 		log.Error("traffic-usage plugin failed", "error", err)
-		iface.UnsubscribeCollectNotify(collectSubID)
-		activeMonitor.Store(nil)
-		mon.Stop()
 		return 1
 	}
 
-	iface.UnsubscribeCollectNotify(collectSubID)
-	activeMonitor.Store(nil)
-	mon.Stop()
 	log.Info("traffic-usage plugin stopped")
 	return 0
 }

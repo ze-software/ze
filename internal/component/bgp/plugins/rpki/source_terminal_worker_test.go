@@ -143,8 +143,8 @@ func terminalRPKIHeldTransport(t *testing.T, rp *rPKIPlugin, bridge *rpc.DirectB
 					finished <- err
 					return
 				}
-				captured <- input.Decisions
 				if batchCount == 0 {
+					captured <- input.Decisions
 					select {
 					case <-release:
 					case <-ctx.Done():
@@ -158,6 +158,8 @@ func terminalRPKIHeldTransport(t *testing.T, rp *rPKIPlugin, bridge *rpc.DirectB
 				}
 				if batchCount == 0 {
 					close(settled)
+				} else {
+					captured <- input.Decisions
 				}
 				batchCount++
 			case rpc.MethodEmitEvent:

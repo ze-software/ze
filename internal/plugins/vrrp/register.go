@@ -186,20 +186,33 @@ func runVRRPEngine(conn net.Conn) int {
 		return 1
 	}
 
-	// Report-bus queue over the SDK connection. Deferred before eng.stopAll()
-	// so LIFO runs eng.stopAll() first, then clears the pointer, then drains
-	// issues.Stop(), then closes p.
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-	setIssueQueue(issues)
-	defer setIssueQueue(nil)
-
 	eng := newEngine(clock.RealClock{}, livePlatform(), liveDeps())
-	defer eng.stopAll()
-	// The sysctl write guard (refuseLiveProxyARP) judges runtime writes against
-	// this engine's groups for as long as it runs.
-	liveEngine.Store(eng)
-	defer liveEngine.CompareAndSwap(eng, nil)
+
+	// Report-bus queue and liveEngine publication stay behind Stage 1
+	// completion so a Stage 1 abort launches no goroutine and never clobbers a
+	// live instance. On shutdown after initialization, clear liveEngine, stop
+	// eng, CAS-clear the queue pointer, drain issues.Stop(), then close p.
+	var (
+		initialized bool
+		issues      *issuequeue.Queue
+		rxStop      chan struct{}
+		rxWg        sync.WaitGroup
+	)
+	defer func() {
+		if rxStop != nil {
+			close(rxStop)
+			rxWg.Wait()
+		}
+		if !initialized {
+			return
+		}
+		liveEngine.CompareAndSwap(eng, nil)
+		eng.stopAll()
+		if issues != nil {
+			issueQueuePtr.CompareAndSwap(issues, nil)
+			issues.Stop()
+		}
+	}()
 
 	// Pending-swap (the ospf model, register.go:403-450): verify parses and
 	// validates into `pending`; apply promotes it. Rollback needs no journal --
@@ -227,6 +240,14 @@ func runVRRPEngine(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		if !initialized {
+			initialized = true
+			issues = issuequeue.Start(p)
+			setIssueQueue(issues)
+			// The sysctl write guard (refuseLiveProxyARP) judges runtime writes
+			// against this engine's groups for as long as it runs.
+			liveEngine.Store(eng)
+		}
 		eng.apply(specs)
 		return nil
 	})
@@ -252,7 +273,13 @@ func runVRRPEngine(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(context.Context) error {
-		go rxLoop(eng, sharedTransport.Receive())
+		if rxStop == nil {
+			rxStop = make(chan struct{})
+			stop := rxStop
+			rxWg.Go(func() {
+				rxLoopUntil(stop, eng, sharedTransport.Receive())
+			})
+		}
 		return nil
 	})
 

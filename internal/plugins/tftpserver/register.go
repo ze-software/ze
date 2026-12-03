@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -64,15 +65,33 @@ func runTFTPServerPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("tftpserver", conn)
 	defer closeLogged(p, log, "plugin conn")
 
+	var (
+		issuesOnce sync.Once
+		issuesPtr  atomic.Pointer[issuequeue.Queue]
+	)
+	ensureIssues := func() *issuequeue.Queue {
+		issuesOnce.Do(func() {
+			issuesPtr.Store(issuequeue.Start(p))
+		})
+		return issuesPtr.Load()
+	}
 	// Report-bus queue over the SDK connection; Stop runs after srv.stop()
 	// closes listeners and ends transfers, and before closeLogged(p, ...).
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	defer func() {
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
+	}()
 
-	srv := &tftpServer{log: log, issues: issues}
+	srv := &tftpServer{log: log}
 	tx := sdk.NewConfigTx(tftpConfig{}, parseTFTPSections, srv.install)
 	tx.Register(p)
-	p.OnConfigure(func(sections []sdk.ConfigSection) error { return srv.configureAtBoot(tx, sections) })
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if srv.issues == nil {
+			srv.issues = ensureIssues()
+		}
+		return srv.configureAtBoot(tx, sections)
+	})
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()

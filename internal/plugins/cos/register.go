@@ -159,16 +159,32 @@ func runPlugin(conn net.Conn) int {
 
 	p := sdk.NewWithConn(Name, conn)
 	warnIfExternal(p.IsInternal())
+	var (
+		configured   bool
+		ownedHandler *cosHandler
+	)
 	defer func() {
-		if dynamicHandler != nil {
-			dynamicHandler.stop()
+		if configured {
+			if ownedHandler != nil {
+				if dynamicHandler == ownedHandler {
+					ownedHandler.stop()
+				}
+			}
 		}
 		if err := p.Close(); err != nil {
 			logger().Warn("cos: close failed", "error", err)
 		}
 	}()
 
-	newCoSConfigTx().Register(p)
+	tx := newCoSConfigTx()
+	tx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if !configured {
+			configured = true
+			ownedHandler = dynamicHandler
+		}
+		return tx.Configure(sections)
+	})
 
 	p.OnExecuteCommand(executeCommand)
 

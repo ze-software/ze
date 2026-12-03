@@ -371,8 +371,34 @@ func runEngine(conn net.Conn) int {
 	// thing this plugin does to the kernel. stopResponder says why the rule
 	// cannot be left behind.
 	defer func() {
-		activeResponder.Store(nil)
-		stopResponder(resp)
+		if resp != nil {
+			activeResponder.CompareAndSwap(resp, nil)
+			stopResponder(resp)
+		}
+	}()
+
+	ctx, cancel := sdk.SignalContext()
+
+	// The cap worker starts once in OnConfigure (after Stage 1 succeeds),
+	// outlives every config apply, and stops when the signal context is
+	// canceled, which is the plugin's own shutdown. The wait after the cancel is
+	// owed: a tick in flight sits inside enforceMaxDuration ->
+	// removeMitigation -> applyAll, a netlink round trip, so returning on the
+	// cancel alone would report the engine done while it was still writing the
+	// kernel (ai/rules/goroutine-lifecycle.md).
+	//
+	// The wait is bounded, and the bound is the firewall's rather than this
+	// plugin's: applyAll takes the process-wide reconcileMu
+	// (internal/component/firewall/registry.go) and every backend operation
+	// behind it runs under firewall.MaxBackendDeadline, 60 seconds
+	// (internal/component/firewall/backend.go). One tick is in flight at a time,
+	// so the worst case is one queued reconcile for each firewall owner.
+	var workerExited <-chan struct{}
+	defer func() {
+		cancel()
+		if workerExited != nil {
+			<-workerExited
+		}
 	}()
 
 	// parseSections returns the ddos local config the delivered sections carry,
@@ -398,6 +424,7 @@ func runEngine(conn net.Conn) int {
 	}
 
 	var (
+		staleCleared       bool
 		pending            pendingConfig
 		unsubDetect        func()
 		unsubCharacterized func()
@@ -413,22 +440,29 @@ func runEngine(conn net.Conn) int {
 	unsubscribe := func() {
 		if unsubDetect != nil {
 			unsubDetect()
+			unsubDetect = nil
 		}
 		if unsubCharacterized != nil {
 			unsubCharacterized()
+			unsubCharacterized = nil
 		}
 		if unsubCleared != nil {
 			unsubCleared()
+			unsubCleared = nil
 		}
 	}
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		// The firewall dependency has completed its configure before this tier.
 		// Sweep before any responder can receive events, once per engine start.
-		// Reload uses verify/apply and MUST NOT sweep a live response table.
-		if err := clearStaleDropRule(); err != nil {
-			log.Warn("ddos-local: could not clear a drop rule left by a previous process",
-				"error", err, "action", "inspect the configured firewall backend for stale ddos-local state")
+		// Reload uses verify/apply and MUST NOT sweep a live response table;
+		// guard against Stage 2 redelivery too.
+		if !staleCleared {
+			staleCleared = true
+			if err := clearStaleDropRule(); err != nil {
+				log.Warn("ddos-local: could not clear a drop rule left by a previous process",
+					"error", err, "action", "inspect the configured firewall backend for stale ddos-local state")
+			}
 		}
 
 		cfg, configured, err := parseSections(sections)
@@ -439,8 +473,12 @@ func runEngine(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		unsubscribe()
 		resp = replaceResponder(cfg, bus, resp, configured)
 		subscribe(bus, resp)
+		if workerExited == nil {
+			workerExited = startMaxDurationWorker(ctx, maxDurationCheckInterval)
+		}
 
 		log.Info("ddos-local: configured", "response-level", cfg.ResponseLevel)
 		return nil
@@ -492,27 +530,6 @@ func runEngine(conn net.Conn) int {
 	// verified is unstaged rather than left for an apply that will never ask for
 	// it (pendingConfig.clear).
 	p.OnConfigRollback(pending.rollback)
-
-	ctx, cancel := sdk.SignalContext()
-
-	// The cap worker outlives every config apply and stops when the signal
-	// context is canceled, which is the plugin's own shutdown. The wait after the
-	// cancel is owed: a tick in flight sits inside enforceMaxDuration ->
-	// removeMitigation -> applyAll, a netlink round trip, so returning on the
-	// cancel alone would report the engine done while it was still writing the
-	// kernel (ai/rules/goroutine-lifecycle.md).
-	//
-	// The wait is bounded, and the bound is the firewall's rather than this
-	// plugin's: applyAll takes the process-wide reconcileMu
-	// (internal/component/firewall/registry.go) and every backend operation
-	// behind it runs under firewall.MaxBackendDeadline, 60 seconds
-	// (internal/component/firewall/backend.go). One tick is in flight at a time,
-	// so the worst case is one queued reconcile for each firewall owner.
-	workerExited := startMaxDurationWorker(ctx, maxDurationCheckInterval)
-	defer func() {
-		cancel()
-		<-workerExited
-	}()
 
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},

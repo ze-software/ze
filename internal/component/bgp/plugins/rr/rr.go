@@ -155,8 +155,9 @@ type routeReflector struct {
 	receiveGate     string
 	replays         replayLifetimes
 	plugin          *sdk.Plugin
-	// issues is immutable after construction; serveRouteReflector MUST stop it
-	// after every RR producer stops and before closing the SDK connection.
+	// issues is initialized once during Stage 2 OnConfigure before any RR
+	// producer runs; serveRouteReflector MUST stop it after every RR producer
+	// stops and before closing the SDK connection.
 	issues *issuequeue.Queue
 	// doctorMu guards runtime doctor health fields independently of peer locks.
 	doctorMu             sync.Mutex
@@ -236,23 +237,43 @@ func runRouteReflector(conn net.Conn) int {
 // serveRouteReflector registers the reflector's callbacks on p and runs it
 // until the connection ends.
 func serveRouteReflector(p *sdk.Plugin) int {
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
 	downCtx, stopDown := context.WithCancel(context.Background())
 	rr := &routeReflector{
 		plugin:      p,
-		issues:      issues,
 		peers:       make(map[peerIdentity]*peerState),
 		withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo),
 		downCtx:     downCtx,
 	}
 	rr.forwardDispatch = newRRForwardDispatcher(rr.runForwardTask)
-	defer rr.stopDepartures()
+
+	ctx, cancel := sdk.SignalContext()
+	defer cancel()
+
+	var (
+		initialized         bool
+		issues              *issuequeue.Queue
+		releaseGateDispatch func()
+		stopValidation      func()
+	)
 	defer func() {
+		rr.stopping.Store(true)
+		if !initialized {
+			stopDown()
+			return
+		}
+		if stopValidation != nil {
+			stopValidation()
+		}
+		if releaseGateDispatch != nil {
+			releaseGateDispatch()
+		}
 		stopDown()
 		rr.forwardDispatch.stop()
 		rr.replays.stop()
+		rr.stopDepartures()
+		if issues != nil {
+			issues.Stop()
+		}
 	}()
 
 	// Register structured event handler for DirectBridge delivery (hot path).
@@ -319,12 +340,23 @@ func serveRouteReflector(p *sdk.Plugin) int {
 		return rr.handleCommand(command)
 	})
 
-	// Startup ownership comes from Registration.Claims. Mid-life auto-load
-	// and restart deliver this callback to notify an already-running store.
-	// A forked plugin, or one beside a forked bgp-rib, reads the RIB's
-	// FlowSpec lookup through the command its flowspec-gate names.
-	releaseGateDispatch := ribevents.RegisterGateDispatch(rr.dispatchCommand)
-	defer releaseGateDispatch()
+	// Initialize runtime workers and process-wide gate dispatch once during
+	// Stage 2 OnConfigure (after Stage 1 succeeds and before events flow).
+	p.OnConfigure(func(_ []sdk.ConfigSection) error {
+		if initialized {
+			return nil
+		}
+		initialized = true
+		issues = issuequeue.Start(p)
+		rr.issues = issues
+		// Startup ownership comes from Registration.Claims. Mid-life auto-load
+		// and restart deliver this callback to notify an already-running store.
+		// A forked plugin, or one beside a forked bgp-rib, reads the RIB's
+		// FlowSpec lookup through the command its flowspec-gate names.
+		releaseGateDispatch = ribevents.RegisterGateDispatch(rr.dispatchCommand)
+		stopValidation = rr.startValidation(ctx)
+		return nil
+	})
 
 	p.OnAllPluginsReady(func() error {
 		// Every plugin has started, so the RIB's gate-query subscription is
@@ -344,11 +376,6 @@ func serveRouteReflector(p *sdk.Plugin) int {
 	p.SetEncoding("text")
 	p.SetEnvelope(true)
 
-	ctx, cancel := sdk.SignalContext()
-	defer cancel()
-	defer rr.stopping.Store(true)
-	stopValidation := rr.startValidation(ctx)
-	defer stopValidation()
 	err := p.Run(ctx, routeReflectorRegistration())
 
 	if err != nil {

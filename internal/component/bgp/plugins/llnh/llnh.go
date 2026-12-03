@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -70,8 +71,13 @@ func runLLNHPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-llnh", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	var issues atomic.Pointer[issuequeue.Queue]
+	var issuesOnce sync.Once
+	defer func() {
+		if q := issues.Swap(nil); q != nil {
+			q.Stop()
+		}
+	}()
 
 	// The same refusal at the two points a configuration arrives. config-verify
 	// runs inside the commit transaction, so the operator meets the refusal at
@@ -83,8 +89,16 @@ func runLLNHPlugin(conn net.Conn) int {
 	// Link-Local address to send; the declaration then runs after it, and a
 	// reload's config-verify answer carries the candidate's declaration
 	// (sdk.Plugin.DeclareCapabilitiesFrom).
-	p.OnConfigure(refuseLinkLocalCapabilityWithoutAddressSections)
-	p.DeclareCapabilitiesFrom(llnhCapabilityExtractor(issues))
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if err := refuseLinkLocalCapabilityWithoutAddressSections(sections); err != nil {
+			return err
+		}
+		issuesOnce.Do(func() {
+			issues.Store(issuequeue.Start(p))
+		})
+		return nil
+	})
+	p.DeclareCapabilitiesFrom(llnhCapabilityExtractor(&issues))
 	// llnh reads no other leaf, so an accepted reload leaves it nothing to
 	// apply.
 	p.DeclareAppliesNothing("reads only the link-local next-hop capability leaves, whose declaration the engine installs")
@@ -235,9 +249,13 @@ func sessionLinkLocal(m map[string]any) string {
 	return linkLocal
 }
 
-func llnhCapabilityExtractor(issues *issuequeue.Queue) sdk.CapabilityExtractor {
+func llnhCapabilityExtractor(issues *atomic.Pointer[issuequeue.Queue]) sdk.CapabilityExtractor {
 	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-		return extractLLNHCapabilitiesWithIssues(data, issues), nil
+		var q *issuequeue.Queue
+		if issues != nil {
+			q = issues.Load()
+		}
+		return extractLLNHCapabilitiesWithIssues(data, q), nil
 	})
 }
 

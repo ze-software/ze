@@ -191,6 +191,9 @@ func (bp *BMPPlugin) issueQueue() *issuequeue.Queue {
 	if bp.awaitingHandshake.Load() {
 		return nil
 	}
+	if q := bp.runtimeIssues.Load(); q != nil {
+		return q
+	}
 	return bp.issues
 }
 

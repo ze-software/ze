@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -388,10 +389,9 @@ func runEngine(conn net.Conn) int {
 	operationJournals := make(map[string]*sdk.Journal)
 	var operationMu sync.Mutex
 
-	// vppReadyOnce guards the one-shot subscription to vppevents so that a
-	// config reload does not double-subscribe. The subscription lives inside
-	// OnConfigure because that is where unsubscribers is populated and
-	// where we know the EventBus is available.
+	// busSubOnce and vppReadyOnce guard the one-shot EventBus subscriptions
+	// inside OnConfigure so a Stage 2 redelivery never double-subscribes.
+	var busSubOnce sync.Once
 	var vppReadyOnce sync.Once
 
 	// activeDHCP tracks running DHCP clients keyed by interface+unit.
@@ -404,18 +404,6 @@ func runEngine(conn net.Conn) int {
 	// take. See reconcile_ra.go.
 	activeRA := make(map[raUnitKey]raEntry)
 	var raMu sync.Mutex
-
-	// Reuse the actual registry across engine restarts. An unresolved original
-	// keeps its cleanup owner here until terminal retirement is confirmed.
-	pppoeSet := globalPPPoEClients.Load()
-	if pppoeSet == nil {
-		pppoeSet = &pppoeClientSet{mu: new(sync.Mutex), active: make(map[string]*PPPoEClient)}
-		if !globalPPPoEClients.CompareAndSwap(nil, pppoeSet) {
-			pppoeSet = globalPPPoEClients.Load()
-		}
-	}
-	activePPPoE, pppoeMu := pppoeSet.active, pppoeSet.mu
-	configurePPPoECleanupDiagnostics(p, pppoeSet)
 
 	// activeRouters tracks IPv6 routers discovered via NTF_ROUTER neighbor events.
 	// Protected by dhcpMu (shared lock, short critical sections).
@@ -457,16 +445,6 @@ func runEngine(conn net.Conn) int {
 	// coalesced with a reconnect reloads too, which is what the reconnect
 	// needs and costs the connect nothing.
 	var vppReconnected atomic.Bool
-	go func() {
-		defer close(vppReconcileDone)
-		for range vppReconcileCh {
-			if vppReconnected.Swap(false) {
-				reconcileOnVPPReady(&activeCfg)
-				continue
-			}
-			reconcileOnVPPConnected(&activeCfg)
-		}
-	}()
 	// registryReconcileCh coalesces address_owner.go registry-change
 	// notifications into at most one pending work item, the same
 	// coalescing shape as vppReconcileCh above. Unlike the vpp trigger
@@ -480,34 +458,12 @@ func runEngine(conn net.Conn) int {
 	registryReconcileCh := make(chan struct{}, 1)
 	registryReconcileStop := make(chan struct{})
 	registryReconcileDone := make(chan struct{})
-	go func() {
-		defer close(registryReconcileDone)
-		for {
-			select {
-			case <-registryReconcileCh:
-				reconcileOnRegistryChange(&activeCfg)
-			case <-registryReconcileStop:
-				// select does not prefer registryReconcileCh over
-				// registryReconcileStop when both are ready, so a signal
-				// that raced the stop could otherwise be silently
-				// dropped. Drain it once, non-blocking, before exiting.
-				select {
-				case <-registryReconcileCh:
-					reconcileOnRegistryChange(&activeCfg)
-				default: // nothing pending to drain
-				}
-				return
-			}
-		}
-	}()
-	setAddressOwnerReconcileTrigger(func() { nonBlockingNotify(registryReconcileCh) })
 	// unnumberedCh coalesces link and address events, and every config apply,
 	// into one pass that withdraws or restores each unnumbered unit's /32 from
 	// its donor's state (unnumbered_donor.go).
 	unnumberedCh := make(chan struct{}, 1)
 	unnumberedStop := make(chan struct{})
 	unnumberedDone := make(chan struct{})
-	go runUnnumberedWorker(unnumberedCh, unnumberedStop, unnumberedDone, &activeCfg)
 	// delegationQueue carries DHCPv6 delegated-prefix lease events to the
 	// worker that numbers each LAN unit from its delegation
 	// (delegated_consumer.go). Each pass ends with an RA reconcile, so a
@@ -520,66 +476,312 @@ func runEngine(conn net.Conn) int {
 	// only records the snapshot and wakes rdnssCh; the worker re-runs the
 	// RA reconcile outside the EventBus Emit goroutine.
 	var learnedDNS dnssource.Follower
-	setRALearned(&learnedDNS)
 	refreshDelegatedRA := func() {
 		raMu.Lock()
 		reconcileRA(activeCfg.Load(), activeRA, log)
 		raMu.Unlock()
 	}
-	go runDelegationWorker(delegationQ, delegationStop, delegationDone, &activeCfg, refreshDelegatedRA, log)
 	rdnssCh := make(chan struct{}, 1)
 	rdnssStop := make(chan struct{})
 	rdnssDone := make(chan struct{})
-	go runRDNSSWorker(rdnssCh, rdnssStop, rdnssDone, refreshDelegatedRA)
-	// The owned-device registry (device_owner.go) shares the SAME reconcile
-	// channel and worker: reconcileOnReadyWithJournal reconciles BOTH
-	// registries from snapshots on every pass, so one worker serves both and a
-	// second channel would add interleaving without adding freshness.
-	setDeviceOwnerReconcileTrigger(func() { nonBlockingNotify(registryReconcileCh) })
-	linkQueue.start(func(key linkEventKey, value linkEventValue) {
-		// The next sample retries if a config transaction is still writing
-		// the dataplane. Take operationMu before dhcpMu, as config apply does.
-		if key.class == linkEventResync && operationMu.TryLock() {
-			if len(operationJournals) == 0 {
-				if backend, err := RequireActiveBackend("kernel"); err == nil {
-					restoreStaticIPv6(activeCfg.Load(), backend, value.interfaces)
+	tracker := newRateTracker()
+
+	var (
+		initMu         sync.Mutex
+		initialized    atomic.Bool
+		workersStarted atomic.Bool
+		backendLoaded  atomic.Bool
+		pppoeSet       *pppoeClientSet
+		activePPPoE    map[string]*PPPoEClient
+		pppoeMu        *sync.Mutex
+		collectSubID   int
+		// unsubscribers tracks event bus subscriptions for cleanup.
+		unsubscribers []func()
+	)
+
+	// Teardown runs on both clean return and post-Stage-1 errors, and is a
+	// no-op on Stage 1 abort so no goroutine, subscription, global, or backend
+	// is touched before Stage 1 succeeds.
+	defer func() {
+		if !initialized.Load() {
+			return
+		}
+
+		// Unsubscribe event handlers.
+		for _, unsub := range unsubscribers {
+			unsub()
+		}
+		unsubscribers = nil
+
+		if workersStarted.Load() {
+			// Stop the carrier resync feed before the worker, so no push outlives the
+			// goroutine that drains it.
+			UnsubscribeCollectNotify(collectSubID)
+
+			// Stop the link event worker. It applies what is still pending first.
+			linkQueue.stop()
+
+			// Stop the RA RDNSS expiry timer; the records stay with the registry.
+			raRDNSSProducer.stop()
+
+			// Stop vpp-ready reconcile worker. Must happen after the vpp-events
+			// unsubscribers above have run so no further sends race the close.
+			close(vppReconcileCh)
+			<-vppReconcileDone
+
+			// Stop the registry reconcile worker. Deliberately does NOT call
+			// setAddressOwnerReconcileTrigger(nil) here: addressOwnerTrigger is a
+			// single package-level var, and a respawned iface engine instance
+			// (ProcessManager.Respawn) can call setAddressOwnerReconcileTrigger
+			// with its own trigger before this shutdown sequence reaches this
+			// point -- clearing it here would then clobber the NEW instance's
+			// trigger with nil, silently disabling registry-triggered
+			// reconciliation until an unrelated config commit. Leaving a stale
+			// trigger installed after shutdown is harmless: registryReconcileCh is
+			// never closed (see its declaration), so a send through the dead
+			// trigger is a no-op nobody drains, not a panic; a subsequent engine
+			// instance's own setAddressOwnerReconcileTrigger call simply replaces
+			// it, which is the only way this reaches a consistent final state.
+			close(registryReconcileStop)
+			<-registryReconcileDone
+			close(unnumberedStop)
+			<-unnumberedDone
+			// The delegation worker stops BEFORE the RA senders: its pass ends in an
+			// RA reconcile, which would start a sender the stop below then misses.
+			close(delegationStop)
+			<-delegationDone
+			// The RDNSS worker's pass is an RA reconcile too, so it stops here for
+			// the same reason.
+			close(rdnssStop)
+			<-rdnssDone
+
+			// Join outside the map lock; pending originals stay in this same registry.
+			if pppoeMu != nil {
+				pppoeMu.Lock()
+				stoppingPPPoE := make(map[string]*PPPoEClient, len(activePPPoE))
+				maps.Copy(stoppingPPPoE, activePPPoE)
+				pppoeMu.Unlock()
+				for name, client := range stoppingPPPoE {
+					err := client.Stop()
+					if err != nil {
+						log.Warn("interface: original PPPoE client cleanup failed on shutdown", "name", name, "error", err,
+							"code", pppoeCleanupDoctorCode, "fix", pppoeCleanupRecovery(err))
+					}
+					if errors.Is(err, ErrNativePPPPending) {
+						continue
+					}
+					pppoeMu.Lock()
+					if activePPPoE[name] == client {
+						delete(activePPPoE, name)
+					}
+					pppoeMu.Unlock()
 				}
 			}
-			operationMu.Unlock()
-		}
-		// TryLock first, purely to observe. A failure means the worker is about
-		// to WAIT for a config commit, which holds dhcpMu across DHCP client
-		// stop and start, and that wait is the pressure that used to drop link
-		// events outright. Counting it makes "a commit is delaying link event
-		// handling" readable instead of inferrable from a route metric sampled
-		// at the right instant.
-		if !dhcpMu.TryLock() {
-			countLinkWorkerBlocked(blockedLabel(key))
-			// Open the window an arriving event is counted against, and close
-			// it the moment the lock is ours. What it reports is the WAIT, not
-			// the work: an event queued while this is open met a held lock,
-			// which is the fact the block counter above cannot give, because
-			// only the first entry of a contiguous hold ever blocks.
-			linkQueue.setWorkerBlocked(true)
+
+			// Stop all Router Advertisement senders on shutdown. Each one sends a
+			// final advertisement with Router Lifetime 0 as it stops, so hosts drop
+			// Ze from their default router list at once (RFC 4861 Section 6.2.5).
+			raMu.Lock()
+			stopAllRASenders(activeRA, log)
+			raMu.Unlock()
+
+			// Stop all DHCP clients on shutdown.
 			dhcpMu.Lock()
-			linkQueue.setWorkerBlocked(false)
+			for key, entry := range activeDHCP {
+				log.Debug("interface: stopping DHCP client on shutdown", "iface", key.ifaceName, "unit", key.unit)
+				entry.client.Stop()
+			}
+
+			// Restore accept_ra_defrtr on all suppressed interfaces.
+			// Collect keys first: restoreAcceptRaDefrtr deletes from suppressedRA.
+			eb := GetEventBus()
+			if eb != nil {
+				suppNames := make([]string, 0, len(suppressedRA))
+				for name := range suppressedRA {
+					suppNames = append(suppNames, name)
+				}
+				for _, name := range suppNames {
+					restoreAcceptRaDefrtr(name, suppressedRA, activeRouters, eb, log)
+				}
+			}
+			dhcpMu.Unlock()
+
+			tracker.Stop()
+			globalTracker.CompareAndSwap(tracker, nil)
+			raLearned.CompareAndSwap(&learnedDNS, nil)
 		}
-		defer dhcpMu.Unlock()
-		applyLinkEvent(key, value, activeDHCP, activeRouters, raRoutePriority, log)
+
+		if backendLoaded.Load() {
+			// The owned devices (owned_bridge_link.go) are deleted here, by this one
+			// ordered actor that still holds a live backend: plugins stop together
+			// with no order, so an owner's own release would race the close below.
+			ownedErr, closeErr := closeBackendAfterOwnedDevices()
+			if ownedErr != nil {
+				log.Warn("interface stop: owned devices not all deleted", "error", ownedErr,
+					"code", CodeDoctorIfaceOwnedDeviceCleanup,
+					"fix", "ip -d link show lists what remains with alias ze:owned:<owner>; the next ze start deletes it")
+				raiseOwnedStopFailure(ownedErr)
+			}
+			if closeErr != nil {
+				log.Warn("interface backend close failed", "error", closeErr,
+					"code", CodeDoctorIfaceBackendClose, "fix", "ze start")
+				report.RaiseErrorFix("iface", CodeDoctorIfaceBackendClose, "backend",
+					report.FitMessage("interface backend close failed: "+closeErr.Error()), "ze start")
+			}
+			log.Info("interface backend closed")
+		}
+	}()
+
+	// ensureInitialized starts all runtime workers, publishes process triggers
+	// and rate tracker, and subscribes to collect notifications once after
+	// Stage 1 succeeds. Idempotent across Stage 2 redelivery.
+	ensureInitialized := func() *pppoeClientSet {
+		initMu.Lock()
+		defer initMu.Unlock()
+		if workersStarted.Load() {
+			return pppoeSet
+		}
+
+		// Reuse the actual registry across engine restarts. An unresolved original
+		// keeps its cleanup owner here until terminal retirement is confirmed.
+		set := globalPPPoEClients.Load()
+		if set == nil {
+			candidate := &pppoeClientSet{mu: new(sync.Mutex), active: make(map[string]*PPPoEClient)}
+			if globalPPPoEClients.CompareAndSwap(nil, candidate) {
+				set = candidate
+			} else {
+				set = globalPPPoEClients.Load()
+			}
+		}
+		pppoeSet = set
+		activePPPoE, pppoeMu = set.active, set.mu
+
+		go func() {
+			defer close(vppReconcileDone)
+			for range vppReconcileCh {
+				if vppReconnected.Swap(false) {
+					reconcileOnVPPReady(&activeCfg)
+					continue
+				}
+				reconcileOnVPPConnected(&activeCfg)
+			}
+		}()
+
+		go func() {
+			defer close(registryReconcileDone)
+			for {
+				select {
+				case <-registryReconcileCh:
+					reconcileOnRegistryChange(&activeCfg)
+				case <-registryReconcileStop:
+					// select does not prefer registryReconcileCh over
+					// registryReconcileStop when both are ready, so a signal
+					// that raced the stop could otherwise be silently
+					// dropped. Drain it once, non-blocking, before exiting.
+					select {
+					case <-registryReconcileCh:
+						reconcileOnRegistryChange(&activeCfg)
+					default: // nothing pending to drain
+					}
+					return
+				}
+			}
+		}()
+		setAddressOwnerReconcileTrigger(func() { nonBlockingNotify(registryReconcileCh) })
+
+		go runUnnumberedWorker(unnumberedCh, unnumberedStop, unnumberedDone, &activeCfg)
+		setRALearned(&learnedDNS)
+		go runDelegationWorker(delegationQ, delegationStop, delegationDone, &activeCfg, refreshDelegatedRA, log)
+		go runRDNSSWorker(rdnssCh, rdnssStop, rdnssDone, refreshDelegatedRA)
+
+		// The owned-device registry (device_owner.go) shares the SAME reconcile
+		// channel and worker: reconcileOnReadyWithJournal reconciles BOTH
+		// registries from snapshots on every pass, so one worker serves both and a
+		// second channel would add interleaving without adding freshness.
+		setDeviceOwnerReconcileTrigger(func() { nonBlockingNotify(registryReconcileCh) })
+
+		linkQueue.start(func(key linkEventKey, value linkEventValue) {
+			// The next sample retries if a config transaction is still writing
+			// the dataplane. Take operationMu before dhcpMu, as config apply does.
+			if key.class == linkEventResync && operationMu.TryLock() {
+				if len(operationJournals) == 0 {
+					if backend, err := RequireActiveBackend("kernel"); err == nil {
+						restoreStaticIPv6(activeCfg.Load(), backend, value.interfaces)
+					}
+				}
+				operationMu.Unlock()
+			}
+			// TryLock first, purely to observe. A failure means the worker is about
+			// to WAIT for a config commit, which holds dhcpMu across DHCP client
+			// stop and start, and that wait is the pressure that used to drop link
+			// events outright. Counting it makes "a commit is delaying link event
+			// handling" readable instead of inferrable from a route metric sampled
+			// at the right instant.
+			if !dhcpMu.TryLock() {
+				countLinkWorkerBlocked(blockedLabel(key))
+				// Open the window an arriving event is counted against, and close
+				// it the moment the lock is ours. What it reports is the WAIT, not
+				// the work: an event queued while this is open met a held lock,
+				// which is the fact the block counter above cannot give, because
+				// only the first entry of a contiguous hold ever blocks.
+				linkQueue.setWorkerBlocked(true)
+				dhcpMu.Lock()
+				linkQueue.setWorkerBlocked(false)
+			}
+			defer dhcpMu.Unlock()
+			applyLinkEvent(key, value, activeDHCP, activeRouters, raRoutePriority, log)
+		})
+
+		// The rate tracker already dumps the interface list every second, so the
+		// resync reads live carrier state at no extra netlink call cost. The callback
+		// runs on the tracker's ticker goroutine and MUST NOT take dhcpMu there: a
+		// config commit holds that lock for as long as it takes to stop and start
+		// DHCP clients, and blocking the ticker would stall rate collection for
+		// the whole commit. It pushes instead, and the worker does the comparison.
+		collectSubID = SubscribeCollectNotify(func(ifs []InterfaceInfo) {
+			linkQueue.pushResync(ifs)
+		})
+
+		globalTracker.Store(tracker)
+		tracker.Start()
+
+		workersStarted.Store(true)
+		initialized.Store(true)
+		return pppoeSet
+	}
+
+	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+		if set := globalPPPoEClients.Load(); set != nil {
+			return set.cleanupDoctor(name)
+		}
+		if name != pppoeCleanupDoctorName {
+			return nil, opererr.New("The interface plugin has no doctor check named "+strconv.Quote(name),
+				"This name cannot inspect original PPPoE cleanup.", "ze show doctor")
+		}
+		return nil, nil
 	})
 
-	// The rate tracker already dumps the interface list every second, so the
-	// resync reads live carrier state at no extra netlink call cost. The callback
-	// runs on the tracker's ticker goroutine and MUST NOT take dhcpMu there: a
-	// config commit holds that lock for as long as it takes to stop and start
-	// DHCP clients, and blocking the ticker would stall rate collection for
-	// the whole commit. It pushes instead, and the worker does the comparison.
-	collectSubID := SubscribeCollectNotify(func(ifs []InterfaceInfo) {
-		linkQueue.pushResync(ifs)
+	p.OnStarted(func(startCtx context.Context) error {
+		set := ensureInitialized()
+		// Existing clients can retain a failure from configuration or an earlier
+		// engine. Publish it only after the current SDK connection is ready.
+		set.mu.Lock()
+		set.cleanupReporter = p
+		clients := set.cleanupClientsLocked()
+		set.mu.Unlock()
+		work, stopWork := context.WithTimeout(startCtx, pppoeCleanupReportBudget)
+		defer stopWork()
+		for _, client := range clients {
+			if work.Err() != nil {
+				break
+			}
+			client.mu.Lock()
+			cause := client.cleanupErr
+			client.mu.Unlock()
+			client.reportCleanupFailure(work, cause)
+		}
+		return nil
 	})
-
-	// unsubscribers tracks event bus subscriptions for cleanup.
-	var unsubscribers []func()
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		operationMu.Lock()
@@ -596,7 +798,11 @@ func runEngine(conn net.Conn) int {
 		if err := LoadBackend(cfg.Backend); err != nil {
 			return fmt.Errorf("interface backend %q: %w", cfg.Backend, err)
 		}
+		backendLoaded.Store(true)
+		initialized.Store(true)
 		log.Info("interface backend loaded", "backend", cfg.Backend)
+
+		ensureInitialized()
 
 		b := GetBackend()
 
@@ -620,7 +826,6 @@ func runEngine(conn net.Conn) int {
 		// Bind the shared resolver to the event bus so monitor link events
 		// invalidate its cache and drive iface.Subscribe consumers. Idempotent.
 		bindResolverEvents(eb)
-		unsubscribers = append(unsubscribers, subscribeUnnumberedEvents(eb, unnumberedCh)...)
 
 		if err := b.StartMonitor(eb); err != nil {
 			if !errors.Is(err, ErrBackendNotReady) {
@@ -664,69 +869,74 @@ func runEngine(conn net.Conn) int {
 		// A unit the apply added may number from a delegation already held.
 		delegationQ.wake()
 
-		// Subscribe to DHCP lease events to track gateways for link failover.
-		// Handlers only update the map (no I/O), so mutex is sufficient.
-		unsubscribers = append(unsubscribers,
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, events.AsString(func(data string) {
-				dhcpMu.Lock()
-				handleDHCPLeaseEvent(data, activeDHCP, log)
-				dhcpMu.Unlock()
-			})),
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPRenewed, events.AsString(func(data string) {
-				dhcpMu.Lock()
-				handleDHCPLeaseEvent(data, activeDHCP, log)
-				dhcpMu.Unlock()
-			})),
-			// A delegated prefix numbers the LAN units that name its source.
-			// The handlers only record the event; the delegation worker does
-			// the address and advertisement work.
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, events.AsString(func(data string) {
-				delegationQ.pushLease(data, log)
-			})),
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPRenewed, events.AsString(func(data string) {
-				delegationQ.pushLease(data, log)
-			})),
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPExpired, events.AsString(func(data string) {
-				delegationQ.pushLease(data, log)
-			})),
-			// A registered owned-macvlan parent APPEARING (first RTM_NEWLINK)
-			// re-triggers a reconcile pass so the device is created once its
-			// parent exists (holo bug 12: fire-and-forget create replaced by an
-			// event-driven retry). No I/O in the handler -- it only signals.
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, events.AsString(func(data string) {
-				var ev struct {
-					Name string `json:"name"`
-				}
-				if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" && isRegisteredMacvlanParent(ev.Name) {
+		// Subscribe once to EventBus handlers so Stage 2 redelivery never
+		// attaches duplicate subscriptions.
+		busSubOnce.Do(func() {
+			unsubscribers = append(unsubscribers, subscribeUnnumberedEvents(eb, unnumberedCh)...)
+			// Subscribe to DHCP lease events to track gateways for link failover.
+			// Handlers only update the map (no I/O), so mutex is sufficient.
+			unsubscribers = append(unsubscribers,
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, events.AsString(func(data string) {
+					dhcpMu.Lock()
+					handleDHCPLeaseEvent(data, activeDHCP, log)
+					dhcpMu.Unlock()
+				})),
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPRenewed, events.AsString(func(data string) {
+					dhcpMu.Lock()
+					handleDHCPLeaseEvent(data, activeDHCP, log)
+					dhcpMu.Unlock()
+				})),
+				// A delegated prefix numbers the LAN units that name its source.
+				// The handlers only record the event; the delegation worker does
+				// the address and advertisement work.
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, events.AsString(func(data string) {
+					delegationQ.pushLease(data, log)
+				})),
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPRenewed, events.AsString(func(data string) {
+					delegationQ.pushLease(data, log)
+				})),
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPExpired, events.AsString(func(data string) {
+					delegationQ.pushLease(data, log)
+				})),
+				// A registered owned-macvlan parent APPEARING (first RTM_NEWLINK)
+				// re-triggers a reconcile pass so the device is created once its
+				// parent exists (holo bug 12: fire-and-forget create replaced by an
+				// event-driven retry). No I/O in the handler -- it only signals.
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, events.AsString(func(data string) {
+					var ev struct {
+						Name string `json:"name"`
+					}
+					if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" && isRegisteredMacvlanParent(ev.Name) {
+						nonBlockingNotify(registryReconcileCh)
+					}
+				})),
+			)
+
+			// The carrier and router subscribers, which do no work of their own:
+			// each pushes onto linkQueue and the worker does every route call.
+			unsubscribers = append(unsubscribers, subscribeLinkEvents(eb, linkQueue, func(name string) {
+				// A registered owned-macvlan parent coming up re-triggers a
+				// reconcile pass so a device whose earlier create failed (parent
+				// was absent) is retried with no plugin calls.
+				if isRegisteredMacvlanParent(name) {
 					nonBlockingNotify(registryReconcileCh)
 				}
-			})),
-		)
+			})...)
 
-		// The carrier and router subscribers, which do no work of their own:
-		// each pushes onto linkQueue and the worker does every route call.
-		unsubscribers = append(unsubscribers, subscribeLinkEvents(eb, linkQueue, func(name string) {
-			// A registered owned-macvlan parent coming up re-triggers a
-			// reconcile pass so a device whose earlier create failed (parent
-			// was absent) is retried with no plugin calls.
-			if isRegisteredMacvlanParent(name) {
-				nonBlockingNotify(registryReconcileCh)
-			}
-		})...)
-
-		// RDNSS options the netlink monitor hands up from accepted RAs.
-		unsubscribers = append(unsubscribers,
-			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventNDUserOption,
-				events.AsString(raRDNSSProducer.handle)),
-			// The learned resolvers fill each unit's RDNSS list. The request
-			// after the subscription brings the state the registry already
-			// holds, which a snapshot sent before it never delivered here.
-			dnssource.SnapshotEvent.Subscribe(eb, func(snapshot *dnssource.Snapshot) {
-				if learnedDNS.AcceptSnapshot(snapshot) {
-					nonBlockingNotify(rdnssCh)
-				}
-			}),
-		)
+			// RDNSS options the netlink monitor hands up from accepted RAs.
+			unsubscribers = append(unsubscribers,
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventNDUserOption,
+					events.AsString(raRDNSSProducer.handle)),
+				// The learned resolvers fill each unit's RDNSS list. The request
+				// after the subscription brings the state the registry already
+				// holds, which a snapshot sent before it never delivered here.
+				dnssource.SnapshotEvent.Subscribe(eb, func(snapshot *dnssource.Snapshot) {
+					if learnedDNS.AcceptSnapshot(snapshot) {
+						nonBlockingNotify(rdnssCh)
+					}
+				}),
+			)
+		})
 		if _, err := dnssource.SnapshotRequest.Emit(eb); err != nil {
 			log.Warn("interface: system-dns snapshot not requested; RDNSS follows the first change instead", "err", err)
 		}
@@ -803,8 +1013,11 @@ func runEngine(conn net.Conn) int {
 			if err := LoadBackend(cfg.Backend); err != nil {
 				return nil, fmt.Errorf("interface backend switch to %q: %w", cfg.Backend, err)
 			}
+			backendLoaded.Store(true)
+			initialized.Store(true)
 			log.Info("interface backend switched", "from", previousBackend, "to", cfg.Backend)
 		}
+		ensureInitialized()
 
 		b := GetBackend()
 		if b == nil {
@@ -1010,10 +1223,6 @@ func runEngine(conn net.Conn) int {
 		return ctx.Err()
 	})
 
-	tracker := newRateTracker()
-	globalTracker.Store(tracker)
-	tracker.Start()
-
 	// The rates are served from this process, the one that owns the tracker,
 	// so a daemon handler reaches them whether the plugin runs internal or
 	// external (rate_command.go).
@@ -1040,122 +1249,6 @@ func runEngine(conn net.Conn) int {
 		log.Error("interface plugin failed", "error", err)
 		return 1
 	}
-
-	// Unsubscribe event handlers.
-	for _, unsub := range unsubscribers {
-		unsub()
-	}
-
-	// Stop the carrier resync feed before the worker, so no push outlives the
-	// goroutine that drains it.
-	UnsubscribeCollectNotify(collectSubID)
-
-	// Stop the link event worker. It applies what is still pending first.
-	linkQueue.stop()
-
-	// Stop the RA RDNSS expiry timer; the records stay with the registry.
-	raRDNSSProducer.stop()
-
-	// Stop vpp-ready reconcile worker. Must happen after the vpp-events
-	// unsubscribers above have run so no further sends race the close.
-	close(vppReconcileCh)
-	<-vppReconcileDone
-
-	// Stop the registry reconcile worker. Deliberately does NOT call
-	// setAddressOwnerReconcileTrigger(nil) here: addressOwnerTrigger is a
-	// single package-level var, and a respawned iface engine instance
-	// (ProcessManager.Respawn) can call setAddressOwnerReconcileTrigger
-	// with its own trigger before this shutdown sequence reaches this
-	// point -- clearing it here would then clobber the NEW instance's
-	// trigger with nil, silently disabling registry-triggered
-	// reconciliation until an unrelated config commit. Leaving a stale
-	// trigger installed after shutdown is harmless: registryReconcileCh is
-	// never closed (see its declaration), so a send through the dead
-	// trigger is a no-op nobody drains, not a panic; a subsequent engine
-	// instance's own setAddressOwnerReconcileTrigger call simply replaces
-	// it, which is the only way this reaches a consistent final state.
-	close(registryReconcileStop)
-	<-registryReconcileDone
-	close(unnumberedStop)
-	<-unnumberedDone
-	// The delegation worker stops BEFORE the RA senders: its pass ends in an
-	// RA reconcile, which would start a sender the stop below then misses.
-	close(delegationStop)
-	<-delegationDone
-	// The RDNSS worker's pass is an RA reconcile too, so it stops here for
-	// the same reason.
-	close(rdnssStop)
-	<-rdnssDone
-
-	// Join outside the map lock; pending originals stay in this same registry.
-	pppoeMu.Lock()
-	stoppingPPPoE := make(map[string]*PPPoEClient, len(activePPPoE))
-	maps.Copy(stoppingPPPoE, activePPPoE)
-	pppoeMu.Unlock()
-	for name, client := range stoppingPPPoE {
-		err := client.Stop()
-		if err != nil {
-			log.Warn("interface: original PPPoE client cleanup failed on shutdown", "name", name, "error", err,
-				"code", pppoeCleanupDoctorCode, "fix", pppoeCleanupRecovery(err))
-		}
-		if errors.Is(err, ErrNativePPPPending) {
-			continue
-		}
-		pppoeMu.Lock()
-		if activePPPoE[name] == client {
-			delete(activePPPoE, name)
-		}
-		pppoeMu.Unlock()
-	}
-
-	// Stop all Router Advertisement senders on shutdown. Each one sends a
-	// final advertisement with Router Lifetime 0 as it stops, so hosts drop
-	// Ze from their default router list at once (RFC 4861 Section 6.2.5).
-	raMu.Lock()
-	stopAllRASenders(activeRA, log)
-	raMu.Unlock()
-
-	// Stop all DHCP clients on shutdown.
-	dhcpMu.Lock()
-	for key, entry := range activeDHCP {
-		log.Debug("interface: stopping DHCP client on shutdown", "iface", key.ifaceName, "unit", key.unit)
-		entry.client.Stop()
-	}
-
-	// Restore accept_ra_defrtr on all suppressed interfaces.
-	// Collect keys first: restoreAcceptRaDefrtr deletes from suppressedRA.
-	eb := GetEventBus()
-	if eb != nil {
-		suppNames := make([]string, 0, len(suppressedRA))
-		for name := range suppressedRA {
-			suppNames = append(suppNames, name)
-		}
-		for _, name := range suppNames {
-			restoreAcceptRaDefrtr(name, suppressedRA, activeRouters, eb, log)
-		}
-	}
-	dhcpMu.Unlock()
-
-	tracker.Stop()
-	globalTracker.Store(nil)
-
-	// The owned devices (owned_bridge_link.go) are deleted here, by this one
-	// ordered actor that still holds a live backend: plugins stop together
-	// with no order, so an owner's own release would race the close below.
-	ownedErr, closeErr := closeBackendAfterOwnedDevices()
-	if ownedErr != nil {
-		log.Warn("interface stop: owned devices not all deleted", "error", ownedErr,
-			"code", CodeDoctorIfaceOwnedDeviceCleanup,
-			"fix", "ip -d link show lists what remains with alias ze:owned:<owner>; the next ze start deletes it")
-		raiseOwnedStopFailure(ownedErr)
-	}
-	if closeErr != nil {
-		log.Warn("interface backend close failed", "error", closeErr,
-			"code", CodeDoctorIfaceBackendClose, "fix", "ze start")
-		report.RaiseErrorFix("iface", CodeDoctorIfaceBackendClose, "backend",
-			report.FitMessage("interface backend close failed: "+closeErr.Error()), "ze start")
-	}
-	log.Info("interface backend closed")
 
 	return 0
 }

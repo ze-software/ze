@@ -144,6 +144,13 @@ func runPlugin(conn net.Conn) int {
 	var transactionMu sync.Mutex
 	var retirements sync.WaitGroup
 	var stopped bool
+	var initialized bool
+	var (
+		unsubscribeAccounting func()
+		unsubscribeCoAHealth  func()
+		unsubscribeCommit     func()
+		unsubscribeAcceptance func()
+	)
 	retireAccounting := func() {
 		if retired := acctInstance.detach(); retired != nil {
 			retirements.Go(func() {
@@ -151,14 +158,22 @@ func runPlugin(conn net.Conn) int {
 			})
 		}
 	}
-	eventBusMu.Lock()
-	bus := storedBus
-	eventBusMu.Unlock()
-	unsubscribeAccounting := acctInstance.subscribeEventBus(bus)
-	unsubscribeCoAHealth := subscribeCoAHealth(bus)
-	unsubscribeCommit := func() {}
-	unsubscribeAcceptance := func() {}
-	if bus != nil {
+	// subscribeOnceLocked attaches the four EventBus listeners once after
+	// Stage 1 succeeds (inside OnConfigure), guarding against Stage 2
+	// configure redelivery. Caller MUST hold transactionMu.
+	subscribeOnceLocked := func() {
+		if initialized {
+			return
+		}
+		initialized = true
+		eventBusMu.Lock()
+		bus := storedBus
+		eventBusMu.Unlock()
+		unsubscribeAccounting = acctInstance.subscribeEventBus(bus)
+		unsubscribeCoAHealth = subscribeCoAHealth(bus)
+		if bus == nil {
+			return
+		}
 		unsubscribeCommit = bus.Subscribe(txevents.Namespace, txevents.EventCommitted, func(payload any) {
 			txID := configTransactionID(payload)
 			transactionMu.Lock()
@@ -195,12 +210,36 @@ func runPlugin(conn net.Conn) int {
 		})
 	}
 	defer func() {
-		unsubscribeCommit()
-		unsubscribeAcceptance()
-		unsubscribeAccounting()
-		unsubscribeCoAHealth()
 		transactionMu.Lock()
+		if !initialized {
+			transactionMu.Unlock()
+			return
+		}
+		unsubCommit := unsubscribeCommit
+		unsubAcceptance := unsubscribeAcceptance
+		unsubAccounting := unsubscribeAccounting
+		unsubCoAHealth := unsubscribeCoAHealth
+		unsubscribeCommit = nil
+		unsubscribeAcceptance = nil
+		unsubscribeAccounting = nil
+		unsubscribeCoAHealth = nil
 		stopped = true
+		transactionMu.Unlock()
+
+		if unsubCommit != nil {
+			unsubCommit()
+		}
+		if unsubAcceptance != nil {
+			unsubAcceptance()
+		}
+		if unsubAccounting != nil {
+			unsubAccounting()
+		}
+		if unsubCoAHealth != nil {
+			unsubCoAHealth()
+		}
+
+		transactionMu.Lock()
 		if current != nil {
 			l2tp.UnregisterAuthHandler(l2tp.AuthPriorityRemote)
 		}
@@ -259,6 +298,7 @@ func runPlugin(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		subscribeOnceLocked()
 		if err := replaceConfig(cfg); err != nil {
 			return err
 		}

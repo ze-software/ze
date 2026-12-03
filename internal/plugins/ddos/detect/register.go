@@ -141,10 +141,23 @@ func runEngine(conn net.Conn) int {
 	warnIfExternal(p.IsInternal())
 	defer func() { _ = p.Close() }()
 
+	var (
+		issuesOnce sync.Once
+		issuesPtr  atomic.Pointer[issuequeue.Queue]
+	)
+	ensureIssues := func() *issuequeue.Queue {
+		issuesOnce.Do(func() {
+			issuesPtr.Store(issuequeue.Start(p))
+		})
+		return issuesPtr.Load()
+	}
 	// Report-bus queue over the SDK connection; Stop runs after stopCurrent
 	// finishes (including final baseline saves) and before p.Close().
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	defer func() {
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
+	}()
 
 	var (
 		detMu     sync.Mutex
@@ -236,7 +249,7 @@ func runEngine(conn net.Conn) int {
 		isStarted := started.Load()
 		stopCurrent(context.Background(), !isStarted)
 		next := newDetectorWithState(cfg, bus, p.DispatchCommand, p)
-		next.setIssueQueue(issues)
+		next.setIssueQueue(ensureIssues())
 		if isStarted {
 			next.restore()
 		}
@@ -291,7 +304,7 @@ func runEngine(conn net.Conn) int {
 		}
 		stopCurrent(context.Background(), false)
 		next := newDetectorWithState(cfg, bus, p.DispatchCommand, p)
-		next.setIssueQueue(issues)
+		next.setIssueQueue(ensureIssues())
 		next.restore()
 		detMu.Lock()
 		det = next

@@ -60,30 +60,54 @@ func runDecorator(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-rpki-decorator", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
-	// Union correlates UPDATE (primary) with RPKI (secondary) events.
-	u := sdk.NewUnion("update", "rpki", unionTimeout, func(primary, secondary string) {
-		merged := mergeUpdateRPKI(primary, secondary)
-		if merged == "" {
-			logger().Debug("rpki-decorator: merge returned empty, skipping emit")
+	var (
+		initialized bool
+		issues      *issuequeue.Queue
+		u           *sdk.Union
+	)
+	defer func() {
+		if !initialized {
 			return
 		}
-
-		// Extract peer address from the primary event for emit-event routing.
-		peerAddr := extractPeerAddress(primary)
-
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, err := p.EmitEvent(ctx, "bgp", eventTypeUpdateRPKI, "received", peerAddr, merged)
-		if err != nil {
-			reportDecoratorEmitFailed(issues, peerAddr, err)
+		if u != nil {
+			u.Stop()
 		}
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
+
+	p.OnConfigure(func(_ []sdk.ConfigSection) error {
+		if initialized {
+			return nil
+		}
+		initialized = true
+		issues = issuequeue.Start(p)
+		// Union correlates UPDATE (primary) with RPKI (secondary) events.
+		u = sdk.NewUnion("update", "rpki", unionTimeout, func(primary, secondary string) {
+			merged := mergeUpdateRPKI(primary, secondary)
+			if merged == "" {
+				logger().Debug("rpki-decorator: merge returned empty, skipping emit")
+				return
+			}
+
+			// Extract peer address from the primary event for emit-event routing.
+			peerAddr := extractPeerAddress(primary)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, err := p.EmitEvent(ctx, "bgp", eventTypeUpdateRPKI, "received", peerAddr, merged)
+			if err != nil {
+				reportDecoratorEmitFailed(issues, peerAddr, err)
+			}
+		})
+		return nil
 	})
-	defer u.Stop()
 
 	p.OnEvent(func(jsonStr string) error {
+		if u == nil {
+			return nil
+		}
 		eventType, peer, msgID := parseEventMeta(jsonStr)
 		if eventType == "" || peer == "" || msgID == 0 {
 			logger().Debug("rpki-decorator: skipping unparseable or zero-ID event")

@@ -103,32 +103,48 @@ func runPlugin(conn net.Conn) int {
 
 	p := sdk.NewWithConn(Name, conn)
 	defer func() { _ = p.Close() }()
-	// The consumer episodes a previous run dispatched to ended with it.
-	consumerHeld.beginRun()
 
 	ctx, cancel := sdk.SignalContext()
-	issues := issuequeue.Start(p)
-	runtimeCtx := withRedistributionIssues(ctx, issues)
-	var workers sync.WaitGroup
+	// Peer-up trigger: fire a targeted redistribute replay to a peer that
+	// establishes after an injection (spec-redistribute-late-join-replay).
+	coord := newReplayCoordinator()
+	var (
+		initialized bool
+		issues      *issuequeue.Queue
+		workers     sync.WaitGroup
+	)
 	// OnStarted runs synchronously before Run enters its event loop. Its run
 	// worker MUST finish before the original queue stops and p closes. Stop
 	// seals report admission and drains accepted reports. A copied event
 	// callback that runs later keeps this queue and logs its late refusal.
 	defer func() {
 		cancel()
+		if !initialized {
+			return
+		}
 		workers.Wait()
-		issues.Stop()
+		replayCoordPtr.CompareAndSwap(coord, nil)
+		if issues != nil {
+			issues.Stop()
+		}
 	}()
-
-	// Peer-up trigger: fire a targeted redistribute replay to a peer that
-	// establishes after an injection (spec-redistribute-late-join-replay).
-	coord := newReplayCoordinator()
-	setReplayCoordinator(coord)
 
 	// The import rules are this plugin's to install: it owns the redistribute
 	// root, and the evaluator it reads is the one it sets.
-	rules := &ruleState{runtimeContext: runtimeCtx}
-	p.OnConfigure(rules.configure)
+	rules := &ruleState{}
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if !initialized {
+			initialized = true
+			// The consumer episodes a previous run dispatched to ended with it.
+			consumerHeld.beginRun()
+			issues = issuequeue.Start(p)
+			rules.mu.Lock()
+			rules.runtimeContext = withRedistributionIssues(ctx, issues)
+			rules.mu.Unlock()
+			setReplayCoordinator(coord)
+		}
+		return rules.configure(sections)
+	})
 	p.OnConfigVerify(rules.verify)
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return rules.apply() })
 	p.OnConfigRollback(func(_ string) error { return rules.rollback() })
@@ -138,10 +154,10 @@ func runPlugin(conn net.Conn) int {
 	})
 
 	factoryConsumers := constructFactoryConsumers(p)
-	p.OnStarted(func(ctx context.Context) error {
+	p.OnStarted(func(startedCtx context.Context) error {
 		publishFactoryConsumers(factoryConsumers)
 		workers.Go(func() {
-			run(withRedistributionIssues(ctx, issues))
+			run(withRedistributionIssues(startedCtx, issues))
 		})
 		return nil
 	})

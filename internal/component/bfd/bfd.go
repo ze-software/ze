@@ -853,23 +853,32 @@ func runBFDPlugin(conn net.Conn) int {
 
 	// The engine's problems reach the daemon's report bus through p, in the
 	// daemon and forked alike, behind the plugin report queue, so the express
-	// loop never waits for the daemon (issuequeue). Deferred before stopAll,
-	// so it stops after every loop: the clears a loop's Stop queues are still
-	// sent.
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	// loop never waits for the daemon (issuequeue). Started once on first
+	// Stage 2 configure (after Stage 1 succeeds) and stopped after every loop
+	// in the deferred cleanup so clears queued by stopAll are still sent.
+	var (
+		configured   atomic.Bool
+		svcPublished atomic.Bool
+		issuesPtr    atomic.Pointer[issuequeue.Queue]
+	)
 
 	state := newRuntimeState()
-	state.issues = issues
 	defer func() {
-		// Clear the in-process Service publication FIRST so new
-		// clients see nil and skip BFD wiring instead of receiving a
-		// handle whose underlying loop is about to tear down.
-		api.SetService(nil)
-		api.SetRawCaptureProvider(nil)
-		runtimeStateGuard.Lock()
-		defer runtimeStateGuard.Unlock()
-		state.stopAll()
+		if svcPublished.Load() {
+			// Clear the in-process Service publication FIRST so new
+			// clients see nil and skip BFD wiring instead of receiving a
+			// handle whose underlying loop is about to tear down.
+			api.SetService(nil)
+			api.SetRawCaptureProvider(nil)
+		}
+		if configured.Load() {
+			runtimeStateGuard.Lock()
+			state.stopAll()
+			runtimeStateGuard.Unlock()
+		}
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
 	}()
 
 	// pendingCfg holds the validated config between OnConfigVerify and
@@ -905,6 +914,12 @@ func runBFDPlugin(conn net.Conn) int {
 		}
 		runtimeStateGuard.Lock()
 		defer runtimeStateGuard.Unlock()
+		if issuesPtr.Load() == nil {
+			q := issuequeue.Start(p)
+			issuesPtr.Store(q)
+			state.issues = q
+		}
+		configured.Store(true)
 		if applyErr := state.applyConfig(cfg); applyErr != nil {
 			return applyErr
 		}
@@ -970,6 +985,7 @@ func runBFDPlugin(conn net.Conn) int {
 		svc := &pluginService{state: state}
 		api.SetService(svc)
 		api.SetRawCaptureProvider(svc)
+		svcPublished.Store(true)
 
 		// Re-bind the Prometheus registry at OnStarted time in case
 		// the registry was not yet installed when ConfigureMetrics
@@ -979,9 +995,11 @@ func runBFDPlugin(conn net.Conn) int {
 		// registry replaces any earlier nil binding.
 		if reg := registry.GetMetricsRegistry(); reg != nil {
 			bindMetricsRegistry(reg)
+			runtimeStateGuard.Lock()
 			for _, loop := range state.loops {
 				attachMetricsHook(loop)
 			}
+			runtimeStateGuard.Unlock()
 		}
 		log.Info("bfd plugin running")
 		return nil

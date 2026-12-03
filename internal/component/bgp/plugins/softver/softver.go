@@ -15,6 +15,8 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -150,13 +152,25 @@ func RunSoftverPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-softver", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	var issues atomic.Pointer[issuequeue.Queue]
+	var issuesOnce sync.Once
+	defer func() {
+		if q := issues.Swap(nil); q != nil {
+			q.Stop()
+		}
+	}()
+
+	p.OnConfigure(func(_ []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues.Store(issuequeue.Start(p))
+		})
+		return nil
+	})
 
 	// A reload's config-verify answer carries the candidate's declaration,
 	// which the engine installs when the reload applies
 	// (sdk.Plugin.DeclareCapabilitiesFrom).
-	p.DeclareCapabilitiesFrom(softverCapabilityExtractor(issues))
+	p.DeclareCapabilitiesFrom(softverCapabilityExtractor(&issues))
 	// softver reads no other leaf, so an accepted reload leaves it nothing to
 	// apply.
 	p.DeclareAppliesNothing("reads only the software-version capability leaves, whose declaration the engine installs")
@@ -202,9 +216,13 @@ func parseSoftverSetting(raw any) (softverSetting, error) {
 	return softverSetting{enabled: mode != modeDisable && mode != modeRefuse, encoding: encoding}, nil
 }
 
-func softverCapabilityExtractor(issues *issuequeue.Queue) sdk.CapabilityExtractor {
+func softverCapabilityExtractor(issues *atomic.Pointer[issuequeue.Queue]) sdk.CapabilityExtractor {
 	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-		return extractSoftverCapabilitiesWithIssues(data, issues)
+		var q *issuequeue.Queue
+		if issues != nil {
+			q = issues.Load()
+		}
+		return extractSoftverCapabilitiesWithIssues(data, q)
 	})
 }
 

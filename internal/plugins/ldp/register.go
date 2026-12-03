@@ -265,14 +265,6 @@ func runLDPEngine(conn net.Conn) int {
 
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
-	// LDP's problems reach the daemon's report bus through p behind the plugin
-	// report queue (problems.go), so no discovery or session goroutine waits
-	// for the daemon. Started before discovery, so the first problem already
-	// reaches the daemon; deferred after p.Close, so it stops after the
-	// sessions and the withdrawals below and before p closes.
-	issues := issuequeue.Start(p)
-	issueQueue.Store(issues)
-	defer issues.Stop()
 
 	lib := newLIB()
 	adjTable := newAdjacencyTable()
@@ -289,7 +281,63 @@ func runLDPEngine(conn net.Conn) int {
 	// OnStarted subscribes it.
 	var unsubReplay func()
 	var discoveryMgr *discoveryManager
-	var mgrMu sync.Mutex // guards activeCfg/pendingCfg/havePending and discoveryMgr
+	var issues *issuequeue.Queue
+	var initialized bool
+	var mgrMu sync.Mutex // guards activeCfg/pendingCfg/havePending, discoveryMgr, fib, unsubReplay, issues, initialized
+
+	// ensureInitialized starts the plugin report queue once after Stage 1
+	// succeeds (guarded against Stage 2 configure redelivery).
+	ensureInitialized := func() {
+		mgrMu.Lock()
+		if !initialized {
+			initialized = true
+			// LDP's problems reach the daemon's report bus through p behind the
+			// plugin report queue (problems.go), so no discovery or session
+			// goroutine waits for the daemon.
+			issues = issuequeue.Start(p)
+			issueQueue.Store(issues)
+		}
+		mgrMu.Unlock()
+	}
+
+	// Deferred after p.Close so sessions stop, local egress pops withdraw, and
+	// issues drains before p closes.
+	defer func() {
+		mgrMu.Lock()
+		if !initialized {
+			mgrMu.Unlock()
+			return
+		}
+		q := issues
+		unsub := unsubReplay
+		unsubReplay = nil
+		labelFIB := fib
+		mgrMu.Unlock()
+
+		sessionsMu.Lock()
+		for _, sess := range sessions {
+			sess.Stop()
+		}
+		sessionsMu.Unlock()
+
+		// Stop answering replay requests before the withdrawals, so a writer
+		// that opens now is not handed entries LDP is about to remove.
+		if unsub != nil {
+			unsub()
+		}
+		// Withdraw the egress pop entries this LSR programmed for its local
+		// FECs so the data plane's writer does not retain stale label state
+		// after the engine exits.
+		if labelFIB != nil {
+			for _, lb := range lib.localBindings() {
+				labelFIB.removePop(lb.FEC, lb.Label)
+			}
+		}
+		if q != nil {
+			issueQueue.CompareAndSwap(q, nil)
+			q.Stop()
+		}
+	}()
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
 		cfg, err := parseLDPConfig(sections)
@@ -310,6 +358,7 @@ func runLDPEngine(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		ensureInitialized()
 		mgrMu.Lock()
 		activeCfg = cfg
 		mgrMu.Unlock()
@@ -335,6 +384,7 @@ func runLDPEngine(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(ctx context.Context) error {
+		ensureInitialized()
 		mgrMu.Lock()
 		cfg := activeCfg
 		mgrMu.Unlock()
@@ -359,12 +409,19 @@ func runLDPEngine(conn net.Conn) int {
 		// goroutine.
 		mgrMu.Lock()
 		fib = newLDPFIB(getEventBus(), log)
+		labelFIB := fib
 		mgrMu.Unlock()
 		// A label writer that opens after this point (VPP connects late, or
 		// reconnects with an empty FIB) asks for every entry LDP wants
 		// installed; subscribe before the first pop so no request is missed.
 		if eb := getEventBus(); eb != nil {
-			unsubReplay = mplsfibevents.ReplayRequest.Subscribe(eb, fib.replay)
+			unsub := mplsfibevents.ReplayRequest.Subscribe(eb, labelFIB.replay)
+			mgrMu.Lock()
+			if unsubReplay != nil {
+				unsubReplay()
+			}
+			unsubReplay = unsub
+			mgrMu.Unlock()
 		}
 
 		// AC-3: originate label bindings for the FECs this LSR is egress for
@@ -378,7 +435,7 @@ func runLDPEngine(conn net.Conn) int {
 					"fec", fec, "error", err)
 				continue
 			}
-			fib.programPop(fec, lb.Label)
+			labelFIB.programPop(fec, lb.Label)
 		}
 
 		startFn := func(ifctx context.Context, ifName string, c ldpConfig) {
@@ -394,7 +451,7 @@ func runLDPEngine(conn net.Conn) int {
 				// c.TransportAddr, not the address the engine started with: the TCP
 				// source address must be the one this interface's Hellos advertise,
 				// which discoverOnInterface takes from the same c.
-				startSessionForAdj(ctx, log, adj, lsrID, c.TransportAddr, keepalive, c.HopCountMax, lib, sessions, retries, &sessionsMu, fib)
+				startSessionForAdj(ctx, log, adj, lsrID, c.TransportAddr, keepalive, c.HopCountMax, lib, sessions, retries, &sessionsMu, labelFIB)
 			})
 		}
 		mgr := newDiscoveryManager(ctx, log, startFn)
@@ -448,26 +505,6 @@ func runLDPEngine(conn net.Conn) int {
 	if err != nil {
 		log.Error("ldp engine failed", "error", err)
 		return 1
-	}
-
-	sessionsMu.Lock()
-	for _, sess := range sessions {
-		sess.Stop()
-	}
-	sessionsMu.Unlock()
-
-	// Stop answering replay requests before the withdrawals, so a writer that
-	// opens now is not handed entries LDP is about to remove.
-	if unsubReplay != nil {
-		unsubReplay()
-	}
-	// Withdraw the egress pop entries this LSR programmed for its local FECs so
-	// the data plane's writer does not retain stale label state after the
-	// engine exits.
-	if fib != nil {
-		for _, lb := range lib.localBindings() {
-			fib.removePop(lb.FEC, lb.Label)
-		}
 	}
 
 	return 0

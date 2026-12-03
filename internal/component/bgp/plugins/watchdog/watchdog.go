@@ -15,6 +15,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -80,15 +81,19 @@ func runWatchdogPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-watchdog", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	var issues *issuequeue.Queue
+	var issuesOnce sync.Once
+	defer func() {
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
 
 	srv := newWatchdogServer(func(peer, cmd string) error {
 		ctx := context.Background()
 		_, _, err := p.UpdateRoute(ctx, peer, cmd)
 		return err
 	}, nil)
-	srv.issues = issues
 	srv.sessionReadyErr = func(peer string, initialReplay uint64) error {
 		// Report the exact session whose peer-up routes have completed.
 		var tb textbuf.Buffer
@@ -102,6 +107,13 @@ func runWatchdogPlugin(conn net.Conn) int {
 	// (config_tx.go).
 	tx := &watchdogConfigTx{srv: srv}
 	tx.register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			srv.issues = issues
+		})
+		return tx.configure(sections)
+	})
 
 	// State event subscription comes from Stage 1 Receives (watchdogBusReceives
 	// in register.go); request text encoding for peer up/down lifecycle events.

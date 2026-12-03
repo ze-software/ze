@@ -262,20 +262,38 @@ func runAS112Plugin(conn net.Conn) int {
 	// serving (subject to `import as112`). The DNS server's anycast listener
 	// transitions notify prod.onServingChanged (runtime serving-state gate, RFC
 	// 7534 Section 3.3, including a listener crash); the producer reads the live
-	// PER-FAMILY serving state via mgr.servingFor. servingFn is wired BEFORE
-	// subscribeReplay so no subscriber can reconcile before it is set. The deferred
-	// withdraw retracts the routes on shutdown (AC-9).
+	// PER-FAMILY serving state via mgr.servingFor. Replay subscription and
+	// teardown stay behind Stage 1 completion so a Stage 1 abort performs zero
+	// EventBus mutations or withdrawals.
 	prod := newAS112Producer()
-	defer prod.withdraw()
-
 	mgr := newServerManager(log, prod.onServingChanged)
 	prod.setServingFn(mgr.servingFor)
 
-	unsubReplay := prod.subscribeReplay()
-	defer unsubReplay()
+	var (
+		initialized bool
+		unsubReplay func()
+	)
+	defer func() {
+		if !initialized {
+			return
+		}
+		mgr.stopAll()
+		if unsubReplay != nil {
+			unsubReplay()
+		}
+		prod.withdraw()
+	}()
 
 	inst := newAS112Installer(prod, mgr, log)
-	registerAS112ConfigTx(p, sdk.NewConfigTx(as112Config{}, parseAS112Sections, inst.install), inst)
+	tx := sdk.NewConfigTx(as112Config{}, parseAS112Sections, inst.install)
+	registerAS112ConfigTx(p, tx, inst)
+	p.OnConfigure(countAS112Error(func(sections []sdk.ConfigSection) error {
+		if !initialized {
+			initialized = true
+			unsubReplay = prod.subscribeReplay()
+		}
+		return inst.configureAtBoot(tx, sections)
+	}))
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -286,11 +304,9 @@ func runAS112Plugin(conn net.Conn) int {
 		ApplyBudget:  5,
 	}); err != nil {
 		log.Error("as112 plugin failed", "error", err)
-		mgr.stopAll()
 		return 1
 	}
 
-	mgr.stopAll()
 	log.Info("as112 plugin stopped")
 	return 0
 }

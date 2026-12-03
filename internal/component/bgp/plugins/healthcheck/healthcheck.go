@@ -98,15 +98,27 @@ func runHealthcheckPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-healthcheck", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	var issues *issuequeue.Queue
+	var issuesOnce sync.Once
+	defer func() {
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
 
 	mgr := newProbeManager(p, true)
-	mgr.issues = issues
 
 	// Stage 2 configure and the reload verify, apply and rollback: one parsed
 	// probe set, installed by applyConfig (config_tx.go).
-	newHealthcheckConfigTx(mgr).Register(p)
+	cfgTx := newHealthcheckConfigTx(mgr)
+	cfgTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			mgr.issues = issues
+		})
+		return cfgTx.Configure(sections)
+	})
 
 	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
 		return mgr.handleCommand(command, args)

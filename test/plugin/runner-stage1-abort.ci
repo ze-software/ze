@@ -1,0 +1,190 @@
+# Test: a Stage 1 declaration refusal aborts a startup tier of compiled-in
+#       plugins cleanly, and a subsequent normal boot brings all of them up
+#       healthy with zero stranded state.
+#
+# QUESTION: when a real `ze` daemon starts an explicit plugin tier containing
+#           compiled-in plugins (`bgp-rib`, `bgp-adj-rib-in`, `sysctl`, `bfd`,
+#           `dnsresolver`, `anomaly-observe`, `ddos-observe`, plus Tier 1
+#           `bgp-rr`) alongside a sibling (`stage1-refused`) whose Stage 1
+#           declaration is refused (`drain-budget 61 s > 60 s`), does the
+#           daemon abort the tier at Stage 1 cleanly (exiting 1 with no
+#           post-Stage-1 failures, no `Ze running.`, and no panics), AND does
+#           a subsequent normal `ze start` of those same compiled-in plugins in
+#           the same work directory boot cleanly to `Ze running.`, report
+#           `plugins` healthy, answer live plugin CLI queries, and carry zero
+#           stopped/crashed plugin doctor findings?
+# Why a unit test alone cannot decide it: the composition-root and per-package
+#           unit tests (`TestNoRunnerHasPreStage1SideEffectsAST`,
+#           `TestAllRunnersInertOnStage1Abort`, and each package's
+#           `inertness_test.go`) inspect ASTs and drive individual `RunEngine`
+#           functions over synthetic `net.Pipe()`/`rpc.BridgedConn` pairs. Only
+#           a real `ze` daemon proves the end-to-end boot orchestration across
+#           all layers: `joinDeclaredPlugins` holding the external declaration,
+#           `runPluginStartup` spawning the compiled-in runners concurrently in
+#           Tier 0 alongside the held external plugin,
+#           `engineStartupSink.onRegistration` refusing Stage 1 and tripping
+#           the `StartupCoordinator` Stage 1 barrier across every Tier 0
+#           sibling before Stage 2 `configure` is ever sent, `cmd/ze/hub`
+#           tearing down and exiting 1 cleanly on `WaitForStartupComplete`, and
+#           a fresh daemon boot over the same work directory bringing all of
+#           those plugins through Stages 1..5 to live CLI service.
+#
+# VALIDATES: spec-plugin-runner-inertness AC-1, AC-2, Wiring Test row 3, and
+#            End-to-End User Stories 1 & 2; docs/architecture/api/process-protocol.md
+#            5-stage Stage 1 barrier abort.
+# PREVENTS:  a compiled-in runner mutating host/process state before Stage 1,
+#            leaking workers or panicking on a Stage 1 tier abort, or leaving
+#            stranded state that breaks a subsequent normal startup.
+#
+# Plugin selection: all 8 compiled-in plugins (`bgp-rib`, `bgp-adj-rib-in`,
+# `bgp-rr`, `sysctl`, `bfd`, `dnsresolver`, `anomaly-observe`, `ddos-observe`)
+# are runners repaired in spec-plugin-runner-inertness Phases 2-5 with zero
+# Linux-only or fixed-port requirements (`bfd` is idle/disabled by default so
+# it binds no RFC 5881 port), so this test runs identically on macOS and Linux.
+#
+# No `ze init`: the daemon starts on the runner's default in-memory store with
+# credentials in `normal.conf` and `ze.ssh.*` in the environment (same pattern
+# as `test/plugin/doctor-plugin-stopped.ci`).
+#
+# STATUS: no capability, runs on any host.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+# Config 1: Tier 0 holds `stage1-refused` (external fixture declaring
+# DrainBudget 61 s > 60 s ceiling) beside 7 compiled-in runners, with `bgp-rr`
+# in Tier 1. Stage 1 refusal aborts Tier 0 at the Stage 1 barrier before Stage 2
+# `configure` reaches any sibling, and `ze start` exits 1 cleanly.
+tmpfs=abort.conf:terminator=EOF_ABORT
+bus {
+	endpoint stage1-refused {
+		external {
+			run "le test fixture plugin/drain-budget-over-ceiling";
+		}
+		encoding json;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint bgp-adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint bgp-rr {
+		internal bgp-rr;
+	}
+	endpoint sysctl {
+		internal sysctl;
+	}
+	endpoint bfd {
+		internal bfd;
+	}
+	endpoint dnsresolver {
+		internal dnsresolver;
+	}
+	endpoint anomaly-observe {
+		internal anomaly-observe;
+	}
+	endpoint ddos-observe {
+		internal ddos-observe;
+	}
+}
+EOF_ABORT
+
+# Config 2: the exact same 8 compiled-in plugins without `stage1-refused`, plus
+# an SSH listener on the runner-leased `$PORT` so `ze cli` verifies every
+# subsystem booted cleanly after the prior Stage 1 abort.
+tmpfs=normal.conf:terminator=EOF_NORMAL
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint bgp-adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint bgp-rr {
+		internal bgp-rr;
+	}
+	endpoint sysctl {
+		internal sysctl;
+	}
+	endpoint bfd {
+		internal bfd;
+	}
+	endpoint dnsresolver {
+		internal dnsresolver;
+	}
+	endpoint anomaly-observe {
+		internal anomaly-observe;
+	}
+	endpoint ddos-observe {
+		internal ddos-observe;
+	}
+}
+EOF_NORMAL
+
+# Step 1: foreground helper wrapper awaits `ze start abort.conf` exit code 1
+# deterministically before Step 2 starts (steparm.go: `stepArmHelper` checks
+# exit=, whereas bare `cmd=foreground:exec=ze start` is `stepArmDaemon`).
+cmd=foreground:seq=1:exec=sh -c "exec ze start abort.conf > abort.stdout":exit=1
+expect=stderr:pattern=msg="plugin startup failed" subsystem=plugin\.server plugin=stage1-refused stage=Registration
+expect=stderr:pattern=plugin ..?stage1-refused..? declares drain-budget 61 s, above the daemon drain ceiling of 60 s
+expect=stderr:contains=explicit plugin startup failed
+# Whole-run stderr guards: no plugin may fail past Stage 1, and neither run may
+# panic or hit a fatal runtime error.
+reject=stderr:pattern=msg="plugin startup failed".*stage=(Config|Capability|Registry|Ready)
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Step 2: normal startup of the same 8 compiled-in plugins in the same work
+# directory. With no `bgp` block, standalone SSH binds and enters Accept before
+# `runYANGConfig` prints "Ze running." after `WaitForStartupComplete`.
+cmd=background:seq=2:exec=ze start normal.conf:name=daemon:ready=Ze running.
+
+# Step 3: plugin subsystem health reports healthy (zero stopped plugins).
+cmd=foreground:seq=3:exec=ze cli -c "show health | json":exit=0
+expect=stdout:pattern=(?s)"name":\s*"plugins",\s*"status":\s*"healthy"
+
+# Steps 4-7: live CLI dispatch proves compiled-in plugins across BGP and
+# forwarding/sysctl completed all 5 stages and serve normally.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp rib status | json":exit=0
+expect=stdout:contains="running": true
+expect=stdout:contains="routes-in": 0
+
+cmd=foreground:seq=5:exec=ze cli -c "show bgp adj-rib-in status | json":exit=0
+expect=stdout:contains="running": true
+expect=stdout:contains="total-routes": 0
+
+cmd=foreground:seq=6:exec=ze cli -c "show rr status | json":exit=0
+expect=stdout:contains="running": true
+
+cmd=foreground:seq=7:exec=ze cli -c "show sysctl keys | json":exit=0
+expect=stdout:contains="key":
+expect=stdout:contains="description":
+
+# Step 8: doctor reports zero stopped or crashed plugins.
+cmd=foreground:seq=8:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-plugin-stopped
+reject=stdout:contains=doctor-plugin-crashed
+
+cmd=stop:seq=9:name=daemon:signal=term
+
+expect=file:path=abort.stdout:not-contains=Ze running.

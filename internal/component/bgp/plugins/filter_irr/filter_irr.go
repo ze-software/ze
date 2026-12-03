@@ -189,16 +189,15 @@ func runFilterIRR(conn net.Conn) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
+	var issues *issuequeue.Queue
+	var issuesOnce sync.Once
 
 	plug := &irrPlugin{
 		plugin: p,
-		issues: issues,
 		byASN:  make(map[uint32]*asnState),
 	}
 	plug.reader = newStoreReader(plug, p)
 	plug.readmit = newReadmitter(dispatchEngine{plugin: p}, plug, readmitInterval)
-	plug.readmit.issues = issues
 
 	// A plugin holding OnConfigure alone answers every config-apply OK and
 	// changes nothing, so a live IRR edit was accepted and ignored. The reload
@@ -206,6 +205,11 @@ func runFilterIRR(conn net.Conn) int {
 	configTx := newIRRConfigTx(plug)
 	configTx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			plug.issues = issues
+			plug.readmit.issues = issues
+		})
 		if transaction.HasFilterRestoreStartup(sections) {
 			plug.restore.PrivateStart()
 			return nil
@@ -238,7 +242,9 @@ func runFilterIRR(conn net.Conn) int {
 		cancel()
 		close(stop)
 		workers.Wait()
-		issues.Stop()
+		if issues != nil {
+			issues.Stop()
+		}
 	}()
 	p.OnStarted(func(_ context.Context) error {
 		plug.mu.Lock()

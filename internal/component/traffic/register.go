@@ -176,18 +176,16 @@ func runEngine(conn net.Conn) int {
 	p := sdk.NewWithConn("traffic", conn)
 	defer func() { _ = p.Close() }()
 
-	// CloseBackend restores every root qdisc this plugin replaced, so it MUST
-	// run on the failure path as well. It used to be a plain call after p.Run
-	// returned successfully: a startup that aborted after Apply had already
-	// replaced the operator's root qdisc (Apply failing partway, or a later
-	// startup stage failing) returned without restoring and stranded ze's
-	// qdisc on the interface with no ze running to own it. That also poisons
-	// the next boot, because requireRestorableRoot refuses to snapshot a root
-	// qdisc that already carries classes.
-	//
-	// CloseBackend is nil-safe and clears the active backend, so this is a
-	// no-op when no backend was ever loaded and cannot double-restore.
+	// ownsBackend records whether this run loaded a traffic backend in
+	// OnConfigure or OnConfigApply. CloseBackend restores every root qdisc this
+	// plugin replaced, so it MUST run on post-load failure exits too, while a
+	// Stage 1 abort (or a run that never loaded a backend) MUST NOT close a
+	// backend owned by another live instance.
+	var ownsBackend atomic.Bool
 	defer func() {
+		if !ownsBackend.Load() {
+			return
+		}
 		if err := CloseBackend(); err != nil {
 			log.Warn("traffic backend close failed", "error", err)
 			return
@@ -237,6 +235,7 @@ func runEngine(conn net.Conn) int {
 		if err := LoadBackend(cfg.Backend); err != nil {
 			return fmt.Errorf("traffic-control backend %q: %w", cfg.Backend, err)
 		}
+		ownsBackend.Store(true)
 		log.Info("traffic-control backend loaded", "backend", cfg.Backend)
 
 		b := GetBackend()
@@ -293,6 +292,7 @@ func runEngine(conn net.Conn) int {
 			if err := LoadBackend(desiredBackend); err != nil {
 				return fmt.Errorf("traffic-control backend %q: %w", desiredBackend, err)
 			}
+			ownsBackend.Store(true)
 			log.Info("traffic-control backend loaded", "backend", desiredBackend)
 		}
 

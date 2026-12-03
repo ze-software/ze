@@ -377,11 +377,6 @@ func RunRouteServer(conn net.Conn) int {
 	p := sdk.NewWithConn(rsPluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	// Start the bounded report worker before any RS producer. This entry MUST
-	// stop it after those producers join; Stop MUST precede SDK connection close.
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
 	// The transparency step runs here, in this process, on both transports:
 	// the typed slot internal, the batched filter-update forked.
 	p.OnFilter(evaluateRSFilter)
@@ -389,7 +384,6 @@ func RunRouteServer(conn net.Conn) int {
 	downCtx, stopDown := context.WithCancel(context.Background())
 	rs := &routeServer{
 		plugin:      p,
-		issues:      issues,
 		peers:       make(map[workerKey]*PeerState),
 		withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry),
 		clk:         clock.RealClock{},
@@ -413,38 +407,46 @@ func RunRouteServer(conn net.Conn) int {
 	}, poolConfig{
 		chanSize:    rrChanSize,
 		idleTimeout: 5 * time.Second,
-		issues:      issues,
 		clk:         rs.clk,
 		onDrained:   rs.flushWorkerBatch,
 		onIdle:      rs.releaseParkedValidations,
 		onClose:     rs.dropParkedValidations,
 	})
-	defer rs.workers.Stop()
-	defer rs.stopDepartures()
+
+	rs.wireFlowControl()
+
+	var (
+		initialized         bool
+		issues              *issuequeue.Queue
+		releaseGateDispatch func()
+	)
+	// Stop the bounded report worker only after every RS producer has joined;
+	// Stop MUST precede SDK connection close. On Stage 1 abort, nothing started.
 	defer func() {
+		rs.stopping.Store(true)
+		if !initialized {
+			stopDown()
+			return
+		}
+		if releaseGateDispatch != nil {
+			releaseGateDispatch()
+		}
+		rs.resumeAllPaused()
 		stopDown()
 		rs.replays.stop()
 		rs.outputs.stop()
+		rs.stopDepartures()
+		rs.workers.Stop()
+		if issues != nil {
+			issues.Stop()
+		}
 	}()
-
-	rs.wireFlowControl()
-	defer rs.resumeAllPaused()
 
 	// RFC 8212 Section 3: the in-place import invalidation of a source.
 	p.OnSourcePolicy(rs.handleSourcePolicy)
 	p.OnEventSettlement(rs.settleRetainedEvents)
 	p.OnDoctorCheck(rs.doctorCheck)
 	p.OnCurrentExportOffer(rs.handleCurrentExportOffer)
-
-	// Claim peer-up replay ownership from bgp-adj-rib-in once everything is up.
-	// OnAllPluginsReady (not OnStarted) because this dispatches to ANOTHER
-	// plugin's command, which only resolves after the dispatcher's command
-	// registry is frozen (ai/rules/plugins.md, OnStarted vs
-	// OnAllPluginsReady).
-	// A forked plugin, or one beside a forked bgp-rib, reads the RIB's
-	// FlowSpec lookup through the command its flowspec-gate names.
-	releaseGateDispatch := ribevents.RegisterGateDispatch(rs.dispatchCommand)
-	defer releaseGateDispatch()
 
 	p.OnAllPluginsReady(func() error {
 		// Every plugin has started, so the RIB's gate-query subscription is
@@ -493,7 +495,22 @@ func RunRouteServer(conn net.Conn) int {
 	// pair is what lets a committed edit reach the pool: with OnConfigure alone
 	// the SDK refuses the reload at config-verify (sdk_callbacks.go).
 	// The env var takes precedence over the leaf at boot and on reload.
-	newQueueSizeConfigTx(rs.workers, env.Get("ze.bgp.route-server.worker-queue-size") != "").Register(p)
+	queueSizeTx := newQueueSizeConfigTx(rs.workers, env.Get("ze.bgp.route-server.worker-queue-size") != "")
+	queueSizeTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if !initialized {
+			initialized = true
+			issues = issuequeue.Start(p)
+			rs.issues = issues
+			rs.workers.mu.Lock()
+			rs.workers.cfg.issues = issues
+			rs.workers.mu.Unlock()
+			// A forked plugin, or one beside a forked bgp-rib, reads the RIB's
+			// FlowSpec lookup through the command its flowspec-gate names.
+			releaseGateDispatch = ribevents.RegisterGateDispatch(rs.dispatchCommand)
+		}
+		return queueSizeTx.Configure(sections)
+	})
 
 	// Event subscriptions come from Stage 1 Receives (rsBusReceives in
 	// register.go), activated atomically at Stage 5 before SignalAPIReady.
@@ -522,7 +539,6 @@ func RunRouteServer(conn net.Conn) int {
 	p.SetEnvelope(true)
 
 	ctx := context.Background()
-	defer rs.stopping.Store(true)
 	err := p.Run(ctx, routeServerRegistration())
 
 	if err != nil {

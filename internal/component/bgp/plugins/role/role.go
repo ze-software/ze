@@ -442,18 +442,29 @@ func RunRolePlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-role", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
-	issues := issuequeue.Start(p)
-	prevIssues := roleIssues.Swap(issues)
+	var issues *issuequeue.Queue
+	var prevIssues *issuequeue.Queue
+	var issuesOnce sync.Once
 	defer func() {
-		roleIssues.CompareAndSwap(issues, prevIssues)
-		issues.Stop()
+		if issues != nil {
+			roleIssues.CompareAndSwap(issues, prevIssues)
+			issues.Stop()
+		}
 	}()
 
 	// The role config: installed at Stage 2 and at every reload that changes it,
 	// restored at rollback (config_tx.go). The local AS for OTC egress stamping
 	// is supplied per destination peer by the reactor
 	// (filterapi.PeerFilterInfo.LocalAS), not parsed from the config.
-	newRoleConfigTx(p).register(p)
+	cfgTx := newRoleConfigTx(p)
+	cfgTx.register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			prevIssues = roleIssues.Swap(issues)
+		})
+		return cfgTx.configure(sections)
+	})
 
 	// The role capability declaration follows the config: a reload's
 	// config-verify answer carries the candidate's declaration, which the

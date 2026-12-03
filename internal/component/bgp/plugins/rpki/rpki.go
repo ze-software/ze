@@ -214,6 +214,10 @@ type rPKIPlugin struct {
 	// whose PDUs ze mis-decodes keeps it true forever. Whether a cache server has ever
 	// completed a sync is per-session state (RTRSession.synced), reported by syncedSessions.
 	active atomic.Bool
+
+	// originValidatorInstalled tracks whether this plugin instance published an
+	// origin validator to ribpolicy, so teardown clears only what this run set.
+	originValidatorInstalled atomic.Bool
 }
 
 // commandDecls names the commands this plugin serves and states what each
@@ -336,15 +340,10 @@ func runRPKIPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-rpki", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
 	cache := newROACache()
-	cache.issues = issues
 
 	rp := &rPKIPlugin{
 		plugin:        p,
-		issues:        issues,
 		cache:         cache,
 		aspaCache:     newASPACache(),
 		aspaTracker:   newASPATracker(),
@@ -353,19 +352,32 @@ func runRPKIPlugin(conn net.Conn) int {
 		stopCh:        make(chan struct{}),
 	}
 
-	// Start async validation worker (long-lived goroutine per Ze rules).
-	var workerWg sync.WaitGroup
-	workerWg.Go(rp.validationWorker)
+	var (
+		initialized bool
+		issues      *issuequeue.Queue
+		workerWg    sync.WaitGroup
+	)
 	defer func() {
+		if !initialized {
+			return
+		}
 		rp.closeStopCh()
 		// The cache group runs on its own generation channel, which rp.stopCh does not
 		// reach, so the group is stopped and waited for by name.
 		rp.stopSessions()
-		ribpolicy.SetOriginValidator(nil)
-		if rp.dataLease != nil {
-			rp.dataLease.stop()
+		if rp.originValidatorInstalled.Swap(false) {
+			ribpolicy.SetOriginValidator(nil)
+		}
+		rp.mu.Lock()
+		lease := rp.dataLease
+		rp.mu.Unlock()
+		if lease != nil {
+			lease.stop()
 		}
 		workerWg.Wait()
+		if issues != nil {
+			issues.Stop()
+		}
 	}()
 
 	// Structured event handler for DirectBridge delivery.
@@ -422,6 +434,14 @@ func runRPKIPlugin(conn net.Conn) int {
 		cfg, err := parseRPKISections(sections, nil)
 		if err != nil {
 			return err
+		}
+		if !initialized {
+			initialized = true
+			issues = issuequeue.Start(p)
+			rp.issues = issues
+			cache.issues = issues
+			// Start async validation worker (long-lived goroutine per Ze rules).
+			workerWg.Go(rp.validationWorker)
 		}
 		current = cfg
 		return nil
@@ -557,7 +577,8 @@ func (rp *rPKIPlugin) startSessions(cfg *rpkiConfig) {
 		// RFC 8893 Section 3: publish the active ROA cache to the shared
 		// policy origin-validation seam for ingress, redistribution, and egress.
 		ribpolicy.SetOriginValidator(rp.validateOriginForPolicy)
-	} else {
+		rp.originValidatorInstalled.Store(true)
+	} else if rp.originValidatorInstalled.Swap(false) {
 		ribpolicy.SetOriginValidator(nil)
 	}
 

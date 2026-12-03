@@ -463,12 +463,8 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-adj-rib-in", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-
 	r := &AdjRIBInManager{
 		plugin:         p,
-		issues:         issues,
 		ribIn:          make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
 		peerUp:         make(map[netip.Addr]bool),
 		pending:        make(map[compactPendingKey]*pendingRoute),
@@ -480,15 +476,60 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	}
 	r.emitValidation = r.emitValidationEvent
 	r.announceGate = r.emitValidationGateEvent
-	defer r.releaseValidationOwner()
 	p.OnBye(r.removeValidationOwner)
-	// A store that does not share the selecting RIB's process reads its
-	// FlowSpec lookup through the command the flowspec-gate announcement
-	// names (ribevents.NoteFlowSpecGate asks it through this dispatch).
-	releaseGateDispatch := ribevents.RegisterGateDispatch(func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-		return p.DispatchCommandArgs(ctx, command, args, "")
-	})
-	defer releaseGateDispatch()
+
+	inputs := &prePolicyRuntime{bus: registry.GetEventBus()}
+	var (
+		initialized              bool
+		issues                   *issuequeue.Queue
+		releaseGateDispatch      func()
+		stopScanner              func()
+		registeredBatchValidator bool
+	)
+	defer func() {
+		if !initialized {
+			return
+		}
+		if stopScanner != nil {
+			stopScanner()
+		}
+		if registeredBatchValidator {
+			rpc.RegisterBatchValidator(nil)
+		}
+		_ = inputs.install(prePolicyConfig{})
+		if releaseGateDispatch != nil {
+			releaseGateDispatch()
+		}
+		r.releaseValidationOwner()
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
+
+	ensureStarted := func() {
+		if initialized {
+			return
+		}
+		initialized = true
+		issues = issuequeue.Start(p)
+		r.issues = issues
+		// A store that does not share the selecting RIB's process reads its
+		// FlowSpec lookup through the command the flowspec-gate announcement
+		// names (ribevents.NoteFlowSpecGate asks it through this dispatch).
+		releaseGateDispatch = ribevents.RegisterGateDispatch(func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
+			return p.DispatchCommandArgs(ctx, command, args, "")
+		})
+		// Start the timeout scanner for pending validation routes (fail-open).
+		stopCh := make(chan struct{})
+		scannerDone := r.startTimeoutScanner(stopCh)
+		stopScanner = sync.OnceFunc(func() {
+			close(stopCh)
+			<-scannerDone
+		})
+		// Register typed batch-validate handler for DirectBridge fast path.
+		rpc.RegisterBatchValidator(r.handleBatchValidateTyped)
+		registeredBatchValidator = true
+	}
 
 	// Structured event handler for DirectBridge delivery.
 	// State events use metadata fields directly. UPDATE events are dispatched
@@ -537,8 +578,6 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	inputs := &prePolicyRuntime{bus: registry.GetEventBus()}
-	defer func() { _ = inputs.install(prePolicyConfig{}) }()
 	inputConfig := sdk.NewConfigTx(prePolicyConfig{}, parsePrePolicyConfig, inputs.install)
 	inputConfig.Register(p)
 	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
@@ -563,24 +602,13 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	// engine starts peers -- rather than from a runtime callback that races
 	// session establishment. See applyStartupClaims.
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		ensureStarted()
 		if err := inputConfig.Configure(sections); err != nil {
 			return err
 		}
 		r.applyStartupClaims(p.ClaimActive)
 		return nil
 	})
-
-	// Start the timeout scanner for pending validation routes (fail-open).
-	stopCh := make(chan struct{})
-	scannerDone := r.startTimeoutScanner(stopCh)
-	stopScanner := sync.OnceFunc(func() {
-		close(stopCh)
-		<-scannerDone
-	})
-	defer stopScanner()
-
-	// Register typed batch-validate handler for DirectBridge fast path.
-	rpc.RegisterBatchValidator(r.handleBatchValidateTyped)
 
 	// Event subscriptions come from Stage 1 Receives (adjRIBInBusReceives in
 	// register.go), including received update, received update-filtered
@@ -607,7 +635,9 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	})
 	// Run drains SDK callbacks, but the scanner owns its own publication. Join
 	// it without a store lock before reading its cause or releasing the lookup.
-	stopScanner()
+	if stopScanner != nil {
+		stopScanner()
+	}
 	err = errors.Join(err, r.validationFailure())
 	if err != nil {
 		logger().Error("adj-rib-in plugin failed", "error", err)

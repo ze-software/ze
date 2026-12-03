@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -130,15 +131,33 @@ func runDHCPServerPlugin(conn net.Conn) int {
 		return 1
 	}
 
+	var (
+		issuesOnce sync.Once
+		issuesPtr  atomic.Pointer[issuequeue.Queue]
+	)
+	ensureIssues := func() *issuequeue.Queue {
+		issuesOnce.Do(func() {
+			issuesPtr.Store(issuequeue.Start(p))
+		})
+		return issuesPtr.Load()
+	}
 	// Report-bus queue over the SDK connection; Stop runs after srv.stop()
 	// closes all listeners and before closeLogged(p, ...) closes the transport.
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	defer func() {
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
+	}()
 
-	srv := &dhcpServer{log: log, issues: issues}
+	srv := &dhcpServer{log: log}
 	tx := sdk.NewConfigTx(serverConfig{}, parseDHCPSections, srv.install)
 	tx.Register(p)
-	p.OnConfigure(func(sections []sdk.ConfigSection) error { return srv.configureAtBoot(tx, sections) })
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if srv.issues == nil {
+			srv.issues = ensureIssues()
+		}
+		return srv.configureAtBoot(tx, sections)
+	})
 	followLearnedResolvers(p, &srv.learned, &srv.publisher, log)
 
 	ctx, cancel := sdk.SignalContext()

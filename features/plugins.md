@@ -14,7 +14,7 @@
 | Real-path tests | test/plugin/plugin-registration.ci, test/plugin/plugin-declarations-external.ci, test/plugin/plugin-reconnect.ci, test/plugin/plugin-watchdog.ci, test/plugin/plugin-rs-features.ci, test/plugin/plugin-rib-features.ci, test/plugin/plugin-gr-features.ci, test/plugin/role-otc-ingress-reject-forked.ci, test/plugin/community-tag-forked.ci, test/plugin/llgr-stale-received-depreferenced-forked.ci, test/plugin/addpath-departure-rr-gr-retained-forked.ci, test/plugin/bgp-rs-withdrawal-replacement-gr-forked.ci, test/plugin/bgp-rs-opaque-transparency-forked.ci, test/plugin/stage-filter-forked.ci, test/plugin/external-yang-own-root.ci, test/plugin/external-yang-command-argument.ci, test/plugin/external-yang-command-api-parameters.ci, test/plugin/external-yang-command-python.ci |
 | Docs | docs/features/plugins.md |
 | Doc review | 2026-11-28: `PeerScopedProcs` applies per-peer delivery grants. `HoldDeclaredPlugins` collects external plugin declarations before `yang.Join` combines the modules. The plugin page distinguishes installation from event delivery. |
-| Defect review | 2026-10-07: open: spec-plugin-declaration-names-a-path-it-serves.md, spec-plugin-runner-inertness.md |
+| Defect review | 2026-10-07: open: spec-plugin-declaration-names-a-path-it-serves.md; 2026-12-03: closed: spec-plugin-runner-inertness |
 
 ## Description
 

@@ -29,6 +29,7 @@ package filter_family
 import (
 	"errors"
 	"net"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -68,14 +69,24 @@ func runFilterFamily(conn net.Conn) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
-	issues := issuequeue.Start(p)
-	filterIssues.Store(issues)
+	var issues *issuequeue.Queue
+	var issuesOnce sync.Once
 	defer func() {
-		filterIssues.Store(nil)
-		issues.Stop()
+		if issues != nil {
+			filterIssues.CompareAndSwap(issues, nil)
+			issues.Stop()
+		}
 	}()
 
-	newFamilyConfigTx(p).Register(p)
+	cfgTx := newFamilyConfigTx(p)
+	cfgTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			filterIssues.Store(issues)
+		})
+		return cfgTx.Configure(sections)
+	})
 
 	// One evaluator for both transports (D-12): the typed bridge slot when
 	// the plugin runs internal, the filter-update batch when it runs forked.

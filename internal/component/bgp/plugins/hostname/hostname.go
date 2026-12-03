@@ -15,6 +15,8 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/hostname/yang"
@@ -97,13 +99,25 @@ func runHostnamePlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-hostname", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	var issues atomic.Pointer[issuequeue.Queue]
+	var issuesOnce sync.Once
+	defer func() {
+		if q := issues.Swap(nil); q != nil {
+			q.Stop()
+		}
+	}()
+
+	p.OnConfigure(func(_ []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues.Store(issuequeue.Start(p))
+		})
+		return nil
+	})
 
 	// A reload's config-verify answer carries the candidate's per-peer
 	// hostname/domain declaration, which the engine installs when the reload
 	// applies (sdk.Plugin.DeclareCapabilitiesFrom).
-	p.DeclareCapabilitiesFrom(hostnameCapabilityExtractor(issues))
+	p.DeclareCapabilitiesFrom(hostnameCapabilityExtractor(&issues))
 	// hostname reads no other leaf, so an accepted reload leaves it nothing
 	// to apply.
 	p.DeclareAppliesNothing("reads only the hostname capability leaves, whose declaration the engine installs")
@@ -144,9 +158,13 @@ func parseFQDNFromCapability(capMap map[string]any) *fqdnConfig {
 	return cfg
 }
 
-func hostnameCapabilityExtractor(issues *issuequeue.Queue) sdk.CapabilityExtractor {
+func hostnameCapabilityExtractor(issues *atomic.Pointer[issuequeue.Queue]) sdk.CapabilityExtractor {
 	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-		return extractHostnameCapabilitiesWithIssues(data, issues), nil
+		var q *issuequeue.Queue
+		if issues != nil {
+			q = issues.Load()
+		}
+		return extractHostnameCapabilitiesWithIssues(data, q), nil
 	})
 }
 

@@ -34,16 +34,23 @@ var advertGuard = taskguard.New("vrrp", slogutil.Logger("vrrp"))
 // after a contained panic, so a Ze defect met in one advertisement restarts one
 // virtual router and never stops the others hearing their peers.
 func rxLoop(eng *engine, items <-chan transport.RxItem) {
-	for serveAdvertisements(eng, items) {
+	rxLoopUntil(nil, eng, items)
+}
+
+// rxLoopUntil runs the advertisement dispatcher until items closes or stop is
+// closed. Callers that share a long-lived transport channel close stop and
+// join the goroutine on plugin shutdown so the worker never outlives its run.
+func rxLoopUntil(stop <-chan struct{}, eng *engine, items <-chan transport.RxItem) {
+	for serveAdvertisements(stop, eng, items) {
 		// The pass ended on a contained panic; the next one dispatches on.
 	}
 }
 
 // serveAdvertisements is the advertisement task: it dispatches items until the
-// channel closes, answering false, or until a panic ends the pass, answering
-// true. The guard then restarts the virtual router the advertisement was for
-// (engine.restartAfterDefect).
-func serveAdvertisements(eng *engine, items <-chan transport.RxItem) (again bool) {
+// channel closes or stop is closed, answering false, or until a panic ends the
+// pass, answering true. The guard then restarts the virtual router the
+// advertisement was for (engine.restartAfterDefect).
+func serveAdvertisements(stop <-chan struct{}, eng *engine, items <-chan transport.RxItem) (again bool) {
 	var current transport.RxItem // the advertisement being dispatched
 	describe := func() taskguard.Context {
 		return taskguard.Context{Unit: current.Key.String() + ", advertisement from " + current.Meta.Src.String()}
@@ -53,11 +60,18 @@ func serveAdvertisements(eng *engine, items <-chan transport.RxItem) (again bool
 		again = true
 	})
 
-	for item := range items {
-		current = item
-		eng.dispatchRx(item)
+	for {
+		select {
+		case <-stop:
+			return false
+		case item, ok := <-items:
+			if !ok {
+				return false
+			}
+			current = item
+			eng.dispatchRx(item)
+		}
 	}
-	return false
 }
 
 // restartAfterDefect restarts the virtual router a contained advertisement

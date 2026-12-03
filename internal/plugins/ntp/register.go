@@ -208,10 +208,23 @@ func runNTPPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("ntp", conn)
 	defer func() { _ = p.Close() }()
 
+	var (
+		issuesOnce sync.Once
+		issuesPtr  atomic.Pointer[issuequeue.Queue]
+	)
+	ensureIssues := func() *issuequeue.Queue {
+		issuesOnce.Do(func() {
+			issuesPtr.Store(issuequeue.Start(p))
+		})
+		return issuesPtr.Load()
+	}
 	// Report-bus queue over the SDK connection; Stop runs after finishNTPWorkerContext
 	// and left.stopAndWait() finish, and before p.Close().
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	defer func() {
+		if q := issuesPtr.Load(); q != nil {
+			q.Stop()
+		}
+	}()
 
 	p.OnExecuteCommand(executeNTPCommand)
 
@@ -261,7 +274,7 @@ func runNTPPlugin(conn net.Conn) int {
 		storeState(nil)
 		worker = newSyncWorker(cfg, getEventBus())
 		worker.state = p
-		worker.issues = issues
+		worker.issues = ensureIssues()
 		worker.ready = startedCh
 		worker.start()
 		log.Info("ntp: sync worker started",

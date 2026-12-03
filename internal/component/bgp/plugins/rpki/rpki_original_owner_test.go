@@ -123,6 +123,7 @@ func rpkiOwnerDecisionTransport(t *testing.T, rp *rPKIPlugin, bridge *rpc.Direct
 				return
 			}
 			var answer any
+			var decisions []rpc.ValidationDecision
 			switch request.Method {
 			case rpc.MethodBatchValidate:
 				var input rpc.BatchValidateInput
@@ -130,7 +131,7 @@ func rpkiOwnerDecisionTransport(t *testing.T, rp *rPKIPlugin, bridge *rpc.Direct
 					done <- err
 					return
 				}
-				captured <- input.Decisions
+				decisions = input.Decisions
 				answer = &rpc.BatchValidateResult{Accepted: len(input.Decisions)}
 			case rpc.MethodEmitEvent:
 				answer = &rpc.EmitEventOutput{Delivered: 1}
@@ -141,6 +142,9 @@ func rpkiOwnerDecisionTransport(t *testing.T, rp *rPKIPlugin, bridge *rpc.Direct
 			if err := connection.SendResult(ctx, request.ID, answer); err != nil {
 				done <- err
 				return
+			}
+			if request.Method == rpc.MethodBatchValidate {
+				captured <- decisions
 			}
 		}
 		done <- nil

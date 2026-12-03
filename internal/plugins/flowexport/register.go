@@ -229,17 +229,42 @@ func (r *exporterRun) serve(conn net.Conn) int {
 		return 1
 	}
 
-	// Report-bus queue over the SDK connection. Deferred before collectSubID's
-	// teardown so LIFO runs exp.stop() (conntrack/sampling workers) first, then
-	// issues.Stop() drains final clears/errors, then p.Close() closes the conn.
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
+	var (
+		initialized  bool
+		issues       *issuequeue.Queue
+		collectSubID int
+	)
 
-	collectSubID := iface.SubscribeCollectNotify(notifyFromRateTracker)
+	// Report-bus queue over the SDK connection. Deferred before collectSubID's
+	// teardown so LIFO runs r.stop() (conntrack/sampling workers) first, then
+	// issues.Stop() drains final clears/errors, then p.Close() closes the conn.
 	defer func() {
-		iface.UnsubscribeCollectNotify(collectSubID)
+		if !initialized {
+			return
+		}
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
+
+	defer func() {
+		if !initialized {
+			return
+		}
+		if collectSubID != 0 {
+			iface.UnsubscribeCollectNotify(collectSubID)
+		}
 		r.stop()
 	}()
+
+	ensureInit := func() {
+		if initialized {
+			return
+		}
+		initialized = true
+		issues = issuequeue.Start(p)
+		collectSubID = iface.SubscribeCollectNotify(notifyFromRateTracker)
+	}
 
 	// configure builds (or tears down) the exporter from a parsed config.
 	// Shared by OnConfigure (boot) and OnConfigApply (reload): a reload that
@@ -324,10 +349,12 @@ func (r *exporterRun) serve(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		ensureInit()
 		return configure(cfg)
 	})
 
 	p.OnStarted(func(context.Context) error {
+		ensureInit()
 		r.started = true
 		r.activate(issues)
 		return nil

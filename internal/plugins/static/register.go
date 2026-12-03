@@ -445,13 +445,21 @@ func warnIfExternal(isInternal bool) {
 func runStaticPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	return runStaticPluginWithContext(ctx, conn, locrib.Default())
+	return runStaticPluginWithRIB(ctx, conn, locrib.Default)
 }
 
 // runStaticPluginWithContext runs the static plugin bound to ctx and loc. When
 // loc is nil (forked subprocess), main-table routes ship to the engine over a
 // routeinstall.Sink bound to ctx so stopping the plugin unblocks pending RPCs.
 func runStaticPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.RIB) int {
+	return runStaticPluginWithRIB(ctx, conn, func() *locrib.RIB { return loc })
+}
+
+// runStaticPluginWithRIB runs the static plugin bound to ctx, deferring
+// issuequeue, Loc-RIB resolution, activeRouteManager publication, and replay
+// subscription into one-time Stage 2 OnConfigure initialization so a Stage 1
+// abort leaves host and process state untouched.
+func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB) int {
 	logger().Debug("static plugin starting (RPC)")
 
 	p := sdk.NewWithConn(pluginName, conn)
@@ -460,35 +468,66 @@ func runStaticPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.
 
 	rm := newRouteManager(nil)
 	rm.setBackendOpener(newStaticBackendForDataPlane)
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
-	rm.setIssueQueue(issues)
-	// Main-table routes are installed as Loc-RIB Paths. In-process that is the
-	// shared Loc-RIB; forked, locrib.Default() answers nil and the operations
-	// travel to the engine over the route-install RPC, which rebuilds the Path in
-	// the engine's own Loc-RIB (internal/component/plugin/server/dispatch_route.go).
-	var remote routeSink
-	if loc == nil {
-		remote = routeinstall.New(ctx, p)
-	}
-	rm.setLocRIB(loc, remote)
-	// Publish the live route manager so the static-route-skipped doctor check can
-	// report routes skipped at apply time (per-route isolation, AC-3). Cleared on
-	// exit so a stopped plugin leaves no stale skip state behind.
-	activeRouteManager.Store(rm)
-	defer activeRouteManager.Store(nil)
 
-	// Redistribute late-join replay: on a ReplayRequest re-emit the current
-	// static-route set tagged with the echoed ReplayID so a peer that
-	// established after injection receives them (spec-redistribute-late-join-replay).
-	if bus := getEventBus(); bus != nil {
-		unsub := redistevents.ReplayRequestEvent.Subscribe(bus, func(r *redistevents.ReplayRequest) {
-			rm.reemitAll(r.ReplayID)
-		})
-		defer unsub()
+	var (
+		initialized bool
+		issues      *issuequeue.Queue
+		unsubReplay func()
+	)
+	defer func() {
+		if !initialized {
+			return
+		}
+		rm.shutdown()
+		if err := rm.closeBackend(); err != nil {
+			logger().Warn("static: backend close failed", "error", err)
+		}
+		if unsubReplay != nil {
+			unsubReplay()
+		}
+		activeRouteManager.CompareAndSwap(rm, nil)
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
+
+	initRuntime := func() {
+		if initialized {
+			return
+		}
+		initialized = true
+		issues = issuequeue.Start(p)
+		rm.setIssueQueue(issues)
+		// Main-table routes are installed as Loc-RIB Paths. In-process that is
+		// the shared Loc-RIB; forked, locrib.Default() answers nil and the
+		// operations travel to the engine over the route-install RPC, which
+		// rebuilds the Path in the engine's own Loc-RIB
+		// (internal/component/plugin/server/dispatch_route.go).
+		var loc *locrib.RIB
+		if resolveLocRIB != nil {
+			loc = resolveLocRIB()
+		}
+		var remote routeSink
+		if loc == nil {
+			remote = routeinstall.New(ctx, p)
+		}
+		rm.setLocRIB(loc, remote)
+		// Publish the live route manager so the static-route-skipped doctor
+		// check can report routes skipped at apply time (per-route isolation,
+		// AC-3). Cleared via CAS on exit so a stopped plugin leaves no stale
+		// skip state behind and an aborting run never clobbers a live instance.
+		activeRouteManager.Store(rm)
+		// Redistribute late-join replay: on a ReplayRequest re-emit the current
+		// static-route set tagged with the echoed ReplayID so a peer that
+		// established after injection receives them (spec-redistribute-late-join-replay).
+		if bus := getEventBus(); bus != nil {
+			unsubReplay = redistevents.ReplayRequestEvent.Subscribe(bus, func(r *redistevents.ReplayRequest) {
+				rm.reemitAll(r.ReplayID)
+			})
+		}
 	}
 
-	registerStaticCallbacks(p, rm)
+	registerStaticCallbacksWithInit(p, rm, initRuntime)
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		if command == "show static" {
@@ -525,18 +564,19 @@ func runStaticPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.
 		return 1
 	}
 
-	rm.shutdown()
-
-	if err := rm.closeBackend(); err != nil {
-		logger().Warn("static: backend close failed", "error", err)
-	}
-
 	return 0
 }
 
 // registerStaticCallbacks installs the configuration and startup handlers for one
 // route manager. The caller MUST retain rm until p.Run returns, then shut it down.
 func registerStaticCallbacks(p *sdk.Plugin, rm *routeManager) {
+	registerStaticCallbacksWithInit(p, rm, nil)
+}
+
+// registerStaticCallbacksWithInit installs the configuration and startup
+// handlers for one route manager, calling onFirstConfigure once Stage 2
+// configuration succeeds.
+func registerStaticCallbacksWithInit(p *sdk.Plugin, rm *routeManager, onFirstConfigure func()) {
 	var mu sync.Mutex
 	var currentRoutes []staticRoute
 	var currentPlane string
@@ -580,6 +620,9 @@ func registerStaticCallbacks(p *sdk.Plugin, rm *routeManager) {
 		routes, dataPlane, found, err := verifyCandidateStaticWithDataPlane(sections)
 		if err != nil {
 			return err
+		}
+		if onFirstConfigure != nil {
+			onFirstConfigure()
 		}
 		if found {
 			startup.setWithDataPlane(routes, dataPlane)

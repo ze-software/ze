@@ -39,26 +39,20 @@ func runTopologyExporter(conn net.Conn) int {
 	defer exporter.stopWorker()
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	// Every subscription lives until the plugin returns, so the one deferred
-	// cleanup below releases them all.
-	sources := linkstateevents.Sources()
-	unsubscribes := make([]func(), 0, len(sources))
+	// Every subscription is installed once in Stage 2 OnConfigure and lives
+	// until the plugin returns, so the one deferred cleanup releases them all.
+	var (
+		initialized  bool
+		unsubscribes []func()
+	)
 	defer func() {
+		if !initialized {
+			return
+		}
 		for _, unsubscribe := range unsubscribes {
 			unsubscribe()
 		}
 	}()
-	for _, namespace := range sources {
-		handle := events.Register[*linkstateevents.Snapshot](namespace, linkstateevents.EventType)
-		unsubscribe := handle.Subscribe(bus, func(snapshot *linkstateevents.Snapshot) {
-			if err := exporter.replace(namespace, snapshot); err != nil {
-				exportLogger.Error("native BGP-LS snapshot refused",
-					"code", codeDoctorBGPLSExportStale,
-					"source", namespace, "error", err)
-			}
-		})
-		unsubscribes = append(unsubscribes, unsubscribe)
-	}
 	request := func() error { _, err := linkstateevents.Request.Emit(bus); return err }
 	var configMu sync.Mutex
 	var current, candidate, previous exportConfig
@@ -77,6 +71,22 @@ func runTopologyExporter(conn net.Conn) int {
 		enabled, err := parseExportConfig(sections)
 		if err != nil {
 			return err
+		}
+		if !initialized {
+			initialized = true
+			sources := linkstateevents.Sources()
+			unsubscribes = make([]func(), 0, len(sources))
+			for _, namespace := range sources {
+				handle := events.Register[*linkstateevents.Snapshot](namespace, linkstateevents.EventType)
+				unsubscribe := handle.Subscribe(bus, func(snapshot *linkstateevents.Snapshot) {
+					if err := exporter.replace(namespace, snapshot); err != nil {
+						exportLogger.Error("native BGP-LS snapshot refused",
+							"code", codeDoctorBGPLSExportStale,
+							"source", namespace, "error", err)
+					}
+				})
+				unsubscribes = append(unsubscribes, unsubscribe)
+			}
 		}
 		configMu.Lock()
 		current = enabled

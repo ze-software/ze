@@ -31,25 +31,33 @@ func runEPEProducer(conn net.Conn) int {
 			"code", diagnostic.CodeDoctorPluginExternalUnsupported)
 		return 1
 	}
-	issues := issuequeue.Start(p)
-	defer issues.Stop()
 	source := NewSource(bus)
-	defer stopEPESource(source)
+	var (
+		initialized       bool
+		issues            *issuequeue.Queue
+		unsubscribe       func()
+		unsubscribeLabels func()
+	)
+	defer func() {
+		if !initialized {
+			return
+		}
+		// Unsubscribe before stopping the source, so a writer that opens
+		// during teardown is not handed labels being withdrawn.
+		if unsubscribeLabels != nil {
+			unsubscribeLabels()
+		}
+		if unsubscribe != nil {
+			unsubscribe()
+		}
+		stopEPESource(source)
+		if issues != nil {
+			issues.Stop()
+		}
+	}()
 	p.OnBye(func(_ string) error {
 		return source.Stop()
 	})
-	unsubscribe := linkstateevents.Request.Subscribe(bus, func() {
-		if err := source.Replay(); err != nil {
-			reportEPEReplayFailure(issues, err)
-		}
-	})
-	defer unsubscribe()
-	// A label writer that opens after EPE installed its labels (fib-vpp once
-	// VPP connects, or after VPP restarted with an empty FIB) asks for them
-	// again. The deferred unsubscribe runs before the deferred Stop, so a
-	// writer that opens during teardown is not handed labels being withdrawn.
-	unsubscribeLabels := mplsfib.ReplayRequest.Subscribe(bus, source.ReplayLabels)
-	defer unsubscribeLabels()
 	var configMu sync.Mutex
 	var current, candidate, previous Config
 	var staged, applied bool
@@ -57,6 +65,20 @@ func runEPEProducer(conn net.Conn) int {
 		cfg, err := ParseConfig(sections)
 		if err != nil {
 			return err
+		}
+		if !initialized {
+			initialized = true
+			issues = issuequeue.Start(p)
+			unsubscribe = linkstateevents.Request.Subscribe(bus, func() {
+				if err := source.Replay(); err != nil {
+					reportEPEReplayFailure(issues, err)
+				}
+			})
+			// A label writer that opens after EPE installed its labels (fib-vpp once
+			// VPP connects, or after VPP restarted with an empty FIB) asks for them
+			// again. The deferred unsubscribe runs before the deferred Stop, so a
+			// writer that opens during teardown is not handed labels being withdrawn.
+			unsubscribeLabels = mplsfib.ReplayRequest.Subscribe(bus, source.ReplayLabels)
 		}
 		if err := source.Configure(cfg); err != nil {
 			return err

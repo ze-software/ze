@@ -45,10 +45,9 @@ func init() {
 	// The import chain is compiled into the Loc-RIB gate by the policy plugin.
 	policy.MustRegisterRIBImport(policy.RIBImport{Attachment: "connected import", Root: pluginName, Scope: policy.RIBScopeSource, Protocol: pluginName})
 
-	// Register the redistribute source at init (not only in runConnectedPlugin)
-	// so `import connected` resolves during `ze config validate`, which imports
-	// plugins but does not start their engines. sync.Once keeps the run-time call
-	// idempotent.
+	// Register the redistribute source at init so `import connected` resolves
+	// during `ze config validate`, which imports plugins without starting their
+	// engines.
 	registerConnectedSources()
 
 	reg := registry.Registration{
