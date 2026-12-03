@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/installlayout"
 )
 
 var _ = env.MustRegister(env.EnvEntry{Key: "ze.config.dir", Type: "string", Description: "Override default config directory"})
@@ -40,6 +41,52 @@ const (
 	layoutPrefix
 )
 
+const cellarDirName = "Cellar"
+
+// homebrewPrefix extracts the Homebrew root (<brew>) when prefix is a Homebrew
+// Cellar keg (<brew>/Cellar/ze/<ver>). Returns ("", false) otherwise.
+func homebrewPrefix(prefix string) (string, bool) {
+	if !filepath.IsAbs(prefix) {
+		return "", false
+	}
+	ver := filepath.Base(prefix)
+	if ver == "" {
+		return "", false
+	}
+	if ver == "." {
+		return "", false
+	}
+	if ver == "/" {
+		return "", false
+	}
+	pkgDir := filepath.Dir(prefix)
+	if filepath.Base(pkgDir) != installlayout.BinaryName {
+		return "", false
+	}
+	cellarDir := filepath.Dir(pkgDir)
+	if filepath.Base(cellarDir) != cellarDirName {
+		return "", false
+	}
+	brewRoot := filepath.Dir(cellarDir)
+	if brewRoot == cellarDir {
+		return "", false
+	}
+	return brewRoot, true
+}
+
+// prefixFromPath extracts the installation prefix from either a versioned
+// install binary (<prefix>/lib/ze/<release>/ze) or a standard bin/sbin binary
+// (<prefix>/bin/<name>, <prefix>/sbin/<name>).
+func prefixFromPath(binaryPath, dir, base string) (string, bool) {
+	if prefix, _, ok := installlayout.PrefixFromBinary(binaryPath); ok {
+		return prefix, true
+	}
+	if isBinDir(base) {
+		return filepath.Dir(dir), true
+	}
+	return "", false
+}
+
 // classifyBinary answers the layout binaryPath sits in, and for layoutPrefix
 // the prefix itself. It is the one place the layouts are recognized, so the
 // config directory and the data directory of one binary cannot disagree
@@ -48,15 +95,20 @@ func classifyBinary(binaryPath string) (binaryLayout, string) {
 	dir := filepath.Dir(binaryPath)
 	base := filepath.Base(dir)
 
-	if base == "user" && filepath.Dir(dir) == "/" {
-		return layoutGokrazy, ""
+	if base == "user" {
+		if filepath.Dir(dir) == "/" {
+			return layoutGokrazy, ""
+		}
 	}
 
-	if !isBinDir(base) {
+	prefix, ok := prefixFromPath(binaryPath, dir, base)
+	if !ok {
 		return layoutUnknown, ""
 	}
 
-	prefix := filepath.Dir(dir)
+	if brewRoot, isBrew := homebrewPrefix(prefix); isBrew {
+		return layoutPrefix, brewRoot
+	}
 
 	switch prefix {
 	case "/", "/usr", "/usr/local":
@@ -71,12 +123,14 @@ func classifyBinary(binaryPath string) (binaryLayout, string) {
 }
 
 // ConfigDirFromBinary returns the config directory for ze based on the binary path.
-// The resolution follows GNU prefix conventions:
+// The resolution follows GNU prefix, versioned-install, and Homebrew Cellar conventions:
 //
 //   - /usr/bin/ze, /bin/ze, /sbin/ze, /usr/sbin/ze → /etc/ze
+//   - /usr/lib/ze/<release>/ze, /usr/local/lib/ze/<release>/ze → /etc/ze
 //   - /user/ze (gokrazy) → /perm/ze
-//   - /opt/app/bin/ze → /opt/app/etc/ze
-//   - ./bin/ze → etc/ze (relative)
+//   - /opt/app/bin/ze, /opt/ze/lib/ze/<release>/ze → /opt/app/etc/ze, /opt/ze/etc/ze
+//   - <brew>/Cellar/ze/<ver>/bin/ze, <brew>/Cellar/ze/<ver>/lib/ze/<release>/ze → <brew>/etc/ze
+//   - ./bin/ze, ./lib/ze/<release>/ze → etc/ze (relative)
 //   - unknown layout → "" (caller must provide explicit config path)
 //
 // This is a pure mapping and deliberately ignores the ze.config.dir override: it
@@ -131,9 +185,11 @@ func DefaultConfigDir() string {
 // the ze.data.dir override for the same reason it does:
 //
 //   - /usr/bin/ze, /bin/ze, /sbin/ze, /usr/sbin/ze → /var/lib/ze
+//   - /usr/lib/ze/<release>/ze, /usr/local/lib/ze/<release>/ze → /var/lib/ze
 //   - /user/ze (gokrazy) → /perm/var/lib/ze
-//   - /opt/app/bin/ze → /opt/app/var/lib/ze
-//   - ./bin/ze → var/lib/ze (relative)
+//   - /opt/app/bin/ze, /opt/ze/lib/ze/<release>/ze → /opt/app/var/lib/ze, /opt/ze/var/lib/ze
+//   - <brew>/Cellar/ze/<ver>/bin/ze, <brew>/Cellar/ze/<ver>/lib/ze/<release>/ze → <brew>/var/lib/ze
+//   - ./bin/ze, ./lib/ze/<release>/ze → var/lib/ze (relative)
 //   - unknown layout → "" (caller must provide ze.data.dir)
 //
 // The data directory is a folder of its own rather than one under the config

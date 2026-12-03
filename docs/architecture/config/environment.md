@@ -51,9 +51,11 @@ See `ai/rules/config.md` for the YANG vs env-only decision framework.
 | `ze.hide-version` | bool | false | YANG | Hide the `X-Ze-Version` banner on every HTTP response |
 | `ze.ready.file` | string | (unset) | ENV | Test infrastructure: signal file written when hub is ready |
 | `ze.config.dir` | string | (unset) | ENV | Override default config directory; when unset the directory is derived from the binary location |
+| `ze.version` | string | (unset) | ENV | Select a specific installed Ze release through the `<prefix>/bin/ze` launcher (`ZE_VERSION`); exported to child processes so subprocesses run the parent's release |
 | `ze.data.dir` | string | (unset) | ENV | Override default data directory, where container images, layers and volumes are stored; when unset the directory is derived from the binary location, beside the config directory: `/perm/var/lib/ze` on the appliance, `/var/lib/ze` under a system prefix, `<prefix>/var/lib/ze` under another prefix. A binary in no known layout has no data directory, and the container store refuses every operation until this is set |
 | `ze.backup.directory` | string | platform data directory + `/backups` | YANG | OS override of the absolute parent for private backup workspaces and downloads. `environment/backup/directory` is prepared and selected after successful commits without writing this OS variable. Removing the leaf restores the default unless the override is set. Unknown unconfigured development layouts retain the OS temporary folder |
 <!-- source: internal/component/config/environment.go -- env var registrations -->
+<!-- source: internal/core/installlayout/layout.go -- EnvVersion -->
 <!-- source: internal/core/paths/paths.go -- ze.config.dir registration; DefaultConfigDir override-then-binary resolution; dataDirKey, DataDirFromBinary, DefaultDataDir -->
 <!-- source: internal/core/paths/backup.go -- BackupDirectoryKey -->
 <!-- source: internal/component/config/artifact/directory.go -- configuredBackupParent, backupDirectory -->
@@ -164,7 +166,7 @@ notation supported). See [configuration.md](../../guide/configuration.md).
 | Family | Listen | Enabled | Secret | Class |
 |--------|--------|---------|--------|-------|
 | Web | `ze.web.listen` | `ze.web.enabled`, `ze.web.insecure` | - | YANG |
-| MCP | `ze.mcp.listen` | `ze.mcp.enabled` | `ze.mcp.token` | YANG |
+| MCP | `ze.mcp.listen` | `ze.mcp.enabled` | `ze.mcp.secret` | YANG |
 | Looking glass | `ze.looking-glass.listen` | `ze.looking-glass.enabled` | `ze.looking-glass.token` | YANG |
 | API REST | `ze.api-server.rest.listen` | `ze.api-server.rest.enabled` | `ze.api-server.token` | YANG |
 | API gRPC | `ze.api-server.grpc.listen` | `ze.api-server.grpc.enabled` | `ze.api-server.token` | YANG |

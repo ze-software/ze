@@ -130,3 +130,116 @@ func TestDefaultDataDirHonorsOverride(t *testing.T) {
 	require.NoError(t, env.Set("ze.data.dir", "/custom/data"))
 	assert.Equal(t, "/custom/data", paths.DefaultDataDir())
 }
+
+// VALIDATES: spec-release-build AC-45. A ze binary sitting inside a versioned
+// install directory (<prefix>/lib/ze/<release>/ze) resolves the same config and
+// data directories as a launcher at <prefix>/bin/ze, while invalid release
+// directory names remain unclassified.
+// PREVENTS: config or data directories moving or disappearing once ze runs from
+// a version directory instead of <prefix>/bin/ze.
+func TestClassifyBinaryVersionDirectory(t *testing.T) {
+	rows := []struct {
+		binary     string
+		wantConfig string
+		wantData   string
+	}{
+		{
+			binary:     "/usr/lib/ze/26.11.28/ze",
+			wantConfig: "/etc/ze",
+			wantData:   "/var/lib/ze",
+		},
+		{
+			binary:     "/usr/local/lib/ze/26.11.28/ze",
+			wantConfig: "/etc/ze",
+			wantData:   "/var/lib/ze",
+		},
+		{
+			binary:     "/usr/local/lib/ze/26.11.28.1/ze",
+			wantConfig: "/etc/ze",
+			wantData:   "/var/lib/ze",
+		},
+		{
+			binary:     "/opt/ze/lib/ze/26.11.28/ze",
+			wantConfig: "/opt/ze/etc/ze",
+			wantData:   "/opt/ze/var/lib/ze",
+		},
+		{
+			binary:     "/lib/ze/26.11.28/ze",
+			wantConfig: "/etc/ze",
+			wantData:   "/var/lib/ze",
+		},
+		{
+			binary:     "lib/ze/26.11.28/ze",
+			wantConfig: "etc/ze",
+			wantData:   "var/lib/ze",
+		},
+		{
+			binary:     "/usr/lib/ze/2026.11.28/ze",
+			wantConfig: "",
+			wantData:   "",
+		},
+		{
+			binary:     "/usr/lib/ze/not-a-release/ze",
+			wantConfig: "",
+			wantData:   "",
+		},
+	}
+
+	for _, row := range rows {
+		t.Run(row.binary, func(t *testing.T) {
+			assert.Equal(t, row.wantConfig, paths.ConfigDirFromBinary(row.binary))
+			assert.Equal(t, row.wantData, paths.DataDirFromBinary(row.binary))
+		})
+	}
+}
+
+// VALIDATES: spec-release-build AC-20. A ze binary started from a Homebrew
+// Cellar path (either <brew>/Cellar/ze/<ver>/bin/ze or
+// <brew>/Cellar/ze/<ver>/lib/ze/<release>/ze) resolves its config directory to
+// <brew>/etc/ze and its data directory to <brew>/var/lib/ze rather than inside
+// the versioned Cellar keg, while ze.config.dir still overrides DefaultConfigDir.
+// PREVENTS: Homebrew upgrades wiping the operator's config stored inside the
+// Cellar version directory.
+func TestConfigDirFromBinaryHomebrewCellar(t *testing.T) {
+	rows := []struct {
+		binary     string
+		wantConfig string
+		wantData   string
+	}{
+		{
+			binary:     "/opt/homebrew/Cellar/ze/26.11.28/bin/ze",
+			wantConfig: "/opt/homebrew/etc/ze",
+			wantData:   "/opt/homebrew/var/lib/ze",
+		},
+		{
+			binary:     "/opt/homebrew/Cellar/ze/26.11.28/lib/ze/26.11.28/ze",
+			wantConfig: "/opt/homebrew/etc/ze",
+			wantData:   "/opt/homebrew/var/lib/ze",
+		},
+		{
+			binary:     "/usr/local/Cellar/ze/26.11.28/bin/ze",
+			wantConfig: "/usr/local/etc/ze",
+			wantData:   "/usr/local/var/lib/ze",
+		},
+		{
+			binary:     "/usr/local/Cellar/ze/26.11.28.1/lib/ze/26.11.28.1/ze",
+			wantConfig: "/usr/local/etc/ze",
+			wantData:   "/usr/local/var/lib/ze",
+		},
+		{
+			binary:     "/home/linuxbrew/.linuxbrew/Cellar/ze/26.11.28/lib/ze/26.11.28/ze",
+			wantConfig: "/home/linuxbrew/.linuxbrew/etc/ze",
+			wantData:   "/home/linuxbrew/.linuxbrew/var/lib/ze",
+		},
+	}
+
+	for _, row := range rows {
+		t.Run(row.binary, func(t *testing.T) {
+			assert.Equal(t, row.wantConfig, paths.ConfigDirFromBinary(row.binary))
+			assert.Equal(t, row.wantData, paths.DataDirFromBinary(row.binary))
+		})
+	}
+
+	setConfigDirEnv(t, "/custom/brew/override")
+	assert.Equal(t, "/custom/brew/override", paths.DefaultConfigDir())
+}
