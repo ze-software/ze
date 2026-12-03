@@ -216,8 +216,9 @@ func (s specFile) documentsTable() (rows []tableRow, problems []string, found bo
 // quotes or escaped as \| belongs to the cell. The loop is bounded by the
 // line's length.
 func tableCells(line string) []string {
-	var cells []string
-	for _, cell := range readrecord.TableCells(line) {
+	parsed := readrecord.TableCells(line)
+	cells := make([]string, 0, len(parsed))
+	for _, cell := range parsed {
 		cells = append(cells, cell.Text)
 	}
 	return cells

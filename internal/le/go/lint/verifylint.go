@@ -339,9 +339,57 @@ func (r *Runner) Plan() (LintPlan, error) {
 // planScope derives the same ordered matrix over the package patterns supplied
 // by a scoped verify run. Coverage is meaningful only when that scope is
 // exactly ./..., matching the former producer's explicit --scope ./... route.
+// Checkout-relative directory patterns given without a leading "./" (such as
+// "internal/le/spec/design" or "internal/le/spec/design/...") are normalized
+// with "./" so go list treats them as checkout packages rather than stdlib
+// import paths.
 func (r *Runner) planScope(patterns []string) (LintPlan, error) {
-	reportCoverage := len(patterns) == 1 && patterns[0] == packageRoot
-	return r.plan(patterns, reportCoverage)
+	normalized := normalizeScopePatterns(r.root, patterns)
+	reportCoverage := len(normalized) == 1 && normalized[0] == packageRoot
+	return r.plan(normalized, reportCoverage)
+}
+
+func normalizeScopePatterns(root string, patterns []string) []string {
+	if len(patterns) == 0 {
+		return patterns
+	}
+	out := make([]string, len(patterns))
+	for i, p := range patterns {
+		out[i] = normalizeScopePattern(root, p)
+	}
+	return out
+}
+
+func normalizeScopePattern(root, p string) string {
+	switch p {
+	case "", ".", "...":
+		return p
+	}
+	if strings.HasPrefix(p, "./") {
+		return p
+	}
+	if strings.HasPrefix(p, "../") {
+		return p
+	}
+	if strings.HasPrefix(p, "/") {
+		return p
+	}
+	base := strings.TrimSuffix(p, "/...")
+	if base == "" {
+		return p
+	}
+	if strings.Contains(base, "...") {
+		return p
+	}
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(base)))
+	if err != nil {
+		return p
+	}
+	if !info.IsDir() {
+		return p
+	}
+	var b textbuf.Buffer
+	return b.Str("./").Str(p).String()
 }
 
 func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) {
@@ -717,7 +765,8 @@ func (r *Runner) passPlan(flavor Flavor, scope []string, skipped bool) PassPlan 
 	plan.Packages = make([]string, len(scope))
 	var packageText textbuf.Buffer
 	for index, name := range scope {
-		if strings.HasPrefix(name, "./") {
+		first, _, _ := strings.Cut(name, "/")
+		if strings.HasPrefix(name, "./") || name == "." || strings.Contains(first, ".") {
 			plan.Packages[index] = name
 		} else {
 			plan.Packages[index] = packageText.Reset().Str("./").Str(name).String()

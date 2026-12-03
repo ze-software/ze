@@ -1489,3 +1489,33 @@ func TestAPassThatDidNotCompleteIsNamedApartFromFindings(t *testing.T) {
 		t.Errorf("stderr does not name the incomplete passes apart:\n%s", stderr)
 	}
 }
+
+// TestScopedPlanNormalizesBareCheckoutPaths proves that a checkout-relative
+// package directory supplied without a leading "./" (e.g. "pkg/p00" or
+// "pkg/p00/...") is normalized to "./pkg/p00" before go list runs, while
+// already-prefixed paths and module import paths are preserved verbatim.
+func TestScopedPlanNormalizesBareCheckoutPaths(t *testing.T) {
+	root, tracked := lintFixture(t)
+	ops, captureCalls := fixtureOps(root, tracked)
+	runner, err := newRunner(t.Context(), root, fixtureChain(root), ops)
+	if err != nil {
+		t.Fatalf("newRunner: %v", err)
+	}
+	plan, err := runner.planScope([]string{"pkg/p00", "pkg/p01/...", "./pkg/p02", "github.com/ze-software/ze/pkg/p03"})
+	if err != nil {
+		t.Fatalf("planScope: %v", err)
+	}
+	want := []string{"./pkg/p00", "./pkg/p01/...", "./pkg/p02", "github.com/ze-software/ze/pkg/p03"}
+	if len(*captureCalls) == 0 {
+		t.Fatal("planScope made no go-list calls")
+	}
+	for index, call := range *captureCalls {
+		got := call.argv[len(call.argv)-len(want):]
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("go-list call %d patterns = %q, want %q", index, got, want)
+		}
+	}
+	if !reflect.DeepEqual(plan.Passes[0].Packages, want) {
+		t.Fatalf("host pass packages = %q, want %q", plan.Passes[0].Packages, want)
+	}
+}
